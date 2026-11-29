@@ -84,6 +84,20 @@ ok(compute.frNum(12901) === '12 901', 'French thousand separator');
 const empty = compute.computeStats({ usersDir: path.join(tmp, 'nope'), dataDir: path.join(tmp, 'nope'), selfId: SELF, now: NOW });
 ok(empty.messages === 0 && empty.topTalkers.length === 0 && empty.triggers.recorded === 0, 'empty data does not crash');
 ok(s.fullCount == null && empty.fullCount == null, 'full-history KPI stays hidden without a scan file');
+ok(empty.length.withContent === 0 && empty.length.avg === 0 && empty.length.median === 0, 'empty logs have zero length stats');
+
+const otherLogs = path.join(tmp, 'other-logs');
+fs.mkdirSync(otherLogs);
+const authorFile = path.join(otherLogs, '10000.log.jsonl');
+const texts = ['', '', 'a', 'ab', 'x'.repeat(2000), 'y'.repeat(2001)];
+fs.writeFileSync(authorFile, texts.map((c) => JSON.stringify({ c, r: 'self-msg' })).join('\n') + '\n');
+fs.writeFileSync(path.join(otherLogs, '99999.log.jsonl'), JSON.stringify({ m: 'self-msg' }));
+const sampleStats = () => compute.computeStats({ usersDir: otherLogs, dataDir, selfId: '99999', now: NOW });
+const sample = sampleStats();
+ok(sample.repliesToBot.total === 6, 'reply ids resolve even when the author is listed before the bot');
+ok(sample.length.withContent === 6 && sample.length.avg === 4004 / 6 && sample.length.median === 2, 'even sample keeps the upper median and includes long legacy messages');
+fs.appendFileSync(authorFile, '{"c":""}\n');
+ok(sampleStats().length.median === 1, 'odd sample includes repeated empty messages');
 
 fs.writeFileSync(path.join(dataDir, 'full_count.json'), JSON.stringify({
   total: 12345,
@@ -134,6 +148,25 @@ ok(onDisk.messagesRead === 8, 'debounced write: a single increment is not flushe
 lifetime.flush();
 const flushed = JSON.parse(fs.readFileSync(process.env.LIFETIME_FILE, 'utf8'));
 ok(flushed.messagesRead === 9, 'flush persists the pending increment');
+
+const prevKeep = process.env.LIFETIME_RECENT_IDS;
+process.env.LIFETIME_RECENT_IDS = '100';
+lifetime.resetForTests();
+const recent = Array.from({ length: 99 }, (_, i) => `old-${i}`);
+fs.writeFileSync(process.env.LIFETIME_FILE, JSON.stringify({
+  messagesRead: 100, messagesReadSeededAt: 1,
+  messagesReadSeedIds: ['seed'], messagesReadRecentIds: ['seed', ...recent],
+}));
+for (let i = 0; i < 1150; i++) lifetime.noteGuildMessage(`new-${i}`);
+ok(!lifetime.noteGuildMessage('seed').counted, 'a seed id stays protected after eviction from the recent window');
+ok(!lifetime.noteGuildMessage('new-1050').counted && lifetime.noteGuildMessage('new-1049').counted, 'only the expired id is counted again');
+lifetime.flush();
+const saved = JSON.parse(fs.readFileSync(process.env.LIFETIME_FILE, 'utf8'));
+const expected = [...Array.from({ length: 99 }, (_, i) => `new-${1051 + i}`), 'new-1049'];
+ok(JSON.stringify(saved.recentIds) === JSON.stringify(expected), 'flush preserves exactly the latest ids in order');
+lifetime.resetForTests();
+ok(lifetime.load().messagesRead === 1251 && !lifetime.noteGuildMessage('new-1051').counted, 'reloaded counter preserves totals and recent duplicate detection');
+if (prevKeep === undefined) delete process.env.LIFETIME_RECENT_IDS; else process.env.LIFETIME_RECENT_IDS = prevKeep;
 if (prevEnvMs === undefined) delete process.env.LIFETIME_FLUSH_MS; else process.env.LIFETIME_FLUSH_MS = prevEnvMs;
 if (prevEnvN === undefined) delete process.env.LIFETIME_FLUSH_EVERY; else process.env.LIFETIME_FLUSH_EVERY = prevEnvN;
 
