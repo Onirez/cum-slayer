@@ -176,7 +176,9 @@ function start({ log = console.log, getReady = () => true, onVoiceTest = null, p
         }
         const limit = Number(url.searchParams.get('limit') || 2);
         const jobs = prefetchQ.claim(limit);
-        log(`act-http /prefetch claimed=${jobs.length} remaining=${prefetchQ.size}`);
+        if (jobs.length > 0) {
+          log(`act-http /prefetch claimed=${jobs.length} remaining=${prefetchQ.size}`);
+        }
         json(res, 200, { ok: true, jobs });
         return;
       }

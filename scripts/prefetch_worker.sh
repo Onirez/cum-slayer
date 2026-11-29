@@ -120,7 +120,7 @@ def main():
                 log(f"poll failed ({state.split(':', 1)[1]})")
                 last_err_log = now
         empty_streak += 1
-        time.sleep(0.8 if empty_streak < 3 else 1.5)
+        time.sleep(1.0 if empty_streak < 3 else 3.0)
 
 if __name__ == "__main__":
     main()
