@@ -102,6 +102,7 @@ function normalize(doc) {
 
 function hydrate(doc) {
   const n = normalize(doc);
+  n.recentStart = 0;
   n.seedSet = new Set(n.seedIds);
   n.seen = new Set(n.seedIds);
   for (const id of n.recentIds) n.seen.add(id);
@@ -142,6 +143,7 @@ function load() {
 }
 
 function persistable(s) {
+  const start = Math.max(s.recentStart, s.recentIds.length - Math.trunc(recentKeep()));
   return {
     startedAt: s.startedAt,
     triggers: s.triggers,
@@ -152,7 +154,7 @@ function persistable(s) {
     messagesReadSeededAt: s.messagesReadSeededAt,
     messagesReadSeedCount: s.messagesReadSeedCount,
     seedIds: s.seedIds,
-    recentIds: s.recentIds.length > recentKeep() ? s.recentIds.slice(-recentKeep()) : s.recentIds,
+    recentIds: start ? s.recentIds.slice(start) : s.recentIds,
   };
 }
 
@@ -244,9 +246,15 @@ function ensureSeeded(usersDir) {
 function rememberRecent(s, id) {
   s.recentIds.push(id);
   s.seen.add(id);
-  while (s.recentIds.length > recentKeep()) {
-    const drop = s.recentIds.shift();
+  const keep = recentKeep();
+  while (s.recentIds.length - s.recentStart > keep) {
+    const drop = s.recentIds[s.recentStart++];
     if (drop && !s.seedSet.has(drop)) s.seen.delete(drop);
+  }
+  // Reclaim expired slots in batches instead of shifting the entire window per message.
+  if (s.recentStart >= 1024) {
+    s.recentIds = s.recentIds.slice(s.recentStart);
+    s.recentStart = 0;
   }
 }
 

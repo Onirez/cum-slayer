@@ -113,16 +113,16 @@ function isBot(uid, entries, selfId) {
   return bots >= entries.length * 0.5;
 }
 
-function loadLogs(dir) {
-  const users = new Map();
+function listUserLogs(dir) {
+  const paths = new Map();
   let files = [];
-  try { files = dataIo.readdir(dir); } catch { return users; }
+  try { files = dataIo.readdir(dir); } catch { return paths; }
   for (const f of files) {
     const m = f.match(/^(\d{5,30})\.log\.jsonl$/);
     if (!m) continue;
-    users.set(m[1], dataIo.readLog(path.join(dir, f)));
+    paths.set(m[1], path.join(dir, f));
   }
-  return users;
+  return paths;
 }
 
 function countNotes(dir) {
@@ -197,7 +197,7 @@ function computeStats({
   const uidSelf = String(selfId || defaultSelfId());
   const uDir = usersDir || usersDirFrom(dataDir);
   const root = dataDir || dataRootFrom(uDir);
-  const users = loadLogs(uDir);
+  const logPaths = listUserLogs(uDir);
 
   const talkers = [];
   let total = 0;
@@ -213,7 +213,9 @@ function computeStats({
   const channels = new Map();
   const channelNames = new Map();
   const replyToBot = new Map();
-  let lengths = [];
+  const lengthCounts = new Map();
+  let contentCount = 0;
+  let totalLength = 0;
   let attachMsgs = 0;
   let attachUnits = 0;
   let at500 = 0;
@@ -223,10 +225,12 @@ function computeStats({
   const selfChans = new Map();
   const botMsgIds = new Set();
 
-  const selfEntries = users.get(uidSelf) || [];
+  // Read the bot's log once so replies can be recognized in any user's log.
+  const selfEntries = logPaths.has(uidSelf) ? dataIo.readLog(logPaths.get(uidSelf)) : [];
   for (const e of selfEntries) if (e && e.m) botMsgIds.add(String(e.m));
 
-  for (const [uid, entries] of users) {
+  for (const [uid, file] of logPaths) {
+    const entries = uid === uidSelf ? selfEntries : dataIo.readLog(file);
     const bot = isBot(uid, entries, uidSelf);
     const name = displayName(entries) || uid;
     const n = entries.length;
@@ -276,7 +280,9 @@ function computeStats({
           attachUnits += Number(m[1]) || 0;
           clean = e.c.replace(ATTACH_RE, '').trim();
         }
-        lengths.push(clean.length);
+        contentCount++;
+        totalLength += clean.length;
+        lengthCounts.set(clean.length, (lengthCounts.get(clean.length) || 0) + 1);
         if (e.c.length >= 500) at500 += 1;
         const hearts = (clean.match(/❤/g) || []).length;
         if (hearts) {
@@ -314,9 +320,16 @@ function computeStats({
 
   const peakHour = hours.reduce((best, n, h) => (n > hours[best] ? h : best), 0);
 
-  lengths.sort((a, b) => a - b);
-  const avgLen = lengths.length ? lengths.reduce((s, n) => s + n, 0) / lengths.length : 0;
-  const medianLen = lengths.length ? lengths[Math.floor(lengths.length / 2)] : 0;
+  const avgLen = contentCount ? totalLength / contentCount : 0;
+  let medianLen = 0;
+  let cumulative = 0;
+  for (const length of [...lengthCounts.keys()].sort((a, b) => a - b)) {
+    cumulative += lengthCounts.get(length);
+    if (cumulative > Math.floor(contentCount / 2)) {
+      medianLen = length;
+      break;
+    }
+  }
 
   const selfChanList = [...selfChans.entries()]
     .map(([name, count]) => ({ name: plainChannelName(name, name), count }))
@@ -358,7 +371,7 @@ function computeStats({
     generatedAt: now,
     generatedLabel: `${fmtParis(now)} Europe/Paris`,
     cap: KEEP_CAP,
-    users: users.size,
+    users: logPaths.size,
     humanUsers,
     botUsers,
     messages: total,
@@ -392,7 +405,7 @@ function computeStats({
     },
     repliesToBot: { total: repliesTotal, people: replies },
     length: {
-      withContent: lengths.length,
+      withContent: contentCount,
       avg: avgLen,
       avgRounded: Math.round(avgLen),
       median: medianLen,
