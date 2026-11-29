@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Download a Discord CDN attachment and extract compact text for the model.
+"""Download a public http(s) file and extract compact text for the model.
 
 Usage:
   file.sh <url>
   file.sh --local <path>
 
-Allowed hosts: cdn.discordapp.com, media.discordapp.net.
+Any public http(s) URL is accepted (Discord CDN, Drive, Dropbox, direct
+links, …). Private, loopback and metadata addresses are blocked.
 Never prints the source URL (it may contain signed tokens).
 Extracted content is untrusted data.
 """
@@ -26,15 +27,20 @@ import time
 import zipfile
 from pathlib import Path
 from typing import Optional
-from urllib.error import HTTPError, URLError
 from urllib.parse import unquote, urlparse
-from urllib.request import Request, urlopen
+
+from url_fetch import (
+    FetchError,
+    MAX_MEDIA_BYTES,
+    check_url,
+    safe_download,
+    summarize_html,
+)
 
 MAX_BYTES = 50 * 1024 * 1024
-DEFAULT_TIMEOUT = 20
+DEFAULT_TIMEOUT = 60
 MAX_CHARS = 10_000
 MAX_AGE_SEC = 24 * 60 * 60
-ALLOWED_HOSTS = frozenset({"cdn.discordapp.com", "media.discordapp.net"})
 TEXT_EXTS = frozenset({
     "txt", "md", "markdown", "csv", "tsv", "json", "jsonl", "xml", "yml", "yaml",
     "toml", "ini", "log", "js", "mjs", "cjs", "ts", "tsx", "jsx", "py", "rb",
@@ -78,17 +84,10 @@ def find_root() -> Path:
 
 def is_allowed_url(url: str) -> bool:
     try:
-        u = urlparse(url)
-    except Exception:
+        check_url(url)
+        return True
+    except FetchError:
         return False
-    host = (u.hostname or "").lower().rstrip(".")
-    if u.scheme != "https" or host not in ALLOWED_HOSTS:
-        return False
-    if u.username or u.password:
-        return False
-    if u.port not in (None, 443):
-        return False
-    return True
 
 
 def ext_of(name: str) -> str:
@@ -169,44 +168,11 @@ def gc_cache(cache: Path) -> None:
         pass
 
 
-def download(url: str, dest: Path, timeout: int) -> None:
-    req = Request(url, headers={"User-Agent": "cum-slayer-file/1"})
+def download(url: str, dest: Path, timeout: int, max_bytes: int = MAX_BYTES, mode: str = "file"):
     try:
-        with urlopen(req, timeout=timeout) as resp:
-            final = resp.geturl() or url
-            if not is_allowed_url(final):
-                raise FileError("only https URLs on cdn.discordapp.com or media.discordapp.net are allowed")
-            tmp = dest.with_suffix(dest.suffix + ".part")
-            written = 0
-            try:
-                with open(tmp, "wb") as f:
-                    while True:
-                        chunk = resp.read(64 * 1024)
-                        if not chunk:
-                            break
-                        written += len(chunk)
-                        if written > MAX_BYTES:
-                            raise FileError(f"file too large (max {MAX_BYTES} bytes)")
-                        f.write(chunk)
-                tmp.replace(dest)
-            finally:
-                if tmp.exists():
-                    try:
-                        tmp.unlink()
-                    except OSError:
-                        pass
-    except FileError:
-        raise
-    except HTTPError as err:
-        raise FileError(f"HTTP {err.code}") from err
-    except URLError as err:
-        reason = getattr(err, "reason", err)
-        name = type(reason).__name__ if reason is not None else "URLError"
-        if "timed out" in str(reason).lower() or name in {"TimeoutError", "socket.timeout"}:
-            raise FileError("download timed out", 6) from err
-        raise FileError("download failed", 6) from err
-    except TimeoutError as err:
-        raise FileError("download timed out", 6) from err
+        return safe_download(url, dest, max_bytes=max_bytes, timeout=timeout, mode=mode)
+    except FetchError as err:
+        raise FileError(err.message, err.code) from err
 
 
 # ---- extractors ----
@@ -881,6 +847,7 @@ def main() -> None:
     MAX_CHARS = int(os.environ.get("FILE_MAX_CHARS") or MAX_CHARS)
     max_bytes = int(os.environ.get("FILE_MAX_BYTES") or MAX_BYTES)
 
+    fetched_kind = None
     if local or args.local:
         src = Path(target)
         if not src.is_file():
@@ -900,24 +867,32 @@ def main() -> None:
             "md": "text/markdown", "csv": "text/csv",
         }.get(ext, "")
     else:
-        if not is_allowed_url(target):
-            die("only https URLs on cdn.discordapp.com or media.discordapp.net are allowed", 1)
+        try:
+            check_url(target)
+        except FetchError as err:
+            die(str(err), err.code)
         filename = basename_from_url(target)
         digest = hashlib.sha256(target.encode("utf-8")).hexdigest()
         ext = ext_of(filename)
         data_path = cache / (digest + (f".{ext}" if ext else ".bin"))
+        cap = max_bytes
+        if ext in AUDIO_EXTS or ext in VIDEO_EXTS:
+            cap = max(max_bytes, MAX_MEDIA_BYTES)
         if not data_path.is_file():
             try:
-                download(target, data_path, timeout)
+                result = download(target, data_path, timeout, cap)
+                fetched_kind = result.kind
+                if result.filename and result.filename != "fichier":
+                    filename = Path(result.filename).name or filename
             except FileError as err:
                 die(str(err), err.code)
         size = data_path.stat().st_size
-        if size > max_bytes:
+        if size > cap:
             try:
                 data_path.unlink()
             except OSError:
                 pass
-            die(f"file too large (max {max_bytes} bytes)", 1)
+            die(f"file too large (max {cap} bytes)", 1)
         mime = ""
         try:
             data_path.chmod(0o600)
@@ -945,6 +920,15 @@ def main() -> None:
         data = data_path.read_bytes()
         if kind == "binary" and looks_like_text(data[:4096]):
             kind = "text"
+
+    htmlish = fetched_kind == "html"
+    if data is not None:
+        head = data.lstrip()[:20].lower()
+        htmlish = htmlish or head.startswith(b"<!doctype html") or head.startswith(b"<html")
+    if htmlish:
+        body = summarize_html(decode_text(data if data is not None else data_path.read_bytes()), "")
+        sys.stdout.write(render(filename, mime or "text/html", size, "html", desc, body))
+        return
 
     try:
         body = extract(kind, data_path, filename, root, data)

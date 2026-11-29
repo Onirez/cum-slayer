@@ -447,6 +447,81 @@ function toFile(raw) {
   return item;
 }
 
+
+const LINK_MAX_COUNT = 8;
+
+function normalizeLink(raw) {
+  if (!raw || typeof raw !== 'string') return null;
+  let s = raw.trim();
+  while (/[.,;:!?]$/.test(s)) s = s.slice(0, -1);
+  let opens = (s.match(/\(/g) || []).length;
+  let closes = (s.match(/\)/g) || []).length;
+  while (closes > opens && s.endsWith(')')) {
+    s = s.slice(0, -1);
+    opens = (s.match(/\(/g) || []).length;
+    closes = (s.match(/\)/g) || []).length;
+  }
+  // also strip a trailing unmatched ]
+  if (s.endsWith(']') && (s.match(/\[/g) || []).length < (s.match(/\]/g) || []).length) {
+    s = s.slice(0, -1);
+  }
+  try {
+    const u = new URL(s);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    if (u.username || u.password) return null;
+    return u.toString();
+  } catch {
+    return null;
+  }
+}
+
+function eachUrlInText(text, visit) {
+  if (!text) return;
+  const re = /https?:\/\/[^\s<>"'`]+/gi;
+  let m;
+  while ((m = re.exec(String(text)))) {
+    if (visit(m[0])) return;
+  }
+}
+
+function collectLinks(message) {
+  if (!message) return [];
+  const seen = new Set();
+  const out = [];
+  const add = (raw, source) => {
+    const n = normalizeLink(raw);
+    if (!n || seen.has(n)) return out.length >= LINK_MAX_COUNT;
+    seen.add(n);
+    out.push({ url: n, source });
+    return out.length >= LINK_MAX_COUNT;
+  };
+  eachUrlInText(message.content, (u) => add(u, 'content'));
+  if (out.length >= LINK_MAX_COUNT) return out;
+  for (const embed of asList(message.embeds)) {
+    if (!embed || typeof embed !== 'object') continue;
+    if (embed.url && add(embed.url, 'embed')) break;
+    if (embed.title && eachUrlInText(embed.title, (u) => add(u, 'embed'))) break;
+    if (embed.description && eachUrlInText(embed.description, (u) => add(u, 'embed'))) break;
+    if (embed.author?.url && add(embed.author.url, 'embed')) break;
+    if (embed.video?.url && add(embed.video.url, 'embed')) break;
+    if (embed.image?.url && add(embed.image.url, 'embed')) break;
+    if (embed.thumbnail?.url && add(embed.thumbnail.url, 'embed')) break;
+    for (const field of asList(embed.fields)) {
+      if (field?.value && eachUrlInText(field.value, (u) => add(u, 'embed'))) break;
+    }
+    if (out.length >= LINK_MAX_COUNT) break;
+  }
+  return out;
+}
+
+function withLinks(target, message) {
+  if (!target) return target;
+  const list = collectLinks(message);
+  if (list.length) target.links = list;
+  else delete target.links;
+  return target;
+}
+
 function collectFiles(message) {
   if (!message) return [];
   const out = [];
@@ -476,6 +551,7 @@ function withFiles(target, message) {
 function withMedia(target, message, include) {
   if (!target) return target;
   withFiles(target, message);
+  withLinks(target, message);
   if (include) {
     withImages(target, message, true);
     withVideos(target, message, true);
@@ -492,14 +568,18 @@ module.exports = {
   VIDEO_MAX_COUNT,
   FILE_MAX_COUNT,
   FILE_MAX_BYTES,
+  LINK_MAX_COUNT,
   collectImages,
   collectVideos,
   collectFiles,
+  collectLinks,
+  normalizeLink,
   shouldAttachImages,
   shouldAttachMedia: shouldAttachImages,
   withImages,
   withVideos,
   withFiles,
+  withLinks,
   withMedia,
   attachmentsSummary,
   annotateEmptyContent,

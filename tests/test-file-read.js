@@ -45,19 +45,23 @@ const noArg = run([]);
 ok(noArg.status === 2 && /Usage:/.test(noArg.stderr), 'file.sh without args exits 2 with usage');
 
 const rejected = [
-  ['http://cdn.discordapp.com/attachments/1/2/a.txt', 'http (not https)'],
-  ['https://evil.example/a.txt', 'non-Discord host'],
-  ['https://cdn.discordapp.com.evil.com/a.txt', 'lookalike host'],
-  ['https://user@cdn.discordapp.com/a.txt', 'userinfo in URL'],
-  ['https://cdn.discordapp.com:8443/a.txt', 'non-443 port'],
-  ['ftp://cdn.discordapp.com/a.txt', 'non-https scheme'],
+  ['http://127.0.0.1/a.txt', 'loopback IPv4'],
+  ['http://localhost/a.txt', 'localhost'],
+  ['http://192.168.1.10/a.txt', 'private RFC1918'],
+  ['http://10.0.0.1/a.txt', 'private 10/8'],
+  ['http://169.254.169.254/latest/meta-data/', 'cloud metadata'],
+  ['http://[::1]/a.txt', 'loopback IPv6'],
+  ['http://2130706433/a.txt', 'decimal loopback'],
+  ['https://user:pass@example.com/a.txt', 'userinfo in URL'],
+  ['https://example.com:8443/a.txt', 'non-standard port'],
+  ['ftp://example.com/a.txt', 'non-http(s) scheme'],
 ];
 for (const [url, label] of rejected) {
   const r = run([url]);
   ok(
     r.status !== 0
-      && /only https URLs/.test(r.stderr)
-      && !r.stdout.includes('cdn.discordapp.com')
+      && /error:/.test(r.stderr)
+      && !r.stdout.includes(url)
       && !r.stderr.includes(url),
     `file.sh rejects ${label} and does not print the url`,
   );

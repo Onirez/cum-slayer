@@ -178,16 +178,18 @@ const noAll = runImg(undefined, {}, ['--all']);
 ok(noAll.status === 2 && /Usage:/.test(noAll.stderr), 'img.sh --all without urls exits 2 with usage');
 
 const rejected = [
-  ['http://cdn.discordapp.com/attachments/1/2/a.png', 'http (not https)'],
-  ['https://evil.example/a.png', 'non-Discord host'],
-  ['https://cdn.discordapp.com.evil.com/a.png', 'lookalike host'],
-  ['https://user@cdn.discordapp.com/a.png', 'userinfo in URL'],
-  ['https://cdn.discordapp.com:8443/a.png', 'non-443 port'],
-  ['ftp://cdn.discordapp.com/a.png', 'non-https scheme'],
+  ['http://127.0.0.1/a.png', 'loopback IPv4'],
+  ['http://localhost/a.png', 'localhost'],
+  ['http://192.168.1.10/a.png', 'private RFC1918'],
+  ['http://169.254.169.254/latest/meta-data/', 'cloud metadata'],
+  ['http://[::1]/a.png', 'loopback IPv6'],
+  ['https://user:pass@example.com/a.png', 'userinfo in URL'],
+  ['https://example.com:8443/a.png', 'non-standard port'],
+  ['ftp://example.com/a.png', 'non-http(s) scheme'],
 ];
 for (const [url, label] of rejected) {
   const r = runImg(url);
-  ok(r.status !== 0 && /only https URLs/.test(r.stderr) && !r.stdout.includes('cdn.discordapp.com') && !r.stderr.includes(url), `img.sh rejects ${label} and does not print the url`);
+  ok(r.status !== 0 && /error:/.test(r.stderr) && !r.stdout.includes(url) && !r.stderr.includes(url), `img.sh rejects ${label} and does not print the url`);
 }
 
 // Local resize (no network): 2000x1500 PNG -> 1024x768 JPEG.
@@ -203,7 +205,7 @@ fs.writeFileSync(fresh, 'new');
 const ago = Date.now() - (25 * 60 * 60 * 1000);
 fs.utimesSync(stale, ago / 1000, ago / 1000);
 // Trigger cleanup via a rejected URL so we never hit the network.
-runImg('https://example.com/nope.png');
+runImg('http://127.0.0.1/nope.png');
 ok(!fs.existsSync(stale) && fs.existsSync(fresh), 'img.sh deletes cache files older than 24 h and keeps fresh ones');
 
 
@@ -249,6 +251,27 @@ ok(!gated.images && !gated.videos, 'withMedia(..., false) does not add images/vi
 ok(collectFiles({ attachments: [] }).length === 0, 'no files when there are no attachments');
 ok(collectFiles({ embeds: [{ image: PNG }] }).length === 0, 'collectFiles ignores embed-only images (those stay in images)');
 
+
+
+const linksBare = images.collectLinks({ content: 'regarde https://example.com/doc.pdf et aussi https://example.com/doc.pdf encore' });
+ok(linksBare.length === 1 && linksBare[0].url === 'https://example.com/doc.pdf' && linksBare[0].source === 'content', 'collectLinks extracts a URL from content and dedupes it');
+const linksPunct = images.collectLinks({ content: 'voir https://example.com/a.pdf.' });
+ok(linksPunct.length === 1 && linksPunct[0].url === 'https://example.com/a.pdf', 'collectLinks strips trailing punctuation');
+const linksMd = images.collectLinks({ content: 'voilà [le fichier](https://dropbox.com/s/abc/file.zip) merci' });
+ok(linksMd.some((l) => l.url === 'https://dropbox.com/s/abc/file.zip'), 'collectLinks extracts a markdown URL');
+const linksEmbed = images.collectLinks({
+  content: 'x',
+  embeds: [{ url: 'https://www.youtube.com/watch?v=dQw4w9wgGcQ', description: 'clip https://youtu.be/dQw4w9wgGcQ' }],
+});
+ok(linksEmbed.some((l) => l.url.startsWith('https://www.youtube.com/')), 'collectLinks includes embed.url');
+ok(images.collectLinks({ content: 'https://user:pass@example.com/secret' }).length === 0, 'collectLinks drops URLs with credentials');
+ok(images.collectLinks({ content: 'aucun lien ici' }).length === 0, 'collectLinks is empty when there is no URL');
+const many = images.collectLinks({
+  content: Array.from({ length: 12 }, (_, i) => 'https://example.com/f' + i + '.pdf').join(' '),
+});
+ok(many.length === images.LINK_MAX_COUNT, 'collectLinks caps at LINK_MAX_COUNT URLs');
+const withMediaLinks = images.withMedia({ content: 'https://example.com/x.pdf' }, { content: 'https://example.com/x.pdf' }, false);
+ok(Array.isArray(withMediaLinks.links) && withMediaLinks.links[0].url === 'https://example.com/x.pdf', 'withMedia always attaches links even when images are gated');
 
 try { fs.rmSync(tmpCache, { recursive: true, force: true }); } catch { /* ignore */ }
 

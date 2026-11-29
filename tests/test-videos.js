@@ -160,17 +160,18 @@ const noArg = runVid();
 ok(noArg.status === 2 && /Usage:/.test(noArg.stderr), 'vid.sh without args exits 2 with usage');
 
 const rejected = [
-  ['http://cdn.discordapp.com/attachments/1/2/a.mp4', 'http (not https)'],
-  ['https://evil.example/a.mp4', 'non-allowed host'],
-  ['https://cdn.discordapp.com.evil.com/a.mp4', 'lookalike host'],
-  ['https://nottenor.com/a.mp4', 'suffix-trick tenor host'],
-  ['https://user@cdn.discordapp.com/a.mp4', 'userinfo in URL'],
-  ['https://cdn.discordapp.com:8443/a.mp4', 'non-443 port'],
-  ['https://upload.wikimedia.org/a.mp4', 'wikimedia (not in allowlist)'],
+  ['http://127.0.0.1/a.mp4', 'loopback IPv4'],
+  ['http://localhost/a.mp4', 'localhost'],
+  ['http://192.168.1.10/a.mp4', 'private RFC1918'],
+  ['http://169.254.169.254/latest/meta-data/', 'cloud metadata'],
+  ['http://[::1]/a.mp4', 'loopback IPv6'],
+  ['https://user:pass@example.com/a.mp4', 'userinfo in URL'],
+  ['https://example.com:8443/a.mp4', 'non-standard port'],
+  ['ftp://example.com/a.mp4', 'non-http(s) scheme'],
 ];
 for (const [url, label] of rejected) {
   const r = runVid(url);
-  ok(r.status !== 0 && /only https URLs/.test(r.stderr) && !r.stdout.includes('cdn.discordapp.com') && !r.stderr.includes(url), `vid.sh rejects ${label} and does not print the url`);
+  ok(r.status !== 0 && /error:/.test(r.stderr) && !r.stdout.includes(url) && !r.stderr.includes(url), `vid.sh rejects ${label} and does not print the url`);
 }
 
 const stale = path.join(tmpCache, 'stale.mp4');
@@ -179,7 +180,7 @@ fs.writeFileSync(stale, 'old');
 fs.writeFileSync(fresh, 'new');
 const ago = Date.now() - (25 * 60 * 60 * 1000);
 fs.utimesSync(stale, ago / 1000, ago / 1000);
-runVid('https://example.com/nope.mp4');
+runVid('http://127.0.0.1/nope.mp4');
 ok(!fs.existsSync(stale) && fs.existsSync(fresh), 'vid.sh deletes cache files older than 24 h and keeps fresh ones');
 
 try { fs.rmSync(tmpCache, { recursive: true, force: true }); } catch { /* ignore */ }

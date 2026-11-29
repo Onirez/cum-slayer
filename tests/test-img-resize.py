@@ -8,7 +8,9 @@ from img_fetch import resize_to_jpeg, preview_url, is_allowed_url, format_ready,
 from PIL import Image
 
 assert is_allowed_url("https://cdn.discordapp.com/attachments/1/2/a.png")
-assert not is_allowed_url("https://evil.example/a.png")
+assert is_allowed_url("https://example.com/a.png")
+assert not is_allowed_url("http://127.0.0.1/a.png")
+assert not is_allowed_url("http://localhost/a.png")
 u = preview_url("https://cdn.discordapp.com/attachments/1/2/big.png?ex=1&hm=2", 1024)
 assert "media.discordapp.net" in u and "format=jpeg" in u and "ex=1" in u and "width=" not in u
 d = Path(tempfile.mkdtemp())

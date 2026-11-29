@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Download Discord CDN images, resize to a 1024px JPEG, print local cache paths.
+"""Download public http(s) images, resize to a 1024px JPEG, print local cache paths.
 
-Never prints URLs or query tokens. Allowed hosts only.
+Never prints URLs or query tokens. Private and loopback addresses are blocked.
 Usage: img_fetch.py [--all] [--max 1024] <url> [url...]
 
 Stdout is Read-ready: each local path on its own line, then one short
@@ -19,12 +19,11 @@ from dataclasses import dataclass
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
-from urllib.request import Request, urlopen
-from urllib.error import HTTPError, URLError
 
-ALLOWED_HOSTS = frozenset({"cdn.discordapp.com", "media.discordapp.net"})
-MAX_BYTES = 10 * 1024 * 1024
-DEFAULT_TIMEOUT = 8  # seconds (was 15)
+from url_fetch import FetchError, check_url, safe_download
+
+MAX_BYTES = 20 * 1024 * 1024
+DEFAULT_TIMEOUT = 30
 DEFAULT_MAX_EDGE = 1024
 MAX_AGE_SEC = 24 * 60 * 60
 GC_INTERVAL_SEC = 30 * 60
@@ -64,24 +63,17 @@ def cache_dir() -> Path:
 
 def is_allowed_url(url: str) -> bool:
     try:
-        u = urlparse(url)
-    except Exception:
+        check_url(url)
+        return True
+    except FetchError:
         return False
-    host = (u.hostname or "").lower()
-    if u.scheme != "https" or host not in ALLOWED_HOSTS:
-        return False
-    if u.username or u.password:
-        return False
-    if u.port not in (None, 443):
-        return False
-    return True
 
 
 def preview_url(url: str, max_edge: int) -> str:
     """Rewrite a Discord CDN URL to the media proxy at max_edge JPEG, keeping signatures."""
     u = urlparse(url)
     host = (u.hostname or "").lower()
-    if host not in ALLOWED_HOSTS:
+    if host not in {"cdn.discordapp.com", "media.discordapp.net"}:
         return url
     q = dict(parse_qsl(u.query, keep_blank_values=True))
     # Do not set width/height: Discord's media proxy crops to a square when both are set.
@@ -136,43 +128,21 @@ def maybe_gc(cache: Path) -> None:
 
 
 def download(url: str, dest: Path, timeout: int) -> None:
-    req = Request(url, headers={"User-Agent": CONNECT_UA})
     try:
-        with urlopen(req, timeout=timeout) as resp:
-            # Do not follow to a non-allowlisted host (urlopen follows redirects).
-            final = resp.geturl() or url
-            if not is_allowed_url(final):
-                raise ImgError("error: download failed")
-            tmp_fd, tmp_name = tempfile.mkstemp(prefix="tmp.", dir=str(dest.parent))
-            written = 0
-            try:
-                with os.fdopen(tmp_fd, "wb") as f:
-                    while True:
-                        chunk = resp.read(64 * 1024)
-                        if not chunk:
-                            break
-                        written += len(chunk)
-                        if written > MAX_BYTES:
-                            raise ImgError("error: file exceeds 10 MB")
-                        f.write(chunk)
-                if written == 0:
-                    raise ImgError("error: empty download")
-                with open(tmp_name, "rb") as f:
-                    head = f.read(32)
-                if not is_image(head):
-                    raise ImgError("error: downloaded file is not a recognized image (png, jpeg, webp, gif)")
-                os.chmod(tmp_name, 0o600)
-                os.replace(tmp_name, dest)
-            finally:
-                if os.path.exists(tmp_name):
-                    try:
-                        os.unlink(tmp_name)
-                    except OSError:
-                        pass
-    except ImgError:
-        raise
-    except (HTTPError, URLError, TimeoutError, OSError):
-        raise ImgError("error: download failed")
+        result = safe_download(url, dest, max_bytes=MAX_BYTES, timeout=timeout, mode="image")
+    except FetchError as err:
+        prefix = "" if str(err.message).startswith("error:") else "error: "
+        raise ImgError(f"{prefix}{err.message}", err.code) from err
+    if result.kind == "html":
+        raise ImgError("error: downloaded file is not a recognized image (png, jpeg, webp, gif)")
+    with open(dest, "rb") as f:
+        head = f.read(32)
+    if not is_image(head):
+        try:
+            dest.unlink()
+        except OSError:
+            pass
+        raise ImgError("error: downloaded file is not a recognized image (png, jpeg, webp, gif)")
 
 
 def resize_to_jpeg(src: Path, dest: Path, max_edge: int) -> None:
@@ -264,8 +234,10 @@ def append_timing(cache: Path, items: list[Fetched]) -> None:
 
 
 def fetch_one(url: str, cache: Path, max_edge: int, timeout: int) -> Fetched:
-    if not is_allowed_url(url):
-        raise ImgError("error: only https URLs on cdn.discordapp.com or media.discordapp.net are allowed")
+    try:
+        check_url(url)
+    except FetchError as err:
+        raise ImgError(f"error: {err.message}", err.code) from err
     t0 = time.monotonic()
     dest = cache / cache_key(url, max_edge)
     hit = dest.is_file() and dest.stat().st_size > 0

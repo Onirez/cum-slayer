@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Download a video (Discord CDN / Tenor / Giphy), extract 3–4 JPEG stills,
-# and transcribe the first ~60 s of speech (local Whisper, French/English auto).
+# Download a public video (direct link, Discord CDN, Drive, Dropbox, YouTube,
+# TikTok, X, …), extract 3–4 JPEG stills, and transcribe the first ~60 s of
+# speech (local Whisper, French/English auto).
 # Usage: vid.sh <url>
-# Allowed hosts: cdn.discordapp.com, media.discordapp.net, *.tenor.com, *.giphy.com
-# Max 25 MiB. The whole run is capped at ~28 s so the routine is never blocked
-# longer than ~30 s. Cache files older than 24 h are deleted.
-# Secrets/tokens in the URL are never printed. Transcription runs on the box only.
+# Any public http(s) URL. Private, loopback and metadata addresses are blocked.
+# Max 200 MiB, ~60 s download, ~120 s total. Cache files older than 24 h are
+# deleted. Secrets/tokens in the URL are never printed. Transcription stays on
+# the box only.
 set -euo pipefail
 
 _HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -17,9 +18,9 @@ else
   ROOT="$_HERE"
 fi
 CACHE="${VID_CACHE_DIR:-$ROOT/data/vid-cache}"
-MAX_BYTES=$((25 * 1024 * 1024))
-TIMEOUT="${VID_DOWNLOAD_TIMEOUT:-12}"
-TOTAL_TIMEOUT="${VID_TOTAL_TIMEOUT:-28}"
+MAX_BYTES=$((200 * 1024 * 1024))
+TIMEOUT="${VID_DOWNLOAD_TIMEOUT:-60}"
+TOTAL_TIMEOUT="${VID_TOTAL_TIMEOUT:-120}"
 MAX_AGE_MIN=1440
 AUDIO_MAX_S="${VID_AUDIO_MAX_S:-60}"
 START_S="$(date +%s)"
@@ -50,33 +51,27 @@ if [[ -n "${VID_ALLOW_LOCAL:-}" && -f "$URL" ]]; then
 fi
 
 if [[ "$LOCAL" -eq 0 ]]; then
-  # Validate the URL (https, allowlisted host, no userinfo). Do not print it.
-  if ! python3 - "$URL" << 'PY'
+  # Validate the URL (http/https, no credentials, no private IPs). Do not print it.
+  FETCH_PY="$_HERE/url_fetch.py"
+  if [[ ! -f "$FETCH_PY" ]]; then FETCH_PY="$ROOT/scripts/url_fetch.py"; fi
+  if [[ ! -f "$FETCH_PY" ]]; then FETCH_PY="$ROOT/url_fetch.py"; fi
+  set +e
+  python3 - "$FETCH_PY" "$URL" << 'PY'
 import sys
-from urllib.parse import urlparse
-url = sys.argv[1]
+import os
+sys.path.insert(0, os.path.dirname(sys.argv[1]))
+from url_fetch import check_url, FetchError
 try:
-    u = urlparse(url)
-except Exception:
-    sys.exit(1)
-host = (u.hostname or "").lower().rstrip(".")
-def allowed(h):
-    if h in {"cdn.discordapp.com", "media.discordapp.net", "tenor.com", "giphy.com"}:
-        return True
-    if h.endswith(".tenor.com") or h.endswith(".giphy.com"):
-        return True
-    return False
-if u.scheme != "https" or not allowed(host):
-    sys.exit(1)
-if u.username or u.password:
-    sys.exit(1)
-if u.port not in (None, 443):
-    sys.exit(1)
+    check_url(sys.argv[2])
+except FetchError as err:
+    print(f"error: {err.message}", file=sys.stderr)
+    sys.exit(err.code)
 sys.exit(0)
 PY
-  then
-    echo "error: only https URLs on cdn.discordapp.com, media.discordapp.net, tenor.com or giphy.com are allowed" >&2
-    exit 1
+  status=$?
+  set -e
+  if [[ "$status" -ne 0 ]]; then
+    exit "$status"
   fi
 fi
 
@@ -219,7 +214,7 @@ if [[ "$LOCAL" -eq 1 ]]; then
       exit 1
     fi
     if [[ "$SIZE" -gt "$MAX_BYTES" ]]; then
-      echo "error: file exceeds 25 MB" >&2
+      echo "error: file too large (max ${MAX_BYTES} bytes)" >&2
       exit 1
     fi
     cp -f -- "$URL" "$VID"
@@ -246,62 +241,23 @@ if [[ "$LOCAL" -eq 0 ]]; then
     exit 1
   fi
 
-  # Download with redirect host checks. Never print the URL.
-  if ! python3 - "$URL" "$TMP" "$MAX_BYTES" "$DL_TIMEOUT" << 'PY'
-import sys, ssl
-from urllib.parse import urlparse
-from urllib.request import Request, build_opener, HTTPSHandler, HTTPRedirectHandler
-
-url, dest, max_bytes, timeout = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
-
-def allowed(h):
-    if not h:
-        return False
-    h = h.lower().rstrip(".")
-    if h in {"cdn.discordapp.com", "media.discordapp.net", "tenor.com", "giphy.com"}:
-        return True
-    return h.endswith(".tenor.com") or h.endswith(".giphy.com")
-
-class GuardedRedirect(HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        u = urlparse(newurl)
-        if u.scheme != "https" or not allowed(u.hostname) or u.username or u.password or (u.port not in (None, 443)):
-            raise OSError("redirect to a host that is not allowed")
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
-
-ctx = ssl.create_default_context()
-opener = build_opener(HTTPSHandler(context=ctx), GuardedRedirect())
-req = Request(url, headers={"User-Agent": "cum-slayer-bridge/vid", "Accept": "video/*,*/*"})
-try:
-    with opener.open(req, timeout=timeout) as resp:
-        final = urlparse(resp.geturl())
-        if final.scheme != "https" or not allowed(final.hostname):
-            raise OSError("final host is not allowed")
-        length = resp.headers.get("Content-Length")
-        if length is not None:
-            try:
-                if int(length) > max_bytes:
-                    raise OSError("file exceeds 25 MB")
-            except ValueError:
-                pass
-        got = 0
-        with open(dest, "wb") as out:
-            while True:
-                chunk = resp.read(64 * 1024)
-                if not chunk:
-                    break
-                got += len(chunk)
-                if got > max_bytes:
-                    raise OSError("file exceeds 25 MB")
-                out.write(chunk)
-        if got == 0:
-            raise OSError("empty download")
-except Exception:
-    sys.exit(1)
-sys.exit(0)
-PY
-  then
-    echo "error: download failed" >&2
+  # Download with SSRF checks and share-link resolution. Never print the URL.
+  FETCH_PY="$_HERE/url_fetch.py"
+  if [[ ! -f "$FETCH_PY" ]]; then FETCH_PY="$ROOT/scripts/url_fetch.py"; fi
+  if [[ ! -f "$FETCH_PY" ]]; then FETCH_PY="$ROOT/url_fetch.py"; fi
+  META_DL="$(mktemp "$CACHE/meta.XXXXXX")"
+  cleanup() { rm -f "$TMP" "$META_DL"; }
+  trap cleanup EXIT
+  set +e
+  python3 "$FETCH_PY" "$URL" "$TMP" --mode video --max-bytes "$MAX_BYTES" --timeout "$DL_TIMEOUT" > "$META_DL"
+  status=$?
+  set -e
+  if [[ "$status" -ne 0 ]]; then
+    exit "$status"
+  fi
+  KIND="$(awk -F= '/^kind=/{print $2}' "$META_DL" | tail -n 1)"
+  if [[ "$KIND" == "html" ]]; then
+    echo "error: could not get a video from this link" >&2
     exit 1
   fi
 
@@ -311,7 +267,7 @@ PY
     exit 1
   fi
   if [[ "$SIZE" -gt "$MAX_BYTES" ]]; then
-    echo "error: file exceeds 25 MB" >&2
+    echo "error: file too large (max ${MAX_BYTES} bytes)" >&2
     exit 1
   fi
 
