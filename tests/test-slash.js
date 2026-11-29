@@ -129,10 +129,15 @@ const dNone = slash.decideFiche({ target: { id: ghost, bot: false }, selfId: SEL
 ok(!dNone.ok && dNone.reason === 'no_data' && dNone.reply === slash.NO_DATA_REPLY, 'target with no data is refused locally, no AI');
 
 const dBot = slash.decideFiche({ target: { id: BOT, bot: true, username: 'rob' }, selfId: SELF, isOptedOut: () => false, context: () => ({ notes: ['x'], recent: ['y'], stats: { logged: 1 } }) });
-ok(!dBot.ok && dBot.reason === 'bot' && dBot.reply === slash.BOT_REPLY, 'bot target is refused locally');
+ok(dBot.ok && dBot.reason === 'ok', 'bot target with public data proceeds to the AI fiche');
 
 const dSelf = slash.decideFiche({ target: { id: SELF, bot: false }, selfId: SELF, isOptedOut: () => false, context: () => ({ notes: ['x'], recent: ['y'], stats: { logged: 1 } }) });
-ok(!dSelf.ok && dSelf.reason === 'bot', 'the bot itself is not portraitured');
+ok(dSelf.ok && dSelf.reason === 'ok', 'the bot itself can be portraitured');
+
+const emptyBot = slash.decideFiche({ target: { id: BOT, bot: true, username: 'quietbot' }, selfId: SELF, isOptedOut: () => false, context: () => ({ notes: [], recent: [], stats: null }) });
+ok(emptyBot.ok && emptyBot.reason === 'ok', 'bot with no usermem still proceeds from guild/user identity');
+const emptySelf = slash.decideFiche({ target: { id: SELF, bot: true, username: 'cum slayer' }, selfId: SELF, isOptedOut: () => false, context: () => ({ notes: [], recent: [], stats: null }) });
+ok(emptySelf.ok && emptySelf.reason === 'ok', 'self with only light/no logs still proceeds');
 
 // --- payload: no token, expected fields ---
 const SECRET = 'super-secret-interaction-token-do-not-leak';
@@ -153,7 +158,42 @@ ok(payload.interaction && payload.interaction.id === '123456789012345678' && pay
 ok(!Object.prototype.hasOwnProperty.call(payload.interaction, 'token'), 'interaction.token is not a payload field');
 ok(!slash.payloadContainsSecret(payload, SECRET), 'payload builder does not include a held token');
 ok(payload.message_id === null, 'slash_fiche has no target message_id');
-ok(/notes et messages publics/i.test(payload.users.usage), 'usage hint tells the routine to stay on public notes/messages');
+ok(payload.target.bot === false && !payload.target.member, 'human payload has no member snapshot unless provided');
+
+const member = {
+  id: BOT,
+  displayName: 'NotAHuman',
+  nickname: 'rob',
+  joinedTimestamp: Date.parse('2024-02-01T12:00:00Z'),
+  guild: { id: '1095123126746099834' },
+  roles: { cache: new Map([
+    ['1095123126746099834', { id: '1095123126746099834', name: 'everyone', position: 0 }],
+    ['2', { id: '2', name: 'Bots', position: 3 }],
+    ['3', { id: '3', name: 'Music', position: 2 }],
+  ]) },
+  presence: { status: 'online' },
+  user: { id: BOT, username: 'NotAHuman', bot: true, createdTimestamp: Date.parse('2023-06-01T00:00:00Z') },
+};
+const info = slash.ficheMemberInfo(member, member.user);
+ok(info && info.bot === true && info.username === 'NotAHuman' && info.joined_at === '2024-02-01T12:00:00.000Z', 'ficheMemberInfo keeps join date and bot flag');
+ok(info.roles.map((r) => r.name).join(',') === 'Bots,Music', '@everyone is stripped and roles are ordered by position');
+ok(info.status === 'online' && info.nickname === 'rob', 'presence and nickname are kept');
+
+const botPayload = slash.buildFichePayload({
+  guildId: '1095123126746099834',
+  channelId: '1574094942085586995',
+  inAgents: true,
+  requester: { id: B, username: 'bob', display_name: 'Bob', bot: false },
+  target: { id: BOT, username: 'NotAHuman', display_name: 'NotAHuman', bot: true },
+  targetContext: { id: BOT, role: 'target', name: 'NotAHuman', notes: [], stats: null, recent: [] },
+  interactionId: '123456789012345678',
+  member: info,
+});
+ok(botPayload.target.bot === true && botPayload.target.member.joined_at === info.joined_at, 'bot fiche payload includes member snapshot');
+ok(botPayload.users.author.member && botPayload.users.target.member.roles[0].name === 'Bots', 'users.author/target carry the same member snapshot');
+ok(/membre OU un bot/.test(botPayload.users.usage), 'usage hint allows bot targets');
+
+ok(/notes, messages publics/i.test(payload.users.usage) && /sans inventer/i.test(payload.users.usage), 'usage hint stays on public notes, messages, and member info, without inventing');
 
 // --- pending store: tokens on disk, never in logs ---
 const saved = slash.savePending({

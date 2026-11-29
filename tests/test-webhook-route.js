@@ -49,6 +49,9 @@ check(!route.wantsFastWebhook(p({ content: 'kick-le du vocal' })), 'kick is full
 check(!route.wantsFastWebhook(p({ content: 'crée un salon pour les potes' })), 'create channel is full');
 check(!route.wantsFastWebhook(p({ content: 'donne-lui le rôle modo' })), 'add role is full');
 check(!route.wantsFastWebhook(p({ content: 'oublie-moi' })), 'forget-me is full');
+check(!route.wantsFastWebhook(p({ content: 'fais la fiche de @somebot' })), 'text fiche request is full');
+check(!route.wantsFastWebhook(p({ content: 'montre-moi sa fiche' })), 'montre sa fiche is full');
+check(!route.wantsFastWebhook(p({ content: '/fiche de ce bot' })), '/fiche mention is full');
 
 check(
   !route.wantsFastWebhook(p({

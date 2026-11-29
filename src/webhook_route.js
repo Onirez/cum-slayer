@@ -32,6 +32,10 @@ const SPECIAL_RE = [
   /\b(d[eé]connecte|d[eé]co|disconnect|move)\b[\s\S]{0,36}\b(vocal|voice|salon)\b/iu,
   // Memory-tool requests the short prompt cannot fulfill
   /\b(oublie[- ]moi|efface ce que tu sais|opt[\s-]?out|opt[\s-]?in)\b/iu,
+  // Text requests for a /fiche-style portrait (full prompt only)
+  /\b(?:fais|faites|faire|montre(?:[- ]moi)?|envoie)\b[\s\S]{0,32}\b(?:la |sa |son |ta |ma )?fiche\b/iu,
+  /\bla fiche (?:de|d['’])\b/iu,
+  /(?:^|[^\p{L}\p{N}_])\/fiche\b/iu,
 ];
 
 // Pointing at a nearby photo/video/file (often in `recent`, not on the

@@ -1898,6 +1898,7 @@ async function handleFicheCommand(interaction) {
   const hourly = slash.checkFicheHourly(now);
   const targetUser = interaction.options.getUser('membre');
   const targetMember = interaction.options.getMember('membre');
+  const memberInfo = slash.ficheMemberInfo(targetMember, targetUser);
   const target = targetUser ? {
     id: targetUser.id,
     username: targetUser.username,
@@ -1946,6 +1947,7 @@ async function handleFicheCommand(interaction) {
     target,
     targetContext: decision.context,
     interactionId: interaction.id,
+    member: memberInfo,
   });
   if (slash.payloadContainsSecret(payload, interaction.token)) {
     log('slash /fiche aborted: payload would have included the interaction token');
@@ -1957,7 +1959,7 @@ async function handleFicheCommand(interaction) {
     slash.deletePending(interaction.id);
     return;
   }
-  log(`slash /fiche user=${userId} target=${target.id} interaction=${interaction.id} in_agents=${inAgents}`);
+  log(`slash /fiche user=${userId} target=${target.id} bot=${target.bot ? 'yes' : 'no'} interaction=${interaction.id} in_agents=${inAgents}`);
   const ok = await postWebhook(shrinkPayload(payload) || payload);
   if (!ok) {
     log(`slash /fiche webhook failed interaction=${interaction.id}`);

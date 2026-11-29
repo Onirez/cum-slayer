@@ -25,7 +25,7 @@ const FICHE_COOLDOWN_MS = 60_000;
 const FICHE_HOURLY_MAX = 20;
 const FICHE_HOURLY_MS = 60 * 60 * 1000;
 const INTERACTION_TTL_MS = 14 * 60 * 1000; // Discord tokens last 15 min; drop a bit early
-const FICHE_HINT = 'Portrait rôti et court, uniquement à partir des notes et messages publics de la cible. Interdit : vrai nom, adresse, école, boulot, santé, ou toute donnée sensible. Ne récite pas les logs, transforme-les en fiche. author = la personne qui a demandé, target / users.author = la cible.';
+const FICHE_HINT = 'Portrait rôti et court, style trash, pour un membre OU un bot (y compris cûm slayer). Uniquement à partir des notes, messages publics, et de target.member (pseudo, date d\'arrivée, rôles, statut) s\'il est fourni. Si les logs sont minces, écris quand même une fiche avec ce que tu as, sans inventer, sans en faire une fiche technique. Interdit : vrai nom, adresse, école, boulot, santé, ou toute donnée sensible. Ne récite pas les logs, transforme-les en fiche. author = la personne qui a demandé, target / users.author = la cible.';
 
 const NO_DATA_REPLY = 'Rien sur lui, il est trop insignifiant.';
 const BOT_REPLY = "Je fais pas la bio d'un bot, ça m'intéresse pas.";
@@ -54,14 +54,14 @@ function statsPayload() {
 function fichePayload() {
   return {
     name: FICHE,
-    description: 'Portrait rôti d\'un membre, à partir de sa mémoire publique (passe par l\'IA).',
+    description: 'Portrait rôti d\'un membre ou d\'un bot, à partir de sa mémoire publique et de sa fiche serveur (passe par l\'IA).',
     type: 1,
     dm_permission: false,
     options: [
       {
         type: 6, // USER
         name: 'membre',
-        description: 'La personne à portraiturer.',
+        description: 'Le membre ou le bot à portraiturer.',
         required: true,
       },
     ],
@@ -99,24 +99,80 @@ function resetLimitsForTests() {
   ficheHourly.length = 0;
 }
 
+function isBotTarget(target, selfId) {
+  if (!target) return false;
+  if (target.bot) return true;
+  return Boolean(selfId && String(target.id) === String(selfId));
+}
+
+function hasFicheLogs(ctx) {
+  const notes = (ctx && ctx.notes) || [];
+  const recent = (ctx && ctx.recent) || [];
+  const logged = ctx && ctx.stats && ctx.stats.logged;
+  return Boolean(notes.length || recent.length || logged);
+}
+
 function decideFiche({ target, selfId, isOptedOut, context } = {}) {
   if (!target || !target.id) {
     return { ok: false, reason: 'no_target', reply: NO_DATA_REPLY, ephemeral: false };
-  }
-  if (target.bot || (selfId && String(target.id) === String(selfId))) {
-    return { ok: false, reason: 'bot', reply: BOT_REPLY, ephemeral: false };
   }
   if (typeof isOptedOut === 'function' && isOptedOut(target.id)) {
     return { ok: false, reason: 'optout', reply: NO_DATA_REPLY, ephemeral: false };
   }
   const ctx = typeof context === 'function' ? context(target.id) : context;
-  const notes = (ctx && ctx.notes) || [];
-  const recent = (ctx && ctx.recent) || [];
-  const logged = ctx && ctx.stats && ctx.stats.logged;
-  if (!notes.length && !recent.length && !logged) {
+  // Humans with no public logs stay on the local "insignifiant" line.
+  // Bots (including this one) can still get a roast card from guild/user info.
+  if (!hasFicheLogs(ctx) && !isBotTarget(target, selfId)) {
     return { ok: false, reason: 'no_data', reply: NO_DATA_REPLY, ephemeral: false };
   }
   return { ok: true, reason: 'ok', context: ctx };
+}
+
+function isoFrom(value) {
+  if (!value) return null;
+  if (value instanceof Date && !Number.isNaN(value.getTime())) return value.toISOString();
+  if (typeof value === 'number' && Number.isFinite(value)) return new Date(value).toISOString();
+  if (typeof value === 'string' && value.trim()) {
+    const t = Date.parse(value);
+    if (Number.isFinite(t)) return new Date(t).toISOString();
+  }
+  return null;
+}
+
+/** Snapshot of a Discord user/member for a /fiche payload. No tokens. */
+function ficheMemberInfo(member, user) {
+  const u = user || (member && member.user) || null;
+  if (!u && !member) return null;
+  const id = (u && u.id) || (member && member.id);
+  if (!id) return null;
+  const rolesCache = member && member.roles && member.roles.cache;
+  const guildId = member && member.guild && member.guild.id;
+  const roles = rolesCache
+    ? [...rolesCache.values()]
+      .filter((r) => r && r.id && (!guildId || String(r.id) !== String(guildId)))
+      .sort((a, b) => (b.position || 0) - (a.position || 0))
+      .slice(0, 20)
+      .map((r) => ({ id: String(r.id), name: String(r.name || r.id).slice(0, 40) }))
+    : [];
+  let avatar_url = null;
+  try {
+    if (u && typeof u.displayAvatarURL === 'function') {
+      avatar_url = u.displayAvatarURL({ size: 256, extension: 'png' }) || null;
+    }
+  } catch { /* ignore */ }
+  const status = member && member.presence && member.presence.status;
+  return {
+    id: String(id),
+    username: (u && u.username) || null,
+    display_name: (member && member.displayName) || (u && (u.globalName || u.username)) || null,
+    bot: Boolean((u && u.bot) || (member && member.user && member.user.bot)),
+    created_at: isoFrom((u && u.createdAt) || (u && u.createdTimestamp)),
+    joined_at: isoFrom((member && member.joinedAt) || (member && member.joinedTimestamp)),
+    avatar_url,
+    nickname: (member && member.nickname) || null,
+    roles,
+    status: status && status !== 'offline' ? status : null,
+  };
 }
 
 function buildFichePayload({
@@ -127,9 +183,12 @@ function buildFichePayload({
   target,
   targetContext,
   interactionId,
+  member,
 } = {}) {
   const ctx = targetContext || { id: target && target.id, role: 'target', name: null, notes: [], stats: null, recent: [] };
+  const memberInfo = member || target && target.member || null;
   const subject = { ...ctx, role: 'target' };
+  if (memberInfo) subject.member = memberInfo;
   return {
     guild_id: guildId || null,
     channel_id: channelId,
@@ -142,6 +201,7 @@ function buildFichePayload({
       username: target.username || null,
       display_name: target.display_name || target.globalName || target.username || null,
       bot: Boolean(target.bot),
+      member: memberInfo || undefined,
     },
     content: `Fiche demandée pour ${target.display_name || target.username || target.id} (${target.id}).`,
     users: {
@@ -336,6 +396,8 @@ module.exports = {
   markFicheHourly,
   resetLimitsForTests,
   decideFiche,
+  isBotTarget,
+  ficheMemberInfo,
   buildFichePayload,
   payloadContainsSecret,
   savePending,
