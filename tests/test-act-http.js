@@ -76,6 +76,17 @@ function req(port, { method, path, headers, body }) {
   });
   ok(unknown.status === 400, `POST /run rejects unknown tool (got ${unknown.status})`);
 
+  const impNoAuth = await req(port, { method: 'POST', path: '/import-fly-json', body: 'xxx' });
+  ok(impNoAuth.status === 401, `POST /import-fly-json without bearer is 401 (got ${impNoAuth.status})`);
+  const pgNoAuth = await req(port, { method: 'GET', path: '/pg-status' });
+  ok(pgNoAuth.status === 401, `GET /pg-status without bearer is 401 (got ${pgNoAuth.status})`);
+  const impNoDb = await req(port, {
+    method: 'POST', path: '/import-fly-json',
+    headers: { authorization: 'Bearer test-secret-for-act-http-unit' },
+    body: 'not-a-tarball-but-long-enough-xxxxx',
+  });
+  ok(impNoDb.status === 503, `POST /import-fly-json without DATABASE_URL is 503 (got ${impNoDb.status})`);
+
   server.close();
   console.log(`${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);

@@ -10,12 +10,16 @@
  *   POST /run     — Bearer, JSON { tool, args?, stdin? } for the other CLIs
  *   POST /voice-test — Bearer, plays a short test line in the current voice channel
  *   GET  /prefetch — Bearer, claim queued media URLs for the box-side cache worker
+ *   GET  /pg-status — Bearer, row counts / sample ids (no message contents)
+ *   POST /import-fly-json — Bearer, gzip tarball of a Fly data export → Postgres
  */
 
 const http = require('http');
 const crypto = require('crypto');
 const path = require('path');
-const { spawn } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const { spawn, spawnSync } = require('child_process');
 
 const ALLOWED_TOOLS = Object.freeze({
   act: 'act.sh',
@@ -149,6 +153,58 @@ function runTool(tool, args, stdin, extraEnv) {
   });
 }
 
+const IMPORT_MAX = 20 * 1024 * 1024;
+
+async function importFlyJsonArchive(buf, { verifyOnly = false } = {}) {
+  const store = require('./pg_store');
+  const migrate = require('../scripts/migrate-fly-json-to-pg.js');
+  if (!store.isEnabled()) {
+    const r = await store.init();
+    if (!r.enabled) {
+      const err = new Error('postgres store is not enabled');
+      err.code = 'NO_DATABASE';
+      throw err;
+    }
+  }
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-import-'));
+  try {
+    const tgz = path.join(tmp, 'data.tgz');
+    const dest = path.join(tmp, 'data');
+    fs.writeFileSync(tgz, buf);
+    fs.mkdirSync(dest);
+    const extracted = spawnSync('tar', [
+      '-xzf', tgz, '-C', dest,
+      '--exclude=a9.session', '--exclude=*.session', '--exclude=.act_secret',
+      '--exclude=.swapfile', '--exclude=tts-cache',
+    ], { encoding: 'utf8' });
+    if (extracted.status !== 0) {
+      const err = new Error('invalid archive');
+      err.code = 'BAD_ARCHIVE';
+      throw err;
+    }
+    const scan = migrate.scanDir(dest);
+    const files = migrate.fileCounts(scan);
+    if (!verifyOnly) await migrate.importScan(scan);
+    const db = await store.counts();
+    const gaps = migrate.compare(files, db);
+    return { ok: gaps.length === 0, files, db, gaps, verifyOnly: Boolean(verifyOnly) };
+  } finally {
+    try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* ignore */ }
+  }
+}
+
+function requireActAuth(req, res) {
+  if (!process.env.ACT_SHARED_SECRET) {
+    json(res, 503, { ok: false, error: 'act endpoint not configured' });
+    return false;
+  }
+  if (!authorize(req)) {
+    json(res, 401, { ok: false, error: 'unauthorized' });
+    return false;
+  }
+  return true;
+}
+
 function start({ log = console.log, getReady = () => true, getHealth = null, onVoiceTest = null, prefetchQueue = null } = {}) {
   const prefetchQ = prefetchQueue || mediaPrefetch.getQueue();
   if (!flagOn('ACT_HTTP')) return null;
@@ -266,6 +322,50 @@ function start({ log = console.log, getReady = () => true, getHealth = null, onV
           'cache-control': 'no-store',
         });
         res.end(JSON.stringify(payload));
+        return;
+      }
+      if (req.method === 'GET' && url.pathname === '/pg-status') {
+        if (!requireActAuth(req, res)) return;
+        const store = require('./pg_store');
+        if (!store.isEnabled()) {
+          json(res, 503, { ok: false, error: 'postgres store is not enabled' });
+          return;
+        }
+        json(res, 200, { ok: true, ...(await store.counts()) });
+        return;
+      }
+      if (req.method === 'POST' && url.pathname === '/import-fly-json') {
+        if (!requireActAuth(req, res)) return;
+        const store = require('./pg_store');
+        if (!process.env.DATABASE_URL && !store.isEnabled()) {
+          json(res, 503, { ok: false, error: 'DATABASE_URL is not set' });
+          return;
+        }
+        let buf;
+        try {
+          buf = await readBody(req, IMPORT_MAX);
+        } catch (err) {
+          if (err && err.code === 'TOO_LARGE') {
+            json(res, 413, { ok: false, error: 'payload too large' });
+            return;
+          }
+          throw err;
+        }
+        if (!buf || buf.length < 20) {
+          json(res, 400, { ok: false, error: 'empty archive' });
+          return;
+        }
+        const verifyOnly = url.searchParams.get('verify') === '1' || url.searchParams.get('verify-only') === '1';
+        log(`act-http /import-fly-json bytes=${buf.length} verify=${verifyOnly ? 1 : 0}`);
+        try {
+          const result = await importFlyJsonArchive(buf, { verifyOnly });
+          json(res, result.ok ? 200 : 409, result);
+        } catch (err) {
+          const store = require('./pg_store');
+          const msg = store.redact(err);
+          log(`act-http /import-fly-json failed: ${msg}`);
+          json(res, err && err.code === 'BAD_ARCHIVE' ? 400 : 500, { ok: false, error: msg });
+        }
         return;
       }
       json(res, 404, { ok: false, error: 'not found' });

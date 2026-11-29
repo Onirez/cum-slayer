@@ -32,6 +32,8 @@ node scripts/migrate-fly-json-to-pg.js --data-dir /chemin/export
 
 exige `DATABASE_URL`. Il peut être relancé. `--verify-only` compare les comptes (fichiers vs tables) et quelques ids, sans imprimer le contenu des messages.
 
+Depuis un service Railway déjà connecté à Postgres, on peut aussi poster l’archive (Bearer `ACT_SHARED_SECRET`) sur `POST /import-fly-json`. `GET /pg-status` renvoie les comptes. Ni l’un ni l’autre n’affichent le contenu des messages.
+
 Caches (`tts-cache`, swap) et `a9.session` ne sont pas importés dans Postgres.
 
 ## Basculement (cutover)
