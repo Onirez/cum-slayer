@@ -497,7 +497,7 @@ function classify(type) {
 }
 
 function readJson(file, fallback) {
-  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; }
+  return require('./data_io').readJson(file, fallback);
 }
 
 /**
@@ -535,13 +535,12 @@ async function verifyRequester({ channelId, messageId, claimedAuthor, dryRun }) 
 }
 
 function markConsumed(messageId) {
+  const dataIo = require('./data_io');
   const doc = readJson(CONSUMED_FILE, { ids: [] });
   const ids = (doc.ids || []).filter(Boolean);
   ids.push(messageId);
   fs.mkdirSync(DATA_DIR, { recursive: true });
-  const tmp = `${CONSUMED_FILE}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify({ ids: ids.slice(-500) }));
-  fs.renameSync(tmp, CONSUMED_FILE);
+  dataIo.writeJsonAtomic(CONSUMED_FILE, { ids: ids.slice(-500) }, { space: 0 });
 }
 
 // ---------- read helpers (executed immediately, no plan) ----------

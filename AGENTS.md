@@ -92,4 +92,4 @@ Demandé par le créateur, 2026-11-22. Voir aussi [docs/roast-du-jour.md](docs/r
 - Toute nouvelle fonctionnalité qui parle à Discord doit passer par `scope.js` et, si elle crée, modifie ou supprime quoi que ce soit, par le workflow de plan dans `mod.js` (`prepare` → `createPlan` → bouton → `executePlan`). Jamais de chemin où la seule sortie du modèle déclenche un appel API modificateur.
 - Ajouter un mapping de permission dans `prepare()` pour tout nouveau type d’action ; les types inconnus sont refusés.
 - Après une modification : `node --check`, `npm test`, et en local un redémarrage `./scripts/stop.sh && ./scripts/start.sh` en vérifiant la ligne `ready` dans `bridge.log`.
-- Ne jamais afficher ni écrire `DISCORD_BOT_TOKEN`, `ROUTINE_WEBHOOK_KEY`, `ROUTINE_WEBHOOK_FAST_URL`, `ROUTINE_WEBHOOK_FAST_KEY`, `ACT_SHARED_SECRET`, ni aucune URL de webhook secrète.
+- Ne jamais afficher ni écrire `DISCORD_BOT_TOKEN`, `ROUTINE_WEBHOOK_KEY`, `ROUTINE_WEBHOOK_FAST_URL`, `ROUTINE_WEBHOOK_FAST_KEY`, `ACT_SHARED_SECRET`, `DATABASE_URL`, `POSTGRES_PASSWORD`, `PGPASSWORD`, ni aucune URL de webhook secrète, ni le contenu de `a9.session` / `A9_SESSION`.

@@ -5,6 +5,8 @@ const path = require('path');
 
 const MEMORY_MAX_LENGTH = 2000;
 const config = require('./config');
+const dataIo = require('./data_io');
+const pgStore = require('./pg_store');
 const root = config.MEMORY_DIR;
 
 function memoryPath(userId) {
@@ -17,18 +19,21 @@ function memoryPath(userId) {
 
 function readMemory(userId) {
   const p = memoryPath(userId);
-  if (!fs.existsSync(p)) return null;
-  return JSON.parse(fs.readFileSync(p, 'utf8'));
+  if (!dataIo.exists(p)) return null;
+  return dataIo.readJson(p, null);
 }
 
 function writeMemory(mem) {
-  fs.mkdirSync(root, { recursive: true });
-  const tmp = memoryPath(mem.userId) + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(mem, null, 2) + '\n');
-  fs.renameSync(tmp, memoryPath(mem.userId));
+  dataIo.writeJsonAtomic(memoryPath(mem.userId), mem, { space: 2 });
 }
 
-const [cmd, ...rest] = process.argv.slice(2);
+async function boot() {
+  if (process.env.DATABASE_URL) await pgStore.init();
+}
+
+async function main() {
+  await boot();
+  const [cmd, ...rest] = process.argv.slice(2);
 
 if (cmd === 'get') {
   const userId = rest[0];
@@ -46,10 +51,9 @@ if (cmd === 'get') {
 }
 
 if (cmd === 'list') {
-  fs.mkdirSync(root, { recursive: true });
-  const files = fs.readdirSync(root).filter((f) => f.endsWith('.json'));
+  const files = (dataIo.readdir(root) || []).filter((f) => f.endsWith('.json'));
   const items = files.map((f) => {
-    const mem = JSON.parse(fs.readFileSync(path.join(root, f), 'utf8'));
+    const mem = dataIo.readJson(path.join(root, f), null) || {};
     return { userId: mem.userId, memoryText: mem.memoryText, updatedAt: mem.updatedAt };
   }).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))).slice(0, 10);
   console.log(JSON.stringify({ memories: items }, null, 2));
@@ -102,3 +106,9 @@ if (cmd === 'append') {
 
 console.error('Usage: memory.sh <get|list|append> ...');
 process.exit(2);
+}
+
+main().catch((err) => {
+  console.error(`error: ${require('./pg_store').redact(err)}`);
+  process.exit(1);
+});

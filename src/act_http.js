@@ -149,7 +149,7 @@ function runTool(tool, args, stdin, extraEnv) {
   });
 }
 
-function start({ log = console.log, getReady = () => true, onVoiceTest = null, prefetchQueue = null } = {}) {
+function start({ log = console.log, getReady = () => true, getHealth = null, onVoiceTest = null, prefetchQueue = null } = {}) {
   const prefetchQ = prefetchQueue || mediaPrefetch.getQueue();
   if (!flagOn('ACT_HTTP')) return null;
   const port = Number(process.env.PORT || process.env.ACT_HTTP_PORT || 8080);
@@ -162,7 +162,7 @@ function start({ log = console.log, getReady = () => true, onVoiceTest = null, p
     const url = new URL(req.url || '/', 'http://localhost');
     try {
       if (req.method === 'GET' && url.pathname === '/health') {
-        json(res, 200, { ok: true, ready: Boolean(getReady()) });
+        json(res, 200, { ok: true, ready: Boolean(getReady()), ...(getHealth ? getHealth() : {}) });
         return;
       }
       if (req.method === 'GET' && url.pathname === '/prefetch') {

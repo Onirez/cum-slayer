@@ -30,6 +30,8 @@ const followMod = require('./follow');
 const voiceGreet = require('./voice_greet');
 const autoVoicePolicy = require('./auto_voice_policy');
 const config = require('./config');
+const dataIo = require('./data_io');
+const pgStore = require('./pg_store');
 const CREATOR_USER_ID = config.CREATOR_ID;
 const followSessions = new followMod.FollowSessions({
   enabled: config.FOLLOW,
@@ -46,6 +48,7 @@ const SKILLS_FILE = config.SKILLS_FILE;
 const TRIGGERS_FILE = config.TRIGGERS_FILE;
 const STATUSES_FILE = config.STATUSES_FILE;
 const STATUS_OVERRIDE_FILE = config.STATUS_OVERRIDE_FILE;
+const GATEWAY_OFF = /^(0|false|no|off)$/i.test(String(process.env.DISCORD_GATEWAY || '').trim());
 const PRESENCE_TZ = 'Europe/Paris';
 const PRESENCE_SEED = 0xC0451A11;
 const PRESENCE_TYPES = new Set(['Playing', 'Listening', 'Watching', 'Competing', 'Custom']);
@@ -168,8 +171,8 @@ function readMemoryFile(userId) {
 
 function loadActiveSkills() {
   try {
-    if (!fs.existsSync(SKILLS_FILE)) return [];
-    const doc = JSON.parse(fs.readFileSync(SKILLS_FILE, 'utf8'));
+    if (!dataIo.exists(SKILLS_FILE)) return [];
+    const doc = dataIo.readJson(SKILLS_FILE, { skills: [] });
     const skills = Array.isArray(doc.skills) ? doc.skills : [];
     return skills
       .filter((s) => s && !s.deletedAt)
@@ -573,9 +576,12 @@ async function postWebhook(payload) {
   }
 }
 
-if (!process.env.DISCORD_BOT_TOKEN) {
+if (!process.env.DISCORD_BOT_TOKEN && !GATEWAY_OFF) {
   log('error: DISCORD_BOT_TOKEN is not set; exiting');
   process.exit(1);
+}
+if (GATEWAY_OFF) {
+  log('DISCORD_GATEWAY=off: HTTP-only mode, Discord gateway will not connect');
 }
 
 if (!webhookConfigured()) {
@@ -1128,11 +1134,11 @@ function seededShuffle(items, seed) {
 
 function loadStatusList() {
   try {
-    if (!fs.existsSync(STATUSES_FILE)) {
+    if (!dataIo.exists(STATUSES_FILE)) {
       log('warn: statuses.json missing');
       return [];
     }
-    const doc = JSON.parse(fs.readFileSync(STATUSES_FILE, 'utf8'));
+    const doc = dataIo.readJson(STATUSES_FILE, { statuses: [] });
     const list = Array.isArray(doc.statuses) ? doc.statuses : [];
     return list
       .filter((s) => {
@@ -1149,8 +1155,8 @@ function loadStatusList() {
 
 function loadStatusOverride() {
   try {
-    if (!fs.existsSync(STATUS_OVERRIDE_FILE)) return null;
-    const doc = JSON.parse(fs.readFileSync(STATUS_OVERRIDE_FILE, 'utf8'));
+    if (!dataIo.exists(STATUS_OVERRIDE_FILE)) return null;
+    const doc = dataIo.readJson(STATUS_OVERRIDE_FILE, null);
     if (!doc || !String(doc.text || '').trim()) return null;
     const text = String(doc.text).trim().slice(0, 120);
     const type = PRESENCE_TYPES.has(doc.type) ? doc.type : 'Custom';
@@ -2193,34 +2199,22 @@ process.on('uncaughtException', (err) => {
   process.exit(1);
 });
 
-process.on('SIGINT', () => {
-  log('received SIGINT, shutting down');
+async function flushStores() {
   try { lifetime.flush(); } catch { /* ignore */ }
-  stopAllTypingLoops();
-  stopAutoVoice();
-  try { voiceGreeter.shutdown(); } catch { /* ignore */ }
-  stopPresenceRotation();
-  client.destroy();
-  process.exit(0);
-});
+  try { await userMem.flush(); } catch { /* ignore */ }
+  try { if (pgStore.isEnabled()) await pgStore.flush(); } catch { /* ignore */ }
+}
 
-process.on('SIGTERM', () => {
-  log('received SIGTERM, shutting down');
-  try { lifetime.flush(); } catch { /* ignore */ }
-  stopAllTypingLoops();
-  stopAutoVoice();
-  try { voiceGreeter.shutdown(); } catch { /* ignore */ }
-  stopPresenceRotation();
-  client.destroy();
-  process.exit(0);
-});
-
-// Optional /act HTTP API (Fly). Off unless ACT_HTTP is explicitly on.
-if (!['0', 'false', 'no', 'off', ''].includes(String(process.env.ACT_HTTP ?? 'off').trim().toLowerCase())) {
+function startActHttp() {
+  if (['0', 'false', 'no', 'off', ''].includes(String(process.env.ACT_HTTP ?? 'off').trim().toLowerCase())) return;
   try {
     require('./act_http').start({
       log,
-      getReady: () => client.isReady(),
+      getReady: () => GATEWAY_OFF || client.isReady(),
+      getHealth: () => ({
+        gateway: GATEWAY_OFF ? 'off' : 'on',
+        postgres: pgStore.isEnabled() ? 'on' : 'off',
+      }),
       onVoiceTest: () => voiceGreeter.debugSpeak('Test audio. Un, deux, trois.'),
     });
   } catch (err) {
@@ -2228,7 +2222,40 @@ if (!['0', 'false', 'no', 'off', ''].includes(String(process.env.ACT_HTTP ?? 'of
   }
 }
 
-client.login(process.env.DISCORD_BOT_TOKEN).catch((err) => {
-  log(`login failed: ${err.message}`);
+async function shutdown(signal) {
+  log(`received ${signal}, shutting down`);
+  try { await flushStores(); } catch { /* ignore */ }
+  stopAllTypingLoops();
+  stopAutoVoice();
+  try { voiceGreeter.shutdown(); } catch { /* ignore */ }
+  stopPresenceRotation();
+  try { client.destroy(); } catch { /* ignore */ }
+  process.exit(0);
+}
+
+process.on('SIGINT', () => { shutdown('SIGINT'); });
+process.on('SIGTERM', () => { shutdown('SIGTERM'); });
+
+async function boot() {
+  try {
+    const r = await pgStore.init();
+    if (r.enabled) log('postgres store ready');
+  } catch (err) {
+    log(`postgres init failed: ${err.message}`);
+    if (process.env.DATABASE_URL) process.exit(1);
+  }
+  startActHttp();
+  if (GATEWAY_OFF) {
+    log('gateway off; HTTP health is up, Discord gateway stays disconnected');
+    return;
+  }
+  client.login(process.env.DISCORD_BOT_TOKEN).catch((err) => {
+    log(`login failed: ${err.message}`);
+    process.exit(1);
+  });
+}
+
+boot().catch((err) => {
+  log(`boot failed: ${err.message}`);
   process.exit(1);
 });

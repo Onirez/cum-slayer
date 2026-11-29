@@ -15,6 +15,8 @@ const fs = require('fs');
 const path = require('path');
 
 const config = require('./config');
+const dataIo = require('./data_io');
+const pgStore = require('./pg_store');
 const AGENTS_CATEGORY_ID = config.AGENTS_CATEGORY_ID;
 const BOT_ID = config.BOT_APP_ID;
 const TRIGGERS_FILE = config.TRIGGERS_FILE;
@@ -24,18 +26,17 @@ const DM_TYPES = new Set([1, 3]);
 const SOLICITED_WINDOW_MS = 15 * 60 * 1000;
 
 function readJson(file, fallback) {
-  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; }
+  return dataIo.readJson(file, fallback);
 }
 
 function writeJsonAtomic(file, value) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(value, null, 1));
-  fs.renameSync(tmp, file);
+  dataIo.writeJsonAtomic(file, value, { space: 1 });
 }
 
-/** Simple cross-process lock (O_EXCL lock file, stale after 10 s). */
+/** Simple cross-process lock (O_EXCL lock file, stale after 10 s).
+ *  When Postgres is the canonical store, callers already serialize in-process. */
 function withLock(file, fn) {
+  if (pgStore.isEnabled()) return fn();
   const lock = `${file}.lock`;
   const start = Date.now();
   for (;;) {

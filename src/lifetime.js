@@ -10,6 +10,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const dataIo = require('./data_io');
 
 function debounceMs() { return Math.max(50, Number(process.env.LIFETIME_FLUSH_MS || 5_000) || 5_000); }
 function flushEvery() { return Math.max(1, Number(process.env.LIFETIME_FLUSH_EVERY || 25) || 25); }
@@ -123,7 +124,9 @@ function publicView(s) {
 
 function readDisk() {
   try {
-    return hydrate(JSON.parse(fs.readFileSync(filePath(), 'utf8')));
+    const doc = dataIo.readJson(filePath(), null);
+    if (!doc) return hydrate(EMPTY);
+    return hydrate(doc);
   } catch {
     return hydrate(EMPTY);
   }
@@ -154,11 +157,7 @@ function persistable(s) {
 }
 
 function atomicWrite(doc) {
-  const file = filePath();
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(doc));
-  fs.renameSync(tmp, file);
+  dataIo.writeJsonAtomic(filePath(), doc, { space: 0 });
 }
 
 function flush() {

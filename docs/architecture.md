@@ -43,8 +43,8 @@ sequenceDiagram
 
 ## Un seul gateway
 
-Discord n’accepte qu’une session gateway par jeton. Deux processus (par exemple un pont local et un pont Fly) se chassent l’un l’autre. En production le pont tourne uniquement sur Fly.io, région `cdg` (Paris), une seule machine, 256 Mo.
+Discord n’accepte qu’une session gateway par jeton. Deux processus (par exemple un pont local et un pont Fly, ou Fly et Railway en même temps) se chassent l’un l’autre. En attendant le basculement, le pont live reste sur Fly.io, région `cdg` (Paris), une seule machine, 256 Mo. La cible est Railway (région Europe West, Amsterdam) : un seul gateway, jamais deux.
 
 ## Données persistantes
 
-Sur Fly, le répertoire `data/` est un volume. Il contient la mémoire, les skills, les interactions, les contacts du roast, les plans en attente et le heartbeat. Ces fichiers ne sont **pas** dans le dépôt (voir les exemples `data/*.example.json`).
+Les données canoniques (membres, notes, mémoire, skills, interactions, roast, plans, triggers, statuts, compteurs) vivent dans **PostgreSQL** quand `DATABASE_URL` est défini. Sinon elles restent des fichiers JSON/JSONL sous `data/` (volume Fly historique). Le volume `/app/data` sert alors surtout au cache TTS, au swap, et à `a9.session`. Ces fichiers et la base ne sont **pas** dans le dépôt (voir les exemples `data/*.example.json`). Import : `scripts/migrate-fly-json-to-pg.js`. Voir aussi [deploiement-railway.md](deploiement-railway.md).

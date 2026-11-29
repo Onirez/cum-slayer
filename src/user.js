@@ -26,6 +26,7 @@ function usage(msg) {
 }
 
 async function main() {
+  if (process.env.DATABASE_URL) await require('./pg_store').init();
   let argv = process.argv.slice(2);
   const dryRun = argv.includes('--dry-run') || process.env.DRY_RUN === '1';
   argv = argv.filter((a) => a !== '--dry-run');

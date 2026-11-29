@@ -13,6 +13,8 @@
 const fs = require('fs');
 const path = require('path');
 const { sanitizeMassMentions, allowedMentions } = require('./lib');
+const dataIo = require('./data_io');
+const pgStore = require('./pg_store');
 
 let DATA_DIR;
 try { DATA_DIR = require('./config').DATA_DIR; } catch { DATA_DIR = path.join(__dirname, 'data'); }
@@ -226,21 +228,16 @@ function payloadContainsSecret(payload, token) {
 }
 
 function loadIx() {
-  try {
-    const doc = JSON.parse(fs.readFileSync(ixPath(), 'utf8'));
-    return doc && typeof doc === 'object' && doc.pending && typeof doc.pending === 'object' ? doc.pending : {};
-  } catch {
-    return {};
-  }
+  const doc = dataIo.readJson(ixPath(), null);
+  return doc && typeof doc === 'object' && doc.pending && typeof doc.pending === 'object' ? doc.pending : {};
 }
 
 function writeIx(pending) {
   const file = ixPath();
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify({ pending }, null, 0), { mode: 0o600 });
-  fs.renameSync(tmp, file);
-  try { fs.chmodSync(file, 0o600); } catch { /* best effort */ }
+  dataIo.writeJsonAtomic(file, { pending }, { space: 0 });
+  if (!pgStore.isEnabled()) {
+    try { fs.chmodSync(file, 0o600); } catch { /* best effort */ }
+  }
 }
 
 function purgePending(now = Date.now()) {

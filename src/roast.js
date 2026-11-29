@@ -69,7 +69,7 @@ async function agentsChannels() {
 
 /** Seed contacts from triggers.json (AGENTS channels resolved over REST, bots filtered). */
 async function seedContacts() {
-  if (fs.existsSync(CONTACTS_FILE)) return { seeded: false };
+  if (require('./data_io').exists(CONTACTS_FILE)) return { seeded: false };
   const { by } = await agentsChannels();
   const inAgents = (id) => scope.isInAgents(id, (x) => by.get(x) || null);
   const triggers = scope.readJson(TRIGGERS_FILE, { triggers: [] }).triggers || [];
@@ -120,7 +120,8 @@ async function pickTarget({ forcedId = null, rand = Math.random, now = Date.now(
 
 function readMemory(userId) {
   try {
-    const m = JSON.parse(fs.readFileSync(path.join(MEMORY_DIR, `${userId}.json`), 'utf8'));
+    const m = require('./data_io').readJson(path.join(MEMORY_DIR, `${userId}.json`), null);
+    if (!m) return { userId, memoryText: null, updatedAt: null };
     return { userId, memoryText: m.memoryText ? trunc(m.memoryText, 2000) : null, updatedAt: m.updatedAt || null };
   } catch { return { userId, memoryText: null, updatedAt: null }; }
 }

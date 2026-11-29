@@ -19,6 +19,8 @@ const path = require('path');
 
 let DATA_DIR;
 try { DATA_DIR = require('./config').DATA_DIR; } catch { DATA_DIR = path.join(__dirname, 'data'); }
+const dataIo = require('./data_io');
+const pgStore = require('./pg_store');
 
 const KEEP = Math.max(20, Number(process.env.USERMEM_KEEP || 400));
 const SELF_BOT_ID = process.env.BOT_APP_ID || '1574150367325855856';
@@ -57,7 +59,8 @@ function scrub(text) {
 let optoutCache = null;
 function loadOptout() {
   if (optoutCache) return optoutCache;
-  try { optoutCache = new Set(JSON.parse(fs.readFileSync(optoutPath(), 'utf8')).ids || []); } catch { optoutCache = new Set(); }
+  const doc = dataIo.readJson(optoutPath(), { ids: [] }) || { ids: [] };
+  optoutCache = new Set(doc.ids || []);
   return optoutCache;
 }
 function isOptedOut(id) { return loadOptout().has(String(id)); }
@@ -65,7 +68,7 @@ function setOptout(id, on) {
   const set = new Set(loadOptoutFresh());
   if (on) set.add(String(id)); else set.delete(String(id));
   fs.mkdirSync(usersDir(), { recursive: true });
-  atomicWrite(optoutPath(), JSON.stringify({ ids: [...set] }));
+  dataIo.writeJsonAtomic(optoutPath(), { ids: [...set] });
   optoutCache = set;
 }
 function loadOptoutFresh() {
@@ -81,20 +84,13 @@ function atomicWrite(file, data) {
 
 // ---- log ----
 function readLog(id) {
-  let raw;
-  try { raw = fs.readFileSync(logPath(id), 'utf8'); } catch { return []; }
-  const out = [];
-  for (const line of raw.split('\n')) {
-    if (!line) continue;
-    try { out.push(JSON.parse(line)); } catch { /* skip torn line */ }
-  }
-  return out;
+  return dataIo.readLog(logPath(id));
 }
 
 function writeLog(id, entries) {
   fs.mkdirSync(usersDir(), { recursive: true });
   const kept = entries.slice(-KEEP);
-  atomicWrite(logPath(id), kept.length ? `${kept.map((e) => JSON.stringify(e)).join('\n')}\n` : '');
+  dataIo.writeLog(logPath(id), kept);
   return kept.length;
 }
 
@@ -131,11 +127,7 @@ function serialize(id, fn) {
 
 async function countLines(id) {
   if (counts.has(id)) return counts.get(id);
-  let n = 0;
-  try {
-    const raw = await fs.promises.readFile(logPath(id), 'utf8');
-    for (let i = 0; i < raw.length; i++) if (raw.charCodeAt(i) === 10) n++;
-  } catch { n = 0; }
+  const n = readLog(id).length;
   counts.set(id, n);
   return n;
 }
@@ -145,6 +137,27 @@ function append(userId, entry) {
   const id = assertId(userId);
   if (isOptedOut(id)) return Promise.resolve(false);
   return serialize(id, async () => {
+    if (pgStore.isEnabled()) {
+      const entries = (pgStore.getLog(id) || []).concat([entry]);
+      let size = entries.reduce((s, e) => s + JSON.stringify(e).length + 1, 0);
+      let next = entries;
+      if (entries.length >= COMPACT_AT || size > MAX_FILE_BYTES) {
+        if (size > MAX_FILE_BYTES) {
+          let bytes = 0;
+          const kept = [];
+          for (let i = entries.length - 1; i >= 0 && kept.length < KEEP; i--) {
+            bytes += JSON.stringify(entries[i]).length + 1;
+            if (bytes > MAX_FILE_BYTES * 0.75) break;
+            kept.unshift(entries[i]);
+          }
+          next = kept;
+        } else {
+          next = entries.slice(-KEEP);
+        }
+      }
+      counts.set(id, writeLog(id, next));
+      return true;
+    }
     await fs.promises.mkdir(usersDir(), { recursive: true });
     const n = (await countLines(id)) + 1;
     await fs.promises.appendFile(logPath(id), `${JSON.stringify(entry)}\n`);
@@ -225,7 +238,8 @@ function mergeEntries(userId, entries) {
 function readNotes(userId) {
   const id = assertId(userId);
   try {
-    const doc = JSON.parse(fs.readFileSync(notesPath(id), 'utf8'));
+    const doc = dataIo.readJson(notesPath(id), null);
+    if (!doc) throw new Error('missing notes');
     return { userId: id, notes: Array.isArray(doc.notes) ? doc.notes : [], updatedAt: doc.updatedAt || null };
   } catch {
     return { userId: id, notes: [], updatedAt: null };
@@ -271,7 +285,7 @@ function addNote(userId, byId, text, { dryRun = false } = {}) {
   if (dryRun) return { userId: id, saved: false, dryRun: true, wouldSave: note, wouldDrop: dropped };
   fs.mkdirSync(usersDir(), { recursive: true });
   const updatedAt = new Date().toISOString();
-  atomicWrite(notesPath(id), JSON.stringify({ userId: id, notes, updatedAt }, null, 1));
+  dataIo.writeJsonAtomic(notesPath(id), { userId: id, notes, updatedAt }, { space: 1 });
   return { userId: id, saved: true, note, dropped, count: notes.length };
 }
 
@@ -281,7 +295,7 @@ function removeNote(userId, noteId, { dryRun = false } = {}) {
   const notes = doc.notes.filter((n) => String(n.id) !== String(noteId));
   if (notes.length === doc.notes.length) return { userId: id, removed: false, reason: 'no such note' };
   if (dryRun) return { userId: id, removed: false, dryRun: true };
-  atomicWrite(notesPath(id), JSON.stringify({ userId: id, notes, updatedAt: new Date().toISOString() }, null, 1));
+  dataIo.writeJsonAtomic(notesPath(id), { userId: id, notes, updatedAt: new Date().toISOString() }, { space: 1 });
   return { userId: id, removed: true, count: notes.length };
 }
 
@@ -292,10 +306,10 @@ async function forget(userId, what = 'all', { dryRun = false, legacyMemoryDir } 
   if (what === 'all' || what === 'history') targets.push(logPath(id));
   if (what === 'all' || what === 'notes') targets.push(notesPath(id));
   if (what === 'all') targets.push(path.join(legacyMemoryDir || path.join(DATA_DIR, 'memory'), `${id}.json`));
-  const existing = targets.filter((p) => fs.existsSync(p)).map((p) => path.basename(p));
+  const existing = targets.filter((p) => dataIo.exists(p)).map((p) => path.basename(p));
   if (dryRun) return { userId: id, dryRun: true, wouldDelete: existing };
   await serialize(id, async () => {
-    for (const p of targets) { try { fs.unlinkSync(p); } catch { /* absent */ } }
+    for (const p of targets) dataIo.unlink(p);
     counts.delete(id);
   });
   return { userId: id, deleted: existing };
@@ -374,7 +388,7 @@ function leaderboard({ period = '7j', channelId = null, limit = 10, now = Date.n
   const since = window == null ? null : now - window;
   const ch = channelId ? String(channelId) : null;
   let files = [];
-  try { files = fs.readdirSync(usersDir()); } catch { return { period: key, since, channel_id: ch, rows: [] }; }
+  try { files = dataIo.readdir(usersDir()); } catch { return { period: key, since, channel_id: ch, rows: [] }; }
   const ids = new Set();
   for (const f of files) {
     const m = f.match(/^(\d{5,30})\.log\.jsonl$/);
@@ -417,7 +431,7 @@ function leaderboard({ period = '7j', channelId = null, limit = 10, now = Date.n
 
 function listUsers(limit = 30) {
   let files = [];
-  try { files = fs.readdirSync(usersDir()); } catch { return []; }
+  try { files = dataIo.readdir(usersDir()); } catch { return []; }
   const ids = new Set();
   for (const f of files) { const m = f.match(/^(\d{5,30})\.(log\.jsonl|notes\.json)$/); if (m) ids.add(m[1]); }
   const out = [];
@@ -452,7 +466,7 @@ function substantive(text) {
 }
 
 function readThrowbackState() {
-  try { return JSON.parse(fs.readFileSync(throwbackPath(), 'utf8')) || {}; } catch { return {}; }
+  return dataIo.readJson(throwbackPath(), {}) || {};
 }
 
 /** Candidates: older than the recent window and older than MIN_AGE, substantive. */
@@ -481,14 +495,15 @@ function maybeThrowback(userId, { now = Date.now(), rand = Math.random, force = 
     next[id] = now;
     try {
       fs.mkdirSync(usersDir(), { recursive: true });
-      atomicWrite(throwbackPath(), JSON.stringify(next));
+      dataIo.writeJsonAtomic(throwbackPath(), next);
     } catch { /* best effort */ }
   }
   return { t: fmtTime(e.t), ch: e.cn ? `#${e.cn}` : e.ch, c: truncate(e.c, 300) };
 }
 
 function flush() {
-  return Promise.all([...chains.values()]);
+  const pending = Promise.all([...chains.values()]);
+  return pending.then(() => (pgStore.isEnabled() ? pgStore.flush() : undefined));
 }
 
 module.exports = {

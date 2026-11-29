@@ -7,25 +7,25 @@ const crypto = require('crypto');
 const SKILL_TRIGGER_MAX_LENGTH = 120;
 const SKILL_RULE_MAX_LENGTH = 600;
 const config = require('./config');
+const dataIo = require('./data_io');
+const pgStore = require('./pg_store');
 const file = config.SKILLS_FILE;
 
 function load() {
-  if (!fs.existsSync(file)) return { skills: [] };
-  return JSON.parse(fs.readFileSync(file, 'utf8'));
+  return dataIo.readJson(file, { skills: [] }) || { skills: [] };
 }
 
 function save(doc) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = file + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(doc, null, 2) + '\n');
-  fs.renameSync(tmp, file);
+  dataIo.writeJsonAtomic(file, doc, { space: 2 });
 }
 
 function toSingleLine(value) {
   return String(value ?? '').replace(/\s+/gu, ' ').trim();
 }
 
-const [cmd, ...rest] = process.argv.slice(2);
+async function main() {
+  if (process.env.DATABASE_URL) await pgStore.init();
+  const [cmd, ...rest] = process.argv.slice(2);
 
 if (cmd === 'list') {
   const doc = load();
@@ -96,3 +96,9 @@ if (cmd === 'create') {
 
 console.error('Usage: skills.sh <list|open|create> ...');
 process.exit(2);
+}
+
+main().catch((err) => {
+  console.error(`error: ${require('./pg_store').redact(err)}`);
+  process.exit(1);
+});

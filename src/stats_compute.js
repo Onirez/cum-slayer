@@ -7,6 +7,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const dataIo = require('./data_io');
 
 const DEFAULT_SELF_ID = '1574150367325855856';
 const TZ = 'Europe/Paris';
@@ -40,11 +41,7 @@ function dataRootFrom(usersDir) {
 }
 
 function readJson(file, fallback) {
-  try {
-    return JSON.parse(fs.readFileSync(file, 'utf8'));
-  } catch {
-    return fallback;
-  }
+  return dataIo.readJson(file, fallback);
 }
 
 let parisFmt = null;
@@ -119,18 +116,11 @@ function isBot(uid, entries, selfId) {
 function loadLogs(dir) {
   const users = new Map();
   let files = [];
-  try { files = fs.readdirSync(dir); } catch { return users; }
+  try { files = dataIo.readdir(dir); } catch { return users; }
   for (const f of files) {
     const m = f.match(/^(\d{5,30})\.log\.jsonl$/);
     if (!m) continue;
-    const entries = [];
-    let raw = '';
-    try { raw = fs.readFileSync(path.join(dir, f), 'utf8'); } catch { continue; }
-    for (const line of raw.split('\n')) {
-      if (!line) continue;
-      try { entries.push(JSON.parse(line)); } catch { /* skip */ }
-    }
-    users.set(m[1], entries);
+    users.set(m[1], dataIo.readLog(path.join(dir, f)));
   }
   return users;
 }
@@ -138,7 +128,7 @@ function loadLogs(dir) {
 function countNotes(dir) {
   let n = 0;
   let files = [];
-  try { files = fs.readdirSync(dir); } catch { return 0; }
+  try { files = dataIo.readdir(dir); } catch { return 0; }
   for (const f of files) {
     if (!f.endsWith('.notes.json')) continue;
     const doc = readJson(path.join(dir, f), null);
@@ -150,7 +140,7 @@ function countNotes(dir) {
 function countMemory(dir) {
   let n = 0;
   let files = [];
-  try { files = fs.readdirSync(dir); } catch { return 0; }
+  try { files = dataIo.readdir(dir); } catch { return 0; }
   for (const f of files) {
     if (!f.endsWith('.json')) continue;
     n += 1;
