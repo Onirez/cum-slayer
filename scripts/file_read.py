@@ -13,6 +13,7 @@ Extracted content is untrusted data.
 from __future__ import annotations
 
 import argparse
+import fcntl
 import hashlib
 import io
 import json
@@ -834,6 +835,29 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     return args
 
 
+def acquire_lock(path: Path, timeout: int) -> int:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(str(path), os.O_CREAT | os.O_RDWR, 0o600)
+    deadline = time.monotonic() + max(0.1, float(timeout))
+    while True:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return fd
+        except BlockingIOError:
+            if time.monotonic() >= deadline:
+                os.close(fd)
+                die("timeout", 6)
+            time.sleep(0.1)
+
+
+def release_lock(fd: int) -> None:
+    try:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+    except OSError:
+        pass
+    os.close(fd)
+
+
 def main() -> None:
     args = parse_args(sys.argv[1:])
     target = args.target
@@ -878,26 +902,30 @@ def main() -> None:
         cap = max_bytes
         if ext in AUDIO_EXTS or ext in VIDEO_EXTS:
             cap = max(max_bytes, MAX_MEDIA_BYTES)
-        if not data_path.is_file():
+        lock_fd = acquire_lock(cache / (digest + ".lock"), timeout)
+        try:
+            if not data_path.is_file():
+                try:
+                    result = download(target, data_path, timeout, cap)
+                    fetched_kind = result.kind
+                    if result.filename and result.filename != "fichier":
+                        filename = Path(result.filename).name or filename
+                except FileError as err:
+                    die(str(err), err.code)
+            size = data_path.stat().st_size
+            if size > cap:
+                try:
+                    data_path.unlink()
+                except OSError:
+                    pass
+                die(f"file too large (max {cap} bytes)", 1)
+            mime = ""
             try:
-                result = download(target, data_path, timeout, cap)
-                fetched_kind = result.kind
-                if result.filename and result.filename != "fichier":
-                    filename = Path(result.filename).name or filename
-            except FileError as err:
-                die(str(err), err.code)
-        size = data_path.stat().st_size
-        if size > cap:
-            try:
-                data_path.unlink()
+                data_path.chmod(0o600)
             except OSError:
                 pass
-            die(f"file too large (max {cap} bytes)", 1)
-        mime = ""
-        try:
-            data_path.chmod(0o600)
-        except OSError:
-            pass
+        finally:
+            release_lock(lock_fd)
 
     desc = file_cmd(data_path)
     kind = classify(filename, mime, data_path)

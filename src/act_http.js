@@ -9,6 +9,7 @@
  *   POST /act     — Bearer ACT_SHARED_SECRET, raw JSON body = act.sh stdin
  *   POST /run     — Bearer, JSON { tool, args?, stdin? } for the other CLIs
  *   POST /voice-test — Bearer, plays a short test line in the current voice channel
+ *   GET  /prefetch — Bearer, claim queued media URLs for the box-side cache worker
  */
 
 const http = require('http');
@@ -35,6 +36,7 @@ const MAX_BODY = 48 * 1024 * 1024; // 4 images × 8 MiB, base64 + JSON
 const RUN_TIMEOUT_MS = Number(process.env.ACT_HTTP_TIMEOUT_MS || 90_000);
 const config = require('./config');
 const DIR = config.SCRIPTS_DIR;
+const mediaPrefetch = require('./media_prefetch');
 
 function flagOn(name, fallback = 'off') {
   return !['0', 'false', 'no', 'off', ''].includes(
@@ -147,7 +149,8 @@ function runTool(tool, args, stdin, extraEnv) {
   });
 }
 
-function start({ log = console.log, getReady = () => true, onVoiceTest = null } = {}) {
+function start({ log = console.log, getReady = () => true, onVoiceTest = null, prefetchQueue = null } = {}) {
+  const prefetchQ = prefetchQueue || mediaPrefetch.getQueue();
   if (!flagOn('ACT_HTTP')) return null;
   const port = Number(process.env.PORT || process.env.ACT_HTTP_PORT || 8080);
   const host = process.env.ACT_HTTP_HOST || '0.0.0.0';
@@ -160,6 +163,21 @@ function start({ log = console.log, getReady = () => true, onVoiceTest = null } 
     try {
       if (req.method === 'GET' && url.pathname === '/health') {
         json(res, 200, { ok: true, ready: Boolean(getReady()) });
+        return;
+      }
+      if (req.method === 'GET' && url.pathname === '/prefetch') {
+        if (!process.env.ACT_SHARED_SECRET) {
+          json(res, 503, { ok: false, error: 'act endpoint not configured' });
+          return;
+        }
+        if (!authorize(req)) {
+          json(res, 401, { ok: false, error: 'unauthorized' });
+          return;
+        }
+        const limit = Number(url.searchParams.get('limit') || 2);
+        const jobs = prefetchQ.claim(limit);
+        log(`act-http /prefetch claimed=${jobs.length} remaining=${prefetchQ.size}`);
+        json(res, 200, { ok: true, jobs });
         return;
       }
       if (req.method === 'POST' && url.pathname === '/voice-test') {

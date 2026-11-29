@@ -41,7 +41,7 @@ function harness(opts = {}) {
       timers.delete(id);
     },
     windowMs: opts.windowMs ?? 120_000,
-    debounceMs: opts.debounceMs ?? 4_500,
+    debounceMs: opts.debounceMs ?? 2_000,
     maxPerWindow: opts.maxPerWindow ?? 3,
     hourlyMax: opts.hourlyMax ?? 30,
     hourlyMs: opts.hourlyMs ?? 3_600_000,
@@ -63,7 +63,7 @@ function harness(opts = {}) {
 // --- defaults ---
 check(DEFAULTS.windowMs === 120_000, 'default window is 2 minutes');
 check(DEFAULTS.maxPerWindow === 3, 'default max 3 follows per window');
-check(DEFAULTS.debounceMs === 4_500, 'default debounce is 4.5 s');
+check(DEFAULTS.debounceMs === 2_000, 'default debounce is 2 s');
 check(DEFAULTS.hourlyMax === 30, 'default hourly cap is 30');
 check(DEFAULTS.hourlyMs === 3_600_000, 'default hourly window is 1 h');
 
@@ -142,8 +142,8 @@ check(DEFAULTS.hourlyMs === 3_600_000, 'default hourly window is 1 h');
     onFire: (m) => fired.push(m.id),
   });
   check(s2.reason === 'debounced', 'second rapid message from the same user replaces the pending one');
-  advance(4_499);
-  check(fired.length === 0, 'debounce has not fired yet at 4499 ms');
+  advance(1_999);
+  check(fired.length === 0, 'debounce has not fired yet at 1999 ms');
   advance(1);
   check(fired.join(',') === 'm2', 'one fire, with the latest message as target');
   check(sessions.count('c1') === 1, 'debounce counts as a single follow');
@@ -176,7 +176,7 @@ check(DEFAULTS.hourlyMs === 3_600_000, 'default hourly window is 1 h');
   sessions.schedule({ channelId: 'c1', userId: 'u2', message: { id: 'b' }, onFire: (m) => fired.push(m.id) });
   sessions.schedule({ channelId: 'c1', userId: 'u3', message: { id: 'c' }, onFire: (m) => fired.push(m.id) });
   sessions.schedule({ channelId: 'c1', userId: 'u4', message: { id: 'd' }, onFire: (m) => fired.push(m.id) });
-  advance(4_500);
+  advance(2_000);
   fired.sort();
   check(fired.join(',') === 'a,b,c', 'first three users fire, the fourth is dropped at fire time');
   check(sessions.count('c1') === 3, 'cap stays at 3');
@@ -189,7 +189,7 @@ check(DEFAULTS.hourlyMs === 3_600_000, 'default hourly window is 1 h');
   sessions.noteBotReply('c1');
   sessions.schedule({ channelId: 'c1', userId: 'u1', message: { id: 'm1' }, onFire: (m) => fired.push(m.id) });
   sessions.noteRealTrigger('c1');
-  advance(4_500);
+  advance(2_000);
   check(fired.length === 0, 'pending follow is cancelled when a real human trigger arrives');
 }
 
@@ -206,7 +206,7 @@ check(DEFAULTS.hourlyMs === 3_600_000, 'default hourly window is 1 h');
   delete process.env.FOLLOW;
   delete process.env.FOLLOW_WINDOW_MS;
   const a = fromEnv();
-  check(a.enabled === true && a.windowMs === 120_000 && a.maxPerWindow === 3, 'fromEnv uses documented defaults');
+  check(a.enabled === true && a.windowMs === 120_000 && a.maxPerWindow === 3 && a.debounceMs === 2_000, 'fromEnv uses documented defaults');
   process.env.FOLLOW = 'off';
   process.env.FOLLOW_WINDOW_MS = '60000';
   process.env.FOLLOW_MAX_PER_WINDOW = '2';

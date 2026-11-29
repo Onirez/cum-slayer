@@ -28,6 +28,26 @@ if [[ -z "${ACT_SHARED_SECRET:-}" ]]; then
   exit 1
 fi
 
+# Warm media caches in the background (box only). Never print the secret.
+_ensure_prefetch_worker() {
+  local root worker log
+  root="$(cd "$_HERE/../.." && pwd)"
+  if [[ -x "$root/prefetch_worker.sh" ]]; then
+    worker="$root/prefetch_worker.sh"
+  elif [[ -x "$root/scripts/prefetch_worker.sh" ]]; then
+    worker="$root/scripts/prefetch_worker.sh"
+  else
+    return 0
+  fi
+  if pgrep -f "prefetch_worker.sh" >/dev/null 2>&1; then
+    return 0
+  fi
+  mkdir -p "$root/data"
+  log="$root/data/prefetch-worker.log"
+  nohup bash "$worker" >>"$log" 2>&1 &
+}
+_ensure_prefetch_worker || true
+
 DRY=0
 if [[ "${1:-}" == "--dry-run" ]]; then
   DRY=1

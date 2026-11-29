@@ -8,6 +8,7 @@
 
 const { Client, GatewayIntentBits, Partials, ActivityType } = require('discord.js');
 const { snowflakeMs } = require('./lib');
+const mediaPrefetch = require('./media_prefetch');
 // Voice presence used to be raw gateway op 4 only (no @discordjs/voice),
 // because a TLS hang on the dev box plus the library's retry loop were
 // suspected in a past freeze. Greetings now use @discordjs/voice, with a
@@ -363,7 +364,7 @@ function logPayload(payload, startedAt) {
   const lag = created != null ? Math.max(0, startedAt - created) : null;
   const lagBit = lag != null ? ` bridge_lag_ms=${lag}` : '';
   log(
-    `payload bytes=${JSON.stringify(payload).length} recent=${payload.recent.length} skills=${payload.skills.length} mentioned_memories=${payload.memory.mentioned.length} user_ctx=${payload.users ? `${payload.users.author.recent.length}+${payload.users.others.length}` : 'off'} images=${(payload.images || []).length}+${(payload.referenced && payload.referenced.images || []).length} videos=${(payload.videos || []).length}+${(payload.referenced && payload.referenced.videos || []).length} files=${(payload.files || []).length}+${(payload.referenced && payload.referenced.files || []).length} links=${(payload.links || []).length}+${(payload.referenced && payload.referenced.links || []).length} attachments_summary=${(payload.attachments_summary || []).length} guild_roles=${payload.guild?.roles?.length ?? 0} guild_channels=${payload.guild?.channels?.length ?? 0} build_ms=${buildMs}${lagBit}`,
+    `payload bytes=${JSON.stringify(payload).length} recent=${payload.recent.length} skills=${payload.skills.length} mentioned_memories=${payload.memory.mentioned.length} user_ctx=${payload.users ? `${payload.users.author.recent.length}+${payload.users.others.length}` : 'off'} images=${(payload.images || []).length}+${(payload.referenced && payload.referenced.images || []).length} videos=${(payload.videos || []).length}+${(payload.referenced && payload.referenced.videos || []).length} files=${(payload.files || []).length}+${(payload.referenced && payload.referenced.files || []).length} links=${(payload.links || []).length}+${(payload.referenced && payload.referenced.links || []).length} attachments_summary=${(payload.attachments_summary || []).length} guild_roles=${payload.guild?.roles?.length ?? 0} guild_channels=${payload.guild?.channels?.length ?? 0} simple=${payload.simple ? 'yes' : 'no'} prefetch=${payload.media_prefetch ? 'queued' : 'no'} build_ms=${buildMs}${lagBit}`,
   );
 }
 
@@ -1492,6 +1493,7 @@ async function fireFollow(message) {
     // stay gated on shouldAttachImages for the triggering message.
     images.withMedia(payload, message, includeImages);
     shrinkPayload(payload);
+    mediaPrefetch.applyPayloadFlags(payload);
     logPayload(payload, startedAt);
     await postWebhook(payload);
   } catch (err) {
@@ -1523,6 +1525,8 @@ function maybeScheduleFollow(message, { authorIsBot, isDm }) {
     }
     return false;
   }
+  // Typing starts at schedule time so the 2s debounce still feels responsive.
+  if (message.channel) startTypingLoop(message.channel);
   log(`follow scheduled user=${message.author.id} username=${message.author.username} channel=${message.channelId} message=${message.id} debounce_ms=${followSessions.debounceMs}`);
   return true;
 }
@@ -1727,7 +1731,7 @@ client.on('messageCreate', async (message) => {
     // stay gated on shouldAttachImages for the triggering message.
     images.withMedia(payload, message, includeImages);
     shrinkPayload(payload);
-
+    mediaPrefetch.applyPayloadFlags(payload);
     logPayload(payload, startedAt);
 
     await postWebhook(payload);

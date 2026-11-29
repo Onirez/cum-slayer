@@ -24,7 +24,7 @@ const DEFAULTS = {
   enabled: true,
   windowMs: 120_000,
   maxPerWindow: 3,
-  debounceMs: 4_500,
+  debounceMs: 2_000,
   hourlyMax: 30,
   hourlyMs: 3_600_000,
 };

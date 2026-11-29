@@ -9,6 +9,7 @@ Stdout is Read-ready: each local path on its own line, then one short
 """
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import os
 import sys
@@ -233,6 +234,29 @@ def append_timing(cache: Path, items: list[Fetched]) -> None:
         pass
 
 
+def acquire_lock(path: Path, timeout: int) -> int:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(str(path), os.O_CREAT | os.O_RDWR, 0o600)
+    deadline = time.monotonic() + max(0.1, float(timeout))
+    while True:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return fd
+        except BlockingIOError:
+            if time.monotonic() >= deadline:
+                os.close(fd)
+                raise ImgError("error: timeout", 6)
+            time.sleep(0.1)
+
+
+def release_lock(fd: int) -> None:
+    try:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+    except OSError:
+        pass
+    os.close(fd)
+
+
 def fetch_one(url: str, cache: Path, max_edge: int, timeout: int) -> Fetched:
     try:
         check_url(url)
@@ -240,22 +264,26 @@ def fetch_one(url: str, cache: Path, max_edge: int, timeout: int) -> Fetched:
         raise ImgError(f"error: {err.message}", err.code) from err
     t0 = time.monotonic()
     dest = cache / cache_key(url, max_edge)
-    hit = dest.is_file() and dest.stat().st_size > 0
-    if not hit:
-        raw = cache / f"{hashlib.sha256(url.encode('utf-8')).hexdigest()}.src"
-        preview = preview_url(url, max_edge)
-        try:
-            download(preview, raw, timeout)
-        except ImgError:
-            download(url, raw, timeout)
-        resize_to_jpeg(raw, dest, max_edge)
-        try:
-            raw.unlink()
-        except OSError:
-            pass
-    width, height, size = image_info(dest)
-    elapsed_ms = int((time.monotonic() - t0) * 1000)
-    return Fetched(dest, hit, elapsed_ms, width, height, size)
+    lock_fd = acquire_lock(cache / (dest.name + ".lock"), timeout)
+    try:
+        hit = dest.is_file() and dest.stat().st_size > 0
+        if not hit:
+            raw = cache / f"{hashlib.sha256(url.encode('utf-8')).hexdigest()}.src"
+            preview = preview_url(url, max_edge)
+            try:
+                download(preview, raw, timeout)
+            except ImgError:
+                download(url, raw, timeout)
+            resize_to_jpeg(raw, dest, max_edge)
+            try:
+                raw.unlink()
+            except OSError:
+                pass
+        width, height, size = image_info(dest)
+        elapsed_ms = int((time.monotonic() - t0) * 1000)
+        return Fetched(dest, hit, elapsed_ms, width, height, size)
+    finally:
+        release_lock(lock_fd)
 
 
 def parse_args(argv: list[str]) -> tuple[list[str], int, bool]:

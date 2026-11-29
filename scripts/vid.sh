@@ -107,6 +107,13 @@ fi
 VID="$CACHE/${HASH}${EXT}"
 META="$CACHE/${HASH}.meta"
 AUDIO_META="$CACHE/${HASH}.audio"
+LOCK="$CACHE/${HASH}.lock"
+exec 8>"$LOCK"
+LEFT="$(remaining)"
+if ! flock -w "$LEFT" 8; then
+  echo "error: timeout" >&2
+  exit 6
+fi
 
 print_result() {
   if [[ ! -f "$META" ]]; then
