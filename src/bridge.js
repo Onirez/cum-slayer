@@ -2,13 +2,14 @@
 
 /**
  * Discord gateway bridge: forwards triggers to an AI routine webhook.
- * Secrets (DISCORD_BOT_TOKEN, ROUTINE_WEBHOOK_URL, ROUTINE_WEBHOOK_KEY) are
+ * Secrets (DISCORD_BOT_TOKEN, ROUTINE_WEBHOOK_URL, ROUTINE_WEBHOOK_KEY, optional ROUTINE_WEBHOOK_FAST_URL / ROUTINE_WEBHOOK_FAST_KEY) are
  * read from the environment only and must never be logged or written to disk.
  */
 
 const { Client, GatewayIntentBits, Partials, ActivityType } = require('discord.js');
 const { snowflakeMs } = require('./lib');
 const mediaPrefetch = require('./media_prefetch');
+const webhookRoute = require('./webhook_route');
 // Voice presence used to be raw gateway op 4 only (no @discordjs/voice),
 // because a TLS hang on the dev box plus the library's retry loop were
 // suspected in a past freeze. Greetings now use @discordjs/voice, with a
@@ -538,8 +539,14 @@ async function getReferenced(message) {
 }
 
 async function postWebhook(payload) {
-  const url = config.ROUTINE_WEBHOOK_URL;
-  const key = config.ROUTINE_WEBHOOK_KEY;
+  const fullUrl = config.ROUTINE_WEBHOOK_URL;
+  const fullKey = config.ROUTINE_WEBHOOK_KEY;
+  const fastUrl = config.ROUTINE_WEBHOOK_FAST_URL;
+  const fastKey = config.ROUTINE_WEBHOOK_FAST_KEY;
+  const fastConfigured = config.routineWebhookFastConfigured();
+  const route = webhookRoute.resolveWebhookTarget({ fastConfigured, payload });
+  const url = route === 'fast' ? fastUrl : fullUrl;
+  const key = route === 'fast' ? fastKey : fullKey;
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), WEBHOOK_TIMEOUT_MS);
   const started = Date.now();
@@ -556,10 +563,10 @@ async function postWebhook(payload) {
     });
     const text = await res.text().catch(() => '');
     const snippet = text.replace(/\s+/g, ' ').slice(0, 200);
-    log(`webhook POST status=${res.status} duration_ms=${Date.now() - started} body=${snippet || '(empty)'}`);
+    log(`webhook POST route=${route} status=${res.status} duration_ms=${Date.now() - started} body=${snippet || '(empty)'}`);
     return res.ok;
   } catch (err) {
-    log(`webhook POST failed: ${err.name}: ${err.message} duration_ms=${Date.now() - started}`);
+    log(`webhook POST route=${route} failed: ${err.name}: ${err.message} duration_ms=${Date.now() - started}`);
     return false;
   } finally {
     clearTimeout(timer);
@@ -1273,7 +1280,7 @@ function onReady(c) {
     .map((g) => `${g.name}(${g.id})`)
     .join(', ') || '(none)';
   log(
-    `ready logged in as ${user.tag} id=${user.id} app=${BOT_APP_ID} guilds=[${guildList}] allowed=[${[...allowedGuilds].join(',')}] dms=${ALLOW_DMS ? 'on' : 'off'} agents_category=${AGENTS_CATEGORY_ID} agents_channels=[${agentsChannelSummary(c)}] plans=buttons daily_roast=${ROAST_ENABLED ? 'on' : 'off'} aliases=[${botAliases.join(', ')}] webhook=${webhookConfigured() ? 'configured' : 'missing'} voice=${AUTO_VOICE ? 'on' : 'off'} greet=${VOICE_GREET ? 'on' : 'off'}`,
+    `ready logged in as ${user.tag} id=${user.id} app=${BOT_APP_ID} guilds=[${guildList}] allowed=[${[...allowedGuilds].join(',')}] dms=${ALLOW_DMS ? 'on' : 'off'} agents_category=${AGENTS_CATEGORY_ID} agents_channels=[${agentsChannelSummary(c)}] plans=buttons daily_roast=${ROAST_ENABLED ? 'on' : 'off'} aliases=[${botAliases.join(', ')}] webhook=${webhookConfigured() ? 'configured' : 'missing'} webhook_fast=${config.routineWebhookFastConfigured() ? 'configured' : 'unset'} voice=${AUTO_VOICE ? 'on' : 'off'} greet=${VOICE_GREET ? 'on' : 'off'}`,
   );
   startAutoVoiceResync();
   try {

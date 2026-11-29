@@ -128,6 +128,8 @@ ok(Array.isArray(config.BOT_ALIASES) && config.BOT_ALIASES.includes('cûm slayer
 ok(config.DATA_DIR.endsWith('/data') || config.DATA_DIR.endsWith('\\data'), 'DATA_DIR points at data/');
 ok(typeof config.ROUTINE_WEBHOOK_URL === 'string', 'ROUTINE_WEBHOOK_URL getter is safe to read');
 ok(typeof config.ROUTINE_WEBHOOK_KEY === 'string', 'ROUTINE_WEBHOOK_KEY getter is safe to read');
+ok(typeof config.ROUTINE_WEBHOOK_FAST_URL === 'string', 'ROUTINE_WEBHOOK_FAST_URL getter is safe to read');
+ok(typeof config.ROUTINE_WEBHOOK_FAST_KEY === 'string', 'ROUTINE_WEBHOOK_FAST_KEY getter is safe to read');
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

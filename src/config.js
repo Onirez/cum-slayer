@@ -125,9 +125,28 @@ function routineWebhookKey() {
   return firstEnv(['ROUTINE_WEBHOOK_KEY', 'GROK_WEBHOOK_KEY'], '');
 }
 
+function routineWebhookFastUrl() {
+  return firstEnv(['ROUTINE_WEBHOOK_FAST_URL', 'GROK_WEBHOOK_FAST_URL'], '')
+    || optionalFile(process.env.ROUTINE_WEBHOOK_FAST_URL_FILE);
+}
+
+function routineWebhookFastKey() {
+  return firstEnv(['ROUTINE_WEBHOOK_FAST_KEY', 'GROK_WEBHOOK_FAST_KEY'], '')
+    || routineWebhookKey();
+}
+
+function routineWebhookFastConfigured() {
+  return Boolean(routineWebhookFastUrl() && routineWebhookFastKey());
+}
+
 config.routineWebhookUrl = routineWebhookUrl;
 config.routineWebhookKey = routineWebhookKey;
+config.routineWebhookFastUrl = routineWebhookFastUrl;
+config.routineWebhookFastKey = routineWebhookFastKey;
+config.routineWebhookFastConfigured = routineWebhookFastConfigured;
 Object.defineProperty(config, 'ROUTINE_WEBHOOK_URL', { get: routineWebhookUrl, enumerable: true });
 Object.defineProperty(config, 'ROUTINE_WEBHOOK_KEY', { get: routineWebhookKey, enumerable: true });
+Object.defineProperty(config, 'ROUTINE_WEBHOOK_FAST_URL', { get: routineWebhookFastUrl, enumerable: true });
+Object.defineProperty(config, 'ROUTINE_WEBHOOK_FAST_KEY', { get: routineWebhookFastKey, enumerable: true });
 
 module.exports = config;
