@@ -316,10 +316,18 @@ async function forget(userId, what = 'all', { dryRun = false, legacyMemoryDir } 
 }
 
 // ---- reading for the payload / lookups ----
+let parisTimeFormatter;
 function fmtTime(t) {
+  const date = new Date(t);
+  if (Number.isNaN(date.getTime())) return date.toString();
   try {
-    return new Date(t).toLocaleString('sv-SE', { timeZone: 'Europe/Paris', hour12: false }).slice(0, 16);
-  } catch { return new Date(t).toISOString().slice(0, 16); }
+    parisTimeFormatter ??= new Intl.DateTimeFormat('sv-SE', {
+      timeZone: 'Europe/Paris', hour12: false,
+      year: 'numeric', month: 'numeric', day: 'numeric',
+      hour: 'numeric', minute: 'numeric', second: 'numeric',
+    });
+    return parisTimeFormatter.format(date).slice(0, 16);
+  } catch { return date.toISOString().slice(0, 16); }
 }
 
 function compactEntry(e, max = 300) {
@@ -359,7 +367,7 @@ function contextFor(userId, { limit = 20, excludeId = null, max = 300, role = 'a
   const all = readLog(id);
   const entries = excludeId ? all.filter((e) => e.m !== String(excludeId)) : all;
   const notes = readNotes(id).notes.map((n) => (n.by ? `${n.text} (selon <@${n.by}>)` : n.text));
-  const lastName = [...all].reverse().find((e) => e.n)?.n || null;
+  const lastName = all.findLast((e) => e.n)?.n || null;
   return {
     id,
     role,
@@ -412,8 +420,8 @@ function leaderboard({ period = '7j', channelId = null, limit = 10, now = Date.n
       byCh.set(k, (byCh.get(k) || 0) + 1);
     }
     const top = [...byCh.entries()].sort((a, b) => b[1] - a[1])[0];
-    const name = [...entries].reverse().find((e) => e.n)?.n
-      || [...all].reverse().find((e) => e.n)?.n
+    const name = entries.findLast((e) => e.n)?.n
+      || all.findLast((e) => e.n)?.n
       || null;
     const row = {
       id,
@@ -438,7 +446,7 @@ function listUsers(limit = 30) {
   for (const id of ids) {
     const entries = readLog(id);
     const last = entries[entries.length - 1];
-    out.push({ id, name: [...entries].reverse().find((e) => e.n)?.n || null, logged: entries.length, notes: readNotes(id).notes.length, last: last ? fmtTime(last.t) : null, _t: last ? last.t : 0 });
+    out.push({ id, name: entries.findLast((e) => e.n)?.n || null, logged: entries.length, notes: readNotes(id).notes.length, last: last ? fmtTime(last.t) : null, _t: last ? last.t : 0 });
   }
   return out.sort((a, b) => b._t - a._t).slice(0, limit).map(({ _t, ...rest }) => rest);
 }

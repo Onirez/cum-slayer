@@ -234,6 +234,16 @@ async function replayWal() {
   return n;
 }
 
+async function insertLogBatch(q, userId, rows) {
+  await q(
+    `INSERT INTO user_messages (user_id, message_id, ts, channel_id, raw)
+     SELECT $1, message_id, ts, channel_id, raw
+     FROM jsonb_to_recordset($2::jsonb) AS r(message_id text, ts bigint, channel_id text, raw jsonb)
+     ON CONFLICT (user_id, message_id) DO UPDATE SET ts = EXCLUDED.ts, channel_id = EXCLUDED.channel_id, raw = EXCLUDED.raw`,
+    [userId, JSON.stringify([...rows.values()])],
+  );
+}
+
 async function persist(kind, key, value, { wal = true } = {}) {
   if (wal) writeWal(kind, key, value);
   if (kind === 'kv') {
@@ -268,19 +278,24 @@ async function persist(kind, key, value, { wal = true } = {}) {
     const entries = Array.isArray(value) ? value : [];
     await driver.withTransaction(async (q) => {
       await q('DELETE FROM user_messages WHERE user_id = $1', [key]);
+      const batch = new Map();
       for (const entry of entries) {
         const raw = entry && typeof entry === 'object' ? entry : {};
         const messageId = String(raw.m || raw.message_id || '');
         if (!messageId) continue;
-        const ts = Number(raw.t || 0) || 0;
-        const channelId = raw.ch != null ? String(raw.ch) : null;
-        await q(
-          `INSERT INTO user_messages (user_id, message_id, ts, channel_id, raw)
-           VALUES ($1, $2, $3, $4, $5::jsonb)
-           ON CONFLICT (user_id, message_id) DO UPDATE SET ts = EXCLUDED.ts, channel_id = EXCLUDED.channel_id, raw = EXCLUDED.raw`,
-          [key, messageId, ts, channelId, JSON.stringify(raw)],
-        );
+        // PostgreSQL cannot upsert the same key twice in one statement.
+        if (batch.size >= 500 || batch.has(messageId)) {
+          await insertLogBatch(q, key, batch);
+          batch.clear();
+        }
+        batch.set(messageId, {
+          message_id: messageId,
+          ts: String(Number(raw.t || 0) || 0),
+          channel_id: raw.ch != null ? String(raw.ch) : null,
+          raw,
+        });
       }
+      if (batch.size) await insertLogBatch(q, key, batch);
     });
   } else if (kind === 'log-delete') {
     await driver.query('DELETE FROM user_messages WHERE user_id = $1', [key]);

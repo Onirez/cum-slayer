@@ -66,6 +66,11 @@ function fakeMessage(i, { author = U, guild = '1095123126746099834', content = `
   ok(ctx.recent.length === 15 && !ctx.recent.some((r) => r.c.includes('token')), 'context: 15 recent, current message excluded');
   ok(ctx.name === 'Testeur' && ctx.stats.logged > 0, 'context: name + stats');
   ok(JSON.stringify(ctx).length < 8000, `context compact (${JSON.stringify(ctx).length} bytes)`);
+  // Include both sides of the Paris DST changes, midnight, and an old malformed entry.
+  for (const t of ['2026-03-29T00:59Z', '2026-03-29T01:00Z', '2026-10-25T00:30Z', '2026-10-25T01:30Z', '2026-12-31T23:00Z', 0, 'invalid']) {
+    const expected = new Date(t).toLocaleString('sv-SE', { timeZone: 'Europe/Paris', hour12: false }).slice(0, 16);
+    ok(um.fmtTime(t) === expected, `history keeps its Paris timestamp for ${t}`);
+  }
 
   // notes via CLI
   let r = cli('note', U, V, 'fan de PSG, surnommé "le zgeg"');
