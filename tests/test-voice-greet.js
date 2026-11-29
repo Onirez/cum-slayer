@@ -287,7 +287,7 @@ const muteSkip = logger.handleVoiceStateUpdate(
   member('u-mute', 'Muted'),
 );
 ok(muteSkip.reason === 'no-channel-change', 'mute is not an arrival');
-ok(skips.some((m) => /skip user=u-mute/.test(m) && /reason=no-channel-change/.test(m)), 'logs skip reason for mute in bot channel');
+ok(!skips.some((m) => /reason=no-channel-change/.test(m)), 'does not log mute/deaf toggles (log spam)');
 
 const moveRes = logger.handleVoiceStateUpdate(
   { ...member('u-move', 'Leo'), channelId: 'vc-other' },

@@ -14,6 +14,7 @@ const {
   allowedMentions,
   discordRequest,
   encodeReactionEmoji,
+  replyLatencyMs,
 } = require('./lib');
 
 const { runActions, createPlan, classify } = require('./mod');
@@ -97,7 +98,9 @@ async function sendReply(channelId, messageId, text, dryRun, files = []) {
   }
   if (!dryRun) {
     const att = files.length ? ` files=${attachments.describeFiles(files)}` : '';
-    console.log(`posted reply ids=${ids.join(',') || '(none)'} channel=${channelId} ref=${messageId}${att}`);
+    const latency = replyLatencyMs(messageId);
+    const lag = latency != null ? ` reply_latency_ms=${latency}` : '';
+    console.log(`posted reply ids=${ids.join(',') || '(none)'} channel=${channelId} ref=${messageId}${att}${lag}`);
   }
   return ids;
 }

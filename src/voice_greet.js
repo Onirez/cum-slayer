@@ -1133,7 +1133,10 @@ function createVoiceGreeter(opts = {}) {
             return { ok: true, retargeted: true };
           }
         }
-        if (relevant) {
+        // Mute/deaf/video/stream updates in the bot's channel are extremely
+        // common; logging them floods stdout on a 256MB machine and buries
+        // text-reply logs. Other skip reasons in a relevant channel stay logged.
+        if (relevant && decision.reason !== 'no-channel-change') {
           log(`voice-greet skip user=${userId} old=${oldChannelId || 'none'} new=${newChannelId || 'none'} botchan=${botChannelId || 'none'} reason=${decision.reason}`);
         }
         return decision;

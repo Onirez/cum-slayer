@@ -113,6 +113,12 @@ ok(lib.splitContent('a'.repeat(2001)).length === 2, 'content longer than 2000 is
 ok(lib.splitContent('short').length === 1, 'short content is a single chunk');
 ok(lib.encodeReactionEmoji('🔥') === encodeURIComponent('🔥'), 'unicode emoji is encoded');
 ok(lib.encodeReactionEmoji('<:pepe:123>') === 'pepe:123', 'custom emoji is name:id');
+ok(lib.snowflakeMs('1576567562056114298') === 1795953398003, 'snowflakeMs decodes a known Discord id');
+ok(lib.snowflakeMs('not-an-id') == null, 'snowflakeMs rejects a non-snowflake');
+ok(lib.snowflakeMs('') == null && lib.snowflakeMs(null) == null, 'snowflakeMs rejects empty');
+ok(lib.replyLatencyMs('1576567562056114298', 1795953398003 + 37_000) === 37_000, 'replyLatencyMs is now minus message time');
+ok(lib.replyLatencyMs('bad', 1) == null, 'replyLatencyMs is null for a bad id');
+
 
 // --- config ---
 ok(config.BOT_APP_ID && /^\d+$/.test(config.BOT_APP_ID), 'BOT_APP_ID is numeric');

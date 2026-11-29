@@ -81,6 +81,27 @@ async function discordRequest({ method, path, body, form, dryRun }) {
   return { dryRun: false, status: res.status, data };
 }
 
+const DISCORD_EPOCH_MS = 1_420_070_400_000;
+
+/** Discord snowflake -> Unix ms, or null if the id is not a snowflake. */
+function snowflakeMs(id) {
+  if (id == null || id === '') return null;
+  try {
+    const n = BigInt(String(id));
+    if (n <= 0n) return null;
+    return Number((n >> 22n) + BigInt(DISCORD_EPOCH_MS));
+  } catch {
+    return null;
+  }
+}
+
+/** ms from the referenced Discord message to now, or null. */
+function replyLatencyMs(messageId, now = Date.now()) {
+  const origin = snowflakeMs(messageId);
+  if (origin == null) return null;
+  return Math.max(0, now - origin);
+}
+
 function encodeReactionEmoji(emoji) {
   const raw = String(emoji ?? '').trim();
   const custom = raw.match(/^<a?:([a-zA-Z0-9_]+):(\d+)>$/);
@@ -90,10 +111,13 @@ function encodeReactionEmoji(emoji) {
 
 module.exports = {
   MAX_CONTENT,
+  DISCORD_EPOCH_MS,
   sanitizeMassMentions,
   splitContent,
   allowedMentions,
   requireToken,
   discordRequest,
+  snowflakeMs,
+  replyLatencyMs,
   encodeReactionEmoji,
 };

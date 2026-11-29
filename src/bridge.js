@@ -7,6 +7,7 @@
  */
 
 const { Client, GatewayIntentBits, Partials, ActivityType } = require('discord.js');
+const { snowflakeMs } = require('./lib');
 // Voice presence used to be raw gateway op 4 only (no @discordjs/voice),
 // because a TLS hang on the dev box plus the library's retry loop were
 // suspected in a past freeze. Greetings now use @discordjs/voice, with a
@@ -356,6 +357,17 @@ function log(message) {
   console.log(`${localTs()} ${message}`);
 }
 
+function logPayload(payload, startedAt) {
+  const buildMs = Date.now() - startedAt;
+  const created = snowflakeMs(payload && payload.message_id);
+  const lag = created != null ? Math.max(0, startedAt - created) : null;
+  const lagBit = lag != null ? ` bridge_lag_ms=${lag}` : '';
+  log(
+    `payload bytes=${JSON.stringify(payload).length} recent=${payload.recent.length} skills=${payload.skills.length} mentioned_memories=${payload.memory.mentioned.length} user_ctx=${payload.users ? `${payload.users.author.recent.length}+${payload.users.others.length}` : 'off'} images=${(payload.images || []).length}+${(payload.referenced && payload.referenced.images || []).length} videos=${(payload.videos || []).length}+${(payload.referenced && payload.referenced.videos || []).length} files=${(payload.files || []).length}+${(payload.referenced && payload.referenced.files || []).length} links=${(payload.links || []).length}+${(payload.referenced && payload.referenced.links || []).length} attachments_summary=${(payload.attachments_summary || []).length} guild_roles=${payload.guild?.roles?.length ?? 0} guild_channels=${payload.guild?.channels?.length ?? 0} build_ms=${buildMs}${lagBit}`,
+  );
+}
+
+
 function webhookConfigured() {
   return Boolean(config.ROUTINE_WEBHOOK_URL && config.ROUTINE_WEBHOOK_KEY);
 }
@@ -573,6 +585,10 @@ const client = new Client({
     GatewayIntentBits.GuildPresences,
   ],
   partials: [Partials.Channel, Partials.Message],
+  // Bound message cache growth on the 256MB machine; 30 min is plenty for recent[].
+  sweepers: {
+    messages: { interval: 300, lifetime: 1800 },
+  },
 });
 
 let autoVoiceTimer = null;
@@ -1362,10 +1378,12 @@ client.on('voiceStateUpdate', (oldState, newState) => {
     const botId = client.user?.id;
     const memberId = newState.id || oldState.id;
     const guild = newState.guild || oldState.guild;
-    if (botId && memberId === botId && (oldState.channelId || null) !== (newState.channelId || null)) {
+    const channelChanged = (oldState.channelId || null) !== (newState.channelId || null);
+    if (botId && memberId === botId && channelChanged) {
       if (guild) handleBotVoiceDisplacement(guild, newState.channelId || null, 'voiceStateUpdate');
     }
-    scheduleAutoVoice('voiceStateUpdate');
+    // Mute/deaf/video/stream updates are not a reason to resync auto-voice.
+    if (channelChanged) scheduleAutoVoice('voiceStateUpdate');
   }
   if (VOICE_GREET) {
     try { voiceGreeter.handleVoiceStateUpdate(oldState, newState); } catch (err) {
@@ -1439,7 +1457,11 @@ async function fireFollow(message) {
     log(
       `trigger=${trigger} user=${message.author.id} username=${message.author.username} channel=${message.channelId} message=${message.id} guild=${message.guildId || 'dm'} is_dm=${isDm} in_agents=${inAgents} author_bot=${authorIsBot}`,
     );
-    const referenced = await getReferenced(message);
+    const startedAt = Date.now();
+    const [referenced, recent] = await Promise.all([
+      getReferenced(message),
+      recentMessages(message, RECENT_LIMIT),
+    ]);
     const includeImages = images.shouldAttachImages({ authorIsBot, follow: true });
     // Referenced media (images/videos) stays available so a reply to an
     // earlier video can be analysed even if the current message has no media.
@@ -1457,7 +1479,7 @@ async function fireFollow(message) {
         avatar_url: message.author.displayAvatarURL({ size: 1024, extension: 'png' }) || null,
       },
       content: truncate(resolveContent(message), 2000),
-      recent: await recentMessages(message, RECENT_LIMIT),
+      recent,
       referenced,
       mentions: compactMentions(message, client.user?.id),
       guild: compactGuildInfo(message.guildId || [...allowedGuilds][0]),
@@ -1470,9 +1492,7 @@ async function fireFollow(message) {
     // stay gated on shouldAttachImages for the triggering message.
     images.withMedia(payload, message, includeImages);
     shrinkPayload(payload);
-    log(
-      `payload bytes=${JSON.stringify(payload).length} recent=${payload.recent.length} skills=${payload.skills.length} mentioned_memories=${payload.memory.mentioned.length} user_ctx=${payload.users ? `${payload.users.author.recent.length}+${payload.users.others.length}` : 'off'} images=${(payload.images || []).length}+${(payload.referenced && payload.referenced.images || []).length} videos=${(payload.videos || []).length}+${(payload.referenced && payload.referenced.videos || []).length} files=${(payload.files || []).length}+${(payload.referenced && payload.referenced.files || []).length} links=${(payload.links || []).length}+${(payload.referenced && payload.referenced.links || []).length} attachments_summary=${(payload.attachments_summary || []).length} guild_roles=${payload.guild?.roles?.length ?? 0} guild_channels=${payload.guild?.channels?.length ?? 0}`,
-    );
+    logPayload(payload, startedAt);
     await postWebhook(payload);
   } catch (err) {
     log(`follow handler error: ${err.message}`);
@@ -1648,22 +1668,31 @@ client.on('messageCreate', async (message) => {
 
     markTriggered(message.author.id);
     if (authorIsBot) botLoopGuard.record(message.channelId, message.author.id);
-    recordTrigger(message, trigger);
-    if (inAgents && !authorIsBot && message.author.id !== CREATOR_USER_ID) {
-      try { roast.recordContact(message.author.id, message.channelId); } catch (err) { log(`warn: recordContact failed: ${err.message}`); }
-    }
     log(
       `trigger=${trigger} user=${message.author.id} username=${message.author.username} channel=${message.channelId} message=${message.id} guild=${message.guildId || 'dm'} is_dm=${isDm} in_agents=${inAgents} author_bot=${authorIsBot}`,
     );
 
     if (!webhookConfigured()) {
+      recordTrigger(message, trigger);
+      if (inAgents && !authorIsBot && message.author.id !== CREATOR_USER_ID) {
+        try { roast.recordContact(message.author.id, message.channelId); } catch (err) { log(`warn: recordContact failed: ${err.message}`); }
+      }
       log('skip webhook POST: ROUTINE_WEBHOOK_URL and/or ROUTINE_WEBHOOK_KEY missing');
       return;
     }
 
+    // Typing first, then disk I/O and fetches, so the indicator appears immediately.
     startTypingLoop(message.channel);
+    recordTrigger(message, trigger);
+    if (inAgents && !authorIsBot && message.author.id !== CREATOR_USER_ID) {
+      try { roast.recordContact(message.author.id, message.channelId); } catch (err) { log(`warn: recordContact failed: ${err.message}`); }
+    }
 
-    const referenced = await getReferenced(message);
+    const startedAt = Date.now();
+    const [referenced, recent] = await Promise.all([
+      getReferenced(message),
+      recentMessages(message, RECENT_LIMIT),
+    ]);
     // Photos only when the message is aimed at the bot (mention, alias, reply,
     // or DM). Never for other bots, never for ambient keyword triggers.
     const includeImages = images.shouldAttachImages({
@@ -1685,7 +1714,7 @@ client.on('messageCreate', async (message) => {
         avatar_url: message.author.displayAvatarURL({ size: 1024, extension: 'png' }) || null,
       },
       content: truncate(resolveContent(message), 2000),
-      recent: await recentMessages(message, RECENT_LIMIT),
+      recent,
       referenced,
       mentions: compactMentions(message, client.user?.id),
       guild: compactGuildInfo(message.guildId || [...allowedGuilds][0]),
@@ -1699,9 +1728,7 @@ client.on('messageCreate', async (message) => {
     images.withMedia(payload, message, includeImages);
     shrinkPayload(payload);
 
-    log(
-      `payload bytes=${JSON.stringify(payload).length} recent=${payload.recent.length} skills=${payload.skills.length} mentioned_memories=${payload.memory.mentioned.length} user_ctx=${payload.users ? `${payload.users.author.recent.length}+${payload.users.others.length}` : 'off'} images=${(payload.images || []).length}+${(payload.referenced && payload.referenced.images || []).length} videos=${(payload.videos || []).length}+${(payload.referenced && payload.referenced.videos || []).length} files=${(payload.files || []).length}+${(payload.referenced && payload.referenced.files || []).length} links=${(payload.links || []).length}+${(payload.referenced && payload.referenced.links || []).length} attachments_summary=${(payload.attachments_summary || []).length} guild_roles=${payload.guild?.roles?.length ?? 0} guild_channels=${payload.guild?.channels?.length ?? 0}`,
-    );
+    logPayload(payload, startedAt);
 
     await postWebhook(payload);
   } catch (err) {
