@@ -65,6 +65,99 @@ check(
   'casual referenced text stays fast',
 );
 
+const recentPhoto = { images: [{ url: 'https://cdn.example/photo.jpg' }], content: 'look' };
+const recentVideo = { videos: [{ url: 'https://cdn.example/clip.mp4' }] };
+const recentFile = { files: [{ url: 'https://cdn.example/doc.pdf' }] };
+
+check(
+  !route.wantsFastWebhook(p({
+    content: "la photo d'en dessous stp",
+    trigger: 'reply_to_bot',
+    referenced: { content: 'ok nickel' },
+    recent: [recentPhoto, { content: 'ok nickel' }],
+  })),
+  "la photo d'en dessous with recent photo is full (sport 18:42 case)",
+);
+check(
+  !route.wantsFastWebhook(p({ content: "la photo d'en dessous stp" })),
+  "la photo d'en dessous is full even without recent",
+);
+check(!route.wantsFastWebhook(p({ content: 'cette photo' })), 'cette photo is full');
+check(!route.wantsFastWebhook(p({ content: "regarde l'image" })), "regarde l'image is full");
+check(!route.wantsFastWebhook(p({ content: "c'est quoi la vidéo" })), "c'est quoi la vidéo is full");
+check(!route.wantsFastWebhook(p({ content: 'ce fichier' })), 'ce fichier is full');
+check(!route.wantsFastWebhook(p({ content: 'la photo au-dessus' })), 'la photo au-dessus is full');
+check(!route.wantsFastWebhook(p({ content: 'look at the photo below' })), 'look at the photo below is full');
+check(
+  !route.wantsFastWebhook(p({
+    content: "celle d'en dessous",
+    recent: [recentPhoto],
+  })),
+  "celle d'en dessous with recent photo is full",
+);
+check(
+  route.wantsFastWebhook(p({ content: "celle d'en dessous" })),
+  "celle d'en dessous without nearby media stays fast",
+);
+check(
+  !route.wantsFastWebhook(p({
+    content: 'en dessous stp',
+    trigger: 'reply_to_bot',
+    recent: [recentPhoto],
+  })),
+  'en dessous with recent photo is full',
+);
+check(
+  route.wantsFastWebhook(p({ content: 'en dessous stp' })),
+  'en dessous without nearby media stays fast',
+);
+check(
+  !route.wantsFastWebhook(p({
+    content: "c'est quoi ce clip",
+    recent: [recentVideo],
+  })),
+  'question about a nearby clip is full',
+);
+check(
+  !route.wantsFastWebhook(p({
+    content: 'ouvre le fichier',
+    recent: [recentFile],
+  })),
+  'ouvre le fichier is full',
+);
+check(
+  route.wantsFastWebhook(p({
+    content: 'cc @cûm slayer',
+    recent: [recentPhoto],
+  })),
+  'cc stays fast even if recent has a photo',
+);
+check(
+  route.wantsFastWebhook(p({
+    content: 'tu vas bien mon ptit cum ?',
+    trigger: 'keyword',
+    recent: [recentPhoto],
+  })),
+  'tu vas bien stays fast even if recent has a photo',
+);
+check(
+  route.wantsFastWebhook(p({
+    content: 'mdr',
+    trigger: 'follow',
+    recent: [recentVideo],
+  })),
+  'casual follow stays fast even if recent has a video',
+);
+check(
+  route.wantsFastWebhook(p({
+    content: 'ok',
+    trigger: 'reply_to_bot',
+    referenced: { content: 'ok nickel' },
+    recent: [recentPhoto],
+  })),
+  'ok reply to the bot stays fast even if a nearby photo is in recent',
+);
+
 check(route.resolveWebhookTarget({ fastConfigured: false, payload: p() }) === 'full', 'unset fast falls back to full');
 check(route.resolveWebhookTarget({ fastConfigured: true, payload: p() }) === 'fast', 'configured fast used for simple');
 check(

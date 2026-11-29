@@ -34,6 +34,43 @@ const SPECIAL_RE = [
   /\b(oublie[- ]moi|efface ce que tu sais|opt[\s-]?out|opt[\s-]?in)\b/iu,
 ];
 
+// Pointing at a nearby photo/video/file (often in `recent`, not on the
+// current or referenced message). The fast prompt has no img.sh / vid.sh / file.sh.
+const MEDIA_NOUN = String.raw`photos?|images?|imgs?|pic(?:ture)?s?|vid[eé]os?|vids?|gifs?|fichiers?|files?|documents?|clips?|pi[eè]ces?(?:[\s-]jointes?)?|attachments?`;
+const MEDIA_NOUN_RE = new RegExp(String.raw`\b(?:${MEDIA_NOUN})\b`, 'iu');
+const MEDIA_DEIXIS_RE = new RegExp(
+  String.raw`(?:\b(?:cette|cet|ce|ces|la|le|les|une|un|the|this|that|these|those)\s+|\bl['’])(?:${MEDIA_NOUN})\b`,
+  'iu',
+);
+const MEDIA_POSITION_RE = /(?:\b(?:d['’])?en[\s-]?dessous\b|\b(?:d['’])?au[\s-]?dessus\b|\bbelow\b|\babove\b|\bunderneath\b)/iu;
+const MEDIA_LOOK_RE = new RegExp(
+  String.raw`\b(?:regarde[sz]?|look(?:\s+at)?|ouvre|open|analyse[sz]?|analyze|vois|voir|montre(?:[- ]moi)?|show(?:\s+me)?)\b[\s\S]{0,40}\b(?:la\s+|le\s+|les\s+|l['’]|cette\s+|cet\s+|ce\s+|the\s+|this\s+|that\s+)?(?:${MEDIA_NOUN})\b`,
+  'iu',
+);
+const MEDIA_WHAT_RE = new RegExp(
+  String.raw`\b(?:c['’]est quoi|cest quoi|kesk[iy]|what(?:['’]s|s| is))\b[\s\S]{0,40}\b(?:la\s+|le\s+|les\s+|l['’]|cette\s+|cet\s+|ce\s+|the\s+|this\s+|that\s+)?(?:${MEDIA_NOUN})\b`,
+  'iu',
+);
+const MEDIA_POINTING_RE = /\b(?:celle(?:-l[aà])?|celui(?:-l[aà])?|celles(?:-l[aà])?|ceux(?:-l[aà])?|that one|this one)\b/iu;
+
+function hasAny(arr) {
+  return Array.isArray(arr) && arr.length > 0;
+}
+
+function entryHasMedia(entry) {
+  if (!entry || typeof entry !== 'object') return false;
+  return hasAny(entry.images)
+    || hasAny(entry.videos)
+    || hasAny(entry.files)
+    || hasAny(entry.links)
+    || hasAny(entry.attachments_summary);
+}
+
+function hasNearbyMedia(payload) {
+  if (!payload || !Array.isArray(payload.recent)) return false;
+  return payload.recent.some(entryHasMedia);
+}
+
 function collectText(payload) {
   if (!payload || typeof payload !== 'object') return '';
   const parts = [];
@@ -42,6 +79,21 @@ function collectText(payload) {
     parts.push(String(payload.referenced.content));
   }
   return parts.join('\n');
+}
+
+function refersToNearbyMedia(payload) {
+  const text = collectText(payload);
+  if (!text) return false;
+  if (MEDIA_DEIXIS_RE.test(text) || MEDIA_LOOK_RE.test(text) || MEDIA_WHAT_RE.test(text)) {
+    return true;
+  }
+  if (MEDIA_NOUN_RE.test(text) && MEDIA_POSITION_RE.test(text)) return true;
+  // Spatial or pronominal pointing ("celle d'en dessous", "en dessous stp")
+  // only when recent already exposes a photo/video/file/link.
+  if (hasNearbyMedia(payload) && (MEDIA_POSITION_RE.test(text) || MEDIA_POINTING_RE.test(text))) {
+    return true;
+  }
+  return false;
 }
 
 function isSpecialRequest(payload) {
@@ -57,6 +109,7 @@ function wantsFastWebhook(payload) {
   if (!payload || payload.simple !== true) return false;
   if (FULL_TRIGGERS.has(payload.trigger)) return false;
   if (isSpecialRequest(payload)) return false;
+  if (refersToNearbyMedia(payload)) return false;
   return true;
 }
 
@@ -72,6 +125,8 @@ function resolveWebhookTarget({ fastConfigured, payload } = {}) {
 module.exports = {
   FULL_TRIGGERS,
   collectText,
+  hasNearbyMedia,
+  refersToNearbyMedia,
   isSpecialRequest,
   wantsFastWebhook,
   resolveWebhookTarget,
