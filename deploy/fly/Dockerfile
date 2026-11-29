@@ -23,7 +23,8 @@ ENV NODE_ENV=production
 ENV ACT_HTTP=on
 ENV PORT=8080
 ENV NODE_OPTIONS=--max-old-space-size=160
-VOLUME ["/app/data"]
+# Volume is declared in fly.toml / Railway volumes, not here.
+# (Railway rejects a Dockerfile VOLUME instruction.)
 EXPOSE 8080
 ENTRYPOINT ["/usr/bin/tini", "--", "/app/entrypoint.sh"]
 CMD ["node", "src/bridge.js"]
