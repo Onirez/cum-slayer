@@ -28,6 +28,7 @@ async function main() {
   const dataIo = require('../src/data_io');
 
   const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'pg-fix-'));
+  process.env.DATA_DIR = fixture;
   const users = path.join(fixture, 'users');
   const memory = path.join(fixture, 'memory');
   fs.mkdirSync(users);
@@ -93,6 +94,22 @@ async function main() {
   dataIo.writeLog(path.join(users, `${U1}.log.jsonl`), [...logs1, { m: '1003', t: 300, ch: 'c1', cn: 'blabla', n: 'A', c: 'three' }]);
   await store.flush();
   ok(dataIo.readLog(path.join(users, `${U1}.log.jsonl`)).length === 3, 'data_io writeLog append-replace');
+
+  // Inspect persisted rows: the in-memory cache still contains the original input.
+  const bulk = Array.from({ length: 502 }, (_, i) => ({ m: String(i), t: i, c: 'original' }));
+  const last = { message_id: 501, t: '601', ch: 7, c: 'updated' };
+  store.setLog(U1, [...bulk, null, {}, last, { m: '0', c: 'first updated' }]);
+  await store.flush();
+  const persisted = await db.query('SELECT * FROM user_messages WHERE user_id = $1 ORDER BY ts, message_id', [U1]);
+  ok(persisted.rows.length === bulk.length, 'large replacement skips missing ids and drops old rows');
+  const first = persisted.rows[0];
+  const final = persisted.rows.at(-1);
+  ok(first.message_id === '0' && Number(first.ts) === 0 && first.channel_id === null && first.raw.c === 'first updated', 'duplicate across batches takes its final value');
+  assert.deepStrictEqual(final.raw, last);
+  ok(final.message_id === '501' && Number(final.ts) === 601 && final.channel_id === '7', 'legacy id and repeated key within a batch retain their last values');
+  store.setLog(U1, []);
+  await store.flush();
+  ok((await store.counts()).user_messages === 1, 'empty replacement clears only the specified user');
 
   // forget-style delete
   dataIo.unlink(path.join(users, `${U2}.log.jsonl`));
