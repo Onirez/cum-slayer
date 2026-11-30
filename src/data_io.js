@@ -81,13 +81,6 @@ function readdir(dir) {
   return fs.readdirSync(dir);
 }
 
-function writeText(file, text, opts) {
-  // Canonical text docs are not used; heartbeat stays on the volume.
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  if (opts) fs.writeFileSync(file, text, opts);
-  else fs.writeFileSync(file, text);
-}
-
 module.exports = {
   readJson,
   writeJsonAtomic,
@@ -96,5 +89,4 @@ module.exports = {
   readLog,
   writeLog,
   readdir,
-  writeText,
 };
