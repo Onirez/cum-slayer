@@ -76,12 +76,6 @@ function loadOptoutFresh() {
   return loadOptout();
 }
 
-function atomicWrite(file, data) {
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, data);
-  fs.renameSync(tmp, file);
-}
-
 // ---- log ----
 function readLog(id) {
   return dataIo.readLog(logPath(id));

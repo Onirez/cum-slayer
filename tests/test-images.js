@@ -227,6 +227,12 @@ ok(files.length === 1, 'collectFiles keeps an audio attachment');
 ok(files[0].url === WAV.url, 'files include the CDN url');
 ok(files[0].filename === 'archive9_ambient.wav', 'files include the filename');
 ok(files[0].content_type === 'audio/wav', 'files include the content type');
+ok(collectFiles({
+  attachments: [{ url: 'https://cdn.discordapp.com/attachments/1/2/clip.mp3', name: 'clip.mp3', contentType: 'audio/mp3', size: 10 }],
+})[0].content_type === 'audio/mpeg', 'audio/mp3 is canonicalized to audio/mpeg');
+ok(collectFiles({
+  attachments: [{ url: 'https://cdn.discordapp.com/attachments/1/2/voice.wav', name: 'voice.wav', contentType: 'audio/x-wav', size: 10 }],
+})[0].content_type === 'audio/wav', 'audio/x-wav is canonicalized to audio/wav');
 ok(files[0].size === 345678, 'files include the size');
 ok(files[0].duration === 12.5, 'files include the duration');
 ok(files[0].kind === 'audio', 'wav is classified as audio');

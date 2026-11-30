@@ -40,14 +40,12 @@ function basenameFromUrl(url) {
   }
 }
 
-const PREVIEW_MAX_EDGE = 1024;
-
 /**
  * Rewrite a Discord CDN / media URL to the media proxy as JPEG (often smaller).
  * Does not set width/height (the proxy would crop). Keeps signed query params.
  * Null if the host is not allowlisted.
  */
-function previewUrl(url, maxEdge = PREVIEW_MAX_EDGE) {
+function previewUrl(url) {
   try {
     const u = new URL(String(url));
     const host = (u.hostname || '').toLowerCase();
@@ -285,6 +283,15 @@ function normalizeAudioType(value, filename, url) {
   return inferAudioType(filename, url);
 }
 
+/** Declared audio types are canonicalized; other types keep the image/video chain. */
+function resolveAttachmentType(rawType, filename, url) {
+  const base = normalizeType(rawType);
+  if (base.startsWith('audio/') || (!base && inferAudioType(filename, url))) {
+    return normalizeAudioType(rawType, filename, url) || null;
+  }
+  return base || inferType(filename, url) || inferVideoType(filename, url) || null;
+}
+
 function kindFromType(type, filename, url) {
   const t = normalizeType(type) || inferType(filename, url) || inferVideoType(filename, url) || inferAudioType(filename, url);
   if (t && t.startsWith('video/')) return 'video';
@@ -315,10 +322,11 @@ function attachmentsSummary(message) {
   for (const attachment of asList(message.attachments)) {
     if (!attachment || typeof attachment !== 'object') continue;
     const filename = attachment.name || attachment.filename || basenameFromUrl(attachment.url || attachment.proxyURL || '') || 'fichier';
-    const contentType = normalizeType(attachment.contentType || attachment.content_type)
-      || inferType(filename, attachment.url)
-      || inferVideoType(filename, attachment.url)
-      || null;
+    const contentType = resolveAttachmentType(
+      attachment.contentType || attachment.content_type,
+      filename,
+      attachment.url,
+    );
     const size = numOrNull(attachment.size);
     const kind = kindFromType(contentType, filename, attachment.url);
     const tooLarge = kind === 'video' && size !== null && size > VIDEO_MAX_BYTES;
@@ -424,11 +432,7 @@ function toFile(raw) {
   const url = raw.url || raw.proxyURL || raw.proxy_url || null;
   if (!url || typeof url !== 'string') return null;
   const filename = raw.name || raw.filename || basenameFromUrl(url) || 'fichier';
-  const contentType = normalizeType(raw.contentType || raw.content_type)
-    || inferType(filename, url)
-    || inferVideoType(filename, url)
-    || inferAudioType(filename, url)
-    || null;
+  const contentType = resolveAttachmentType(raw.contentType || raw.content_type, filename, url);
   const size = numOrNull(raw.size);
   const duration = numOrNull(raw.duration ?? raw.duration_secs ?? raw.durationSecs);
   const proxy = raw.proxyURL || raw.proxy_url || null;
@@ -562,7 +566,6 @@ function withMedia(target, message, include) {
 module.exports = {
   IMAGE_MAX_BYTES,
   IMAGE_MAX_COUNT,
-  PREVIEW_MAX_EDGE,
   previewUrl,
   VIDEO_MAX_BYTES,
   VIDEO_MAX_COUNT,
