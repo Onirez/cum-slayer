@@ -9,8 +9,8 @@ En production, le site tourne dans le pont Discord. Le mode démo local utilise 
 | `/login` | Mur d'entrée : connexion Discord (ou connexion démo en maquette) |
 | `/` | QG : statut (en ligne, version), compteurs, podium de la semaine, clash le plus voté |
 | `/classement?periode=7j\|30j\|tout` | Classement des messages, heures/jours de pointe, déclencheurs, salons |
-| `/membres?q=&tri=activite\|messages\|clashs\|nom` | Trombinoscope : tous les membres suivis, photo de profil Discord, stats publiques, recherche/tri |
-| `/membres/<id>` | Fiche d'un membre avec les notes partagées et les messages des salons accessibles au lecteur (`/fiches/*` redirige ici) |
+| `/membres?q=&tri=activite\|messages\|clashs\|nom` | Trombinoscope avec recherche et tri. L’onglet `?type=bots` affiche les bots qui ont une activité ou des notes enregistrées. |
+| `/membres/<id>` | Fiche d’un membre ou d’un bot avec les notes partagées et les messages des salons accessibles au lecteur (`/fiches/*` redirige ici). Le classement ouvre aussi les fiches des bots. |
 | `/moi` | Sa propre fiche ou un état vide si elle n'existe pas |
 | `/hall-of-fame` | Clashs élus automatiquement par les réactions des membres (`src/halloffame.js`) |
 | `/guide` | Commandes (`/stats`, `/fiche`, `/restart`) et règles |
@@ -20,6 +20,7 @@ En production, le site tourne dans le pont Discord. Le mode démo local utilise 
 - Les pages membres exigent une session Discord et l'appartenance au Royaume. Le pont revérifie l'appartenance au maximum toutes les 60 secondes et invalide ce cache dès qu'il reçoit le départ d'un membre. Une ancienne session doit être renouvelée après un retour sur le serveur.
 - Les membres connectés peuvent lire les notes partagées (décision du propriétaire, 2026-12-01). Les notes ne portent pas d'identifiant de salon d'origine.
 - Les extraits et les noms de salons exigent les permissions Discord de voir le salon et de lire son historique. Un salon inconnu du pont est masqué. Pour les fils privés, le site exige la permission de gérer les fils.
+- Les entrées historiques enregistrées sans texte affichent uniquement leur date et leur salon, avec la mention « Texte non conservé ».
 - Le Hall of Fame affiche au plus 50 entrées. Les compteurs des fiches et du trombinoscope incluent tous les clashs qualifiés encore conservés auxquels le lecteur a accès. Les identités des personnes qui ont réagi restent privées.
 - Les membres en opt-out (`users/_optout.json`) n'apparaissent nulle part.
 - Le site est en lecture seule sur les données du bot.

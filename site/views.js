@@ -164,7 +164,7 @@ function ranking({ user, lb, ov, period, demo }) {
   const max = Math.max(1, ...lb.rows.map((r) => r.count));
   const rows = lb.rows.map((r, i) => `<tr class="${String(r.id) === String(user.id) ? 'you' : ''}">
     <td class="rk"><span class="place">${i + 1}</span></td>
-    <td>${r.bot ? `${esc(r.name || r.id)} <span class="tag">bot</span>` : `<a href="/membres/${esc(r.id)}">${esc(r.name || r.id)}</a>`}${String(r.id) === String(user.id) ? ' <span class="tag you">toi</span>' : ''}</td>
+    <td><a href="/membres/${esc(r.id)}">${esc(r.name || r.id)}</a>${r.bot ? ' <span class="tag">Bot</span>' : ''}${String(r.id) === String(user.id) ? ' <span class="tag you">toi</span>' : ''}</td>
     <td class="barcell"><div><i style="width:${Math.max(2, Math.round((r.count / max) * 100))}%"></i></div><b>${fr(r.count)}</b></td>
     <td class="small opt">${esc(r.top_channel || '')}</td></tr>`).join('');
   const hours = Array.from({ length: 24 }, (_, h) => `${h}h`);
@@ -200,13 +200,19 @@ const SORTS = [['activite', 'Dernière activité'], ['messages', 'Messages'], ['
 
 function searchKey(value) { return value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase(); }
 
-function memberList({ user, members, demo, q = '', sort = 'activite' }) {
+function directoryUrl(params) { return params.size ? `/membres?${esc(params)}` : '/membres'; }
+
+function memberList({ user, members, demo, bots = false, q = '', sort = 'activite' }) {
   const needle = searchKey(q.trim());
   const sortKey = SORTS.some(([key]) => key === sort) ? sort : 'activite';
-  const clearUrl = sortKey === 'activite' ? '/membres' : `/membres?tri=${sortKey}`;
   const filters = new URLSearchParams();
+  if (bots) filters.set('type', 'bots');
   if (needle) filters.set('q', q.trim());
   if (sortKey !== 'activite') filters.set('tri', sortKey);
+  const clear = new URLSearchParams(filters);
+  clear.delete('q');
+  const clearUrl = directoryUrl(clear);
+  const subject = bots ? 'bot' : 'membre';
   const cmp = {
     activite: (a, b) => b.lastAt - a.lastAt,
     messages: (a, b) => b.count - a.count,
@@ -215,23 +221,28 @@ function memberList({ user, members, demo, q = '', sort = 'activite' }) {
   }[sortKey];
   const list = members.filter((m) => !needle || searchKey(m.name).includes(needle)).sort(cmp);
   const body = `
-${masthead('Les membres', 'Les tronches que je surveille, leurs stats et tout ce que je sais sur elles.', 'people')}
+${bots ? masthead('Les bots', 'Les fiches et les mémoires des bots du Royaume.', 'people') : masthead('Les membres', 'Les tronches que je surveille, leurs stats et tout ce que je sais sur elles.', 'people')}
+<nav class="tabs member-tabs" aria-label="Type de profil">
+  <a href="/membres" class="tab${bots ? '' : ' on'}"${bots ? '' : ' aria-current="page"'}>Membres</a>
+  <a href="/membres?type=bots" class="tab${bots ? ' on' : ''}"${bots ? ' aria-current="page"' : ''}>Bots</a>
+</nav>
 <form class="filters" method="get" action="/membres" role="search">
-  <label class="search-field">${icon('search')}<input type="search" name="q" value="${esc(q)}" maxlength="60" placeholder="Chercher un membre…" aria-label="Chercher un membre"></label>
+  ${bots ? '<input type="hidden" name="type" value="bots">' : ''}
+  <label class="search-field">${icon('search')}<input type="search" name="q" value="${esc(q)}" maxlength="60" placeholder="Chercher un ${subject}…" aria-label="Chercher un ${subject}"></label>
   <select name="tri" aria-label="Trier par">${SORTS.map(([k, l]) => `<option value="${k}"${sortKey === k ? ' selected' : ''}>${l}</option>`).join('')}</select>
   <button class="btn small-btn">Rechercher</button>
 </form>
-<div class="results"><span>${fr(list.length)} membre${list.length === 1 ? '' : 's'}${needle ? ` pour « ${esc(q.trim())} »` : ''}</span>${needle ? arrowLink(clearUrl, 'Effacer la recherche') : ''}</div>
+<div class="results"><span>${fr(list.length)} ${subject}${list.length === 1 ? '' : 's'}${needle ? ` pour « ${esc(q.trim())} »` : ''}</span>${needle ? arrowLink(clearUrl, 'Effacer la recherche') : ''}</div>
 <div class="cards">${list.map((m) => `<a class="card member ${m.id === String(user.id) ? 'you' : ''}" href="/membres/${esc(m.id)}${filters.size ? `?${esc(filters)}` : ''}">
   <div class="member-head">${avatar(m)}${icon('arrow')}</div>
-  <strong class="member-name">${esc(m.name)}</strong>${m.id === String(user.id) ? '<span class="tag you">toi</span>' : ''}
+  <strong class="member-name">${esc(m.name)}</strong>${m.bot ? '<span class="tag">Bot</span>' : ''}${m.id === String(user.id) ? '<span class="tag you">toi</span>' : ''}
   <ul class="mstats">
-    <li><b>#${m.rank}</b><span>rang</span></li>
+    <li><b>${m.rank ? `#${m.rank}` : '—'}</b><span>rang</span></li>
     <li><b>${fr(m.count)}</b><span>messages</span></li>
     <li><b>${fr(m.clashes)}</b><span>clashs</span></li>
   </ul>
   <span class="small">vu ${esc(m.last || '—')}</span>
-</a>`).join('') || `<div class="card empty"><h2>${needle ? 'Personne par ici' : 'Aucun membre suivi'}</h2><p>${needle ? 'Essaie un autre pseudo ou efface la recherche.' : 'Les fiches apparaissent quand j’ai des messages à mon nom. Enfin, au vôtre.'}</p>${needle ? arrowLink(clearUrl, 'Voir tous les membres') : ''}</div>`}</div>`;
+</a>`).join('') || `<div class="card empty"><h2>${needle ? 'Personne par ici' : `Aucun ${subject} suivi`}</h2><p>${needle ? 'Essaie un autre pseudo ou efface la recherche.' : bots ? 'Aucune note ni activité de bot enregistrée.' : 'Les fiches apparaissent quand j’ai des messages à mon nom. Enfin, au vôtre.'}</p>${needle ? arrowLink(clearUrl, bots ? 'Voir tous les bots' : 'Voir tous les membres') : ''}</div>`}</div>`;
   return layout({ title: 'Membres', active: '/membres', user, demo, body });
 }
 
@@ -244,15 +255,15 @@ function memberPage({ user, p, mem, demo, own = false, filters = new URLSearchPa
   <h3>${own ? 'Mes notes sur toi' : 'Mes notes'}</h3>
   <ul class="notes">${mem.notes.map((n) => `<li>${esc(n.text)}</li>`).join('') || `<li class="small">Rien. ${own ? 'T\'es tellement fade' : 'Tellement fade'} que j'ai rien noté.</li>`}</ul>
   <div class="section-head log-head"><h3>${own ? 'Tes derniers messages' : 'Ses derniers messages'}</h3><span class="tag">${fr(mem.history.total)} visibles</span></div>
-  <ul class="log" tabindex="0" aria-label="Historique des messages visibles">${mem.history.items.slice().reverse().map((e) => `<li><span class="small">${esc(e.t)} · ${esc(e.ch)}</span><p>${esc(e.c)}</p></li>`).join('') || '<li class="small">Aucun message gardé.</li>'}</ul>
+  <ul class="log" tabindex="0" aria-label="Historique des messages visibles">${mem.history.items.slice().reverse().map((e) => `<li><span class="small">${esc(e.t)} · ${esc(e.ch)}</span><p>${p.bot && !e.c ? '<span class="small">Texte non conservé</span>' : esc(e.c)}</p></li>`).join('') || '<li class="small">Aucun message gardé.</li>'}</ul>
 </div>`
     : '';
   const body = `
-<a class="more backlink" href="/membres${filters.size ? `?${esc(filters)}` : ''}">${icon('left')} ${filters.size ? 'Retour aux résultats' : 'Tous les membres'}</a>
+<a class="more backlink" href="${directoryUrl(filters)}">${icon('left')} ${filters.has('q') || filters.has('tri') ? 'Retour aux résultats' : p.bot ? 'Tous les bots' : 'Tous les membres'}</a>
 <div class="profile">
-  <div class="card id"><div class="profile-head">${avatar(p)}<h1>${esc(p.name)}</h1>${own ? '<span class="tag you">c\'est toi</span>' : ''}</div>
+  <div class="card id"><div class="profile-head">${avatar(p)}<h1>${esc(p.name)}</h1>${p.bot ? '<span class="tag">Bot</span>' : ''}${own ? '<span class="tag you">c\'est toi</span>' : ''}</div>
     <dl class="profile-stats">
-      <dt>Rang</dt><dd>#${p.rank} sur ${p.of}</dd>
+      <dt>Rang</dt><dd>${p.rank ? `#${p.rank} sur ${p.of}` : '—'}</dd>
       <dt>Messages gardés</dt><dd>${fr(p.count)}</dd>
       <dt>Premier vu</dt><dd>${esc(p.first || '—')}</dd>
       <dt>Dernier vu</dt><dd>${esc(p.last || '—')}</dd>

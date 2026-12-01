@@ -13,6 +13,8 @@ const path = require('path');
 const os = require('os');
 
 const BOT_ID = '1574150367325855856';
+const EXAMPLE_BOT_ID = '100000000000000080';
+const NOTES_BOT_ID = '100000000000000081';
 const CH = [
   ['100000000000000901', '💬┃général'],
   ['100000000000000902', '😂┃memes-et-shitpost-de-qualité'],
@@ -91,6 +93,17 @@ function build(dir = path.join(os.tmpdir(), 'cum-slayer-site-demo')) {
   }
   botLog.sort((a, b) => a.t - b.t);
   fs.writeFileSync(path.join(users, `${BOT_ID}.log.jsonl`), botLog.map((e) => JSON.stringify(e)).join('\n') + '\n');
+  const [ch, cn] = CH[0];
+  const [restrictedCh, restrictedName] = CH[3];
+  const sampleBotLog = [
+    { m: String(mid++), t: now - 60_000, ch, cn, n: 'Exemple_Automate', b: 1, c: 'Rappel de démo pour le tournoi.' },
+    { m: String(mid++), t: now - 30_000, ch: restrictedCh, cn: restrictedName, n: 'Exemple_Automate', b: 1, c: 'Message de démo du salon restreint.' },
+    { m: String(mid++), t: now, ch, cn, n: 'Exemple_Automate', b: 1 },
+  ];
+  fs.writeFileSync(path.join(users, `${EXAMPLE_BOT_ID}.log.jsonl`), sampleBotLog.map((entry) => JSON.stringify(entry)).join('\n') + '\n');
+  fs.writeFileSync(path.join(users, `${NOTES_BOT_ID}.notes.json`), JSON.stringify({
+    userId: NOTES_BOT_ID, notes: [{ id: 1, text: 'Note de démo pour le bot des calendriers.', at: new Date(now).toISOString() }],
+  }));
   fs.writeFileSync(path.join(users, '_optout.json'), JSON.stringify({ ids: ['100000000000000007'] }));
   const kinds = ['mention', 'mention', 'reply_to_bot', 'reply_to_bot', 'name', 'slash_fiche', 'daily_roast', 'dm'];
   fs.writeFileSync(path.join(dir, 'triggers.json'), JSON.stringify({
@@ -101,6 +114,8 @@ function build(dir = path.join(os.tmpdir(), 'cum-slayer-site-demo')) {
   fs.mkdirSync(path.join(dir, 'site'), { recursive: true });
   const dirMembers = {};
   for (const [id, name] of MEMBERS) dirMembers[id] = { name, avatar: null, demo: true };
+  dirMembers[EXAMPLE_BOT_ID] = { name: 'Exemple_Automate', bot: true, demo: true };
+  dirMembers[NOTES_BOT_ID] = { name: 'Exemple_Calendrier', bot: true, demo: true };
   fs.writeFileSync(path.join(dir, 'site', 'members.json'), JSON.stringify({ updatedAt: new Date(now).toISOString(), members: dirMembers }));
   buildHallOfFame(path.join(dir, 'halloffame.json'), rand, now);
   return { dir, members: MEMBERS.filter(([id]) => id !== '100000000000000007').map(([id, name]) => ({ id, name })) };
@@ -143,5 +158,5 @@ function buildHallOfFame(file, rand, now) {
   hof.flush();
 }
 
-module.exports = { build, BOT_ID };
+module.exports = { build, BOT_ID, EXAMPLE_BOT_ID, NOTES_BOT_ID };
 if (require.main === module) console.log(build(process.argv[2]).dir);
