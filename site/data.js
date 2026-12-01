@@ -18,10 +18,11 @@
 const fs = require('fs');
 const path = require('path');
 const dataIo = require('../src/data_io');
+const { BOT_APP_ID } = require('../src/config');
 
 const CACHE_MS = Number(process.env.SITE_CACHE_MS || 60_000);
 
-function createData({ dataDir, selfId = '1574150367325855856', health = null, version = null, demo = false, memberInfo = null } = {}) {
+function createData({ dataDir, selfId = BOT_APP_ID, health = null, version = null, demo = false, memberInfo = null } = {}) {
   if (!dataDir) throw new Error('dataDir required');
   process.env.USERMEM_DIR = process.env.USERMEM_DIR || path.join(dataDir, 'users');
   const usermem = require('../src/usermem');
@@ -44,8 +45,11 @@ function createData({ dataDir, selfId = '1574150367325855856', health = null, ve
     dirCache = { at: Date.now(), v: (doc && doc.members) || {} };
     return dirCache.v;
   }
+  function infoFor(id) {
+    return (typeof memberInfo === 'function' ? safe(() => memberInfo(id)) : null) || directory()[id] || {};
+  }
   function avatarUrl(id) {
-    const info = (typeof memberInfo === 'function' ? safe(() => memberInfo(id)) : null) || directory()[id] || {};
+    const info = infoFor(id);
     if (info.demo) return `/static/demo-avatar/${id}.svg`;
     const ext = (h) => (String(h).startsWith('a_') ? 'gif' : 'png');
     if (info.guildAvatar && info.guildId) return `https://cdn.discordapp.com/guilds/${info.guildId}/users/${id}/avatars/${info.guildAvatar}.${ext(info.guildAvatar)}?size=128`;
@@ -55,13 +59,27 @@ function createData({ dataDir, selfId = '1574150367325855856', health = null, ve
     return `https://cdn.discordapp.com/embed/avatars/${idx}.png`;
   }
   function dirName(id, fallback) {
-    const info = (typeof memberInfo === 'function' ? safe(() => memberInfo(id)) : null) || directory()[id];
-    return (info && info.name) || fallback;
+    return infoFor(id).name || fallback;
+  }
+  function addBotsWithOnlyNotes(talkers, usersDir) {
+    const logged = new Set(talkers.map((t) => t.id));
+    const files = safe(() => dataIo.readdir(usersDir)) || [];
+    for (const file of files) {
+      const id = /^(\d{5,30})\.notes\.json$/.exec(file)?.[1];
+      if (!id || logged.has(id)) continue;
+      const info = infoFor(id);
+      if ((info.bot || id === selfId) && usermem.readNotes(id).notes.length) {
+        talkers.push({ id, name: info.name || id, bot: true, count: 0, lastAt: 0 });
+      }
+    }
   }
   function stats() {
     if (Date.now() - statsCache.at < CACHE_MS && statsCache.v) return statsCache.v;
     const lifetime = dataIo.readJson(process.env.LIFETIME_FILE || path.join(dataDir, 'lifetime.json'), null);
-    const s = computeStats({ dataDir, usersDir: usermem.usersDir(), selfId, lifetime });
+    const usersDir = usermem.usersDir();
+    const s = computeStats({ dataDir, usersDir, selfId, lifetime });
+    for (const t of s.talkers) t.bot ||= infoFor(t.id).bot === true;
+    addBotsWithOnlyNotes(s.talkers, usersDir);
     statsCache = { at: Date.now(), v: s };
     return s;
   }
@@ -92,7 +110,7 @@ function createData({ dataDir, selfId = '1574150367325855856', health = null, ve
     }
     const { rows, ...meta } = cached.value;
     return { ...meta, rows: rows.map(({ top_channel_id, ...row }) => ({
-      ...row, top_channel: canRead(top_channel_id) ? row.top_channel : null,
+      ...row, bot: Boolean(row.bot || infoFor(row.id).bot), top_channel: canRead(top_channel_id) ? row.top_channel : null,
     })) };
   }
 
@@ -119,17 +137,17 @@ function createData({ dataDir, selfId = '1574150367325855856', health = null, ve
 
   function memberRows() {
     const optout = usermem.loadOptoutFresh();
-    return stats().talkers.filter((t) => !t.bot && visible(t.id, optout));
+    return stats().talkers.filter((t) => visible(t.id, optout));
   }
 
   /** Reuse the ranking and timestamps from the cached stats scan. */
-  function members(canRead = defaultCanRead) {
+  function members(canRead = defaultCanRead, bots = false) {
     const counts = new Map();
     for (const h of hallOfFame(canRead, hofLib.MAX_CANDIDATES)) {
       if (h.victimId) counts.set(h.victimId, (counts.get(h.victimId) || 0) + 1);
     }
-    return memberRows().map((t, i) => ({
-      id: t.id, name: dirName(t.id, t.name), count: t.count, rank: i + 1, lastAt: t.lastAt,
+    return memberRows().filter((t) => t.bot === bots).map((t, i) => ({
+      id: t.id, name: dirName(t.id, t.name), bot: t.bot, count: t.count, rank: t.bot && !t.count ? null : i + 1, lastAt: t.lastAt,
       last: t.lastAt ? usermem.fmtTime(t.lastAt) : null, avatar: avatarUrl(t.id),
       clashes: counts.get(t.id) || 0,
     }));
@@ -137,10 +155,10 @@ function createData({ dataDir, selfId = '1574150367325855856', health = null, ve
 
   /** Public profile: safe for any logged-in member to see. No text, no notes. */
   function publicProfile(id, canRead = defaultCanRead) {
-    const list = memberRows();
-    const index = list.findIndex((m) => m.id === String(id));
-    if (index < 0) return null;
-    const row = list[index];
+    const rows = memberRows();
+    const row = rows.find((m) => m.id === String(id));
+    if (!row) return null;
+    const group = rows.filter((m) => m.bot === row.bot && (!m.bot || m.count > 0));
     const entries = usermem.readLog(id).filter((e) => canRead(e.ch));
     const st = summarize(entries, usermem.fmtTime);
     const s = stats();
@@ -148,7 +166,9 @@ function createData({ dataDir, selfId = '1574150367325855856', health = null, ve
     const hof = hallOfFame(canRead, hofLib.MAX_CANDIDATES).filter((h) => h.victimId === row.id);
     const best = hof[0] || null;
     return {
-      id: row.id, name: dirName(row.id, row.name), avatar: avatarUrl(row.id), rank: index + 1, of: list.length, count: row.count,
+      id: row.id, name: dirName(row.id, row.name), avatar: avatarUrl(row.id), bot: row.bot,
+      rank: row.bot && !row.count ? null : group.indexOf(row) + 1,
+      of: group.length, count: row.count,
       first: st.first || null, last: st.last || null, topChannels: st.top_channels || [],
       repliesToBot: rep ? rep.count : 0, clashesInHall: hof.length, bestClash: best,
     };

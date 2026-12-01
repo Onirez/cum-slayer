@@ -173,7 +173,8 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
       redirect(res, p.replace('/fiches', '/membres') + url.search);
     } else if (p === '/membres') {
       const sort = String(url.searchParams.get('tri') || 'activite');
-      send(res, 200, V.memberList({ user, demo, members: data.members(canRead), q: String(url.searchParams.get('q') || '').slice(0, 60), sort }));
+      const bots = url.searchParams.get('type') === 'bots';
+      send(res, 200, V.memberList({ user, demo, bots, members: data.members(canRead, bots), q: String(url.searchParams.get('q') || '').slice(0, 60), sort }));
     } else if (p === '/moi' || p.startsWith('/membres/')) {
       const id = p === '/moi' ? user.id : p.split('/')[2];
       const own = user.id === id;
@@ -186,6 +187,7 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
       const filters = new URLSearchParams();
       const q = url.searchParams.get('q')?.slice(0, 60).trim();
       const sort = url.searchParams.get('tri');
+      if (prof.bot) filters.set('type', 'bots');
       if (q) filters.set('q', q);
       if (['messages', 'clashs', 'nom'].includes(sort)) filters.set('tri', sort);
       send(res, 200, V.memberPage({ user, demo, p: prof, mem, own, filters }));

@@ -2302,7 +2302,7 @@ function createSiteSafe() {
       memberInfo: (id) => {
         for (const gid of allowedGuilds) {
           const m = client.guilds.cache.get(gid)?.members?.cache?.get(String(id));
-          if (m) return { name: m.displayName, avatar: m.user?.avatar || null, guildAvatar: m.avatar || null, guildId: gid };
+          if (m) return { name: m.displayName, bot: m.user?.bot === true, avatar: m.user?.avatar || null, guildAvatar: m.avatar || null, guildId: gid };
         }
         return null;
       },
