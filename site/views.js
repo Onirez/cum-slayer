@@ -56,6 +56,7 @@ function layout({ title, active = '', user = null, demo = false, body }) {
   return `${head(title)}
 <body class="app">
 <a class="skip" href="#contenu">Aller au contenu</a>
+<div class="page-progress" aria-hidden="true" hidden></div>
 <header class="top">
   ${brand()}
   <nav aria-label="Navigation">${nav}</nav>

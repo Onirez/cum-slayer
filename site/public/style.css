@@ -208,7 +208,10 @@ summary { color: var(--pink); font-weight: 650; }
 .topline > span span { padding: 0 .4em; color: var(--pink); }
 .topline b { color: var(--text); font-weight: 650; }
 main { min-width: 0; }
+#contenu { scroll-margin-top: 68px; }
 main:focus { outline: none; }
+.page-progress { position: fixed; z-index: 15; inset: 0 0 auto; height: 3px; overflow: hidden; background: #47293d; }
+.page-progress::after { content: ""; display: block; width: 35%; height: 100%; background: var(--pink); }
 footer {
   display: flex;
   justify-content: space-between;
@@ -662,8 +665,12 @@ code { padding: 5px 8px; border: 1px solid #5f4465; border-radius: 7px; color: #
 @keyframes grow { from { transform: scaleY(.1); } to { transform: scaleY(1); } }
 @keyframes line { from { transform: scaleX(.1); } to { transform: scaleX(1); } }
 @keyframes pulse { from { box-shadow: 0 0 0 0 #94ebbc77; } to { box-shadow: 0 0 0 7px #94ebbc00; } }
+@keyframes route-progress { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
 @media (prefers-reduced-motion: no-preference) {
+  .page-progress { opacity: 0; animation: enter .15s ease-out .15s both; }
+  .page-progress::after { animation: route-progress .85s ease-in-out infinite; }
   .hero-content, .gate-content, .masthead, .stats-grid, .features { animation: enter .55s var(--ease) both; }
+  .page-swapped :is(.hero-content, .masthead, .stats-grid, .features) { animation: none; }
   .stats-grid { animation-delay: .08s; }
   .features { animation-delay: .14s; }
   .status.up i { animation: pulse 1.1s 2; }
