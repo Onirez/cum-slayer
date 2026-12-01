@@ -7,7 +7,7 @@ const os = require('os');
 const path = require('path');
 const { EventEmitter } = require('events');
 const { PermissionFlagsBits, ChannelType } = require('discord.js');
-const { build } = require('../site/demo/make-demo-data');
+const { build, BOT_ID, EXAMPLE_BOT_ID, NOTES_BOT_ID } = require('../site/demo/make-demo-data');
 
 const demo = build(fs.mkdtempSync(path.join(os.tmpdir(), 'cs-site-test-')));
 process.env.USERMEM_DIR = path.join(demo.dir, 'users');
@@ -78,6 +78,10 @@ async function checkDiscordAccess() {
   assert.strictEqual(D.publicProfile('100000000000000007'), null, 'opted-out member hidden');
   assert.ok(!D.members().some((m) => m.id === '100000000000000007'));
   assert.ok(!JSON.stringify(D.publicProfile('100000000000000002')).includes('One Piece'), 'public profile has no notes');
+  assert.ok(D.publicProfile(BOT_ID).bot, 'the bridge bot has a profile');
+  assert.ok(!D.members().some((m) => m.bot), 'the human directory is unchanged');
+  assert.ok(D.members(undefined, true).some((m) => m.id === NOTES_BOT_ID && m.rank === null), 'a known bot with only notes has a profile');
+  assert.strictEqual(D.overview().members, D.members().length, 'the home member count still counts humans only');
 
   // 2) HTTP: login wall, channel filtering and revocation.
   const srv = http.createServer((q, r) => site.handle(q, r).then((h) => { if (!h) { r.writeHead(404); r.end(); } }));
@@ -94,6 +98,27 @@ async function checkDiscordAccess() {
     assert.strictEqual((await demoLogin('100000000000000001', unsafe)).headers.get('location'), '/');
   }
   const get = (p) => fetch(base + p, { headers: { cookie }, redirect: 'manual' }).then((x) => x.text());
+  const botPath = `/membres/${EXAMPLE_BOT_ID}`;
+  const botDirectory = await get('/membres?type=bots&q=Automate&tri=nom');
+  assert.ok(botDirectory.includes(`${botPath}?type=bots&amp;q=Automate&amp;tri=nom`) && !botDirectory.includes('Exemple_Léa'));
+  const botProfile = await get(`${botPath}?type=bots&q=Automate&tri=nom`);
+  assert.ok(botProfile.includes('Rappel de démo pour le tournoi.') && botProfile.includes('Texte non conservé'));
+  assert.ok(botProfile.includes('href="/membres?type=bots&amp;q=Automate&amp;tri=nom"'), 'bot profile preserves its directory filter');
+  assert.ok((await get(`/membres/${NOTES_BOT_ID}`)).includes('Note de démo pour le bot des calendriers.'));
+  assert.ok((await get('/classement?periode=30j')).includes(`href="${botPath}">Exemple_Automate</a>`));
+  res = await fetch(base + botPath, { redirect: 'manual' });
+  assert.strictEqual(res.status, 302, 'bot profiles require login');
+  assert.strictEqual(res.headers.get('location'), `/login?retour=%2Fmembres%2F${EXAMPLE_BOT_ID}`);
+  canRead = (id) => id === '100000000000000901';
+  const filteredBotProfile = await get(botPath);
+  assert.ok(filteredBotProfile.includes('Rappel de démo pour le tournoi.') && !filteredBotProfile.includes('Message de démo du salon restreint.'));
+  canRead = () => true;
+  const usermem = require('../src/usermem');
+  usermem.setOptout(EXAMPLE_BOT_ID, true);
+  assert.ok(!(await get('/membres?type=bots')).includes('Exemple_Automate'));
+  res = await fetch(base + botPath, { headers: { cookie }, redirect: 'manual' });
+  assert.strictEqual(res.status, 404, 'opt-out hides an already cached bot profile');
+  usermem.setOptout(EXAMPLE_BOT_ID, false);
   assert.ok((await get('/membres/100000000000000001')).includes('Valorant'));
   const other = await get('/membres/100000000000000002');
   assert.ok(other.includes('One Piece') && !other.includes('fouineur'), 'member sees another member memory');
@@ -109,6 +134,7 @@ async function checkDiscordAccess() {
   assert.strictEqual(await site.handle({ url: '/act', method: 'POST', headers: {} }, {}), false, 'bridge paths not owned');
   const dir = await get('/membres');
   assert.ok(dir.includes('/static/demo-avatar/100000000000000002.svg') && !dir.includes('Exemple_Discret'), 'directory: avatars, no opt-outs');
+  assert.ok(dir.includes('href="/membres?type=bots"'), 'the bot directory is accessible from the member directory');
   assert.ok(!dir.includes('One Piece') && !dir.includes('Valorant'), 'directory has no notes');
   assert.ok((await get('/membres?q=l%C3%A9a')).includes('Exemple_Léa'));
   assert.ok((await get('/membres?q=Lea&tri=constructor')).includes('Exemple_Léa'));

@@ -526,6 +526,7 @@ footer > span > span { color: var(--pink); padding: 0 .3em; }
 .plain li, .rules li { margin-bottom: 9px; }
 
 .filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(155px, max-content) auto; gap: 9px; margin-bottom: 9px; }
+.member-tabs { width: fit-content; margin-bottom: 12px; }
 .search-field, select {
   min-height: 45px;
   min-width: 0;
