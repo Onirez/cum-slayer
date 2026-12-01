@@ -12,7 +12,7 @@
  *   SITE_DEMO=1                               allow the fake demo login (mockup only)
  *
  * The Discord access token is used once (fetch user + guild list) and dropped;
- * only { id, name, avatar } go into the cookie.
+ * The session stores the user's id, name, avatar, and timestamps.
  */
 
 const crypto = require('crypto');
@@ -25,10 +25,12 @@ const API = 'https://discord.com/api/v10';
 function b64u(buf) { return Buffer.from(buf).toString('base64url'); }
 
 function parseCookies(req) {
-  const out = {};
+  const out = Object.create(null);
   for (const part of String(req.headers.cookie || '').split(';')) {
     const i = part.indexOf('=');
-    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    if (i > 0) {
+      try { out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim()); } catch { /* ignore malformed cookies */ }
+    }
   }
   return out;
 }
@@ -51,33 +53,36 @@ function createAuth(env = process.env) {
   }
 
   function issue(res, user) {
-    const body = b64u(JSON.stringify({ id: user.id, name: user.name, avatar: user.avatar || null, exp: Math.floor(Date.now() / 1000) + SESSION_TTL_S }));
-    res.setHeader('Set-Cookie', cookie(COOKIE, `${body}.${sign(body)}`, SESSION_TTL_S));
+    const iat = Date.now();
+    const body = b64u(JSON.stringify({ id: user.id, name: user.name, avatar: user.avatar || null, iat, exp: Math.floor(iat / 1000) + SESSION_TTL_S }));
+    res.appendHeader('Set-Cookie', cookie(COOKIE, `${body}.${sign(body)}`, SESSION_TTL_S));
   }
 
   function current(req) {
     if (!secret) return null;
     const raw = parseCookies(req)[COOKIE];
-    if (!raw || !raw.includes('.')) return null;
+    if (!raw || !/^[\w-]+\.[\w-]+$/.test(raw)) return null;
     const [body, sig] = raw.split('.');
     const want = sign(body);
     if (sig.length !== want.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(want))) return null;
     try {
       const s = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
-      return s.exp > Date.now() / 1000 ? s : null;
+      return /^\d{5,30}$/.test(s.id) && Number.isFinite(s.iat) && s.exp > Date.now() / 1000 ? s : null;
     } catch { return null; }
   }
 
   function logout(res) { res.setHeader('Set-Cookie', cookie(COOKIE, '', 0)); }
 
-  function loginRedirect(res) {
+  function clearState(res) { res.appendHeader('Set-Cookie', cookie(STATE_COOKIE, '', 0)); }
+
+  function loginRedirect(res, returnTo) {
     const state = crypto.randomBytes(16).toString('hex');
     const q = new URLSearchParams({
       client_id: clientId, response_type: 'code', scope: 'identify guilds',
       redirect_uri: `${baseUrl}/auth/callback`, state, prompt: 'none',
     });
-    res.setHeader('Set-Cookie', cookie(STATE_COOKIE, state, 600));
-    res.writeHead(302, { Location: `https://discord.com/oauth2/authorize?${q}` });
+    res.setHeader('Set-Cookie', cookie(STATE_COOKIE, `${state}.${b64u(returnTo)}`, 600));
+    res.writeHead(302, { Location: `https://discord.com/oauth2/authorize?${q}`, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
     res.end();
   }
 
@@ -85,7 +90,10 @@ function createAuth(env = process.env) {
   async function callback(req, url, fetchImpl = fetch) {
     const state = url.searchParams.get('state');
     const code = url.searchParams.get('code');
-    if (!code || !state || state !== parseCookies(req)[STATE_COOKIE]) return { ok: false, reason: 'state' };
+    const [expected, destination = ''] = (parseCookies(req)[STATE_COOKIE] || '').split('.');
+    if (!state || state !== expected) return { ok: false, reason: 'state' };
+    const returnTo = Buffer.from(destination, 'base64url').toString('utf8');
+    if (!code) return { ok: false, reason: 'state', returnTo };
     const tok = await fetchImpl(`${API}/oauth2/token`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -94,18 +102,21 @@ function createAuth(env = process.env) {
         code, redirect_uri: `${baseUrl}/auth/callback`,
       }),
     });
-    if (!tok.ok) return { ok: false, reason: 'exchange' };
+    if (!tok.ok) return { ok: false, reason: 'exchange', returnTo };
     const { access_token: at } = await tok.json();
     const h = { Authorization: `Bearer ${at}` };
     const [meR, gR] = await Promise.all([fetchImpl(`${API}/users/@me`, { headers: h }), fetchImpl(`${API}/users/@me/guilds`, { headers: h })]);
-    if (!meR.ok || !gR.ok) return { ok: false, reason: 'exchange' };
+    if (!meR.ok || !gR.ok) return { ok: false, reason: 'exchange', returnTo };
     const me = await meR.json();
     const guilds = await gR.json();
-    if (!Array.isArray(guilds) || !guilds.some((g) => String(g.id) === guildId)) return { ok: false, reason: 'not_member' };
-    return { ok: true, user: { id: String(me.id), name: me.global_name || me.username, avatar: me.avatar ? `https://cdn.discordapp.com/avatars/${me.id}/${me.avatar}.png?size=128` : null } };
+    if (!Array.isArray(guilds) || !guilds.some((g) => String(g.id) === guildId)) return { ok: false, reason: 'not_member', returnTo };
+    return {
+      ok: true, returnTo,
+      user: { id: String(me.id), name: me.global_name || me.username, avatar: me.avatar ? `https://cdn.discordapp.com/avatars/${me.id}/${me.avatar}.png?size=128` : null },
+    };
   }
 
-  return { oauthReady, demo, configured: Boolean(secret) && (oauthReady || demo), issue, current, logout, loginRedirect, callback, guildId };
+  return { oauthReady, demo, configured: Boolean(secret) && (oauthReady || demo), issue, current, logout, clearState, loginRedirect, callback, guildId };
 }
 
 module.exports = { createAuth, parseCookies };

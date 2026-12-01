@@ -11,13 +11,13 @@
  * Privacy rules enforced here (not in the views):
  *  - opted-out members (_optout.json) never appear anywhere;
  *  - directory rows / profiles carry counts and channels only;
- *  - memoryFor(viewerId, userId): full memory (notes + saved messages) of any
- *    member, for any logged-in Royaume member (owner decision, 2026-12-01).
- *    Refused without a viewer; opted-out members are never returned.
+ *  - notes are shared with logged-in Royaume members (owner decision, 2026-12-01);
+ *  - messages, clash excerpts and channel names require channel access.
  */
 
 const fs = require('fs');
 const path = require('path');
+const dataIo = require('../src/data_io');
 
 const CACHE_MS = Number(process.env.SITE_CACHE_MS || 60_000);
 
@@ -28,6 +28,8 @@ function createData({ dataDir, selfId = '1574150367325855856', health = null, ve
   const { computeStats } = require('../src/stats_compute');
 
   const hofLib = require('../src/halloffame');
+  const defaultCanRead = () => demo;
+  const rankings = new Map();
   let statsCache = { at: 0, v: null };
   let hofCache = { at: 0, v: null };
   let dirCache = { at: 0, v: null };
@@ -58,18 +60,14 @@ function createData({ dataDir, selfId = '1574150367325855856', health = null, ve
   }
   function stats() {
     if (Date.now() - statsCache.at < CACHE_MS && statsCache.v) return statsCache.v;
-    let lifetime = null;
-    try { lifetime = JSON.parse(fs.readFileSync(path.join(dataDir, 'lifetime.json'), 'utf8')); } catch { /* optional */ }
+    const lifetime = dataIo.readJson(process.env.LIFETIME_FILE || path.join(dataDir, 'lifetime.json'), null);
     const s = computeStats({ dataDir, usersDir: usermem.usersDir(), selfId, lifetime });
-    const optout = usermem.loadOptoutFresh();
-    s.talkers = s.talkers.filter((t) => !optout.has(String(t.id)));
-    s.repliesToBot.people = (s.repliesToBot.people || []).filter((p) => !optout.has(String(p.id)));
     statsCache = { at: Date.now(), v: s };
     return s;
   }
 
-  function visible(id) {
-    return /^\d{5,30}$/.test(String(id)) && !usermem.isOptedOut(id);
+  function visible(id, optout) {
+    return /^\d{5,30}$/.test(String(id)) && !optout.has(String(id));
   }
 
   function status() {
@@ -83,14 +81,26 @@ function createData({ dataDir, selfId = '1574150367325855856', health = null, ve
     };
   }
 
-  function leaderboard(period = '7j') {
-    return usermem.leaderboard({ period, limit: 25, selfId });
+  function leaderboard(period = '7j', canRead = defaultCanRead) {
+    const key = Object.hasOwn(usermem.PERIOD_MS, period) ? period : '7j';
+    const optout = usermem.loadOptoutFresh();
+    const optoutKey = JSON.stringify([...optout].sort());
+    let cached = rankings.get(key);
+    if (!cached || Date.now() - cached.at >= CACHE_MS || cached.optoutKey !== optoutKey) {
+      cached = { at: Date.now(), optoutKey, value: usermem.leaderboard({ period: key, limit: 25, selfId, withChannelId: true }) };
+      rankings.set(key, cached);
+    }
+    const { rows, ...meta } = cached.value;
+    return { ...meta, rows: rows.map(({ top_channel_id, ...row }) => ({
+      ...row, top_channel: canRead(top_channel_id) ? row.top_channel : null,
+    })) };
   }
 
-  function overview() {
+  function overview(canRead = defaultCanRead) {
     const s = stats();
+    const optout = usermem.loadOptoutFresh();
     return {
-      members: s.talkers.filter((t) => !t.bot).length,
+      members: s.talkers.filter((t) => !t.bot && visible(t.id, optout)).length,
       messages: s.messages,
       messagesRead: s.messagesRead,
       notes: s.notes,
@@ -98,82 +108,81 @@ function createData({ dataDir, selfId = '1574150367325855856', health = null, ve
       hours: s.hours,
       dows: s.dows,
       dowNames: s.dowNames,
-      topChannels: (s.topChannels || s.channels || []).slice(0, 5).map((c) => ({ name: c.name, count: c.count })),
+      topChannels: s.channels.filter((c) => canRead(c.id)).slice(0, 5),
       botMessages: s.self.messages,
       triggers: s.triggers.list,
-      repliesToBot: s.repliesToBot.people.slice(0, 5).map((p) => ({ id: p.id, name: p.name, count: p.count })),
+      repliesToBot: s.repliesToBot.people.filter((p) => visible(p.id, optout)).slice(0, 5),
       since: s.oldestLabel,
       generated: s.generatedLabel,
     };
   }
 
-  /** Public directory rows: everyone tracked (minus bots and opt-outs). No text, no notes. */
-  function members() {
-    const s = stats();
-    const hof = hallOfFame();
-    return s.talkers.filter((t) => !t.bot && visible(t.id))
-      .map((t, i) => {
-        const log = usermem.readLog(t.id);
-        const last = log.length ? log[log.length - 1].t : 0;
-        const rep = s.repliesToBot.people.find((p) => String(p.id) === String(t.id));
-        return {
-          id: t.id, name: dirName(t.id, t.name), count: t.count, rank: i + 1, lastAt: last,
-          last: last ? usermem.fmtTime(last) : null, avatar: avatarUrl(t.id),
-          clashes: hof.filter((h) => String(h.victimId) === String(t.id)).length,
-          repliesToBot: rep ? rep.count : 0,
-        };
-      });
+  function memberRows() {
+    const optout = usermem.loadOptoutFresh();
+    return stats().talkers.filter((t) => !t.bot && visible(t.id, optout));
+  }
+
+  /** Reuse the ranking and timestamps from the cached stats scan. */
+  function members(canRead = defaultCanRead) {
+    const counts = new Map();
+    for (const h of hallOfFame(canRead, hofLib.MAX_CANDIDATES)) {
+      if (h.victimId) counts.set(h.victimId, (counts.get(h.victimId) || 0) + 1);
+    }
+    return memberRows().map((t, i) => ({
+      id: t.id, name: dirName(t.id, t.name), count: t.count, rank: i + 1, lastAt: t.lastAt,
+      last: t.lastAt ? usermem.fmtTime(t.lastAt) : null, avatar: avatarUrl(t.id),
+      clashes: counts.get(t.id) || 0,
+    }));
   }
 
   /** Public profile: safe for any logged-in member to see. No text, no notes. */
-  function publicProfile(id) {
-    if (!visible(id)) return null;
-    const list = members();
-    const row = list.find((m) => m.id === String(id));
-    if (!row) return null;
-    const entries = usermem.readLog(id);
+  function publicProfile(id, canRead = defaultCanRead) {
+    const list = memberRows();
+    const index = list.findIndex((m) => m.id === String(id));
+    if (index < 0) return null;
+    const row = list[index];
+    const entries = usermem.readLog(id).filter((e) => canRead(e.ch));
     const st = summarize(entries, usermem.fmtTime);
     const s = stats();
     const rep = s.repliesToBot.people.find((p) => String(p.id) === String(id));
-    const hof = hallOfFame().filter((h) => String(h.victimId) === String(id));
+    const hof = hallOfFame(canRead, hofLib.MAX_CANDIDATES).filter((h) => h.victimId === row.id);
     const best = hof[0] || null;
     return {
-      id: row.id, name: row.name, avatar: row.avatar, rank: row.rank, of: list.length, count: row.count,
+      id: row.id, name: dirName(row.id, row.name), avatar: avatarUrl(row.id), rank: index + 1, of: list.length, count: row.count,
       first: st.first || null, last: st.last || null, topChannels: st.top_channels || [],
       repliesToBot: rep ? rep.count : 0, clashesInHall: hof.length, bestClash: best,
     };
   }
 
   /**
-   * Full memory of a member, visible to every logged-in member of Le Royaume
-   * (the session is only issued after the guild-membership check). Requires a
-   * viewer; opted-out or unknown members return null.
+   * Shared notes and the subset of saved messages the viewer can read.
    */
-  function memoryFor(viewerId, userId) {
+  function memoryFor(viewerId, userId, canRead = defaultCanRead) {
     if (!viewerId || !/^\d{5,30}$/.test(String(viewerId))) {
       const err = new Error('forbidden: login required');
       err.code = 'FORBIDDEN';
       throw err;
     }
-    if (!visible(userId)) return null;
+    if (!visible(userId, usermem.loadOptoutFresh())) return null;
     return {
       optedOut: false,
       notes: usermem.readNotes(userId).notes.map((n) => ({ id: n.id, text: n.text, at: n.at })),
-      history: usermem.history(userId, { limit: 25 }),
+      history: usermem.history(userId, { limit: 25, canRead }),
     };
   }
 
   /** Qualified entries from the bot-filled store (src/halloffame.js). Counts only, never who reacted. */
-  function hallOfFame() {
-    if (Date.now() - hofCache.at < CACHE_MS && hofCache.v) return hofCache.v;
-    const store = hofLib.readStore(process.env.HOF_FILE || path.join(dataDir, 'halloffame.json'), { optedOut: (id) => usermem.isOptedOut(id) });
-    const items = store.list({ qualifiedOnly: true, limit: 50 }).map((h) => ({
+  function hallOfFame(canRead = defaultCanRead, limit = 50) {
+    if (!hofCache.v || Date.now() - hofCache.at >= CACHE_MS) {
+      const store = hofLib.readStore(process.env.HOF_FILE || path.join(dataDir, 'halloffame.json'));
+      hofCache = { at: Date.now(), v: store.list({ qualifiedOnly: true, limit: hofLib.MAX_CANDIDATES }) };
+    }
+    const optout = usermem.loadOptoutFresh();
+    return hofCache.v.filter((h) => canRead(h.channelId) && (!h.victimId || visible(h.victimId, optout))).slice(0, limit).map((h) => ({
       ...h, victimName: h.victimId ? dirName(h.victimId, h.victimName) : h.victimName,
       victimAvatar: h.victimId ? avatarUrl(h.victimId) : null,
       atLabel: h.at ? usermem.fmtTime(h.at) : null,
     }));
-    hofCache = { at: Date.now(), v: items };
-    return items;
   }
 
   return { status, overview, leaderboard, members, publicProfile, memoryFor, hallOfFame, demo };
