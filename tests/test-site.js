@@ -59,3 +59,10 @@ const { createAuth } = require('../site/auth');
   assert.ok(!createAuth({}).configured, 'no creds + no SITE_DEMO = login disabled');
   console.log('test-site: ok');
 })().catch((e) => { console.error(e); process.exit(1); });
+{
+  const { shortVersion } = require('../site/data');
+  const a = require('assert');
+  a.strictEqual(shortVersion('deployment-01M8RM0NNCER4QXRRVRQHBSPZT'), 'build hbspzt');
+  a.strictEqual(shortVersion('v65'), 'v65');
+  a.ok(shortVersion('x'.repeat(40)).length <= 14);
+}
