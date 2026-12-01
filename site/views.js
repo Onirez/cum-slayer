@@ -200,7 +200,7 @@ function memberPage({ user, p, mem, demo }) {
       ? '<div class="card"><h2 class="marker">Ta mémoire</h2><p>T\'as demandé à pas être suivi. Je respecte (pour une fois).</p></div>'
       : `<div class="card private">
   <h2 class="marker">Ce que je sais sur toi 🔒</h2>
-  <p class="small">Visible uniquement par toi. Personne d'autre sur le site ne voit ce bloc. Lecture seule, comme <code>/memoire voir</code>.</p>
+  <p class="small">Visible uniquement par toi. Personne d'autre sur le site ne voit ce bloc. Lecture seule.</p>
   <h3>Mes notes</h3>
   <ul class="notes">${mem.notes.map((n) => `<li>${esc(n.text)}</li>`).join('') || '<li class="small">Rien. T\'es tellement fade que j\'ai rien noté.</li>'}</ul>
   <h3>Tes derniers messages que j'ai gardés <span class="small">(${fr(mem.history.total)} au total)</span></h3>
@@ -253,7 +253,6 @@ function guide({ user, demo }) {
   const cmds = [
     ['/stats', 'Infographie des stats du serveur, calculée en direct. Sans IA, juste des chiffres qui font mal.'],
     ['/fiche membre:@quelqu\'un', 'Portrait rôti d\'un membre ou d\'un bot, d\'après sa mémoire publique et sa fiche serveur.'],
-    ['/memoire voir', 'Ce que je garde sur toi : tes notes et ton historique. Lecture seule, réponse visible que par toi.'],
     ['/restart', 'Me redémarre. Réservé au créateur. Toi, touche pas.'],
   ];
   const body = `

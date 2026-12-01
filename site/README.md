@@ -13,7 +13,7 @@ Site web du bot, réservé aux membres du Royaume (connexion Discord obligatoire
 | `/membres/<id>` | Fiche publique ; sur **sa propre** fiche on voit sa mémoire complète (`/fiches/*` redirige ici) |
 | `/moi` | Redirige vers sa fiche |
 | `/hall-of-fame` | Clashs élus automatiquement par les réactions des membres (`src/halloffame.js`) |
-| `/guide` | Commandes (`/stats`, `/fiche`, `/memoire voir`, `/restart`) et règles |
+| `/guide` | Commandes (`/stats`, `/fiche`, `/restart`) et règles |
 
 ## Règles de confidentialité (codées dans `site/data.js`)
 - La mémoire privée (notes + historique) n'est lisible que par son propriétaire (`privateMemory(viewer, id)` refuse sinon).

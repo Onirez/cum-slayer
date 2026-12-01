@@ -67,13 +67,12 @@ Dans `act.sh`, la routine peut aussi écrire des notes dans le même appel que s
 
 Trois notes max par appel. Une note refusée n'annule pas la réponse : le refus apparaît dans `results.user_notes`.
 
-## `/memoire` — voir sa propre mémoire (lecture seule)
+## Voir sa propre mémoire
 
-`/memoire voir` agit **uniquement sur la personne qui tape la commande** (jamais de cible, jamais les données d'un autre), répond en éphémère, et tourne 100 % en local (pas d'IA, pas de webhook) : état de l'opt-out, nombre de messages gardés, et la liste des notes (la plus récente d'abord, avec sa date). Le corps est plafonné pour tenir dans un message, le reste est résumé (« … et X note(s) plus ancienne(s) »).
-
-**Pas d'effacement par la commande** : la mémoire par user est précieuse, personne ne peut la supprimer via `/memoire`.
-
-Garde-fous : cooldown de 10 s par personne (`MEMOIRE_COOLDOWN_MS`), serveur autorisé uniquement (`dm_permission: false`), `@everyone`/`@here` neutralisés dans l'affichage des notes, et journal `slash /memoire …` dans `bridge.log`, sans jamais y écrire le contenu des notes.
+La commande `/memoire` a été retirée (elle est désinscrite au démarrage, comme `/classement`). Un membre voit
+sa propre mémoire (notes + historique gardé) uniquement sur le site, sur **sa** fiche après connexion Discord ;
+personne ne voit la mémoire privée d'un autre. Aucun effacement possible par les membres : la mémoire par user
+est précieuse ; seul l'outil `user forget` de la routine peut l'effacer.
 
 ## « Vieux message » (throwback)
 
