@@ -19,7 +19,9 @@
     "roast:dry": "bash scripts/roast_now.sh --dry-run",
     "backfill:users": "node src/backfill_users.js",
     "stats:render": "node src/stats_render.js --out stats.png",
-    "count:full": "bash scripts/full_count.sh"
+    "count:full": "bash scripts/full_count.sh",
+    "site:demo": "SITE_DEMO=1 node site/server.js",
+    "test:site": "node tests/test-site.js"
   },
   "license": "MIT",
   "author": "Baptiste Martin",
