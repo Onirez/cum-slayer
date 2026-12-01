@@ -61,7 +61,7 @@ function statsPayload() {
 function fichePayload() {
   return {
     name: FICHE,
-    description: 'Portrait rôti d\'un membre ou d\'un bot, à partir de sa mémoire publique et de sa fiche serveur (passe par l\'IA).',
+    description: 'Portrait rôti d\'un membre ou d\'un bot, d\'après sa mémoire publique et sa fiche serveur (IA).',
     type: 1,
     dm_permission: false,
     options: [
@@ -418,15 +418,22 @@ async function registerGuildCommands({ applicationCommands, guildIds, commands, 
     const list = existing && typeof existing.values === 'function' ? [...existing.values()] : [];
     for (const data of payloads) {
       if (!data || !data.name) continue;
-      const found = list.find((c) => c && c.name === data.name);
-      if (found) {
-        await applicationCommands.edit(found.id, data, guildId);
-        if (log) log(`slash /${data.name} registered guild=${guildId} (updated)`);
-        results.push({ guildId, name: data.name, action: 'updated', id: found.id });
-      } else {
-        const created = await applicationCommands.create(data, guildId);
-        if (log) log(`slash /${data.name} registered guild=${guildId}`);
-        results.push({ guildId, name: data.name, action: 'created', id: created && created.id });
+      // One bad payload (e.g. a description over 100 chars) must not block
+      // the commands after it: log and continue.
+      try {
+        const found = list.find((c) => c && c.name === data.name);
+        if (found) {
+          await applicationCommands.edit(found.id, data, guildId);
+          if (log) log(`slash /${data.name} registered guild=${guildId} (updated)`);
+          results.push({ guildId, name: data.name, action: 'updated', id: found.id });
+        } else {
+          const created = await applicationCommands.create(data, guildId);
+          if (log) log(`slash /${data.name} registered guild=${guildId}`);
+          results.push({ guildId, name: data.name, action: 'created', id: created && created.id });
+        }
+      } catch (err) {
+        if (log) log(`slash /${data.name} registration failed guild=${guildId}: ${err && err.message ? err.message.split('\n')[0] : err}`);
+        results.push({ guildId, name: data.name, action: 'failed', error: err && err.message });
       }
     }
   }
