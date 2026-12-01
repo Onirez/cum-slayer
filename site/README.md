@@ -10,14 +10,15 @@ Site web du bot, réservé aux membres du Royaume (connexion Discord obligatoire
 | `/` | QG : statut (en ligne, version), compteurs, podium de la semaine, clash le plus voté |
 | `/classement?periode=7j\|30j\|tout` | Classement des messages, heures/jours de pointe, déclencheurs, salons |
 | `/membres?q=&tri=activite\|messages\|clashs\|nom` | Trombinoscope : tous les membres suivis, photo de profil Discord, stats publiques, recherche/tri |
-| `/membres/<id>` | Fiche publique ; sur **sa propre** fiche on voit sa mémoire complète (`/fiches/*` redirige ici) |
+| `/membres/<id>` | Fiche d'un membre avec sa mémoire complète (notes + messages gardés), visible par tout membre connecté (`/fiches/*` redirige ici) |
 | `/moi` | Redirige vers sa fiche |
 | `/hall-of-fame` | Clashs élus automatiquement par les réactions des membres (`src/halloffame.js`) |
 | `/guide` | Commandes (`/stats`, `/fiche`, `/restart`) et règles |
 
 ## Règles de confidentialité (codées dans `site/data.js`)
-- La mémoire privée (notes + historique) n'est lisible que par son propriétaire (`privateMemory(viewer, id)` refuse sinon).
-- Les fiches publiques ne contiennent que des compteurs/salons, jamais de texte de message ni de notes.
+- Tout le site exige une connexion Discord ET l'appartenance au Royaume (vérifiée à la connexion) ; aucun accès anonyme, aucune API JSON publique.
+- La mémoire de chaque membre (notes + historique gardé) est visible par **tous les membres connectés** (décision du propriétaire, 2026-12-01) via `memoryFor(viewer, id)`, qui refuse sans session.
+- Le trombinoscope et le Hall of Fame ne montrent que des compteurs ; jamais qui a réagi.
 - Les membres en opt-out (`users/_optout.json`) n'apparaissent nulle part.
 - Le site est en lecture seule sur les données du bot.
 
