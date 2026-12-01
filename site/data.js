@@ -10,8 +10,10 @@
  *
  * Privacy rules enforced here (not in the views):
  *  - opted-out members (_optout.json) never appear anywhere;
- *  - public profiles carry counts/channels only, never message text or notes;
- *  - privateMemory(viewerId, userId) refuses unless viewerId === userId.
+ *  - directory rows / profiles carry counts and channels only;
+ *  - memoryFor(viewerId, userId): full memory (notes + saved messages) of any
+ *    member, for any logged-in Royaume member (owner decision, 2026-12-01).
+ *    Refused without a viewer; opted-out members are never returned.
  */
 
 const fs = require('fs');
@@ -142,14 +144,18 @@ function createData({ dataDir, selfId = '1574150367325855856', health = null, ve
     };
   }
 
-  /** Full memory of a member. Only the member themself may read it. */
-  function privateMemory(viewerId, userId) {
-    if (!viewerId || String(viewerId) !== String(userId)) {
-      const err = new Error('forbidden: private memory is only visible to its owner');
+  /**
+   * Full memory of a member, visible to every logged-in member of Le Royaume
+   * (the session is only issued after the guild-membership check). Requires a
+   * viewer; opted-out or unknown members return null.
+   */
+  function memoryFor(viewerId, userId) {
+    if (!viewerId || !/^\d{5,30}$/.test(String(viewerId))) {
+      const err = new Error('forbidden: login required');
       err.code = 'FORBIDDEN';
       throw err;
     }
-    if (usermem.isOptedOut(userId)) return { optedOut: true, notes: [], history: { total: 0, items: [] } };
+    if (!visible(userId)) return null;
     return {
       optedOut: false,
       notes: usermem.readNotes(userId).notes.map((n) => ({ id: n.id, text: n.text, at: n.at })),
@@ -170,7 +176,7 @@ function createData({ dataDir, selfId = '1574150367325855856', health = null, ve
     return items;
   }
 
-  return { status, overview, leaderboard, members, publicProfile, privateMemory, hallOfFame, demo };
+  return { status, overview, leaderboard, members, publicProfile, memoryFor, hallOfFame, demo };
 }
 
 /** "deployment-01M8RM0NNCER4QXRRVRQHBSPZT" -> "build 8hspzt"; "v65" stays "v65". */

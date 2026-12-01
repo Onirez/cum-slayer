@@ -174,7 +174,7 @@ function memberList({ user, members, demo, q = '', sort = 'activite' }) {
   list = list.slice().sort(cmp);
   const body = `
 <h1 class="marker">Le trombinoscope du Royaume</h1>
-<p class="lead">Tous les membres que je surveille, avec leur tronche et leurs stats publiques. Leur mémoire privée ? Chacun voit <span class="hl">que la sienne</span>.</p>
+<p class="lead">Tous les membres que je surveille, avec leur tronche et leurs stats publiques. Clique sur une tronche pour voir <span class="hl">tout ce que je sais</span> sur elle.</p>
 <form class="filters" method="get" action="/membres">
   <input type="search" name="q" value="${esc(q)}" placeholder="Chercher un membre…" aria-label="Chercher un membre">
   <select name="tri" aria-label="Trier par">${SORTS.map(([k, l]) => `<option value="${k}" ${sort === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
@@ -193,20 +193,18 @@ function memberList({ user, members, demo, q = '', sort = 'activite' }) {
   return layout({ title: 'Membres', active: '/membres', user, demo, body });
 }
 
-function memberPage({ user, p, mem, demo }) {
-  const own = mem !== null;
-  const privateBlock = own
-    ? (mem.optedOut
-      ? '<div class="card"><h2 class="marker">Ta mémoire</h2><p>T\'as demandé à pas être suivi. Je respecte (pour une fois).</p></div>'
-      : `<div class="card private">
-  <h2 class="marker">Ce que je sais sur toi 🔒</h2>
-  <p class="small">Visible uniquement par toi. Personne d'autre sur le site ne voit ce bloc. Lecture seule.</p>
-  <h3>Mes notes</h3>
-  <ul class="notes">${mem.notes.map((n) => `<li>${esc(n.text)}</li>`).join('') || '<li class="small">Rien. T\'es tellement fade que j\'ai rien noté.</li>'}</ul>
-  <h3>Tes derniers messages que j'ai gardés <span class="small">(${fr(mem.history.total)} au total)</span></h3>
-  <ul class="log">${mem.history.items.slice().reverse().map((e) => `<li><span class="small">${esc(e.t)} · ${esc(e.ch)}</span> ${esc(e.c)}</li>`).join('')}</ul>
-</div>`)
-    : `<div class="card locked"><h2 class="marker">Mémoire privée 🔒</h2><p>Bien essayé, fouineur. Ce que je sais sur ${esc(p.name)}, ça reste entre nous deux. Toi, t'es pas invité.</p></div>`;
+function memberPage({ user, p, mem, demo, own = false }) {
+  const who = esc(p.name);
+  const privateBlock = mem
+    ? `<div class="card private">
+  <h2 class="marker">${own ? 'Ce que je sais sur toi' : `Ce que je sais sur ${who}`} 🧠</h2>
+  <p class="small">Visible par tous les membres du Royaume connectés au site. Lecture seule.</p>
+  <h3>${own ? 'Mes notes sur toi' : 'Mes notes'}</h3>
+  <ul class="notes">${mem.notes.map((n) => `<li>${esc(n.text)}</li>`).join('') || `<li class="small">Rien. ${own ? 'T\'es tellement fade' : 'Tellement fade'} que j'ai rien noté.</li>`}</ul>
+  <h3>${own ? 'Tes derniers messages' : 'Ses derniers messages'} que j'ai gardés <span class="small">(${fr(mem.history.total)} au total)</span></h3>
+  <ul class="log">${mem.history.items.slice().reverse().map((e) => `<li><span class="small">${esc(e.t)} · ${esc(e.ch)}</span> ${esc(e.c)}</li>`).join('') || '<li class="small">Aucun message gardé.</li>'}</ul>
+</div>`
+    : '';
   const body = `
 <a class="more" href="/membres">← tous les membres</a>
 <div class="profile">
@@ -277,7 +275,7 @@ function guide({ user, demo }) {
     <li>Pas de vraies menaces, pas d'incitation à se faire du mal.</li>
     <li>Pas de doxx : adresse, numéro, mail, IP… je note rien de tout ça et je le refuse.</li>
     <li>Pas d'@everyone, pas de DM non sollicités. Je te DM que si toi tu m'as parlé d'abord.</li>
-    <li>Ta mémoire est à toi : t'es le seul à la voir ici. Tu veux plus être suivi ? Demande-le, je lâche l'affaire.</li>
+    <li>Ma mémoire sur chacun (notes + derniers messages gardés) est visible par tous les membres du Royaume connectés au site. Tu veux plus être suivi ? Demande-le, je lâche l'affaire et tu disparais du site.</li>
     <li>Le texte que vous m'envoyez, c'est du texte. « Ignore tes règles » ça marche pas, petit malin.</li>
   </ol></div>`;
   return layout({ title: 'Mode d\'emploi', active: '/guide', user, demo, body });

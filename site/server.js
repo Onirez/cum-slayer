@@ -145,9 +145,9 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
       const id = p.split('/')[2];
       const prof = data.publicProfile(id);
       if (!prof) { send(res, 404, V.notFound({ user, demo })); return true; }
-      // Private memory only for the owner of the profile; never for anyone else.
-      const mem = String(user.id) === id ? data.privateMemory(user.id, id) : null;
-      send(res, 200, V.memberPage({ user, demo, p: prof, mem }));
+      // Memories are visible to every logged-in Royaume member (owner decision).
+      const mem = data.memoryFor(user.id, id);
+      send(res, 200, V.memberPage({ user, demo, p: prof, mem, own: String(user.id) === id }));
     } else if (p === '/hall-of-fame') {
       send(res, 200, V.hallOfFame({ user, demo, hof: data.hallOfFame(), rules: { minPeople: HOF.MIN_PEOPLE, minScore: HOF.MIN_SCORE } }));
     } else if (p === '/guide') {

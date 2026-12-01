@@ -67,11 +67,12 @@ Dans `act.sh`, la routine peut aussi écrire des notes dans le même appel que s
 
 Trois notes max par appel. Une note refusée n'annule pas la réponse : le refus apparaît dans `results.user_notes`.
 
-## Voir sa propre mémoire
+## Voir la mémoire (site)
 
-La commande `/memoire` a été retirée (elle est désinscrite au démarrage, comme `/classement`). Un membre voit
-sa propre mémoire (notes + historique gardé) uniquement sur le site, sur **sa** fiche après connexion Discord ;
-personne ne voit la mémoire privée d'un autre. Aucun effacement possible par les membres : la mémoire par user
+La commande `/memoire` a été retirée (elle est désinscrite au démarrage, comme `/classement`). La mémoire de
+chaque membre (notes + historique gardé) est visible sur le site, sur sa fiche `/membres/<id>`, par **tous les
+membres du Royaume connectés** (connexion Discord + vérification d'appartenance au serveur ; décision du
+propriétaire du 2026-12-01). Les membres en opt-out n'apparaissent nulle part. Aucun effacement possible par les membres : la mémoire par user
 est précieuse ; seul l'outil `user forget` de la routine peut l'effacer.
 
 ## « Vieux message » (throwback)
