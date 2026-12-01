@@ -8,7 +8,7 @@
  *      e.g. /health, /act, /run, so the bridge keeps handling them);
  *  - `node site/server.js` runs it standalone (PORT, default 8090).
  *
- * Owned paths: /, /login, /logout, /auth/*, /moi, /classement, /fiches[/id],
+ * Owned paths: /, /login, /logout, /auth/*, /moi, /classement, /membres[/id] (/fiches redirects),
  * /hall-of-fame, /guide, /static/*. Every page except /login, /auth/*, /static/*
  * requires a Discord session.
  */
@@ -19,6 +19,19 @@ const http = require('http');
 const { createAuth } = require('./auth');
 const { createData } = require('./data');
 const V = require('./views');
+const HOF = require('../src/halloffame');
+
+// Demo-only placeholder avatar (no real Discord pictures in the mockup).
+function demoAvatarSvg(id, name) {
+  const colors = ['#ff8fc8', '#ffe228', '#7dff8a', '#8fd3ff', '#c792ff', '#ffb36b'];
+  const n = Number(BigInt(id) % 997n);
+  const bg = colors[n % colors.length];
+  const ch = String(name || '?').replace(/^Exemple_/, '').slice(0, 1).toUpperCase().replace(/[<&>"']/g, '?');
+  const eyes = n % 3 === 0
+    ? '<rect x="30" y="44" width="68" height="14" rx="4" fill="#120612"/>'
+    : '<circle cx="46" cy="50" r="6" fill="#120612"/><circle cx="82" cy="50" r="6" fill="#120612"/>';
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><rect width="128" height="128" fill="${bg}"/>${eyes}<path d="M40 80 Q64 ${96 + (n % 10)} 88 80" stroke="#120612" stroke-width="6" fill="none" stroke-linecap="round"/><text x="64" y="122" font-family="sans-serif" font-size="22" font-weight="700" text-anchor="middle" fill="#120612">${ch}</text></svg>`;
+}
 
 const ROOT = path.join(__dirname, '..');
 const STATIC = {
@@ -29,7 +42,7 @@ const STATIC = {
   '/static/fonts/ComicNeue-Regular.ttf': [path.join(__dirname, 'public', 'fonts', 'ComicNeue-Regular.ttf'), 'font/ttf'],
   '/static/fonts/ComicNeue-Bold.ttf': [path.join(__dirname, 'public', 'fonts', 'ComicNeue-Bold.ttf'), 'font/ttf'],
 };
-const PAGES = /^\/(?:|login|logout|moi|classement|fiches(?:\/\d{5,30})?|hall-of-fame|guide|auth\/(?:login|callback|demo))$/;
+const PAGES = /^\/(?:|login|logout|moi|classement|membres(?:\/\d{5,30})?|fiches(?:\/\d{5,30})?|hall-of-fame|guide|auth\/(?:login|callback|demo))$/;
 const SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
@@ -46,9 +59,9 @@ function readBody(req, max = 2048) {
   });
 }
 
-function createSite({ dataDir, health = null, version = null, demoMembers = [], log = () => {}, env = process.env } = {}) {
+function createSite({ dataDir, health = null, version = null, memberInfo = null, demoMembers = [], log = () => {}, env = process.env } = {}) {
   const auth = createAuth(env);
-  const data = createData({ dataDir, health, version, demo: auth.demo });
+  const data = createData({ dataDir, health, version, memberInfo, demo: auth.demo });
 
   function send(res, code, html, extra = {}) {
     res.writeHead(code, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', ...SECURITY_HEADERS, ...extra });
@@ -66,6 +79,12 @@ function createSite({ dataDir, health = null, version = null, demoMembers = [], 
         res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'public, max-age=300', ...SECURITY_HEADERS });
         res.end(buf);
       });
+      return true;
+    }
+    const demoAv = p.match(/^\/static\/demo-avatar\/(\d{5,30})\.svg$/);
+    if (req.method === 'GET' && demoAv && auth.demo) {
+      res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'public, max-age=300', ...SECURITY_HEADERS });
+      res.end(demoAvatarSvg(demoAv[1], (demoMembers.find((m) => m.id === demoAv[1]) || {}).name));
       return true;
     }
     if (!PAGES.test(p)) return false;
@@ -94,7 +113,7 @@ function createSite({ dataDir, health = null, version = null, demoMembers = [], 
       const id = new URLSearchParams(await readBody(req)).get('id');
       const m = demoMembers.find((x) => x.id === id);
       if (!m) return redirect(res, '/login'), true;
-      auth.issue(res, { id: m.id, name: m.name });
+      auth.issue(res, { id: m.id, name: m.name, avatar: `/static/demo-avatar/${m.id}.svg` });
       redirect(res, '/');
       return true;
     }
@@ -114,11 +133,14 @@ function createSite({ dataDir, health = null, version = null, demoMembers = [], 
     } else if (p === '/classement') {
       const period = ['7j', '30j', 'tout'].includes(url.searchParams.get('periode')) ? url.searchParams.get('periode') : '7j';
       send(res, 200, V.ranking({ user, demo, period, lb: data.leaderboard(period), ov: data.overview() }));
-    } else if (p === '/fiches') {
-      send(res, 200, V.memberList({ user, demo, members: data.members() }));
+    } else if (p === '/fiches' || p.startsWith('/fiches/')) {
+      redirect(res, p.replace('/fiches', '/membres'));
+    } else if (p === '/membres') {
+      const sort = String(url.searchParams.get('tri') || 'activite');
+      send(res, 200, V.memberList({ user, demo, members: data.members(), q: String(url.searchParams.get('q') || '').slice(0, 60), sort }));
     } else if (p === '/moi') {
-      redirect(res, `/fiches/${user.id}`);
-    } else if (p.startsWith('/fiches/')) {
+      redirect(res, `/membres/${user.id}`);
+    } else if (p.startsWith('/membres/')) {
       const id = p.split('/')[2];
       const prof = data.publicProfile(id);
       if (!prof) { send(res, 404, V.notFound({ user, demo })); return true; }
@@ -126,7 +148,7 @@ function createSite({ dataDir, health = null, version = null, demoMembers = [], 
       const mem = String(user.id) === id ? data.privateMemory(user.id, id) : null;
       send(res, 200, V.memberPage({ user, demo, p: prof, mem }));
     } else if (p === '/hall-of-fame') {
-      send(res, 200, V.hallOfFame({ user, demo, hof: data.hallOfFame() }));
+      send(res, 200, V.hallOfFame({ user, demo, hof: data.hallOfFame(), rules: { minPeople: HOF.MIN_PEOPLE, minScore: HOF.MIN_SCORE } }));
     } else if (p === '/guide') {
       send(res, 200, V.guide({ user, demo }));
     } else {

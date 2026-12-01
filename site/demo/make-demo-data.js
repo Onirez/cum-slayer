@@ -28,6 +28,14 @@ const MEMBERS = [
   ['100000000000000004', 'Exemple_Sacha', 4, ['Parle de crypto à chaque phrase']],
   ['100000000000000005', 'Exemple_Inès', 3, ['Reine des memes, poste à 3 h du mat']],
   ['100000000000000006', 'Exemple_Tom', 2, []],
+  ['100000000000000008', 'Exemple_Yanis', 5, ['Vend ses skins Fortnite pour « investir »']],
+  ['100000000000000010', 'Exemple_Chloé', 4, ['Organise les soirées ciné, choisit toujours le pire film']],
+  ['100000000000000011', 'Exemple_Nathan', 3, []],
+  ['100000000000000012', 'Exemple_Jade', 3, ['Dit « frr » à chaque message']],
+  ['100000000000000013', 'Exemple_Hugo', 2, []],
+  ['100000000000000014', 'Exemple_Sarah', 2, []],
+  ['100000000000000015', 'Exemple_Lucas', 1, []],
+  ['100000000000000016', 'Exemple_Emma', 1, []],
   ['100000000000000007', 'Exemple_Discret', 2, []], // opted out: must never appear
 ];
 
@@ -79,9 +87,50 @@ function build(dir = path.join(os.tmpdir(), 'cum-slayer-site-demo')) {
     triggers: Array.from({ length: 120 }, () => ({ trigger: kinds[Math.floor(rand() * kinds.length)], at: now - Math.floor(rand() * 30 * 86400000) })),
   }));
   fs.writeFileSync(path.join(dir, 'lifetime.json'), JSON.stringify({ messagesRead: 48213 }));
+  // Member directory cache (what the bridge's SITE_MEMBERS_EXPORT would write). No real avatars: demo placeholders.
   fs.mkdirSync(path.join(dir, 'site'), { recursive: true });
-  fs.copyFileSync(path.join(__dirname, 'halloffame.example.json'), path.join(dir, 'site', 'halloffame.json'));
+  const dirMembers = {};
+  for (const [id, name] of MEMBERS) dirMembers[id] = { name, avatar: null, demo: true };
+  fs.writeFileSync(path.join(dir, 'site', 'members.json'), JSON.stringify({ updatedAt: new Date(now).toISOString(), members: dirMembers }));
+  buildHallOfFame(path.join(dir, 'halloffame.json'), rand, now);
   return { dir, members: MEMBERS.filter(([id]) => id !== '100000000000000007').map(([id, name]) => ({ id, name })) };
+}
+
+// Fake clashes fed through the REAL scoring module (src/halloffame.js), exactly
+// like the bridge would: bot message, then reactions / replies / links / quotes.
+const CLASHES = [
+  ['100000000000000001', 'slayer t\'es qu\'un script python mal codé', 'Un script ? Moi au moins je tourne H24. Toi tu plantes dès que tu sors de Fer 2, champion 🗿', [9, 4, 3, 1]],
+  ['100000000000000002', 'un jour je te clash et tu pleures', 'Prends un ticket, la file d\'attente pour me clasher commence derrière la poubelle. Bonne chance ma grande 👑', [7, 3, 2, 1]],
+  ['100000000000000003', 'j\'arrive dans 5 min promis', 'Tes « 5 min » c\'est une unité de mesure géologique. Les dinosaures attendent encore ton arrivée en voc.', [6, 4, 1, 1]],
+  ['100000000000000004', 'achetez du $MOON avant que ça pump', 'Le seul truc qui pump ici c\'est mon ego. Ton portefeuille, lui, il fait de la spéléo 📉', [5, 2, 2, 0]],
+  ['100000000000000008', 'je vends mes skins pour investir', 'Investir dans quoi, ta propre faillite ? Même la Banque de France te rendrait la monnaie en Kinder.', [4, 2, 1, 1]],
+  ['100000000000000010', 'ce soir film : Sharknado 4', 'Sharknado 4. T\'as choisi un film où même les requins ont honte d\'être là.', [3, 2, 1, 0]],
+  ['100000000000000012', 'frr t\'es pas drôle frr', 'Frr, t\'as dit « frr » deux fois en six mots. C\'est pas un tic, c\'est un appel au secours.', [2, 1, 0, 0]],
+  ['100000000000000005', 'slayer note mon meme sur 10', '3/10. Le point bonus c\'est parce que t\'as réussi à l\'uploader.', [1, 1, 0, 0]],
+];
+const LAUGH = ['😂', '💀', '🤣', '😭'];
+const OTHER = ['🔥', '👑', '😳', '👀'];
+const LAUGH_REPLIES = ['PTDR', 'mdrrr il l\'a fumé', 'xptdr 💀', 'jsuis mort', 'lol'];
+function buildHallOfFame(file, rand, now) {
+  const { createHallOfFame } = require('../../src/halloffame');
+  const hof = createHallOfFame({ file, selfId: BOT_ID, saveDelayMs: 1e9, optedOut: (id) => id === '100000000000000007', now: () => now });
+  const ids = MEMBERS.map(([id]) => id);
+  CLASHES.forEach(([victim, bait, reply, [reactors, laughReplies, talkers, quotes]], i) => {
+    const msgId = String(300000000000000000n + BigInt(i));
+    const victimName = MEMBERS.find(([id]) => id === victim)[1];
+    hof.noteBotMessage({ id: msgId, channelId: CH[i % CH.length][0], channelName: CH[i % CH.length][1], content: reply, at: now - (i + 1) * 86400000 * 1.7, bait: { id: victim, name: victimName, content: bait } });
+    const crowd = ids.filter((id) => id !== victim).sort(() => rand() - 0.5);
+    let k = 0;
+    for (let r = 0; r < reactors; r++) {
+      const u = crowd[k++ % crowd.length];
+      hof.addReaction({ messageId: msgId, userId: u, emoji: rand() < 0.75 ? LAUGH[Math.floor(rand() * LAUGH.length)] : OTHER[Math.floor(rand() * OTHER.length)] });
+    }
+    hof.addReaction({ messageId: msgId, userId: BOT_ID, emoji: '😂' }); // ignored: the bot itself
+    for (let r = 0; r < laughReplies; r++) hof.handleMessage({ authorId: crowd[k++ % crowd.length], content: LAUGH_REPLIES[r % LAUGH_REPLIES.length], channelId: CH[i % CH.length][0], replyToId: msgId, replyToAuthorId: BOT_ID });
+    for (let r = 0; r < talkers; r++) hof.handleMessage({ authorId: crowd[k++ % crowd.length], content: `regardez ça https://discord.com/channels/1095123126746099834/${CH[i % CH.length][0]}/${msgId}`, channelId: '100000000000000902' });
+    for (let r = 0; r < quotes; r++) hof.handleMessage({ authorId: crowd[k++ % crowd.length], content: `> ${reply.slice(0, 30)}\nil a pas tort`, channelId: CH[i % CH.length][0] });
+  });
+  hof.flush();
 }
 
 module.exports = { build, BOT_ID };

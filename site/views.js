@@ -9,7 +9,7 @@ function fr(n) { return n == null ? '—' : Number(n).toLocaleString('fr-FR'); }
 function initial(name) { return esc(String(name || '?').replace(/^Exemple_/, '').slice(0, 1).toUpperCase()); }
 
 const NAV = [
-  ['/', 'QG'], ['/classement', 'Classement'], ['/fiches', 'Fiches'], ['/hall-of-fame', 'Hall of Fame'], ['/guide', 'Mode d\'emploi'],
+  ['/', 'QG'], ['/classement', 'Classement'], ['/membres', 'Membres'], ['/hall-of-fame', 'Hall of Fame'], ['/guide', 'Mode d\'emploi'],
 ];
 
 const TAGLINES = [
@@ -94,14 +94,15 @@ function home({ user, status, ov, hof, lb, demo }) {
 <div class="grid2">
   <div class="card">
     <h2 class="marker">Podium de la semaine</h2>
-    <ol class="podium">${podium.map((r, i) => `<li><span class="medal">${['👑', '🥈', '🥉'][i]}</span><a href="/fiches/${esc(r.id)}">${esc(r.name)}</a><b>${fr(r.count)} msg</b></li>`).join('') || '<li>Personne. Bande de fantômes.</li>'}</ol>
+    <ol class="podium">${podium.map((r, i) => `<li><span class="medal">${['👑', '🥈', '🥉'][i]}</span><a href="/membres/${esc(r.id)}">${esc(r.name)}</a><b>${fr(r.count)} msg</b></li>`).join('') || '<li>Personne. Bande de fantômes.</li>'}</ol>
     <a class="more" href="/classement">Classement complet →</a>
   </div>
   ${top ? `<div class="card clash tilt-r">
-    <h2 class="marker">Clash le plus voté</h2>
-    <p class="bait">« ${esc(top.bait)} » <span class="small">— ${esc(top.victimName)}</span></p>
+    <h2 class="marker">Meilleur clash du moment</h2>
+    ${top.bait ? `<p class="bait">« ${esc(top.bait)} » <span class="small">— ${esc(top.victimName)}</span></p>` : ''}
     <p class="reply">${esc(top.reply)}</p>
-    <span class="votes">🔥 ${fr(top.votes)}</span>
+    <span class="votes">🔥 ${fr(top.score)} pts</span>
+    <p class="small">${esc(top.reasons.join(' · '))}</p>
     <a class="more" href="/hall-of-fame">Tout le Hall of Fame →</a>
   </div>` : ''}
 </div>`;
@@ -121,7 +122,7 @@ function ranking({ user, lb, ov, period, demo }) {
   const max = Math.max(1, ...lb.rows.map((r) => r.count));
   const rows = lb.rows.map((r, i) => `<tr class="${String(r.id) === String(user.id) ? 'you' : ''}">
     <td class="rk">${i === 0 ? '👑' : i + 1}</td>
-    <td>${r.bot ? `${esc(r.name)} <span class="tag">bot</span>` : `<a href="/fiches/${esc(r.id)}">${esc(r.name)}</a>`}${String(r.id) === String(user.id) ? ' <span class="tag you">toi</span>' : ''}</td>
+    <td>${r.bot ? `${esc(r.name)} <span class="tag">bot</span>` : `<a href="/membres/${esc(r.id)}">${esc(r.name)}</a>`}${String(r.id) === String(user.id) ? ' <span class="tag you">toi</span>' : ''}</td>
     <td class="barcell"><div><i style="width:${Math.max(2, Math.round((r.count / max) * 100))}%"></i></div><b>${fr(r.count)}</b></td>
     <td class="small">${esc(r.top_channel || '')}</td></tr>`).join('');
   const hours = Array.from({ length: 24 }, (_, h) => `${h}h`);
@@ -137,7 +138,7 @@ function ranking({ user, lb, ov, period, demo }) {
 </div>
 <div class="grid2">
   <div class="card"><h2 class="marker">Ceux qui viennent me chercher</h2>
-    <ol class="plain">${ov.repliesToBot.map((p) => `<li><a href="/fiches/${esc(p.id)}">${esc(p.name)}</a> <b>${fr(p.count)}</b> réponses</li>`).join('')}</ol>
+    <ol class="plain">${ov.repliesToBot.map((p) => `<li><a href="/membres/${esc(p.id)}">${esc(p.name)}</a> <b>${fr(p.count)}</b> réponses</li>`).join('')}</ol>
     <p class="small">Plus vous me répondez, plus vous perdez. C'est mathématique.</p></div>
   <div class="card"><h2 class="marker">Pourquoi on me réveille</h2>
     <ul class="chips">${ov.triggers.map((t) => `<li>${esc(TRIG[t.type] || t.type)} <b>${fr(t.count)}</b></li>`).join('')}</ul>
@@ -148,14 +149,39 @@ function ranking({ user, lb, ov, period, demo }) {
   return layout({ title: 'Classement', active: '/classement', user, demo, body });
 }
 
-function avatar(m) { return `<div class="av">${initial(m.name)}</div>`; }
+function avatar(m) { return m.avatar ? `<img class="av" src="${esc(m.avatar)}" alt="" loading="lazy">` : `<div class="av">${initial(m.name)}</div>`; }
 
-function memberList({ user, members, demo }) {
+const SORTS = [['activite', 'Dernière activité'], ['messages', 'Messages'], ['clashs', 'Clashs reçus'], ['nom', 'Nom']];
+
+function memberList({ user, members, demo, q = '', sort = 'activite' }) {
+  const needle = q.trim().toLowerCase();
+  let list = members.filter((m) => !needle || m.name.toLowerCase().includes(needle));
+  const cmp = {
+    activite: (a, b) => b.lastAt - a.lastAt,
+    messages: (a, b) => b.count - a.count,
+    clashs: (a, b) => b.clashes - a.clashes || b.count - a.count,
+    nom: (a, b) => a.name.localeCompare(b.name, 'fr'),
+  }[sort] || ((a, b) => b.lastAt - a.lastAt);
+  list = list.slice().sort(cmp);
   const body = `
-<h1 class="marker">Fiches des membres</h1>
-<p class="lead">Les infos publiques de tout le monde. Ta mémoire privée à toi, t'es le seul à la voir. Les autres aussi d'ailleurs : <span class="hl">chacun ses casseroles</span>.</p>
-<div class="cards">${members.map((m) => `<a class="card member ${m.id === String(user.id) ? 'you' : ''}" href="/fiches/${esc(m.id)}">${avatar(m)}<b>${esc(m.name)}</b><span class="small">#${m.rank} · ${fr(m.count)} msg</span>${m.id === String(user.id) ? '<span class="tag you">toi</span>' : ''}</a>`).join('')}</div>`;
-  return layout({ title: 'Fiches', active: '/fiches', user, demo, body });
+<h1 class="marker">Le trombinoscope du Royaume</h1>
+<p class="lead">Tous les membres que je surveille, avec leur tronche et leurs stats publiques. Leur mémoire privée ? Chacun voit <span class="hl">que la sienne</span>.</p>
+<form class="filters" method="get" action="/membres">
+  <input type="search" name="q" value="${esc(q)}" placeholder="Chercher un membre…" aria-label="Chercher un membre">
+  <select name="tri" aria-label="Trier par">${SORTS.map(([k, l]) => `<option value="${k}" ${sort === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+  <button class="btn small-btn">Go</button>
+  <span class="small">${list.length} membre${list.length > 1 ? 's' : ''}</span>
+</form>
+<div class="cards">${list.map((m) => `<a class="card member ${m.id === String(user.id) ? 'you' : ''}" href="/membres/${esc(m.id)}">
+  ${avatar(m)}<b>${esc(m.name)}</b>${m.id === String(user.id) ? '<span class="tag you">toi</span>' : ''}
+  <ul class="mstats">
+    <li><b>#${m.rank}</b><span>rang</span></li>
+    <li><b>${fr(m.count)}</b><span>msg</span></li>
+    <li><b>${fr(m.clashes)}</b><span>clashs reçus</span></li>
+  </ul>
+  <span class="small">vu ${esc(m.last || '—')}</span>
+</a>`).join('') || '<p>Personne. T\'as tapé quoi, sérieux ?</p>'}</div>`;
+  return layout({ title: 'Membres', active: '/membres', user, demo, body });
 }
 
 function memberPage({ user, p, mem, demo }) {
@@ -173,7 +199,7 @@ function memberPage({ user, p, mem, demo }) {
 </div>`)
     : `<div class="card locked"><h2 class="marker">Mémoire privée 🔒</h2><p>Bien essayé, fouineur. Ce que je sais sur ${esc(p.name)}, ça reste entre nous deux. Toi, t'es pas invité.</p></div>`;
   const body = `
-<a class="more" href="/fiches">← toutes les fiches</a>
+<a class="more" href="/membres">← tous les membres</a>
 <div class="profile">
   <div class="card id tilt-l">${avatar(p)}<h1 class="marker">${esc(p.name)}</h1>${own ? '<span class="tag you">c\'est toi</span>' : ''}
     <dl>
@@ -183,23 +209,34 @@ function memberPage({ user, p, mem, demo }) {
       <dt>Dernier vu</dt><dd>${esc(p.last || '—')}</dd>
       <dt>Salons favoris</dt><dd>${p.topChannels.map(esc).join(', ') || '—'}</dd>
       <dt>M'a répondu</dt><dd>${fr(p.repliesToBot)} fois</dd>
-      <dt>Hall of Fame</dt><dd>${p.clashesInHall ? `${p.clashesInHall} clash(s) subi(s) 💀` : 'pas encore humilié'}</dd>
-    </dl></div>
+      <dt>Clashs reçus</dt><dd>${p.clashesInHall ? `${p.clashesInHall} au Hall of Fame 💀` : 'pas encore humilié'}</dd>
+    </dl>
+    ${p.bestClash ? `<div class="mini-clash"><span class="small">Sa pire humiliation (${fr(p.bestClash.score)} pts)</span><p class="reply">${esc(p.bestClash.reply)}</p></div>` : ''}
+  </div>
   ${privateBlock}
 </div>`;
-  return layout({ title: p.name, active: '/fiches', user, demo, body });
+  return layout({ title: p.name, active: '/membres', user, demo, body });
 }
 
-function hallOfFame({ user, hof, demo }) {
+function hallOfFame({ user, hof, demo, rules }) {
   const body = `
 <h1 class="marker">Hall of Fame des clashs</h1>
-<p class="lead">Mes plus belles exécutions publiques. Votées par vous, subies par vous.</p>
+<p class="lead">Personne choisit : c'est <b>vous</b> qui m'y mettez. Quand plusieurs d'entre vous se marrent sur un de mes messages (réactions 😂💀, « ptdr » en réponse, vous le citez, vous partagez le lien), il rentre ici tout seul.</p>
+<p class="small">Barème : réaction = 1 pt (2 si ça rigole) · réponse qui rigole = 2 pts · en parler / citer / partager = 1 pt. Une personne compte une fois par type, les bots et moi-même on compte pas. Il faut au moins <b>${rules.minPeople} personnes</b> et <b>${rules.minScore} pts</b>.</p>
 <div class="hof">${hof.map((h, i) => `<article class="card clash ${i % 2 ? 'tilt-r' : 'tilt-l'}">
   <div class="rank marker">#${i + 1}</div>
-  <p class="bait">« ${esc(h.bait)} »<span class="small"> — ${h.victimId ? `<a href="/fiches/${esc(h.victimId)}">${esc(h.victimName)}</a>` : esc(h.victimName)}</span></p>
+  ${h.bait ? `<p class="bait">${h.victimAvatar ? `<img class="vav" src="${esc(h.victimAvatar)}" alt="">` : ''}« ${esc(h.bait)} »<span class="small"> — ${h.victimId ? `<a href="/membres/${esc(h.victimId)}">${esc(h.victimName)}</a>` : esc(h.victimName)}</span></p>` : ''}
   <p class="reply"><img src="/static/avatar.jpg" alt=""> ${esc(h.reply)}</p>
-  <span class="votes">🔥 ${fr(h.votes)}</span>
-</article>`).join('') || '<p>Vide. Personne a encore osé.</p>'}</div>`;
+  <div class="why">
+    <span class="chip">👥 ${fr(h.people)} personnes</span>
+    <span class="chip">🫵 ${fr(h.reactors)} réactions${h.laughReactors ? ` (${fr(h.laughReactors)} mortes de rire)` : ''}</span>
+    <span class="chip">💬 ${fr(h.laughReplies)} « ptdr »</span>
+    ${h.talkers ? `<span class="chip">📎 ${fr(h.talkers)} cité / partagé</span>` : ''}
+    <span class="emojis">${h.topEmojis.map((e) => `${esc(e.emoji)}<sub>${e.count}</sub>`).join(' ')}</span>
+  </div>
+  <span class="small">${h.channelName ? `#${esc(h.channelName)}` : ''}${h.atLabel ? ` · ${esc(h.atLabel)}` : ''}</span>
+  <span class="votes">🔥 ${fr(h.score)} pts</span>
+</article>`).join('') || '<div class="card"><p>Vide. Vous rigolez jamais ou quoi ?</p></div>'}</div>`;
   return layout({ title: 'Hall of Fame', active: '/hall-of-fame', user, demo, body });
 }
 

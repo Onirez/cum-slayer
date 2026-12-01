@@ -124,3 +124,18 @@ dt { color: var(--muted); font-size: .9rem; } dd { margin: 0; font-weight: 700; 
 .btn:hover { transform: translate(-2px, -2px); box-shadow: 6px 6px 0 var(--ink); }
 .btn.discord { background: #5865f2; color: #fff; font-size: 1.2rem; }
 .demo-pick { display: flex; flex-wrap: wrap; }
+
+/* membres + hall of fame v2 */
+img.av { object-fit: cover; padding: 0; background: var(--ink); }
+.filters { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 12px 0 22px; }
+.filters input, .filters select { font: 700 1rem Comic, sans-serif; padding: 8px 12px; border: 3px solid var(--ink); border-radius: 10px; background: var(--paper); color: var(--ink); box-shadow: 3px 3px 0 var(--ink); }
+.filters input { min-width: 260px; }
+.small-btn { padding: 6px 14px; font-size: .95rem; }
+.mstats { list-style: none; padding: 0; margin: 4px 0; display: flex; gap: 10px; justify-content: center; }
+.mstats li { display: flex; flex-direction: column; align-items: center; background: var(--ink); border-radius: 8px; padding: 4px 8px; min-width: 52px; }
+.mstats b { color: var(--yellow); } .mstats span { font-size: .65rem; color: var(--muted); }
+.why { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0 6px; }
+.chip { background: var(--ink); border-radius: 20px; padding: 3px 10px; font-size: .85rem; }
+.emojis { font-size: 1.2rem; margin-left: auto; } .emojis sub { font-size: .7rem; color: var(--yellow); margin-right: 6px; }
+.vav { width: 26px; height: 26px; border-radius: 50%; vertical-align: middle; margin-right: 8px; border: 2px solid var(--ink); }
+.mini-clash { margin-top: 14px; text-align: left; } .mini-clash .reply { background: var(--paper); color: var(--ink); padding: 8px 10px; border-radius: 10px; font-weight: 700; margin: 4px 0 0; font-size: .9rem; }

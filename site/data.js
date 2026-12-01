@@ -19,13 +19,41 @@ const path = require('path');
 
 const CACHE_MS = Number(process.env.SITE_CACHE_MS || 60_000);
 
-function createData({ dataDir, selfId = '1574150367325855856', health = null, version = null, demo = false } = {}) {
+function createData({ dataDir, selfId = '1574150367325855856', health = null, version = null, demo = false, memberInfo = null } = {}) {
   if (!dataDir) throw new Error('dataDir required');
   process.env.USERMEM_DIR = process.env.USERMEM_DIR || path.join(dataDir, 'users');
   const usermem = require('../src/usermem');
   const { computeStats } = require('../src/stats_compute');
 
+  const hofLib = require('../src/halloffame');
   let statsCache = { at: 0, v: null };
+  let hofCache = { at: 0, v: null };
+  let dirCache = { at: 0, v: null };
+
+  // Display names + avatar hashes. Mounted in the bridge: pass memberInfo(id)
+  // (from the guild member cache). Standalone: read <dataDir>/site/members.json,
+  // written by the bridge's SITE_MEMBERS_EXPORT hook.
+  function directory() {
+    if (Date.now() - dirCache.at < CACHE_MS && dirCache.v) return dirCache.v;
+    let doc = null;
+    try { doc = JSON.parse(fs.readFileSync(path.join(dataDir, 'site', 'members.json'), 'utf8')); } catch { /* optional */ }
+    dirCache = { at: Date.now(), v: (doc && doc.members) || {} };
+    return dirCache.v;
+  }
+  function avatarUrl(id) {
+    const info = (typeof memberInfo === 'function' ? safe(() => memberInfo(id)) : null) || directory()[id] || {};
+    if (info.demo) return `/static/demo-avatar/${id}.svg`;
+    const ext = (h) => (String(h).startsWith('a_') ? 'gif' : 'png');
+    if (info.guildAvatar && info.guildId) return `https://cdn.discordapp.com/guilds/${info.guildId}/users/${id}/avatars/${info.guildAvatar}.${ext(info.guildAvatar)}?size=128`;
+    if (info.avatar) return `https://cdn.discordapp.com/avatars/${id}/${info.avatar}.${ext(info.avatar)}?size=128`;
+    let idx = 0;
+    try { idx = Number((BigInt(id) >> 22n) % 6n); } catch { /* keep 0 */ }
+    return `https://cdn.discordapp.com/embed/avatars/${idx}.png`;
+  }
+  function dirName(id, fallback) {
+    const info = (typeof memberInfo === 'function' ? safe(() => memberInfo(id)) : null) || directory()[id];
+    return (info && info.name) || fallback;
+  }
   function stats() {
     if (Date.now() - statsCache.at < CACHE_MS && statsCache.v) return statsCache.v;
     let lifetime = null;
@@ -76,10 +104,22 @@ function createData({ dataDir, selfId = '1574150367325855856', health = null, ve
     };
   }
 
+  /** Public directory rows: everyone tracked (minus bots and opt-outs). No text, no notes. */
   function members() {
     const s = stats();
+    const hof = hallOfFame();
     return s.talkers.filter((t) => !t.bot && visible(t.id))
-      .map((t, i) => ({ id: t.id, name: t.name, count: t.count, rank: i + 1 }));
+      .map((t, i) => {
+        const log = usermem.readLog(t.id);
+        const last = log.length ? log[log.length - 1].t : 0;
+        const rep = s.repliesToBot.people.find((p) => String(p.id) === String(t.id));
+        return {
+          id: t.id, name: dirName(t.id, t.name), count: t.count, rank: i + 1, lastAt: last,
+          last: last ? usermem.fmtTime(last) : null, avatar: avatarUrl(t.id),
+          clashes: hof.filter((h) => String(h.victimId) === String(t.id)).length,
+          repliesToBot: rep ? rep.count : 0,
+        };
+      });
   }
 
   /** Public profile: safe for any logged-in member to see. No text, no notes. */
@@ -93,10 +133,11 @@ function createData({ dataDir, selfId = '1574150367325855856', health = null, ve
     const s = stats();
     const rep = s.repliesToBot.people.find((p) => String(p.id) === String(id));
     const hof = hallOfFame().filter((h) => String(h.victimId) === String(id));
+    const best = hof[0] || null;
     return {
-      id: row.id, name: row.name, rank: row.rank, of: list.length, count: row.count,
+      id: row.id, name: row.name, avatar: row.avatar, rank: row.rank, of: list.length, count: row.count,
       first: st.first || null, last: st.last || null, topChannels: st.top_channels || [],
-      repliesToBot: rep ? rep.count : 0, clashesInHall: hof.length,
+      repliesToBot: rep ? rep.count : 0, clashesInHall: hof.length, bestClash: best,
     };
   }
 
@@ -115,11 +156,17 @@ function createData({ dataDir, selfId = '1574150367325855856', health = null, ve
     };
   }
 
+  /** Qualified entries from the bot-filled store (src/halloffame.js). Counts only, never who reacted. */
   function hallOfFame() {
-    try {
-      const doc = JSON.parse(fs.readFileSync(path.join(dataDir, 'site', 'halloffame.json'), 'utf8'));
-      return (doc.items || []).filter((h) => !h.victimId || visible(h.victimId)).sort((a, b) => (b.votes || 0) - (a.votes || 0));
-    } catch { return []; }
+    if (Date.now() - hofCache.at < CACHE_MS && hofCache.v) return hofCache.v;
+    const store = hofLib.readStore(process.env.HOF_FILE || path.join(dataDir, 'halloffame.json'), { optedOut: (id) => usermem.isOptedOut(id) });
+    const items = store.list({ qualifiedOnly: true, limit: 50 }).map((h) => ({
+      ...h, victimName: h.victimId ? dirName(h.victimId, h.victimName) : h.victimName,
+      victimAvatar: h.victimId ? avatarUrl(h.victimId) : null,
+      atLabel: h.at ? usermem.fmtTime(h.at) : null,
+    }));
+    hofCache = { at: Date.now(), v: items };
+    return items;
   }
 
   return { status, overview, leaderboard, members, publicProfile, privateMemory, hallOfFame, demo };
