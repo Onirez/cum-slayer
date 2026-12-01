@@ -1,31 +1,34 @@
 'use strict';
 
-const hero = document.querySelector('.hero, .gate');
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const canMove = window.matchMedia('(pointer: fine) and (prefers-reduced-motion: no-preference)');
-if (hero) {
-  const reset = () => {
-    hero.style.removeProperty('--art-x');
-    hero.style.removeProperty('--art-y');
-  };
-  hero.addEventListener('pointermove', (event) => {
-    if (!canMove.matches || event.pointerType !== 'mouse') return;
-    const bounds = hero.getBoundingClientRect();
-    hero.style.setProperty('--art-x', `${(event.clientX - bounds.left) / bounds.width * 14 - 7}px`);
-    hero.style.setProperty('--art-y', `${(event.clientY - bounds.top) / bounds.height * 10 - 5}px`);
-  }, { passive: true });
-  hero.addEventListener('pointerleave', reset);
-  canMove.addEventListener('change', reset);
+
+function resetHero(hero) {
+  hero?.style.removeProperty('--art-x');
+  hero?.style.removeProperty('--art-y');
 }
 
-if (navigator.clipboard?.writeText) {
-  const status = document.getElementById('copie-statut');
-  for (const button of document.querySelectorAll('button[data-copy]')) {
+function initializeContent(root) {
+  const hero = root.querySelector('.hero, .gate');
+  if (hero) {
+    hero.addEventListener('pointermove', (event) => {
+      if (!canMove.matches || event.pointerType !== 'mouse') return;
+      const bounds = hero.getBoundingClientRect();
+      hero.style.setProperty('--art-x', ((event.clientX - bounds.left) / bounds.width * 14 - 7) + 'px');
+      hero.style.setProperty('--art-y', ((event.clientY - bounds.top) / bounds.height * 10 - 5) + 'px');
+    }, { passive: true });
+    hero.addEventListener('pointerleave', () => resetHero(hero));
+  }
+
+  if (!navigator.clipboard?.writeText) return;
+  const status = root.querySelector('#copie-statut');
+  for (const button of root.querySelectorAll('button[data-copy]')) {
     let timer;
     button.hidden = false;
     button.addEventListener('click', async () => {
       try {
         await navigator.clipboard.writeText(button.dataset.copy);
-        status.textContent = `${button.dataset.copy} copié`;
+        status.textContent = button.dataset.copy + ' copié';
         button.textContent = 'Copié';
       } catch {
         status.textContent = 'Copie impossible';
@@ -36,3 +39,162 @@ if (navigator.clipboard?.writeText) {
     });
   }
 }
+
+function samePage(a, b) { return a.pathname === b.pathname && a.search === b.search; }
+function siteDestination(url) {
+  return url.protocol === location.protocol && url.origin === location.origin
+    && !/^\/(?:auth|login|logout)(?:\/|$)/.test(url.pathname);
+}
+
+function enableNavigation(main) {
+  const topline = document.querySelector('.topline');
+  const nav = document.querySelectorAll('.top nav a');
+  const progress = document.querySelector('.page-progress');
+  const stylesheet = document.querySelector('link[rel="stylesheet"]').getAttribute('href');
+  const scrollPositions = new Map();
+  const entryPrefix = Date.now();
+  let nextEntry = 0;
+  let displayedUrl = new URL(location.href);
+  let displayedEntry = history.state?.royaumeEntry || entryKey();
+  let pending;
+  let animation;
+
+  history.replaceState({ ...history.state, royaumeEntry: displayedEntry }, '');
+  history.scrollRestoration = 'manual';
+
+  function entryKey() { return entryPrefix + '-' + ++nextEntry; }
+  function rememberScroll() { scrollPositions.set(displayedEntry, window.scrollY); }
+  function setLoading(loading) {
+    progress.hidden = !loading;
+    if (loading) main.setAttribute('aria-busy', 'true');
+    else main.removeAttribute('aria-busy');
+  }
+
+  function show(url, savedEntry, smooth = false) {
+    const currentEntry = history.state?.royaumeEntry;
+    if (url.href !== location.href) {
+      if (savedEntry) history.replaceState({ royaumeEntry: savedEntry }, '', url.href);
+      else history.pushState({ royaumeEntry: entryKey() }, '', url.href);
+    } else if (!currentEntry) {
+      history.replaceState({ ...history.state, royaumeEntry: savedEntry || entryKey() }, '');
+    }
+    displayedUrl = url;
+    displayedEntry = history.state.royaumeEntry;
+
+    const savedTop = savedEntry ? scrollPositions.get(savedEntry) : undefined;
+    if (savedTop !== undefined) {
+      window.scrollTo(0, savedTop);
+      return;
+    }
+    const hash = url.hash.slice(1);
+    let id = hash;
+    try { id = decodeURIComponent(hash); } catch { /* malformed fragment */ }
+    const anchor = id && document.getElementById(id);
+    if (anchor) {
+      anchor.focus({ preventScroll: true });
+      anchor.scrollIntoView({ behavior: smooth && !reducedMotion.matches ? 'smooth' : 'auto' });
+    } else {
+      window.scrollTo(0, 0);
+    }
+  }
+
+  function fullNavigation(url, savedEntry) {
+    if (savedEntry || url.href === location.href) location.replace(url.href);
+    else location.assign(url.href);
+  }
+
+  async function visit(url, savedEntry = null) {
+    pending?.abort();
+    if (samePage(url, displayedUrl) && (savedEntry || url.hash || displayedUrl.hash)) {
+      pending = null;
+      setLoading(false);
+      rememberScroll();
+      show(url, savedEntry, !savedEntry);
+      return;
+    }
+
+    const request = new AbortController();
+    pending = request;
+    setLoading(true);
+    try {
+      const response = await fetch(url.href, { signal: request.signal, cache: 'no-store', credentials: 'same-origin' });
+      if (request.signal.aborted) return;
+      const destination = new URL(response.url);
+      if (destination.origin !== location.origin) return fullNavigation(url, savedEntry);
+      if (url.hash && !destination.hash && siteDestination(destination)) destination.hash = url.hash;
+      if (!siteDestination(destination) || !response.headers.get('content-type')?.includes('text/html')) {
+        return fullNavigation(destination, savedEntry);
+      }
+
+      const html = await response.text();
+      if (request.signal.aborted) return;
+      const page = new DOMParser().parseFromString(html, 'text/html');
+      const content = page.querySelector('.app #contenu');
+      const nextTopline = page.querySelector('.app .topline');
+      if (!content || !nextTopline || page.querySelector('link[rel="stylesheet"]')?.getAttribute('href') !== stylesheet) {
+        return fullNavigation(destination, savedEntry);
+      }
+
+      rememberScroll();
+      animation?.cancel();
+      main.classList.add('page-swapped');
+      main.replaceChildren(...content.childNodes);
+      topline.replaceChildren(...nextTopline.childNodes);
+      document.title = page.title;
+      const current = page.querySelector('.top nav a[aria-current]')?.getAttribute('href');
+      for (const link of nav) {
+        if (link.getAttribute('href') === current) link.setAttribute('aria-current', 'page');
+        else link.removeAttribute('aria-current');
+      }
+      initializeContent(main);
+      setLoading(false);
+      main.focus({ preventScroll: true });
+      show(destination, savedEntry);
+      if (!reducedMotion.matches) {
+        animation = main.animate?.([{ opacity: .73, transform: 'translateY(5px)' }, { opacity: 1, transform: 'translateY(0)' }], {
+          duration: 230, easing: 'cubic-bezier(.22, 1, .36, 1)',
+        });
+      }
+    } catch {
+      if (!request.signal.aborted) fullNavigation(url, savedEntry);
+    } finally {
+      if (pending === request) {
+        pending = null;
+        setLoading(false);
+      }
+    }
+  }
+
+  document.addEventListener('click', (event) => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const link = event.target.closest?.('a[href]');
+    if (!link || link.hasAttribute('download') || (link.target && link.target !== '_self')) return;
+    const url = new URL(link.href, location.href);
+    if (!siteDestination(url)) return;
+    event.preventDefault();
+    visit(url);
+  });
+
+  document.addEventListener('submit', (event) => {
+    const form = event.target;
+    if (event.defaultPrevented || !form.matches('form[method="get"]') || (form.target && form.target !== '_self')) return;
+    const url = new URL(form.action, location.href);
+    if (!siteDestination(url)) return;
+    url.search = new URLSearchParams(new FormData(form, event.submitter || undefined)).toString();
+    event.preventDefault();
+    visit(url);
+  });
+
+  window.addEventListener('popstate', (event) => {
+    const url = new URL(location.href);
+    if (siteDestination(url)) visit(url, event.state?.royaumeEntry || entryKey());
+  });
+
+  // Recheck the session when the browser restores the whole app after leaving it.
+  window.addEventListener('pageshow', (event) => { if (event.persisted) location.reload(); });
+}
+
+initializeContent(document);
+canMove.addEventListener?.('change', () => resetHero(document.querySelector('.hero, .gate')));
+const main = document.querySelector('.app #contenu');
+if (main && typeof fetch === 'function' && typeof AbortController === 'function') enableNavigation(main);
