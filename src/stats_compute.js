@@ -242,7 +242,7 @@ function computeStats({
       humanUsers += 1;
       humanMsgs += n;
     }
-    talkers.push({ id: uid, name, count: n, bot, atCap: n >= KEEP_CAP });
+    talkers.push({ id: uid, name, count: n, bot, atCap: n >= KEEP_CAP, lastAt: entries.at(-1)?.t || 0 });
 
     for (const e of entries) {
       if (!e) continue;

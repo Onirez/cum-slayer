@@ -2,17 +2,75 @@
 // Site mockup: privacy rules + OAuth callback (mocked Discord), fake data only.
 const assert = require('assert');
 const http = require('http');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { EventEmitter } = require('events');
+const { PermissionFlagsBits, ChannelType } = require('discord.js');
 const { build } = require('../site/demo/make-demo-data');
 
-const demo = build(require('path').join(require('os').tmpdir(), 'cs-site-test'));
-process.env.USERMEM_DIR = require('path').join(demo.dir, 'users');
+const demo = build(fs.mkdtempSync(path.join(os.tmpdir(), 'cs-site-test-')));
+process.env.USERMEM_DIR = path.join(demo.dir, 'users');
 const { createSite } = require('../site/server');
 const { createAuth } = require('../site/auth');
+const { createDiscordAccess } = require('../site/access');
+const dataIo = require('../src/data_io');
+
+async function checkDiscordAccess() {
+  const member = { id: '100000000000000001', joinedTimestamp: 10, guild: { id: 'guild' } };
+  const memberCache = new Map([[member.id, member]]);
+  const client = new EventEmitter();
+  client.isReady = () => true;
+  let fetches = 0;
+  let banned = false;
+  const channels = new Map([
+    ['public', { permissionsFor: () => ({ has: () => true }) }],
+    ['restricted', { permissionsFor: () => ({ has: () => false }) }],
+    ['thread', { type: ChannelType.PrivateThread, permissionsFor: () => ({ has: (bits) => bits !== PermissionFlagsBits.ManageThreads }) }],
+  ]);
+  const guild = { available: true, channels: { cache: channels }, members: {
+    cache: memberCache,
+    fetch: async () => {
+      fetches++;
+      if (banned) throw Object.assign(new Error('unknown member'), { code: 10007 });
+      return member;
+    },
+  } };
+  client.guilds = { cache: new Map([['guild', guild]]) };
+  const access = createDiscordAccess(client, new Set(['guild']));
+  const user = { id: member.id, iat: 20 };
+  const [canRead] = await Promise.all([access(user, 'guild'), access(user, 'guild')]);
+  assert.strictEqual(fetches, 1, 'overlapping membership checks are deduplicated');
+  assert.ok(canRead('public'));
+  for (const id of ['restricted', 'thread', 'missing']) assert.strictEqual(canRead(id), false);
+  banned = true;
+  client.emit('guildMemberRemove', member);
+  assert.strictEqual(await access(user, 'guild'), null, 'departure invalidates cached membership immediately');
+  banned = false;
+  member.joinedTimestamp = 30;
+  client.emit('guildMemberRemove', member);
+  assert.strictEqual(await access(user, 'guild'), null, 'pre-departure cookie cannot be reused after rejoining');
+  assert.ok(await access({ ...user, iat: 40 }, 'guild'));
+}
 
 (async () => {
   // 1) data layer privacy
-  const site = createSite({ dataDir: demo.dir, demoMembers: demo.members, env: { SITE_DEMO: '1' } });
+  let membership = true;
+  let canRead = () => true;
+  const untracked = { id: '100000000000000099', name: 'Exemple_Nouveau' };
+  const site = createSite({ dataDir: demo.dir, demoMembers: [...demo.members, untracked], env: { SITE_DEMO: '1' }, viewerAccess: async () => membership ? canRead : null });
   const D = site.data;
+  const hofFile = path.join(demo.dir, 'halloffame.json');
+  const hofDoc = JSON.parse(fs.readFileSync(hofFile, 'utf8'));
+  const hofLib = require('../src/halloffame');
+  const top = hofLib.readStore(hofFile).list()[0];
+  for (let i = 0; i < 50; i++) {
+    const id = String(400000000000000000n + BigInt(i));
+    hofDoc.candidates[id] = { ...hofDoc.candidates[top.id], m: id, t: 1 };
+  }
+  fs.writeFileSync(hofFile, JSON.stringify(hofDoc));
+  assert.strictEqual(D.hallOfFame().length, 50, 'the page is capped at 50');
+  assert.ok(D.publicProfile(top.victimId).clashesInHall > 50, 'the profile includes qualified retained clashes beyond the top 50');
   assert.throws(() => D.memoryFor(null, '100000000000000001'), /forbidden/, 'memory needs a logged-in viewer');
   assert.ok(D.memoryFor('100000000000000002', '100000000000000001').notes.length > 0, 'member can read another member memory');
   assert.ok(D.memoryFor('100000000000000001', '100000000000000001').history.total > 0, 'member reads own memory');
@@ -21,20 +79,27 @@ const { createAuth } = require('../site/auth');
   assert.ok(!D.members().some((m) => m.id === '100000000000000007'));
   assert.ok(!JSON.stringify(D.publicProfile('100000000000000002')).includes('One Piece'), 'public profile has no notes');
 
-  // 2) HTTP: login wall, demo login, other member's notes never rendered
+  // 2) HTTP: login wall, channel filtering and revocation.
   const srv = http.createServer((q, r) => site.handle(q, r).then((h) => { if (!h) { r.writeHead(404); r.end(); } }));
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${srv.address().port}`;
   let res = await fetch(`${base}/classement`, { redirect: 'manual' });
-  assert.strictEqual(res.status, 302); assert.strictEqual(res.headers.get('location'), '/login');
-  res = await fetch(`${base}/auth/demo`, { method: 'POST', body: 'id=100000000000000001', headers: { 'content-type': 'application/x-www-form-urlencoded' }, redirect: 'manual' });
+  assert.strictEqual(res.status, 302); assert.strictEqual(res.headers.get('location'), '/login?retour=%2Fclassement');
+  const destination = '/classement?periode=30j';
+  const demoLogin = (id, retour) => fetch(`${base}/auth/demo`, { method: 'POST', body: new URLSearchParams({ id, retour }), redirect: 'manual' });
+  res = await demoLogin('100000000000000001', destination);
+  assert.strictEqual(res.headers.get('location'), destination);
   const cookie = res.headers.get('set-cookie').split(';')[0];
+  for (const unsafe of ['//example.org/', '/\\example.org/', '/auth/login', 'https://example.org/']) {
+    assert.strictEqual((await demoLogin('100000000000000001', unsafe)).headers.get('location'), '/');
+  }
   const get = (p) => fetch(base + p, { headers: { cookie }, redirect: 'manual' }).then((x) => x.text());
   assert.ok((await get('/membres/100000000000000001')).includes('Valorant'));
   const other = await get('/membres/100000000000000002');
   assert.ok(other.includes('One Piece') && !other.includes('fouineur'), 'member sees another member memory');
   res = await fetch(`${base}/membres/100000000000000002`, { redirect: 'manual' });
-  assert.strictEqual(res.status, 302, 'unauthenticated card refused'); assert.strictEqual(res.headers.get('location'), '/login');
+  assert.strictEqual(res.status, 302, 'unauthenticated card refused');
+  assert.strictEqual(res.headers.get('location'), '/login?retour=%2Fmembres%2F100000000000000002');
   assert.ok(!(await res.text()).includes('One Piece'));
   res = await fetch(`${base}/membres/100000000000000007`, { headers: { cookie }, redirect: 'manual' });
   assert.strictEqual(res.status, 404, 'opted-out member card hidden');
@@ -46,9 +111,38 @@ const { createAuth } = require('../site/auth');
   assert.ok(dir.includes('/static/demo-avatar/100000000000000002.svg') && !dir.includes('Exemple_Discret'), 'directory: avatars, no opt-outs');
   assert.ok(!dir.includes('One Piece') && !dir.includes('Valorant'), 'directory has no notes');
   assert.ok((await get('/membres?q=l%C3%A9a')).includes('Exemple_Léa'));
+  assert.ok((await get('/membres?q=Lea&tri=constructor')).includes('Exemple_Léa'));
+  const untrackedLogin = await demoLogin(untracked.id, '/moi');
+  res = await fetch(`${base}/moi`, { headers: { cookie: untrackedLogin.headers.get('set-cookie').split(';')[0] } });
+  assert.ok((await res.text()).includes('Aucune fiche disponible'));
   const hofPage = await get('/hall-of-fame');
-  assert.ok(hofPage.includes('pts') && hofPage.includes('Exemple_Kévin'));
+  assert.ok(hofPage.includes('pts') && hofPage.includes(top.victimName));
   assert.ok(!hofPage.includes('3/10'), 'unqualified clash not shown');
+  const originalReadLog = dataIo.readLog;
+  let reads = 0;
+  dataIo.readLog = (...args) => { reads++; return originalReadLog(...args); };
+  await get('/membres');
+  assert.strictEqual(reads, 0, 'warm directory reuses timestamps from stats');
+  await get('/membres/100000000000000002');
+  assert.strictEqual(reads, 2, 'warm profile only reads the target log');
+  reads = 0;
+  await get(destination);
+  assert.strictEqual(reads, 0, 'warm leaderboard is cached by period');
+  dataIo.readLog = originalReadLog;
+  canRead = () => false;
+  const deniedProfile = await get('/membres/100000000000000002');
+  assert.ok(deniedProfile.includes('One Piece'), 'shared note remains visible');
+  assert.ok(deniedProfile.includes('Aucun message gardé.'), 'saved channel messages hidden');
+  assert.strictEqual(D.overview(canRead).topChannels.length, 0);
+  assert.ok(D.leaderboard('30j', canRead).rows.every((r) => !r.top_channel));
+  assert.strictEqual(D.hallOfFame(canRead).length, 0, 'cached clash filtered by viewer');
+  canRead = () => true;
+  membership = false;
+  res = await fetch(`${base}/membres/100000000000000002`, { headers: { cookie }, redirect: 'manual' });
+  assert.strictEqual(res.status, 302);
+  assert.match(res.headers.get('set-cookie'), /Max-Age=0/);
+  assert.ok(!(await res.text()).includes('One Piece'));
+  membership = true;
   res = await fetch(`${base}/fiches/100000000000000002`, { headers: { cookie }, redirect: 'manual' });
   assert.strictEqual(res.headers.get('location'), '/membres/100000000000000002');
   srv.close();
@@ -58,12 +152,15 @@ const { createAuth } = require('../site/auth');
   const auth = createAuth(env);
   assert.ok(auth.oauthReady && !auth.demo);
   const mk = (guilds) => async (url) => ({ ok: true, json: async () => (url.endsWith('/token') ? { access_token: 't' } : url.endsWith('/guilds') ? guilds : { id: '100000000000000009', username: 'test' }) });
-  const req = { headers: { cookie: 'cs_oauth_state=abc' } };
+  const req = { headers: { cookie: `cs_oauth_state=abc.${Buffer.from(destination).toString('base64url')}` } };
   const u = new URL('https://example.test/auth/callback?code=c&state=abc');
   assert.deepStrictEqual((await auth.callback(req, u, mk([{ id: '1' }]))).reason, 'not_member');
-  assert.ok((await auth.callback(req, u, mk([{ id: '1095123126746099834' }]))).ok);
+  const oauth = await auth.callback(req, u, mk([{ id: '1095123126746099834' }]));
+  assert.ok(oauth.ok);
+  assert.strictEqual(oauth.returnTo, destination);
   assert.strictEqual((await auth.callback({ headers: { cookie: 'cs_oauth_state=zzz' } }, u, mk([]))).reason, 'state');
   assert.ok(!createAuth({}).configured, 'no creds + no SITE_DEMO = login disabled');
+  await checkDiscordAccess();
   console.log('test-site: ok');
 })().catch((e) => { console.error(e); process.exit(1); });
 {

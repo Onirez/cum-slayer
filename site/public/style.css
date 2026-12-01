@@ -91,6 +91,11 @@ table.lb { width: 100%; border-collapse: collapse; }
 .bars i { flex: none; width: 100%; background: var(--pink); border: 2px solid var(--ink); border-bottom: 0; border-radius: 4px 4px 0 0; min-height: 2px; }
 .bars span { font-size: .65rem; color: var(--muted); margin-top: 3px; }
 .bars.hours span { writing-mode: vertical-rl; }
+.chart-values { margin-top: 12px; }
+.chart-values summary { cursor: pointer; color: var(--pink); min-height: 44px; padding: 10px 0; }
+.chart-values ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 6px; list-style: none; padding: 0; margin: 0; }
+.chart-values li { display: flex; justify-content: space-between; gap: 4px; background: var(--ink); padding: 4px 8px; border-radius: 6px; }
+.chart-values b { color: var(--yellow); }
 .chips { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
 .chips li { background: var(--ink); border-radius: 20px; padding: 4px 12px; }
 .chips b { color: var(--yellow); margin-left: 4px; }
@@ -167,7 +172,8 @@ main { padding-left: max(24px, env(safe-area-inset-left)); padding-right: max(24
   .me { order: 2; margin-left: auto; gap: 6px; }
   .me .mini span { max-width: 96px; font-size: .9rem; }
   .me img, .ini { width: 30px; height: 30px; }
-  nav { order: 3; flex: 1 0 100%; flex-wrap: nowrap; overflow-x: auto; gap: 6px; padding: 2px 2px 4px; scrollbar-width: none; -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent); mask-image: linear-gradient(90deg, #000 85%, transparent); }
+  nav { order: 3; flex: 1 0 100%; flex-wrap: nowrap; overflow-x: auto; gap: 6px; padding: 2px 2px 4px; scrollbar-width: none; }
+  nav.can-scroll-right { mask-image: linear-gradient(90deg, #000 calc(100% - 24px), transparent); }
   nav::-webkit-scrollbar { display: none; }
   nav a { padding: 0 14px; background: var(--bg2); border-radius: 22px; font-size: .95rem; }
   nav a.on { transform: none; box-shadow: 2px 2px 0 var(--yellow); }

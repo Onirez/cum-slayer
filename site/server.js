@@ -44,6 +44,7 @@ const STATIC = {
   '/static/fonts/ComicNeue-Bold.ttf': [path.join(__dirname, 'public', 'fonts', 'ComicNeue-Bold.ttf'), 'font/ttf'],
 };
 const PAGES = /^\/(?:|login|logout|moi|classement|membres(?:\/\d{5,30})?|fiches(?:\/\d{5,30})?|hall-of-fame|guide|auth\/(?:login|callback|demo))$/;
+const RETURN_PAGES = /^\/(?:|moi|classement|membres(?:\/\d{5,30})?|fiches(?:\/\d{5,30})?|hall-of-fame|guide)$/;
 const SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
@@ -60,7 +61,20 @@ function readBody(req, max = 2048) {
   });
 }
 
-function createSite({ dataDir, health = null, version = null, memberInfo = null, demoMembers = [], log = () => {}, env = process.env } = {}) {
+function returnTo(value) {
+  if (!value || value.length > 1024 || !value.startsWith('/') || value.startsWith('//') || /[\\\x00-\x1f]/.test(value)) return '/';
+  const url = new URL(value, 'http://localhost');
+  return url.origin === 'http://localhost' && RETURN_PAGES.test(url.pathname) ? url.pathname + url.search : '/';
+}
+
+function loginUrl(destination, error) {
+  const q = new URLSearchParams();
+  if (error) q.set('erreur', error);
+  if (destination !== '/') q.set('retour', destination);
+  return q.size ? `/login?${q}` : '/login';
+}
+
+function createSite({ dataDir, health = null, version = null, memberInfo = null, demoMembers = [], viewerAccess = null, log = () => {}, env = process.env } = {}) {
   const auth = createAuth(env);
   const data = createData({ dataDir, health, version, memberInfo, demo: auth.demo });
 
@@ -68,10 +82,11 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
     res.writeHead(code, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', ...SECURITY_HEADERS, ...extra });
     res.end(html);
   }
-  function redirect(res, to) { res.writeHead(302, { Location: to, ...SECURITY_HEADERS }); res.end(); }
+  function redirect(res, to) { res.writeHead(302, { Location: to, 'Cache-Control': 'no-store', ...SECURITY_HEADERS }); res.end(); }
 
   async function handle(req, res) {
-    const url = new URL(req.url || '/', 'http://localhost');
+    let url;
+    try { url = new URL(req.url || '/', 'http://localhost'); } catch { return false; }
     const p = url.pathname;
     if (req.method === 'GET' && STATIC[p]) {
       const [file, type] = STATIC[p];
@@ -91,31 +106,33 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
     if (!PAGES.test(p)) return false;
 
     if (p === '/login') {
-      if (auth.current(req)) return redirect(res, '/'), true;
-      send(res, 200, V.login({ auth, demoMembers, error: url.searchParams.get('erreur') }));
+      send(res, 200, V.login({ auth, demoMembers, destination: returnTo(url.searchParams.get('retour')), error: url.searchParams.get('erreur') }));
       return true;
     }
     if (p === '/auth/login' && req.method === 'GET') {
       if (!auth.oauthReady || !auth.configured) return redirect(res, '/login'), true;
-      auth.loginRedirect(res);
+      auth.loginRedirect(res, returnTo(url.searchParams.get('retour')));
       return true;
     }
     if (p === '/auth/callback' && req.method === 'GET') {
       if (!auth.oauthReady || !auth.configured) return redirect(res, '/login'), true;
       let r;
       try { r = await auth.callback(req, url); } catch { r = { ok: false, reason: 'exchange' }; }
-      if (!r.ok) { log(`site login refused: ${r.reason}`); return redirect(res, `/login?erreur=${r.reason}`), true; }
+      auth.clearState(res);
+      const destination = returnTo(r.returnTo);
+      if (!r.ok) { log(`site login refused: ${r.reason}`); return redirect(res, loginUrl(destination, r.reason)), true; }
       auth.issue(res, r.user);
-      redirect(res, '/');
+      redirect(res, destination);
       return true;
     }
     if (p === '/auth/demo' && req.method === 'POST') {
       if (!auth.demo) { send(res, 404, 'not found'); return true; }
-      const id = new URLSearchParams(await readBody(req)).get('id');
+      const form = new URLSearchParams(await readBody(req));
+      const id = form.get('id');
       const m = demoMembers.find((x) => x.id === id);
       if (!m) return redirect(res, '/login'), true;
       auth.issue(res, { id: m.id, name: m.name, avatar: `/static/demo-avatar/${m.id}.svg` });
-      redirect(res, '/');
+      redirect(res, returnTo(form.get('retour')));
       return true;
     }
     if (p === '/logout' && req.method === 'POST') {
@@ -124,32 +141,48 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
       return true;
     }
 
-    const user = auth.current(req);
-    if (!user) return redirect(res, '/login'), true;
     if (req.method !== 'GET') { send(res, 405, 'method not allowed'); return true; }
+    if (!RETURN_PAGES.test(p)) { send(res, 404, 'not found'); return true; }
+    const destination = returnTo(p + url.search);
+    const user = auth.current(req);
+    if (!user) return redirect(res, loginUrl(destination)), true;
     const demo = auth.demo;
+    let canRead;
+    try {
+      if (viewerAccess) canRead = await viewerAccess(user, auth.guildId);
+      else if (demo) canRead = () => true;
+      else throw new Error('membership unavailable');
+    } catch {
+      send(res, 503, V.accessUnavailable({ user, demo, destination }));
+      return true;
+    }
+    if (!canRead) {
+      auth.logout(res);
+      return redirect(res, loginUrl(destination, 'membership')), true;
+    }
 
     if (p === '/') {
-      send(res, 200, V.home({ user, demo, status: data.status(), ov: data.overview(), hof: data.hallOfFame(), lb: data.leaderboard('7j') }));
+      send(res, 200, V.home({ user, demo, status: data.status(), ov: data.overview(canRead), hof: data.hallOfFame(canRead), lb: data.leaderboard('7j', canRead) }));
     } else if (p === '/classement') {
       const period = ['7j', '30j', 'tout'].includes(url.searchParams.get('periode')) ? url.searchParams.get('periode') : '7j';
-      send(res, 200, V.ranking({ user, demo, period, lb: data.leaderboard(period), ov: data.overview() }));
+      send(res, 200, V.ranking({ user, demo, period, lb: data.leaderboard(period, canRead), ov: data.overview(canRead) }));
     } else if (p === '/fiches' || p.startsWith('/fiches/')) {
-      redirect(res, p.replace('/fiches', '/membres'));
+      redirect(res, p.replace('/fiches', '/membres') + url.search);
     } else if (p === '/membres') {
       const sort = String(url.searchParams.get('tri') || 'activite');
-      send(res, 200, V.memberList({ user, demo, members: data.members(), q: String(url.searchParams.get('q') || '').slice(0, 60), sort }));
-    } else if (p === '/moi') {
-      redirect(res, `/membres/${user.id}`);
-    } else if (p.startsWith('/membres/')) {
-      const id = p.split('/')[2];
-      const prof = data.publicProfile(id);
-      if (!prof) { send(res, 404, V.notFound({ user, demo })); return true; }
-      // Memories are visible to every logged-in Royaume member (owner decision).
-      const mem = data.memoryFor(user.id, id);
-      send(res, 200, V.memberPage({ user, demo, p: prof, mem, own: String(user.id) === id }));
+      send(res, 200, V.memberList({ user, demo, members: data.members(canRead), q: String(url.searchParams.get('q') || '').slice(0, 60), sort }));
+    } else if (p === '/moi' || p.startsWith('/membres/')) {
+      const id = p === '/moi' ? user.id : p.split('/')[2];
+      const own = user.id === id;
+      const prof = data.publicProfile(id, canRead);
+      if (!prof) {
+        send(res, own ? 200 : 404, own ? V.noProfile({ user, demo }) : V.notFound({ user, demo }));
+        return true;
+      }
+      const mem = data.memoryFor(user.id, id, canRead);
+      send(res, 200, V.memberPage({ user, demo, p: prof, mem, own }));
     } else if (p === '/hall-of-fame') {
-      send(res, 200, V.hallOfFame({ user, demo, hof: data.hallOfFame(), rules: { minPeople: HOF.MIN_PEOPLE, minScore: HOF.MIN_SCORE } }));
+      send(res, 200, V.hallOfFame({ user, demo, hof: data.hallOfFame(canRead), rules: { minPeople: HOF.MIN_PEOPLE, minScore: HOF.MIN_SCORE } }));
     } else if (p === '/guide') {
       send(res, 200, V.guide({ user, demo }));
     } else {
