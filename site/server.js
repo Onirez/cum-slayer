@@ -39,6 +39,9 @@ const STATIC = {
   '/static/site.js': [path.join(__dirname, 'public', 'site.js'), 'text/javascript; charset=utf-8'],
   '/static/avatar.jpg': [path.join(ROOT, 'assets', 'avatar.jpg'), 'image/jpeg'],
   '/static/banner.png': [path.join(ROOT, 'assets', 'banner_v2.png'), 'image/png'],
+  '/static/royaume-hero.webp': [path.join(__dirname, 'public', 'royaume-hero.webp'), 'image/webp'],
+  '/static/fonts/barlowcondensed-bold.woff2': [path.join(__dirname, 'public', 'fonts', 'barlowcondensed-bold.woff2'), 'font/woff2'],
+  '/static/fonts/inter-variable.woff2': [path.join(__dirname, 'public', 'fonts', 'inter-variable.woff2'), 'font/woff2'],
   '/static/fonts/PermanentMarker-Regular.ttf': [path.join(__dirname, 'public', 'fonts', 'PermanentMarker-Regular.ttf'), 'font/ttf'],
   '/static/fonts/ComicNeue-Regular.ttf': [path.join(__dirname, 'public', 'fonts', 'ComicNeue-Regular.ttf'), 'font/ttf'],
   '/static/fonts/ComicNeue-Bold.ttf': [path.join(__dirname, 'public', 'fonts', 'ComicNeue-Bold.ttf'), 'font/ttf'],
@@ -180,7 +183,12 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
         return true;
       }
       const mem = data.memoryFor(user.id, id, canRead);
-      send(res, 200, V.memberPage({ user, demo, p: prof, mem, own }));
+      const filters = new URLSearchParams();
+      const q = url.searchParams.get('q')?.slice(0, 60).trim();
+      const sort = url.searchParams.get('tri');
+      if (q) filters.set('q', q);
+      if (['messages', 'clashs', 'nom'].includes(sort)) filters.set('tri', sort);
+      send(res, 200, V.memberPage({ user, demo, p: prof, mem, own, filters }));
     } else if (p === '/hall-of-fame') {
       send(res, 200, V.hallOfFame({ user, demo, hof: data.hallOfFame(canRead), rules: { minPeople: HOF.MIN_PEOPLE, minScore: HOF.MIN_SCORE } }));
     } else if (p === '/guide') {

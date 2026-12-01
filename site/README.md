@@ -76,4 +76,4 @@ Variables d'env (secrets en env uniquement) :
 Même port 8080, même app `cum-slayer-bridge`, aucune dépendance npm en plus.
 Les statistiques et les classements sont mis en cache 60 s (`SITE_CACHE_MS`).
 
-Polices : Permanent Marker et Comic Neue (SIL Open Font License).
+Polices de l’interface : Inter et Barlow Condensed, hébergées localement. Les licences SIL Open Font License sont dans `site/public/fonts/`.
