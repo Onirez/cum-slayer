@@ -22,7 +22,7 @@ const { BOT_APP_ID } = require('../src/config');
 
 const CACHE_MS = Number(process.env.SITE_CACHE_MS || 60_000);
 
-function createData({ dataDir, selfId = BOT_APP_ID, health = null, version = null, demo = false, memberInfo = null } = {}) {
+function createData({ dataDir, selfId = BOT_APP_ID, health = null, version = null, demo = false, memberInfo = null, historyRanking = null } = {}) {
   if (!dataDir) throw new Error('dataDir required');
   process.env.USERMEM_DIR = process.env.USERMEM_DIR || path.join(dataDir, 'users');
   const usermem = require('../src/usermem');
@@ -102,6 +102,17 @@ function createData({ dataDir, selfId = BOT_APP_ID, health = null, version = nul
   function leaderboard(period = '7j', canRead = defaultCanRead) {
     const key = Object.hasOwn(usermem.PERIOD_MS, period) ? period : '7j';
     const optout = usermem.loadOptoutFresh();
+    const history = historyRanking && safe(() => historyRanking.leaderboard(key, canRead, optout));
+    if (history) {
+      const profiles = new Set(stats().talkers.map((t) => t.id));
+      return {
+        ...history,
+        source: 'discord',
+        rows: history.rows.map((row) => ({
+          ...row, name: dirName(row.id, row.name), hasProfile: profiles.has(row.id),
+        })),
+      };
+    }
     const optoutKey = JSON.stringify([...optout].sort());
     let cached = rankings.get(key);
     if (!cached || Date.now() - cached.at >= CACHE_MS || cached.optoutKey !== optoutKey) {
@@ -109,7 +120,7 @@ function createData({ dataDir, selfId = BOT_APP_ID, health = null, version = nul
       rankings.set(key, cached);
     }
     const { rows, ...meta } = cached.value;
-    return { ...meta, rows: rows.map(({ top_channel_id, ...row }) => ({
+    return { ...meta, pendingHistory: Boolean(historyRanking), rows: rows.map(({ top_channel_id, ...row }) => ({
       ...row, bot: Boolean(row.bot || infoFor(row.id).bot), top_channel: canRead(top_channel_id) ? row.top_channel : null,
     })) };
   }
