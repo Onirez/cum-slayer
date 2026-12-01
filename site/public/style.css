@@ -233,3 +233,14 @@ main { padding-left: max(24px, env(safe-area-inset-left)); padding-right: max(24
 .grid2 > *, .grid3 > *, .cards > * { min-width: 0; }
 .bars .b { min-width: 0; }
 .bars span { max-width: 100%; overflow: hidden; }
+
+@media (max-width: 760px) {
+  table.lb { table-layout: fixed; width: 100%; }
+  .lb th:nth-child(1), .lb td:nth-child(1) { width: 34px; }
+  .lb th:nth-child(3), .lb td:nth-child(3) { width: 42%; }
+  .lb td:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .num { overflow-wrap: anywhere; }
+}
+.btn { max-width: 100%; overflow-wrap: anywhere; }
+.gate { width: 100%; min-width: 0; }
+.profile > * { min-width: 0; }
