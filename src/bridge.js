@@ -1320,7 +1320,7 @@ async function registerSlashCommands(c) {
     await slash.registerGuildCommands({
       applicationCommands: c.application.commands,
       guildIds: [...allowedGuilds],
-      commands: [restart.commandPayload(), slash.statsPayload(), slash.fichePayload()],
+      commands: [restart.commandPayload(), slash.statsPayload(), slash.fichePayload(), slash.memoirePayload()],
       log,
     });
   } catch (err) {
@@ -1978,6 +1978,53 @@ async function handleFicheCommand(interaction) {
   }
 }
 
+async function handleMemoireCommand(interaction) {
+  if (!slashAllowed(interaction)) {
+    await interaction.reply({ content: 'Serveur non autorisé.', flags: 64 }).catch(() => {});
+    return;
+  }
+  const userId = interaction.user.id;
+  const cd = slash.checkCooldown(slash.MEMOIRE, userId, slash.MEMOIRE_COOLDOWN_MS);
+  if (!cd.ok) {
+    await interaction.reply({ content: slash.COOLDOWN_MEMOIRE, flags: 64 }).catch(() => {});
+    return;
+  }
+  slash.markCooldown(slash.MEMOIRE, userId);
+  const sub = interaction.options.getSubcommand(false) || 'voir';
+  if (sub === 'effacer') {
+    // Self-service delete: only the interaction user's own data, never a target.
+    const what = slash.memoireWhat(interaction.options.getString('quoi'));
+    if (!what) {
+      await interaction.reply({ content: 'Choix inconnu. Options : tout, notes, historique.', flags: 64 }).catch(() => {});
+      return;
+    }
+    let deleted = [];
+    try {
+      const r = await userMem.forget(userId, what, { legacyMemoryDir: MEMORY_DIR });
+      deleted = r.deleted || [];
+    } catch (err) {
+      log(`slash /memoire forget failed user=${userId}: ${err.message}`);
+      await interaction.reply({ content: 'J\'ai raté l\'effacement. Réessaie.', flags: 64 }).catch(() => {});
+      return;
+    }
+    log(`slash /memoire effacer user=${userId} what=${what} files=${deleted.length}`);
+    await interaction.reply({ content: slash.memoireForgetReply({ what, deleted }), flags: 64 }).catch(() => {});
+    return;
+  }
+  // voir (default): read own data, reply ephemerally. No writes, no AI.
+  let notes = [];
+  let logged = 0;
+  let optedOut = false;
+  try {
+    notes = userMem.readNotes(userId).notes;
+    logged = userMem.readLog(userId).length;
+    optedOut = userMem.isOptedOut(userId);
+  } catch (err) {
+    log(`slash /memoire read failed user=${userId}: ${err.message}`);
+  }
+  await interaction.reply({ content: slash.memoireViewReply({ notes, logged, optedOut }), flags: 64 }).catch(() => {});
+}
+
 async function handleRestartCommand(interaction) {
   const userId = interaction.user?.id;
   const decision = restart.decideRestart({
@@ -2019,6 +2066,10 @@ client.on('interactionCreate', async (interaction) => {
       }
       if (name === slash.FICHE) {
         await handleFicheCommand(interaction);
+        return;
+      }
+      if (name === slash.MEMOIRE) {
+        await handleMemoireCommand(interaction);
         return;
       }
     }
