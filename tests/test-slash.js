@@ -356,6 +356,29 @@ async function awaitOrNot() { return true; }
   ok(fAll.deleted.length === 0, 'forget tout on an empty account has nothing left to delete');
   ok(/rien à effacer/i.test(slash.memoireForgetReply({ what: 'tout', deleted: fAll.deleted })), 'empty forget gets the nothing reply');
 
+  // Discord rejects any description over 100 chars (Invalid Form Body).
+  const restartMod = require('../src/restart');
+  const walkDesc = (p, where, out) => {
+    if (p.description != null) out.push([where, p.description.length]);
+    for (const o of p.options || []) walkDesc(o, `${where}/${o.name}`, out);
+    return out;
+  };
+  for (const p of [restartMod.commandPayload(), slash.statsPayload(), slash.fichePayload(), slash.memoirePayload()]) {
+    for (const [where, len] of walkDesc(p, p.name, [])) ok(len >= 1 && len <= 100, `/${where} description is 1..100 chars (got ${len})`);
+  }
+
+  // One rejected payload must not stop the others from registering.
+  {
+    const calls = [];
+    const fakeCmds = {
+      fetch: async () => new Map(),
+      create: async (data) => { calls.push(data.name); if (data.name === 'bad') throw new Error('Invalid Form Body'); return { id: data.name }; },
+      edit: async () => ({}),
+    };
+    const res = await slash.registerGuildCommands({ applicationCommands: fakeCmds, guildIds: ['1'], commands: [{ name: 'bad' }, { name: 'good' }], log: () => {} });
+    ok(calls.join(',') === 'bad,good' && res.find((r) => r.name === 'good').action === 'created' && res.find((r) => r.name === 'bad').action === 'failed', 'registration continues after one failed command');
+  }
+
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* ignore */ }
   console.log(`${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
