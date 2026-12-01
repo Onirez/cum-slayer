@@ -24,7 +24,7 @@ Depuis la racine du dépôt, avec les secrets déjà exportés (jamais passés e
 
 ```bash
 ./deploy/fly/deploy-fly.sh --prepare   # crée l’app, le volume, importe les secrets (sans allumer le gateway)
-./deploy/fly/deploy-fly.sh --deploy    # build + une seule machine (--ha=false)
+./deploy/fly/deploy-fly.sh --deploy    # build + une seule machine (--ha=false), code seul : ne touche pas aux secrets
 ./deploy/fly/deploy-fly.sh --seed      # optionnel : envoie data/ vers le volume
 ./deploy/fly/deploy-fly.sh --dry-run   # affiche la cible, ne change rien
 ```

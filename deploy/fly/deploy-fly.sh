@@ -2,7 +2,7 @@
 # Déploiement Fly.io du pont Discord.
 # Usage :
 #   ./deploy/fly/deploy-fly.sh --prepare   # app + volume + secrets (pas de machine Discord)
-#   ./deploy/fly/deploy-fly.sh --deploy    # deploy --ha=false
+#   ./deploy/fly/deploy-fly.sh --deploy    # redéploie le code seul (--ha=false, secrets non touchés)
 #   ./deploy/fly/deploy-fly.sh --seed      # (re)copie data/ vers le volume
 #   ./deploy/fly/deploy-fly.sh --dry-run   # affiche la cible, sans rien changer
 # Ne journalise jamais les valeurs des secrets. Pas de `set -x`.
@@ -149,9 +149,13 @@ seed_data() {
 }
 
 deploy() {
+  # Code-only redeploy. Secrets already live on Fly: do NOT re-stage them here
+  # (a shell without ACT_SHARED_SECRET would mint a new one and break the
+  # routine's /act calls; a stale env would overwrite good values).
+  # First install / secret rotation: run --prepare explicitly.
   need_login
-  ensure_secrets_in_env
-  prepare
+  app_exists || die "app $APP missing: run --prepare first"
+  volume_exists || die "volume $VOLUME missing: run --prepare first"
 
   log "Deploying (single machine, --ha=false, region $REGION)..."
   fly deploy "$ROOT" --config "$CONFIG" --dockerfile "$ROOT/deploy/fly/Dockerfile" --ha=false --yes --remote-only --depot=false
@@ -165,6 +169,11 @@ deploy() {
   done
 
   destroy_builder
+  local n
+  n="$(fly machines list -a "$APP" --json 2>/dev/null | python3 -c 'import json,sys;print(len(json.load(sys.stdin)))' || echo '?')"
+  if [[ "$n" != "1" ]]; then
+    log "WARNING: $APP has $n machines (expected 1, one Discord gateway only). Check: fly machines list -a $APP"
+  fi
   log "Deploy finished. Check logs with: fly logs -a $APP"
   log "Health: curl -sS https://$APP.fly.dev/health"
 }
