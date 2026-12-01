@@ -15,34 +15,58 @@ function esc(v) {
   return String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 function fr(n) { return n == null ? '—' : Number(n).toLocaleString('fr-FR'); }
-function initial(name) { return esc(String(name || '?').replace(/^Exemple_/, '').slice(0, 1).toUpperCase()); }
+function initial(name) { return esc(Array.from(String(name || '?').replace(/^Exemple_/, ''))[0]?.toUpperCase() || '?'); }
 
 const NAV = [
-  ['/', 'QG'], ['/classement', 'Classement'], ['/membres', 'Membres'], ['/hall-of-fame', 'Hall of Fame'], ['/guide', 'Mode d\'emploi'],
+  ['/', 'QG', 'home'], ['/classement', 'Classement', 'rank'], ['/membres', 'Membres', 'people'],
+  ['/hall-of-fame', 'Hall of Fame', 'crown'], ['/guide', 'Mode d\'emploi', 'guide'],
 ];
 
-const TAGLINES = [
-  'ferme-la, c\'est moi le boss',
-  'le seul site où t\'es classé, même si t\'es nul',
-  'H24 en ligne, contrairement à ton cerveau',
-];
+const GLYPHS = {
+  home: '⌂', rank: '▥', people: '◎', crown: '♛', guide: '☷', arrow: '↗', next: '→',
+  left: '←', logout: '⇥', activity: 'ϟ', messages: '≋', spark: '✦', search: '⌕',
+};
+const DEMO_NOTICE = '<div class="demo">Mode démo <span>·</span> Données fictives</div>';
+
+function icon(name) { return `<span class="icon" aria-hidden="true">${GLYPHS[name]}</span>`; }
+
+function head(title) {
+  return `<!doctype html><html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#140e18">
+<title>${esc(title)} · cûm slayer</title>
+<link rel="icon" href="/static/avatar.jpg"><link rel="stylesheet" href="/static/style.css?v=${ASSET_V}"><script src="/static/site.js?v=${ASSET_V}" defer></script></head>`;
+}
+
+function brand() {
+  return '<a href="/" class="brand"><img src="/static/avatar.jpg" alt="" width="42" height="42"><span><strong>cûm slayer</strong><small>Le Royaume</small></span></a>';
+}
+
+function masthead(name, description, glyph) {
+  return `<div class="masthead">
+  <div><h1>${esc(name)}</h1><p class="lead">${esc(description)}</p></div>
+  ${glyph ? `<div class="masthead-mark">${icon(glyph)}</div>` : ''}
+</div>`;
+}
+
+function arrowLink(href, label) { return `<a class="more" href="${href}">${label} ${icon('arrow')}</a>`; }
 
 function layout({ title, active = '', user = null, demo = false, body }) {
-  const nav = NAV.map(([href, label]) => `<a href="${href}"${active === href ? ' class="on" aria-current="page"' : ''}>${label}</a>`).join('');
-  return `<!doctype html><html lang="fr"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#120612">
-<title>${esc(title)} · cûm slayer</title>
-<link rel="icon" href="/static/avatar.jpg"><link rel="stylesheet" href="/static/style.css?v=${ASSET_V}"><script src="/static/site.js?v=${ASSET_V}" defer></script></head>
-<body>
-${demo ? '<div class="demo">MAQUETTE · données d\'EXEMPLE inventées · connexion démo · rien de réel ici</div>' : ''}
+  const nav = NAV.map(([href, label, glyph]) => `<a href="${href}"${active === href ? ' aria-current="page"' : ''}>${icon(glyph)}<span>${label}</span></a>`).join('');
+  const section = NAV.find(([href]) => href === active)?.[1] || title;
+  return `${head(title)}
+<body class="app">
+<a class="skip" href="#contenu">Aller au contenu</a>
 <header class="top">
-  <a href="/" class="brand"><img src="/static/avatar.jpg" alt=""><span>cûm slayer</span></a>
+  ${brand()}
   <nav aria-label="Navigation">${nav}</nav>
-  ${user ? `<div class="me"><a href="/moi" class="mini">${user.avatar ? `<img src="${esc(user.avatar)}" alt="">` : `<b class="ini">${initial(user.name)}</b>`}<span>${esc(user.name)}</span></a>
-  <form method="post" action="/logout"><button class="ghost" title="Se déconnecter" aria-label="Se déconnecter">⏏</button></form></div>` : ''}
+  ${user ? `<div class="me"><a href="/moi" class="mini" aria-label="Ma fiche · ${esc(user.name)}">${user.avatar ? `<img src="${esc(user.avatar)}" alt="">` : `<b class="ini">${initial(user.name)}</b>`}<span><strong>${esc(user.name)}</strong><small>Ma fiche</small></span></a>
+  <form method="post" action="/logout"><button class="ghost" title="Se déconnecter" aria-label="Se déconnecter">${icon('logout')}</button></form></div>` : ''}
 </header>
-<main>${body}</main>
-<footer>👑 cûm slayer · serveur Le Royaume · ${esc(TAGLINES[Math.floor(Date.now() / 86400000) % TAGLINES.length])}</footer>
+<div class="stage">
+  <div class="topline"><span>Le Royaume <span aria-hidden="true">/</span> <b>${esc(section)}</b></span>${demo ? DEMO_NOTICE : ''}</div>
+  <main id="contenu" tabindex="-1">${body}</main>
+  <footer><span>cûm slayer <span aria-hidden="true">·</span> Le Royaume</span>${arrowLink('/guide', 'Mode d’emploi')}</footer>
+</div>
 </body></html>`;
 }
 
@@ -55,35 +79,38 @@ function login({ auth, demoMembers = [], destination = '/', error = null }) {
   };
   let action;
   if (auth.oauthReady && auth.configured) {
-    action = `<a class="btn discord" href="/auth/login${destination === '/' ? '' : `?retour=${encodeURIComponent(destination)}`}">Se connecter avec Discord</a>`;
+    action = `<a class="btn discord" href="/auth/login${destination === '/' ? '' : `?retour=${encodeURIComponent(destination)}`}">Se connecter avec Discord ${icon('arrow')}</a>`;
   } else if (auth.demo) {
-    action = `<p class="small">Mode maquette : pas d'app Discord branchée. Choisis un membre <b>bidon</b> pour tester.</p>
-<form method="post" action="/auth/demo" class="demo-pick"><input type="hidden" name="retour" value="${esc(destination)}">${demoMembers.map((m) => `<button name="id" value="${esc(m.id)}" class="btn">${esc(m.name)}</button>`).join('')}</form>`;
+    action = `<form method="post" action="/auth/demo" class="demo-pick">
+  <input type="hidden" name="retour" value="${esc(destination)}">
+  <label for="demo-member">Profil fictif</label>
+  <select id="demo-member" name="id" required>${demoMembers.map((m) => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('')}</select>
+  <button class="btn">Entrer dans la démo ${icon('next')}</button>
+</form>`;
   } else {
-    action = '<p class="warn">Connexion pas encore configurée (DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, SITE_BASE_URL, SESSION_SECRET).</p>';
+    action = '<p class="warn">La connexion Discord est indisponible pour le moment.</p>';
   }
-  return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#120612">
-<title>Connexion · cûm slayer</title><link rel="icon" href="/static/avatar.jpg"><link rel="stylesheet" href="/static/style.css?v=${ASSET_V}"></head>
+  return `${head('Connexion')}
 <body class="login-page">
-${auth.demo ? '<div class="demo">MAQUETTE · données d\'EXEMPLE inventées · connexion démo · rien de réel ici</div>' : ''}
-<div class="gate">
-  <img class="banner" src="/static/banner.png" alt="cûm slayer — ferme-la, c'est moi le boss">
-  <div class="card tilt-l">
-    <h1 class="marker">Halte-là, inconnu.</h1>
-    <p>Ici c'est <b>chez moi</b>. Connecte-toi avec Discord, je vérifie que tu fais partie du <span class="hl">Royaume</span>, et seulement ça. Je touche pas à tes DM, je poste rien à ta place.</p>
-    ${error ? `<p class="warn">${esc(errors[error] || 'Erreur bizarre. Réessaie.')}</p>` : ''}
+<header class="login-top">${brand()}${auth.demo ? DEMO_NOTICE : ''}</header>
+<main class="gate">
+  <div class="gate-art" aria-hidden="true"><img src="/static/royaume-hero.webp" alt="" width="1440" height="960" fetchpriority="high"></div>
+  <div class="gate-content">
+    <p class="eyebrow">${icon('spark')} Accès réservé aux membres</p>
+    <h1>Halte‑là,<br><em>inconnu.</em></h1>
+    <p class="lead">Ici c’est chez moi. Connecte-toi avec Discord et je vérifie que tu fais partie du Royaume.</p>
+    ${error ? `<p class="warn" role="alert">${esc(errors[error] || 'Erreur bizarre. Réessaie.')}</p>` : ''}
     ${action}
-    <p class="small">Je consulte la liste de tes serveurs pour vérifier que tu fais partie du Royaume. Ton identifiant, ton pseudo et ton avatar restent dans le cookie de session pendant 7 jours.</p>
+    <details class="privacy"><summary>Données de connexion</summary><p>Je consulte la liste de tes serveurs pour vérifier ton appartenance au Royaume. Ton identifiant, ton pseudo et ton avatar restent dans le cookie de session pendant 7 jours. Je touche pas à tes DM et je poste rien à ta place.</p></details>
   </div>
-</div></body></html>`;
+</main></body></html>`;
 }
 
 function statusCard(st) {
-  return `<div class="card status ${st.online ? 'up' : 'down'}">
-  <div class="dot"></div>
-  <div><div class="marker big">${st.online ? 'EN LIGNE' : 'HORS LIGNE'}</div>
-  <div class="small">${st.online ? 'Je suis là, je vous regarde. Comme d\'hab.' : 'Je fais une sieste forcée. Baptiste va me réveiller.'}</div></div>
-  <div class="ver" title="${esc(st.versionFull || st.version)}"><span class="small">version</span><b>${esc(st.version)}</b></div>
+  return `<div class="card stat status ${st.online ? 'up' : 'down'}">
+  <span class="tile-icon">${icon('activity')}</span>
+  <div><span class="small">Statut du bot</span><strong class="status-value"><i></i>${st.online ? 'En ligne' : 'Hors ligne'}</strong></div>
+  <span class="ver" title="${esc(st.versionFull || st.version)}">${esc(st.version)}</span>
 </div>`;
 }
 
@@ -92,36 +119,39 @@ function home({ user, status, ov, hof, lb, demo }) {
   const podium = lb.rows.filter((r) => !r.bot).slice(0, 3);
   const body = `
 <section class="hero">
-  <img class="banner" src="/static/banner.png" alt="">
-  <h1 class="marker">Salut ${esc(user.name)}, espèce de touriste.</h1>
-  <p class="lead">Bienvenue au QG. Ici t'as les stats, les fiches, et la liste de ceux qui se sont fait <span class="hl">éclater</span>.</p>
-</section>
-<div class="grid3">
-  ${statusCard(status)}
-  <div class="card stat tilt-r"><span class="small">messages lus depuis ma naissance</span><b class="num">${fr(ov.messagesRead)}</b><span class="small">et j'ai tout retenu (ou presque)</span></div>
-  <div class="card stat tilt-l"><span class="small">membres que je surveille</span><b class="num">${fr(ov.members)}</b><span class="small">${fr(ov.notes)} notes perso dans ma mémoire</span></div>
-</div>
-<div class="grid2">
-  <div class="card">
-    <h2 class="marker">Podium de la semaine</h2>
-    <ol class="podium">${podium.map((r, i) => `<li><span class="medal">${['👑', '🥈', '🥉'][i]}</span><a href="/membres/${esc(r.id)}">${esc(r.name)}</a><b>${fr(r.count)} msg</b></li>`).join('') || '<li>Personne. Bande de fantômes.</li>'}</ol>
-    <a class="more" href="/classement">Classement complet →</a>
+  <div class="hero-art" aria-hidden="true"><img src="/static/royaume-hero.webp" alt="" width="1440" height="960" fetchpriority="high"></div>
+  <div class="hero-content">
+    <p class="eyebrow">${icon('spark')} Salut ${esc(user.name)}</p>
+    <h1>Le QG du<br><em>Royaume.</em></h1>
+    <p class="lead">Les stats, les fiches et la liste de ceux qui se sont fait éclater.</p>
+    <div class="hero-actions"><a class="btn" href="/classement">Voir le classement ${icon('next')}</a><a class="btn subtle" href="/hall-of-fame">Hall of Fame ${icon('arrow')}</a></div>
   </div>
-  ${top ? `<div class="card clash tilt-r">
-    <h2 class="marker">Meilleur clash du moment</h2>
+</section>
+<div class="grid3 stats-grid">
+  ${statusCard(status)}
+  <div class="card stat"><span class="tile-icon gold">${icon('messages')}</span><div><span class="small">Messages lus depuis le début</span><b class="num">${fr(ov.messagesRead)}</b></div></div>
+  <div class="card stat"><span class="tile-icon pink">${icon('people')}</span><div><span class="small">Membres suivis</span><b class="num">${fr(ov.members)}</b></div><span class="ver">${fr(ov.notes)} notes</span></div>
+</div>
+<div class="grid2 features">
+  <div class="card">
+    <div class="section-head"><h2>Podium de la semaine</h2>${arrowLink('/classement', 'Classement')}</div>
+    <ol class="podium">${podium.map((r, i) => `<li><a href="/membres/${esc(r.id)}"><span class="place">${i + 1}</span><strong>${esc(r.name || r.id)}</strong><b>${fr(r.count)} <small>msg</small></b></a></li>`).join('') || '<li class="small">Personne. Bande de fantômes.</li>'}</ol>
+  </div>
+  <div class="card clash feature-clash">
+    <div class="section-head"><h2>Meilleur clash du moment</h2>${arrowLink('/hall-of-fame', 'Hall of Fame')}</div>
+    ${top ? `
     ${top.bait ? `<p class="bait">« ${esc(top.bait)} » <span class="small">— ${esc(top.victimName)}</span></p>` : ''}
-    <p class="reply">${esc(top.reply)}</p>
-    <span class="votes">🔥 ${fr(top.score)} pts</span>
-    <p class="small">${esc(top.reasons.join(' · '))}</p>
-    <a class="more" href="/hall-of-fame">Tout le Hall of Fame →</a>
-  </div>` : ''}
+    <blockquote class="reply">${esc(top.reply)}</blockquote>
+    <div class="clash-foot"><span class="small">${esc(top.reasons.join(' · '))}</span><span class="votes">${icon('activity')} ${fr(top.score)} pts</span></div>
+    ` : '<p class="small">Vide. Vous rigolez jamais ou quoi ?</p>'}
+  </div>
 </div>`;
   return layout({ title: 'QG', active: '/', user, demo, body });
 }
 
 function bars(values, labels, cls = '') {
   const max = Math.max(1, ...values);
-  return `<div class="bars ${cls}" aria-hidden="true">${values.map((v, i) => `<div class="b" title="${esc(labels[i])} : ${fr(v)}"><i style="height:${Math.max(2, Math.round((v / max) * 75))}%"></i><span>${esc(labels[i])}</span></div>`).join('')}</div>
+  return `<div class="bars ${cls}" aria-hidden="true">${values.map((v, i) => `<div class="b${v === max ? ' peak' : ''}" title="${esc(labels[i])} : ${fr(v)}"><i style="height:${Math.max(2, Math.round((v / max) * 100))}%"></i><span>${esc(labels[i])}</span></div>`).join('')}</div>
 <details class="chart-values"><summary>Voir les valeurs</summary><ul>${values.map((v, i) => `<li><span>${esc(labels[i])}</span> <b>${fr(v)}</b></li>`).join('')}</ul></details>`;
 }
 
@@ -132,17 +162,19 @@ function ranking({ user, lb, ov, period, demo }) {
     .map(([k, l]) => `<a href="/classement?periode=${k}" class="tab${period === k ? ' on' : ''}"${period === k ? ' aria-current="page"' : ''}>${l}</a>`).join('');
   const max = Math.max(1, ...lb.rows.map((r) => r.count));
   const rows = lb.rows.map((r, i) => `<tr class="${String(r.id) === String(user.id) ? 'you' : ''}">
-    <td class="rk">${i === 0 ? '👑' : i + 1}</td>
-    <td>${r.bot ? `${esc(r.name)} <span class="tag">bot</span>` : `<a href="/membres/${esc(r.id)}">${esc(r.name)}</a>`}${String(r.id) === String(user.id) ? ' <span class="tag you">toi</span>' : ''}</td>
+    <td class="rk"><span class="place">${i + 1}</span></td>
+    <td>${r.bot ? `${esc(r.name || r.id)} <span class="tag">bot</span>` : `<a href="/membres/${esc(r.id)}">${esc(r.name || r.id)}</a>`}${String(r.id) === String(user.id) ? ' <span class="tag you">toi</span>' : ''}</td>
     <td class="barcell"><div><i style="width:${Math.max(2, Math.round((r.count / max) * 100))}%"></i></div><b>${fr(r.count)}</b></td>
     <td class="small opt">${esc(r.top_channel || '')}</td></tr>`).join('');
   const hours = Array.from({ length: 24 }, (_, h) => `${h}h`);
   const body = `
-<h1 class="marker">Classement des pipelettes</h1>
-<p class="lead">Qui parle le plus ? Qui devrait toucher de l'herbe ? Les chiffres parlent, moi je juge.</p>
-<div class="tabs">${tabs}</div>
-<div class="card"><div class="scroll-x"><table class="lb"><thead><tr><th>#</th><th>Membre</th><th>Messages</th><th class="opt">Salon préféré</th></tr></thead><tbody>${rows || '<tr><td colspan="4">Silence radio. Vous êtes morts ?</td></tr>'}</tbody></table></div></div>
-<p class="small">Les graphiques couvrent tout l’historique conservé. Heures de Paris.</p>
+${masthead('Classement des pipelettes', 'Qui parle le plus ? Qui devrait toucher de l’herbe ? Les chiffres parlent, moi je juge.', 'rank')}
+<div class="card ranking-card">
+  <div class="section-head"><h2>Messages par membre</h2><nav class="tabs" aria-label="Période du classement">${tabs}</nav></div>
+  <a class="more" href="#activite">Voir les graphiques ${icon('next')}</a>
+  <div class="scroll-x"><table class="lb" aria-label="Messages par membre"><thead><tr><th scope="col">Rang</th><th scope="col">Membre</th><th scope="col">Messages</th><th scope="col" class="opt">Salon préféré</th></tr></thead><tbody>${rows || '<tr><td colspan="4">Silence radio. Vous êtes morts ?</td></tr>'}</tbody></table></div>
+</div>
+<div class="section-intro" id="activite" tabindex="-1"><h2>Activité du Royaume</h2><p class="small">Tout l’historique conservé · Heures de Paris</p></div>
 <div class="grid2">
   <div class="card"><h2 class="marker">Heures de pointe</h2>${bars(ov.hours, hours, 'hours')}
     <p class="small">${ov.hours.some(Boolean) ? `Pic à <b>${ov.peakHour}h</b>. Vous avez pas de vie, c'est prouvé scientifiquement.` : 'Aucune activité enregistrée.'}</p></div>
@@ -161,7 +193,7 @@ function ranking({ user, lb, ov, period, demo }) {
   return layout({ title: 'Classement', active: '/classement', user, demo, body });
 }
 
-function avatar(m) { return m.avatar ? `<img class="av" src="${esc(m.avatar)}" alt="" loading="lazy">` : `<div class="av">${initial(m.name)}</div>`; }
+function avatar(m) { return m.avatar ? `<img class="av" src="${esc(m.avatar)}" alt="" width="68" height="68" loading="lazy">` : `<span class="av" aria-hidden="true">${initial(m.name)}</span>`; }
 
 const SORTS = [['activite', 'Dernière activité'], ['messages', 'Messages'], ['clashs', 'Clashs reçus'], ['nom', 'Nom']];
 
@@ -169,52 +201,56 @@ function searchKey(value) { return value.normalize('NFD').replace(/\p{M}/gu, '')
 
 function memberList({ user, members, demo, q = '', sort = 'activite' }) {
   const needle = searchKey(q.trim());
-  let list = members.filter((m) => !needle || searchKey(m.name).includes(needle));
+  const sortKey = SORTS.some(([key]) => key === sort) ? sort : 'activite';
+  const clearUrl = sortKey === 'activite' ? '/membres' : `/membres?tri=${sortKey}`;
+  const filters = new URLSearchParams();
+  if (needle) filters.set('q', q.trim());
+  if (sortKey !== 'activite') filters.set('tri', sortKey);
   const cmp = {
     activite: (a, b) => b.lastAt - a.lastAt,
     messages: (a, b) => b.count - a.count,
     clashs: (a, b) => b.clashes - a.clashes || b.count - a.count,
     nom: (a, b) => a.name.localeCompare(b.name, 'fr'),
-  }[SORTS.some(([key]) => key === sort) ? sort : 'activite'];
-  list = list.slice().sort(cmp);
+  }[sortKey];
+  const list = members.filter((m) => !needle || searchKey(m.name).includes(needle)).sort(cmp);
   const body = `
-<h1 class="marker">Le trombinoscope du Royaume</h1>
-<p class="lead">Tous les membres que je surveille, avec leur tronche et leurs stats publiques. Clique sur une tronche pour voir <span class="hl">tout ce que je sais</span> sur elle.</p>
-<form class="filters" method="get" action="/membres">
-  <input type="search" name="q" value="${esc(q)}" placeholder="Chercher un membre…" aria-label="Chercher un membre">
-  <select name="tri" aria-label="Trier par">${SORTS.map(([k, l]) => `<option value="${k}" ${sort === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
-  <button class="btn small-btn">Go</button>
-  <span class="small">${list.length} membre${list.length > 1 ? 's' : ''}</span>
+${masthead('Les membres', 'Les tronches que je surveille, leurs stats et tout ce que je sais sur elles.', 'people')}
+<form class="filters" method="get" action="/membres" role="search">
+  <label class="search-field">${icon('search')}<input type="search" name="q" value="${esc(q)}" maxlength="60" placeholder="Chercher un membre…" aria-label="Chercher un membre"></label>
+  <select name="tri" aria-label="Trier par">${SORTS.map(([k, l]) => `<option value="${k}"${sortKey === k ? ' selected' : ''}>${l}</option>`).join('')}</select>
+  <button class="btn small-btn">Rechercher</button>
 </form>
-<div class="cards">${list.map((m) => `<a class="card member ${m.id === String(user.id) ? 'you' : ''}" href="/membres/${esc(m.id)}">
-  ${avatar(m)}<b>${esc(m.name)}</b>${m.id === String(user.id) ? '<span class="tag you">toi</span>' : ''}
+<div class="results"><span>${fr(list.length)} membre${list.length === 1 ? '' : 's'}${needle ? ` pour « ${esc(q.trim())} »` : ''}</span>${needle ? arrowLink(clearUrl, 'Effacer la recherche') : ''}</div>
+<div class="cards">${list.map((m) => `<a class="card member ${m.id === String(user.id) ? 'you' : ''}" href="/membres/${esc(m.id)}${filters.size ? `?${esc(filters)}` : ''}">
+  <div class="member-head">${avatar(m)}${icon('arrow')}</div>
+  <strong class="member-name">${esc(m.name)}</strong>${m.id === String(user.id) ? '<span class="tag you">toi</span>' : ''}
   <ul class="mstats">
     <li><b>#${m.rank}</b><span>rang</span></li>
-    <li><b>${fr(m.count)}</b><span>msg</span></li>
-    <li><b>${fr(m.clashes)}</b><span>clashs visibles</span></li>
+    <li><b>${fr(m.count)}</b><span>messages</span></li>
+    <li><b>${fr(m.clashes)}</b><span>clashs</span></li>
   </ul>
   <span class="small">vu ${esc(m.last || '—')}</span>
-</a>`).join('') || '<p>Personne. T\'as tapé quoi, sérieux ?</p>'}</div>`;
+</a>`).join('') || `<div class="card empty"><h2>${needle ? 'Personne par ici' : 'Aucun membre suivi'}</h2><p>${needle ? 'Essaie un autre pseudo ou efface la recherche.' : 'Les fiches apparaissent quand j’ai des messages à mon nom. Enfin, au vôtre.'}</p>${needle ? arrowLink(clearUrl, 'Voir tous les membres') : ''}</div>`}</div>`;
   return layout({ title: 'Membres', active: '/membres', user, demo, body });
 }
 
-function memberPage({ user, p, mem, demo, own = false }) {
+function memberPage({ user, p, mem, demo, own = false, filters = new URLSearchParams() }) {
   const who = esc(p.name);
   const privateBlock = mem
     ? `<div class="card private">
-  <h2 class="marker">${own ? 'Ce que je sais sur toi' : `Ce que je sais sur ${who}`} 🧠</h2>
+  <h2>${own ? 'Ce que je sais sur toi' : `Ce que je sais sur ${who}`}</h2>
   <p class="small">Les notes sont partagées avec les membres du Royaume connectés. Les messages affichés viennent des salons que tu peux lire.</p>
   <h3>${own ? 'Mes notes sur toi' : 'Mes notes'}</h3>
   <ul class="notes">${mem.notes.map((n) => `<li>${esc(n.text)}</li>`).join('') || `<li class="small">Rien. ${own ? 'T\'es tellement fade' : 'Tellement fade'} que j'ai rien noté.</li>`}</ul>
-  <h3>${own ? 'Tes derniers messages' : 'Ses derniers messages'} que tu peux voir <span class="small">(${fr(mem.history.total)} au total)</span></h3>
-  <ul class="log">${mem.history.items.slice().reverse().map((e) => `<li><span class="small">${esc(e.t)} · ${esc(e.ch)}</span> ${esc(e.c)}</li>`).join('') || '<li class="small">Aucun message gardé.</li>'}</ul>
+  <div class="section-head log-head"><h3>${own ? 'Tes derniers messages' : 'Ses derniers messages'}</h3><span class="tag">${fr(mem.history.total)} visibles</span></div>
+  <ul class="log" tabindex="0" aria-label="Historique des messages visibles">${mem.history.items.slice().reverse().map((e) => `<li><span class="small">${esc(e.t)} · ${esc(e.ch)}</span><p>${esc(e.c)}</p></li>`).join('') || '<li class="small">Aucun message gardé.</li>'}</ul>
 </div>`
     : '';
   const body = `
-<a class="more" href="/membres">← tous les membres</a>
+<a class="more backlink" href="/membres${filters.size ? `?${esc(filters)}` : ''}">${icon('left')} ${filters.size ? 'Retour aux résultats' : 'Tous les membres'}</a>
 <div class="profile">
-  <div class="card id tilt-l">${avatar(p)}<h1 class="marker">${esc(p.name)}</h1>${own ? '<span class="tag you">c\'est toi</span>' : ''}
-    <dl>
+  <div class="card id"><div class="profile-head">${avatar(p)}<h1>${esc(p.name)}</h1>${own ? '<span class="tag you">c\'est toi</span>' : ''}</div>
+    <dl class="profile-stats">
       <dt>Rang</dt><dd>#${p.rank} sur ${p.of}</dd>
       <dt>Messages gardés</dt><dd>${fr(p.count)}</dd>
       <dt>Premier vu</dt><dd>${esc(p.first || '—')}</dd>
@@ -232,14 +268,15 @@ function memberPage({ user, p, mem, demo, own = false }) {
 
 function hallOfFame({ user, hof, demo, rules }) {
   const body = `
-<h1 class="marker">Hall of Fame des clashs</h1>
-<p class="lead">Personne choisit : c'est <b>vous</b> qui m'y mettez. Quand plusieurs d'entre vous se marrent sur un de mes messages (réactions 😂💀, « ptdr » en réponse, vous le citez, vous partagez le lien), il rentre ici tout seul.</p>
-<p class="small">Barème : réaction = 1 pt (2 si ça rigole) · réponse qui rigole = 2 pts · en parler / citer / partager = 1 pt. Une personne compte une fois par type, les bots et moi-même on compte pas. Il faut au moins <b>${rules.minPeople} personnes</b> et <b>${rules.minScore} pts</b>.</p>
-<p class="small">Les 50 meilleurs clashs des salons que tu peux lire.</p>
-<div class="hof">${hof.map((h, i) => `<article class="card clash ${i % 2 ? 'tilt-r' : 'tilt-l'}">
-  <div class="rank marker">#${i + 1}</div>
+${masthead('Hall of Fame', 'Vos réactions, vos « ptdr » et vos partages décident quels clashs entrent ici.', 'crown')}
+<div class="hall-tools">
+  <p class="small">${fr(hof.length)} clash${hof.length === 1 ? '' : 's'} · Jusqu’aux 50 meilleurs de tes salons</p>
+  <details class="score-rules"><summary>Comment ça se classe ?</summary><p>Une réaction vaut 1 pt (2 si ça rigole), une réponse qui rigole 2 pts et une citation ou un partage 1 pt. Une personne compte une fois par type. Les bots et moi-même, on compte pas.</p><p>Il faut au moins <b>${rules.minPeople} personnes</b> et <b>${rules.minScore} pts</b>.</p></details>
+</div>
+<div class="hof">${hof.map((h, i) => `<article class="card clash hall-card">
+  <div class="clash-foot"><h2 class="hall-rank">#${i + 1}${i === 0 ? ' <span>Meilleur clash</span>' : ''}</h2><span class="votes">${icon('activity')} ${fr(h.score)} pts</span></div>
   ${h.bait ? `<p class="bait">${h.victimAvatar ? `<img class="vav" src="${esc(h.victimAvatar)}" alt="">` : ''}« ${esc(h.bait)} »<span class="small"> — ${h.victimId ? `<a href="/membres/${esc(h.victimId)}">${esc(h.victimName)}</a>` : esc(h.victimName)}</span></p>` : ''}
-  <p class="reply"><img src="/static/avatar.jpg" alt=""> ${esc(h.reply)}</p>
+  <blockquote class="reply">${esc(h.reply)}</blockquote>
   <div class="why">
     <span class="chip">👥 ${fr(h.people)} personnes</span>
     <span class="chip">🫵 ${fr(h.reactors)} réactions${h.laughReactors ? ` (${fr(h.laughReactors)} mortes de rire)` : ''}</span>
@@ -248,8 +285,7 @@ function hallOfFame({ user, hof, demo, rules }) {
     <span class="emojis">${h.topEmojis.map((e) => `${esc(e.emoji)}<sub>${e.count}</sub>`).join(' ')}</span>
   </div>
   <span class="small">${h.channelName ? `#${esc(h.channelName)}` : ''}${h.atLabel ? ` · ${esc(h.atLabel)}` : ''}</span>
-  <span class="votes">🔥 ${fr(h.score)} pts</span>
-</article>`).join('') || '<div class="card"><p>Vide. Vous rigolez jamais ou quoi ?</p></div>'}</div>`;
+</article>`).join('') || '<div class="card empty"><h2>Aucun clash visible</h2><p>Vide. Vous rigolez jamais ou quoi ?</p></div>'}</div>`;
   return layout({ title: 'Hall of Fame', active: '/hall-of-fame', user, demo, body });
 }
 
@@ -260,12 +296,11 @@ function guide({ user, demo }) {
     ['/restart', 'Me redémarre. Réservé au créateur. Toi, touche pas.'],
   ];
   const body = `
-<h1 class="marker">Mode d'emploi</h1>
-<p class="lead">Comment me parler sans te ridiculiser. Enfin, en te ridiculisant moins.</p>
+${masthead('Mode d’emploi', 'Comment me parler sans te ridiculiser. Enfin, en te ridiculisant moins.', 'guide')}
 <div class="grid2">
-  <div class="card"><h2 class="marker">Les commandes</h2>
-    <dl class="cmds">${cmds.map(([c, d]) => `<dt><code>${esc(c)}</code></dt><dd>${esc(d)}</dd>`).join('')}</dl></div>
-  <div class="card tilt-r"><h2 class="marker">Me faire réagir</h2>
+  <div class="card"><h2>Les commandes</h2>
+    <dl class="cmds">${cmds.map(([c, d]) => `<dt><code>${esc(c)}</code><button class="copy" type="button" data-copy="${esc(c)}" aria-label="Copier ${esc(c)}" hidden>Copier</button></dt><dd>${esc(d)}</dd>`).join('')}</dl><p class="sr-only" role="status" id="copie-statut"></p></div>
+  <div class="card"><h2>Me faire réagir</h2>
     <ul class="plain">
       <li><b>@mentionne-moi</b> ou <b>réponds à un de mes messages</b> : je débarque.</li>
       <li>Dans les salons <b>AGENTS</b>, je suis chez moi : je peux causer librement.</li>
@@ -288,15 +323,15 @@ function guide({ user, demo }) {
 }
 
 function notFound({ user, demo }) {
-  return layout({ title: '404', user, demo, body: '<div class="card"><h1 class="marker">404</h1><p>Cette page existe pas. Comme ton talent.</p><a class="more" href="/">← retour au QG</a></div>' });
+  return layout({ title: '404', user, demo, body: `<div class="card empty"><h1>404</h1><p>Cette page existe pas. Comme ton talent.</p>${arrowLink('/', 'Retour au QG')}</div>` });
 }
 
 function noProfile({ user, demo }) {
-  return layout({ title: 'Ma fiche', user, demo, body: '<div class="card"><h1 class="marker">Aucune fiche disponible</h1><p>Ta fiche apparaît quand j’ai des messages à ton nom et que le suivi est actif.</p><a class="more" href="/membres">← tous les membres</a></div>' });
+  return layout({ title: 'Ma fiche', user, demo, body: `<div class="card empty"><h1>Aucune fiche disponible</h1><p>Ta fiche apparaît quand j’ai des messages à ton nom et que le suivi est actif.</p>${arrowLink('/membres', 'Tous les membres')}</div>` });
 }
 
 function accessUnavailable({ user, demo, destination }) {
-  return layout({ title: 'Vérification indisponible', user, demo, body: `<div class="card"><h1 class="marker">Vérification indisponible</h1><p>Impossible de vérifier ton accès au Royaume pour le moment.</p><a class="more" href="${esc(destination)}">Réessayer</a></div>` });
+  return layout({ title: 'Vérification indisponible', user, demo, body: `<div class="card empty"><h1>Vérification indisponible</h1><p>Impossible de vérifier ton accès au Royaume pour le moment.</p>${arrowLink(esc(destination), 'Réessayer')}</div>` });
 }
 
 module.exports = { esc, layout, login, home, ranking, memberList, memberPage, hallOfFame, guide, notFound, noProfile, accessUnavailable };
