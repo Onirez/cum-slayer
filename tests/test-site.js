@@ -112,6 +112,10 @@ async function checkDiscordAccess() {
   assert.ok(!dir.includes('One Piece') && !dir.includes('Valorant'), 'directory has no notes');
   assert.ok((await get('/membres?q=l%C3%A9a')).includes('Exemple_Léa'));
   assert.ok((await get('/membres?q=Lea&tri=constructor')).includes('Exemple_Léa'));
+  const search = await get('/membres?q=Lea&tri=nom');
+  assert.ok(search.includes('/membres/100000000000000002?q=Lea&amp;tri=nom'));
+  const fromSearch = await get('/membres/100000000000000002?q=Lea&tri=nom');
+  assert.ok(fromSearch.includes('href="/membres?q=Lea&amp;tri=nom"') && fromSearch.includes('Retour aux résultats'));
   const untrackedLogin = await demoLogin(untracked.id, '/moi');
   res = await fetch(`${base}/moi`, { headers: { cookie: untrackedLogin.headers.get('set-cookie').split(';')[0] } });
   assert.ok((await res.text()).includes('Aucune fiche disponible'));
