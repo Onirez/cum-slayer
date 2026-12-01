@@ -2,8 +2,8 @@
 
 /**
  * Guild slash commands other than /restart: /stats (local PNG, no AI),
- * /fiche (AI portrait via the routine webhook), and /memoire (self-service
- * view of one's own usermem notes + history, with local forget). /classement
+ * /fiche (AI portrait via the routine webhook), and /memoire (read-only
+ * self-service view of one's own usermem notes + history; no delete). /classement
  * was retired and is unregistered at startup (RETIRED_COMMANDS).
  *
  * Interaction tokens are stored on disk so act.sh can follow up a deferred
@@ -40,7 +40,6 @@ const HOURLY_FICHE = "J'ai déjà fait mon quota de biographies. Réessaie plus 
 const MEMOIRE = 'memoire';
 const MEMOIRE_COOLDOWN_MS = 10_000;
 const COOLDOWN_MEMOIRE = 'La mémoire ne bouge pas si vite. Réessaie dans quelques secondes.';
-const MEMOIRE_NOTHING = 'Il n\'y avait rien à effacer.';
 
 const cooldowns = new Map(); // `${command}:${userId}` -> ts
 const ficheHourly = []; // timestamps of AI-bound /fiche
@@ -78,7 +77,7 @@ function fichePayload() {
 function memoirePayload() {
   return {
     name: MEMOIRE,
-    description: 'Ta mémoire : ce que le bot garde sur toi, et l\'effacement.',
+    description: 'Ta mémoire : ce que le bot garde sur toi (lecture seule).',
     type: 1,
     dm_permission: false,
     options: [
@@ -87,35 +86,8 @@ function memoirePayload() {
         name: 'voir',
         description: 'Voir tes notes et ton historique.',
       },
-      {
-        type: 1, // SUBCOMMAND
-        name: 'effacer',
-        description: 'Effacer tes données personnelles.',
-        options: [
-          {
-            type: 3, // STRING
-            name: 'quoi',
-            description: 'Ce que tu veux effacer (par défaut : tout).',
-            required: false,
-            choices: [
-              { name: 'Tout', value: 'tout' },
-              { name: 'Les notes', value: 'notes' },
-              { name: 'L\'historique des messages', value: 'historique' },
-            ],
-          },
-        ],
-      },
     ],
   };
-}
-
-/** Map the /memoire effacer `quoi` choice to usermem.forget's `what`. */
-function memoireWhat(value) {
-  const v = String(value || 'tout').trim().toLowerCase();
-  if (v === 'tout') return 'tout';
-  if (v === 'notes') return 'notes';
-  if (v === 'historique') return 'history';
-  return null;
 }
 
 /** Ephemeral /memoire voir reply: opt-out state, log count, then the notes. */
@@ -142,17 +114,6 @@ function memoireViewReply({ notes = [], logged = 0, optedOut = false } = {}) {
   const rest = list.length - shown;
   if (rest > 0) lines.push(`… et ${rest} note(s) plus ancienne(s).`);
   return lines.join('\n');
-}
-
-/** Ephemeral /memoire effacer reply from usermem.forget's result. */
-function memoireForgetReply({ what, deleted = [] } = {}) {
-  if (!Array.isArray(deleted) || !deleted.length) return MEMOIRE_NOTHING;
-  const labels = {
-    tout: 'tout : notes, historique et ancienne mémoire',
-    notes: 'tes notes',
-    history: 'ton historique de messages',
-  };
-  return `Effacé : ${labels[what] || what} (${deleted.length} fichier(s)).`;
 }
 
 function checkCooldown(command, userId, ms, now = Date.now()) {
@@ -480,13 +441,10 @@ module.exports = {
   COOLDOWN_FICHE,
   HOURLY_FICHE,
   COOLDOWN_MEMOIRE,
-  MEMOIRE_NOTHING,
   statsPayload,
   fichePayload,
   memoirePayload,
-  memoireWhat,
   memoireViewReply,
-  memoireForgetReply,
   checkCooldown,
   markCooldown,
   checkFicheHourly,
