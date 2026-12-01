@@ -163,9 +163,12 @@ const TRIG = { mention: 'mentions', name: 'mon nom', reply: 'réponses', dm: 'DM
 
 function ranking({ user, lb, ov, period, demo }) {
   const tabs = [['7j', '7 jours'], ['30j', '30 jours'], ['tout', 'Depuis toujours']]
-    .map(([k, l]) => `<a href="/classement?periode=${k}" class="tab${period === k ? ' on' : ''}"${period === k ? ' aria-current="page"' : ''}>${l}</a>`).join('');
+    .map(([k, l]) => {
+      const active = period === k;
+      return `<a href="/classement?periode=${k}" class="tab${active ? ' on' : ''}"${active ? ' aria-current="page"' : ''}>${active ? '<span class="period-indicator" aria-hidden="true"></span>' : ''}${l}</a>`;
+    }).join('');
   const max = Math.max(1, ...lb.rows.map((r) => r.count));
-  const rows = lb.rows.map((r, i) => `<tr class="${String(r.id) === String(user.id) ? 'you' : ''}">
+  const rows = lb.rows.map((r, i) => `<tr data-member-id="${esc(r.id)}" class="${String(r.id) === String(user.id) ? 'you' : ''}">
     <td class="rk"><span class="place">${i + 1}</span></td>
     <td>${r.hasProfile === false ? esc(r.name || r.id) : `<a href="/membres/${esc(r.id)}">${esc(r.name || r.id)}</a>`}${r.bot ? ' <span class="tag">Bot</span>' : ''}${String(r.id) === String(user.id) ? ' <span class="tag you">toi</span>' : ''}</td>
     <td class="barcell"><div><i style="width:${Math.max(2, Math.round((r.count / max) * 100))}%"></i></div><b>${fr(r.count)}</b></td>
@@ -177,12 +180,13 @@ function ranking({ user, lb, ov, period, demo }) {
   const body = `
 ${masthead('Classement des pipelettes', 'Qui parle le plus ? Qui devrait toucher de l’herbe ? Les chiffres parlent, moi je juge.', 'rank')}
 <div class="card ranking-card">
-  <div class="section-head"><h2>Messages par membre</h2><nav class="tabs" aria-label="Période du classement">${tabs}</nav></div>
-  <p class="small">${esc(source)}</p>
+  <div class="section-head"><h2>Messages par membre</h2><nav class="tabs ranking-periods" aria-label="Période du classement">${tabs}</nav></div>
+  <p class="small ranking-source">${esc(source)}</p>
   <a class="more" href="#activite">Voir les graphiques ${icon('next')}</a>
-  <div class="scroll-x"><table class="lb" aria-label="Messages par membre"><thead><tr><th scope="col">Rang</th><th scope="col">Membre</th><th scope="col">Messages</th><th scope="col" class="opt">Salon préféré</th></tr></thead><tbody>${rows || '<tr><td colspan="4">Silence radio. Vous êtes morts ?</td></tr>'}</tbody></table></div>
+  <div class="scroll-x"><table class="lb" aria-label="Messages par membre"><thead><tr><th scope="col" class="rk">Rang</th><th scope="col">Membre</th><th scope="col" class="lb-count">Messages</th><th scope="col" class="opt">Salon préféré</th></tr></thead><tbody>${rows || '<tr><td colspan="4">Silence radio. Vous êtes morts ?</td></tr>'}</tbody></table></div>
 </div>
-<div class="section-intro" id="activite" tabindex="-1"><h2>Activité du Royaume</h2><p class="small">Messages encore en mémoire · Heures de Paris</p></div>
+<section class="ranking-activity" id="activite" tabindex="-1">
+<div class="section-intro"><h2>Activité du Royaume</h2><p class="small">Messages encore en mémoire · Heures de Paris</p></div>
 <div class="grid2">
   <div class="card"><h2 class="marker">Heures de pointe</h2>${bars(ov.hours, hours, 'hours')}
     <p class="small">${ov.hours.some(Boolean) ? `Pic à <b>${ov.peakHour}h</b>. Vous avez pas de vie, c'est prouvé scientifiquement.` : 'Aucune activité enregistrée.'}</p></div>
@@ -197,6 +201,7 @@ ${masthead('Classement des pipelettes', 'Qui parle le plus ? Qui devrait toucher
     <h2 class="marker">Salons les plus bruyants</h2>
     <ul class="chips">${ov.topChannels.map((c) => `<li>#${esc(c.name)} <b>${fr(c.count)}</b></li>`).join('')}</ul></div>
 </div>
+</section>
 <p class="small">Les membres qui ont demandé à ne plus être suivis sont exclus du classement.</p>`;
   return layout({ title: 'Classement', active: '/classement', user, demo, body });
 }

@@ -46,6 +46,66 @@ function siteDestination(url) {
     && !/^\/(?:auth|login|logout)(?:\/|$)/.test(url.pathname);
 }
 
+function updateRanking(main, content) {
+  const rows = main.querySelector('.lb tbody');
+  const nextRows = content.querySelector('.lb tbody');
+  const source = main.querySelector('.ranking-source');
+  const nextSource = content.querySelector('.ranking-source');
+  const activity = main.querySelector('.ranking-activity');
+  const nextActivity = content.querySelector('.ranking-activity');
+  const tabs = [...main.querySelectorAll('.ranking-periods .tab')];
+  const nextTab = content.querySelector('.ranking-periods [aria-current]');
+  const tab = tabs.find((link) => link.getAttribute('href') === nextTab?.getAttribute('href'));
+  const indicator = main.querySelector('.period-indicator');
+  if (!rows || !nextRows || !source || !nextSource || !activity || !nextActivity || !tab || !indicator) return false;
+
+  const motion = !reducedMotion.matches;
+  const start = motion ? indicator.getBoundingClientRect() : null;
+  const previous = new Map();
+  if (motion) {
+    for (const bar of rows.querySelectorAll('.barcell i')) {
+      const ratio = bar.getBoundingClientRect().width / (bar.parentElement.getBoundingClientRect().width || 1);
+      previous.set(bar.closest('tr').dataset.memberId, ratio);
+    }
+  }
+
+  const openCharts = [...activity.querySelectorAll('details')].map((detail) => detail.open);
+  nextActivity.querySelectorAll('details').forEach((detail, i) => { detail.open = Boolean(openCharts[i]); });
+  const refreshActivity = activity.innerHTML !== nextActivity.innerHTML;
+  const restoreFocus = rows.contains(document.activeElement) || (refreshActivity && activity.contains(document.activeElement));
+  source.textContent = nextSource.textContent;
+  if (refreshActivity) {
+    nextActivity.classList.add('ranking-updated');
+    activity.replaceWith(nextActivity);
+  }
+  nextRows.classList.add('ranking-updated');
+  rows.replaceWith(nextRows);
+
+  for (const link of tabs) {
+    link.classList.toggle('on', link === tab);
+    if (link === tab) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+  indicator.getAnimations?.().forEach((animation) => animation.cancel());
+  tab.append(indicator);
+  if (restoreFocus) tab.focus({ preventScroll: true });
+
+  if (motion) {
+    const end = indicator.getBoundingClientRect();
+    const easing = 'cubic-bezier(.22, 1, .36, 1)';
+    indicator.animate?.([
+      { transform: `translate(${start.left - end.left}px, ${start.top - end.top}px)`, width: start.width + 'px' },
+      { transform: 'translate(0, 0)', width: end.width + 'px' },
+    ], { duration: 280, easing });
+    nextRows.animate?.([{ opacity: .58 }, { opacity: 1 }], { duration: 200, easing });
+    for (const bar of nextRows.querySelectorAll('.barcell i')) {
+      const from = (previous.get(bar.closest('tr').dataset.memberId) ?? 0) * 100;
+      bar.animate?.([{ width: from + '%' }, { width: bar.style.width }], { duration: 390, easing });
+    }
+  }
+  return true;
+}
+
 function enableNavigation(main) {
   const topline = document.querySelector('.topline');
   const nav = document.querySelectorAll('.top nav a');
@@ -70,7 +130,7 @@ function enableNavigation(main) {
     else main.removeAttribute('aria-busy');
   }
 
-  function show(url, savedEntry, smooth = false) {
+  function show(url, savedEntry, { smooth = false, keepTop = 0 } = {}) {
     const currentEntry = history.state?.royaumeEntry;
     if (url.href !== location.href) {
       if (savedEntry) history.replaceState({ royaumeEntry: savedEntry }, '', url.href);
@@ -94,7 +154,7 @@ function enableNavigation(main) {
       anchor.focus({ preventScroll: true });
       anchor.scrollIntoView({ behavior: smooth && !reducedMotion.matches ? 'smooth' : 'auto' });
     } else {
-      window.scrollTo(0, 0);
+      window.scrollTo(0, keepTop);
     }
   }
 
@@ -109,7 +169,7 @@ function enableNavigation(main) {
       pending = null;
       setLoading(false);
       rememberScroll();
-      show(url, savedEntry, !savedEntry);
+      show(url, savedEntry, { smooth: !savedEntry });
       return;
     }
 
@@ -138,6 +198,12 @@ function enableNavigation(main) {
       rememberScroll();
       animation?.cancel();
       main.classList.add('page-swapped');
+      const keepTop = window.scrollY;
+      if (displayedUrl.pathname === '/classement' && destination.pathname === '/classement'
+        && updateRanking(main, content)) {
+        show(destination, savedEntry, { keepTop });
+        return;
+      }
       main.replaceChildren(...content.childNodes);
       topline.replaceChildren(...nextTopline.childNodes);
       document.title = page.title;
