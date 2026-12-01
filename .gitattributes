@@ -1,4 +1,20 @@
-# Les scripts shell finissent dans une image Linux (entrypoint + act.sh…) :
-# un shebang CRLF devient « No such file or directory » dans le conteneur.
-# Force LF à tout le monde, quel que soit le core.autocrlf de la machine.
+* text=auto eol=lf
 *.sh text eol=lf
+*.js text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+*.css text eol=lf
+*.html text eol=lf
+*.toml text eol=lf
+Dockerfile text eol=lf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.mp3 binary
+*.ogg binary
+*.wav binary
+*.ttf binary
+*.woff binary
+*.woff2 binary
