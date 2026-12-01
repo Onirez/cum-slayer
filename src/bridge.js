@@ -1998,28 +1998,7 @@ async function handleMemoireCommand(interaction) {
     return;
   }
   slash.markCooldown(slash.MEMOIRE, userId);
-  const sub = interaction.options.getSubcommand(false) || 'voir';
-  if (sub === 'effacer') {
-    // Self-service delete: only the interaction user's own data, never a target.
-    const what = slash.memoireWhat(interaction.options.getString('quoi'));
-    if (!what) {
-      await interaction.reply({ content: 'Choix inconnu. Options : tout, notes, historique.', flags: 64 }).catch(() => {});
-      return;
-    }
-    let deleted = [];
-    try {
-      const r = await userMem.forget(userId, what, { legacyMemoryDir: MEMORY_DIR });
-      deleted = r.deleted || [];
-    } catch (err) {
-      log(`slash /memoire forget failed user=${userId}: ${err.message}`);
-      await interaction.reply({ content: 'J\'ai raté l\'effacement. Réessaie.', flags: 64 }).catch(() => {});
-      return;
-    }
-    log(`slash /memoire effacer user=${userId} what=${what} files=${deleted.length}`);
-    await interaction.reply({ content: slash.memoireForgetReply({ what, deleted }), flags: 64 }).catch(() => {});
-    return;
-  }
-  // voir (default): read own data, reply ephemerally. No writes, no AI.
+  // voir only: read own data, reply ephemerally. No writes, no delete, no AI.
   let notes = [];
   let logged = 0;
   let optedOut = false;
