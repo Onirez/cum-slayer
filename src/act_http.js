@@ -8,6 +8,7 @@
  *   GET  /health  — no auth (Fly checks)
  *   POST /act     — Bearer ACT_SHARED_SECRET, raw JSON body = act.sh stdin
  *   POST /run     — Bearer, JSON { tool, args?, stdin? } for the other CLIs
+ *                   (tool "site" = read-only admin view of the website, in-process)
  *   POST /voice-test — Bearer, plays a short test line in the current voice channel
  *   GET  /prefetch — Bearer, claim queued media URLs for the box-side cache worker
  *   GET  /pg-status — Bearer, row counts / sample ids (no message contents)
@@ -209,6 +210,7 @@ function requireActAuth(req, res) {
 function start({ log = console.log, getReady = () => true, getHealth = null, onVoiceTest = null, prefetchQueue = null, site = null } = {}) {
   const prefetchQ = prefetchQueue || mediaPrefetch.getQueue();
   if (!flagOn('ACT_HTTP')) return null;
+  const siteTool = require('../site/bot_view').createSiteTool({ site });
   const port = Number(process.env.PORT || process.env.ACT_HTTP_PORT || 8080);
   const host = process.env.ACT_HTTP_HOST || '0.0.0.0';
   if (!process.env.ACT_SHARED_SECRET) {
@@ -297,6 +299,14 @@ function start({ log = console.log, getReady = () => true, getHealth = null, onV
           args = Array.isArray(body.args) ? body.args : [];
           stdin = body.stdin == null ? '' : String(body.stdin);
           dryRun = Boolean(body.dry_run || body.dryRun);
+        }
+        if (!isAct && tool === 'site') {
+          // Read-only admin view of the website (site/bot_view.js). No script, no writes.
+          log(`act-http /run tool=site args=${args.length}`);
+          const r = siteTool.run(args);
+          const ok = r.status === 0;
+          json(res, ok ? 200 : 500, { ok, status: r.status, timedOut: false, stdout: r.stdout, stderr: r.stderr });
+          return;
         }
         if (!ALLOWED_TOOLS[tool]) {
           json(res, 400, { ok: false, error: 'unknown tool' });
