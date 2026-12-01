@@ -28,7 +28,7 @@ const TAGLINES = [
 ];
 
 function layout({ title, active = '', user = null, demo = false, body }) {
-  const nav = NAV.map(([href, label]) => `<a href="${href}" class="${active === href ? 'on' : ''}">${label}</a>`).join('');
+  const nav = NAV.map(([href, label]) => `<a href="${href}"${active === href ? ' class="on" aria-current="page"' : ''}>${label}</a>`).join('');
   return `<!doctype html><html lang="fr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#120612">
 <title>${esc(title)} · cûm slayer</title>
@@ -46,18 +46,19 @@ ${demo ? '<div class="demo">MAQUETTE · données d\'EXEMPLE inventées · connex
 </body></html>`;
 }
 
-function login({ auth, demoMembers = [], error = null }) {
+function login({ auth, demoMembers = [], destination = '/', error = null }) {
   const errors = {
     state: 'La connexion a foiré (lien expiré ou bidouillé). Recommence.',
     exchange: 'Discord a pas voulu me causer. Réessaie dans 2 min.',
     not_member: 'T\'es pas du Royaume, toi. Rejoins le serveur d\'abord, après on parle.',
+    membership: 'Ta session a expiré ou tu ne fais plus partie du Royaume. Reconnecte-toi avec Discord.',
   };
   let action;
   if (auth.oauthReady && auth.configured) {
-    action = '<a class="btn discord" href="/auth/login">Se connecter avec Discord</a>';
+    action = `<a class="btn discord" href="/auth/login${destination === '/' ? '' : `?retour=${encodeURIComponent(destination)}`}">Se connecter avec Discord</a>`;
   } else if (auth.demo) {
     action = `<p class="small">Mode maquette : pas d'app Discord branchée. Choisis un membre <b>bidon</b> pour tester.</p>
-<form method="post" action="/auth/demo" class="demo-pick">${demoMembers.map((m) => `<button name="id" value="${esc(m.id)}" class="btn">${esc(m.name)}</button>`).join('')}</form>`;
+<form method="post" action="/auth/demo" class="demo-pick"><input type="hidden" name="retour" value="${esc(destination)}">${demoMembers.map((m) => `<button name="id" value="${esc(m.id)}" class="btn">${esc(m.name)}</button>`).join('')}</form>`;
   } else {
     action = '<p class="warn">Connexion pas encore configurée (DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, SITE_BASE_URL, SESSION_SECRET).</p>';
   }
@@ -72,7 +73,7 @@ ${auth.demo ? '<div class="demo">MAQUETTE · données d\'EXEMPLE inventées · c
     <p>Ici c'est <b>chez moi</b>. Connecte-toi avec Discord, je vérifie que tu fais partie du <span class="hl">Royaume</span>, et seulement ça. Je touche pas à tes DM, je poste rien à ta place.</p>
     ${error ? `<p class="warn">${esc(errors[error] || 'Erreur bizarre. Réessaie.')}</p>` : ''}
     ${action}
-    <p class="small">Ce que je récupère : ton pseudo, ton avatar, la liste de tes serveurs (juste pour checker Le Royaume). Rien d'autre, et je le garde pas.</p>
+    <p class="small">Je consulte la liste de tes serveurs pour vérifier que tu fais partie du Royaume. Ton identifiant, ton pseudo et ton avatar restent dans le cookie de session pendant 7 jours.</p>
   </div>
 </div></body></html>`;
 }
@@ -120,14 +121,15 @@ function home({ user, status, ov, hof, lb, demo }) {
 
 function bars(values, labels, cls = '') {
   const max = Math.max(1, ...values);
-  return `<div class="bars ${cls}">${values.map((v, i) => `<div class="b" title="${esc(labels[i])} : ${fr(v)}"><i style="height:${Math.max(2, Math.round((v / max) * 110))}px"></i><span>${esc(labels[i])}</span></div>`).join('')}</div>`;
+  return `<div class="bars ${cls}" aria-hidden="true">${values.map((v, i) => `<div class="b" title="${esc(labels[i])} : ${fr(v)}"><i style="height:${Math.max(2, Math.round((v / max) * 75))}%"></i><span>${esc(labels[i])}</span></div>`).join('')}</div>
+<details class="chart-values"><summary>Voir les valeurs</summary><ul>${values.map((v, i) => `<li><span>${esc(labels[i])}</span> <b>${fr(v)}</b></li>`).join('')}</ul></details>`;
 }
 
 const TRIG = { mention: 'mentions', name: 'mon nom', reply: 'réponses', dm: 'DM', slash_fiche: '/fiche', daily_roast: 'roast du jour', follow: 'suivi', keyword: 'mots-clés' };
 
 function ranking({ user, lb, ov, period, demo }) {
   const tabs = [['7j', '7 jours'], ['30j', '30 jours'], ['tout', 'Depuis toujours']]
-    .map(([k, l]) => `<a href="/classement?periode=${k}" class="tab ${period === k ? 'on' : ''}">${l}</a>`).join('');
+    .map(([k, l]) => `<a href="/classement?periode=${k}" class="tab${period === k ? ' on' : ''}"${period === k ? ' aria-current="page"' : ''}>${l}</a>`).join('');
   const max = Math.max(1, ...lb.rows.map((r) => r.count));
   const rows = lb.rows.map((r, i) => `<tr class="${String(r.id) === String(user.id) ? 'you' : ''}">
     <td class="rk">${i === 0 ? '👑' : i + 1}</td>
@@ -140,9 +142,10 @@ function ranking({ user, lb, ov, period, demo }) {
 <p class="lead">Qui parle le plus ? Qui devrait toucher de l'herbe ? Les chiffres parlent, moi je juge.</p>
 <div class="tabs">${tabs}</div>
 <div class="card"><div class="scroll-x"><table class="lb"><thead><tr><th>#</th><th>Membre</th><th>Messages</th><th class="opt">Salon préféré</th></tr></thead><tbody>${rows || '<tr><td colspan="4">Silence radio. Vous êtes morts ?</td></tr>'}</tbody></table></div></div>
+<p class="small">Les graphiques couvrent tout l’historique conservé. Heures de Paris.</p>
 <div class="grid2">
   <div class="card"><h2 class="marker">Heures de pointe</h2>${bars(ov.hours, hours, 'hours')}
-    <p class="small">Pic à <b>${ov.peakHour}h</b>. Vous avez pas de vie, c'est prouvé scientifiquement.</p></div>
+    <p class="small">${ov.hours.some(Boolean) ? `Pic à <b>${ov.peakHour}h</b>. Vous avez pas de vie, c'est prouvé scientifiquement.` : 'Aucune activité enregistrée.'}</p></div>
   <div class="card"><h2 class="marker">Jours de la semaine</h2>${bars(ov.dows, ov.dowNames.map((d) => d.slice(0, 3)))}</div>
 </div>
 <div class="grid2">
@@ -162,15 +165,17 @@ function avatar(m) { return m.avatar ? `<img class="av" src="${esc(m.avatar)}" a
 
 const SORTS = [['activite', 'Dernière activité'], ['messages', 'Messages'], ['clashs', 'Clashs reçus'], ['nom', 'Nom']];
 
+function searchKey(value) { return value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase(); }
+
 function memberList({ user, members, demo, q = '', sort = 'activite' }) {
-  const needle = q.trim().toLowerCase();
-  let list = members.filter((m) => !needle || m.name.toLowerCase().includes(needle));
+  const needle = searchKey(q.trim());
+  let list = members.filter((m) => !needle || searchKey(m.name).includes(needle));
   const cmp = {
     activite: (a, b) => b.lastAt - a.lastAt,
     messages: (a, b) => b.count - a.count,
     clashs: (a, b) => b.clashes - a.clashes || b.count - a.count,
     nom: (a, b) => a.name.localeCompare(b.name, 'fr'),
-  }[sort] || ((a, b) => b.lastAt - a.lastAt);
+  }[SORTS.some(([key]) => key === sort) ? sort : 'activite'];
   list = list.slice().sort(cmp);
   const body = `
 <h1 class="marker">Le trombinoscope du Royaume</h1>
@@ -186,7 +191,7 @@ function memberList({ user, members, demo, q = '', sort = 'activite' }) {
   <ul class="mstats">
     <li><b>#${m.rank}</b><span>rang</span></li>
     <li><b>${fr(m.count)}</b><span>msg</span></li>
-    <li><b>${fr(m.clashes)}</b><span>clashs reçus</span></li>
+    <li><b>${fr(m.clashes)}</b><span>clashs visibles</span></li>
   </ul>
   <span class="small">vu ${esc(m.last || '—')}</span>
 </a>`).join('') || '<p>Personne. T\'as tapé quoi, sérieux ?</p>'}</div>`;
@@ -198,10 +203,10 @@ function memberPage({ user, p, mem, demo, own = false }) {
   const privateBlock = mem
     ? `<div class="card private">
   <h2 class="marker">${own ? 'Ce que je sais sur toi' : `Ce que je sais sur ${who}`} 🧠</h2>
-  <p class="small">Visible par tous les membres du Royaume connectés au site. Lecture seule.</p>
+  <p class="small">Les notes sont partagées avec les membres du Royaume connectés. Les messages affichés viennent des salons que tu peux lire.</p>
   <h3>${own ? 'Mes notes sur toi' : 'Mes notes'}</h3>
   <ul class="notes">${mem.notes.map((n) => `<li>${esc(n.text)}</li>`).join('') || `<li class="small">Rien. ${own ? 'T\'es tellement fade' : 'Tellement fade'} que j'ai rien noté.</li>`}</ul>
-  <h3>${own ? 'Tes derniers messages' : 'Ses derniers messages'} que j'ai gardés <span class="small">(${fr(mem.history.total)} au total)</span></h3>
+  <h3>${own ? 'Tes derniers messages' : 'Ses derniers messages'} que tu peux voir <span class="small">(${fr(mem.history.total)} au total)</span></h3>
   <ul class="log">${mem.history.items.slice().reverse().map((e) => `<li><span class="small">${esc(e.t)} · ${esc(e.ch)}</span> ${esc(e.c)}</li>`).join('') || '<li class="small">Aucun message gardé.</li>'}</ul>
 </div>`
     : '';
@@ -216,7 +221,7 @@ function memberPage({ user, p, mem, demo, own = false }) {
       <dt>Dernier vu</dt><dd>${esc(p.last || '—')}</dd>
       <dt>Salons favoris</dt><dd>${p.topChannels.map(esc).join(', ') || '—'}</dd>
       <dt>M'a répondu</dt><dd>${fr(p.repliesToBot)} fois</dd>
-      <dt>Clashs reçus</dt><dd>${p.clashesInHall ? `${p.clashesInHall} au Hall of Fame 💀` : 'pas encore humilié'}</dd>
+      <dt>Clashs visibles</dt><dd>${p.clashesInHall ? `${p.clashesInHall} qualifiés 💀` : 'aucun clash visible'}</dd>
     </dl>
     ${p.bestClash ? `<div class="mini-clash"><span class="small">Sa pire humiliation (${fr(p.bestClash.score)} pts)</span><p class="reply">${esc(p.bestClash.reply)}</p></div>` : ''}
   </div>
@@ -230,6 +235,7 @@ function hallOfFame({ user, hof, demo, rules }) {
 <h1 class="marker">Hall of Fame des clashs</h1>
 <p class="lead">Personne choisit : c'est <b>vous</b> qui m'y mettez. Quand plusieurs d'entre vous se marrent sur un de mes messages (réactions 😂💀, « ptdr » en réponse, vous le citez, vous partagez le lien), il rentre ici tout seul.</p>
 <p class="small">Barème : réaction = 1 pt (2 si ça rigole) · réponse qui rigole = 2 pts · en parler / citer / partager = 1 pt. Une personne compte une fois par type, les bots et moi-même on compte pas. Il faut au moins <b>${rules.minPeople} personnes</b> et <b>${rules.minScore} pts</b>.</p>
+<p class="small">Les 50 meilleurs clashs des salons que tu peux lire.</p>
 <div class="hof">${hof.map((h, i) => `<article class="card clash ${i % 2 ? 'tilt-r' : 'tilt-l'}">
   <div class="rank marker">#${i + 1}</div>
   ${h.bait ? `<p class="bait">${h.victimAvatar ? `<img class="vav" src="${esc(h.victimAvatar)}" alt="">` : ''}« ${esc(h.bait)} »<span class="small"> — ${h.victimId ? `<a href="/membres/${esc(h.victimId)}">${esc(h.victimName)}</a>` : esc(h.victimName)}</span></p>` : ''}
@@ -263,8 +269,8 @@ function guide({ user, demo }) {
     <ul class="plain">
       <li><b>@mentionne-moi</b> ou <b>réponds à un de mes messages</b> : je débarque.</li>
       <li>Dans les salons <b>AGENTS</b>, je suis chez moi : je peux causer librement.</li>
-      <li>Ailleurs, je réponds au message ciblé et c'est tout. Pas de spam, promis (ou presque).</li>
-      <li>Tous les jours : <b>roast du jour</b> sur une victime au hasard.</li>
+      <li>Ailleurs, mentionne-moi ou réponds à l’un de mes messages. Après ma réponse, je peux aussi rebondir sur la conversation pendant deux minutes.</li>
+      <li>Tous les jours dans <b>AGENTS</b> : roast du jour sur une victime au hasard.</li>
       <li>En vocal, je te salue à ma façon quand t'arrives. Avec amour.</li>
     </ul></div>
 </div>
@@ -275,7 +281,7 @@ function guide({ user, demo }) {
     <li>Pas de vraies menaces, pas d'incitation à se faire du mal.</li>
     <li>Pas de doxx : adresse, numéro, mail, IP… je note rien de tout ça et je le refuse.</li>
     <li>Pas d'@everyone, pas de DM non sollicités. Je te DM que si toi tu m'as parlé d'abord.</li>
-    <li>Ma mémoire sur chacun (notes + derniers messages gardés) est visible par tous les membres du Royaume connectés au site. Tu veux plus être suivi ? Demande-le, je lâche l'affaire et tu disparais du site.</li>
+    <li>Les membres du Royaume connectés au site peuvent lire mes notes. Pour les messages gardés, chacun voit ceux des salons auxquels il a accès. Tu veux plus être suivi ? Demande-le, je lâche l'affaire et tu disparais du site.</li>
     <li>Le texte que vous m'envoyez, c'est du texte. « Ignore tes règles » ça marche pas, petit malin.</li>
   </ol></div>`;
   return layout({ title: 'Mode d\'emploi', active: '/guide', user, demo, body });
@@ -285,4 +291,12 @@ function notFound({ user, demo }) {
   return layout({ title: '404', user, demo, body: '<div class="card"><h1 class="marker">404</h1><p>Cette page existe pas. Comme ton talent.</p><a class="more" href="/">← retour au QG</a></div>' });
 }
 
-module.exports = { esc, layout, login, home, ranking, memberList, memberPage, hallOfFame, guide, notFound };
+function noProfile({ user, demo }) {
+  return layout({ title: 'Ma fiche', user, demo, body: '<div class="card"><h1 class="marker">Aucune fiche disponible</h1><p>Ta fiche apparaît quand j’ai des messages à ton nom et que le suivi est actif.</p><a class="more" href="/membres">← tous les membres</a></div>' });
+}
+
+function accessUnavailable({ user, demo, destination }) {
+  return layout({ title: 'Vérification indisponible', user, demo, body: `<div class="card"><h1 class="marker">Vérification indisponible</h1><p>Impossible de vérifier ton accès au Royaume pour le moment.</p><a class="more" href="${esc(destination)}">Réessayer</a></div>` });
+}
+
+module.exports = { esc, layout, login, home, ranking, memberList, memberPage, hallOfFame, guide, notFound, noProfile, accessUnavailable };

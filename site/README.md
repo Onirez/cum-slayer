@@ -1,7 +1,7 @@
-# Site de cûm slayer (maquette)
+# Site de cûm slayer
 
 Site web du bot, réservé aux membres du Royaume (connexion Discord obligatoire).
-**Statut : maquette locale.** Rien n'est déployé.
+En production, le site tourne dans le pont Discord. Le mode démo local utilise des données fictives.
 
 ## Pages
 | Chemin | Contenu |
@@ -10,15 +10,17 @@ Site web du bot, réservé aux membres du Royaume (connexion Discord obligatoire
 | `/` | QG : statut (en ligne, version), compteurs, podium de la semaine, clash le plus voté |
 | `/classement?periode=7j\|30j\|tout` | Classement des messages, heures/jours de pointe, déclencheurs, salons |
 | `/membres?q=&tri=activite\|messages\|clashs\|nom` | Trombinoscope : tous les membres suivis, photo de profil Discord, stats publiques, recherche/tri |
-| `/membres/<id>` | Fiche d'un membre avec sa mémoire complète (notes + messages gardés), visible par tout membre connecté (`/fiches/*` redirige ici) |
-| `/moi` | Redirige vers sa fiche |
+| `/membres/<id>` | Fiche d'un membre avec les notes partagées et les messages des salons accessibles au lecteur (`/fiches/*` redirige ici) |
+| `/moi` | Sa propre fiche ou un état vide si elle n'existe pas |
 | `/hall-of-fame` | Clashs élus automatiquement par les réactions des membres (`src/halloffame.js`) |
 | `/guide` | Commandes (`/stats`, `/fiche`, `/restart`) et règles |
 
-## Règles de confidentialité (codées dans `site/data.js`)
-- Tout le site exige une connexion Discord ET l'appartenance au Royaume (vérifiée à la connexion) ; aucun accès anonyme, aucune API JSON publique.
-- La mémoire de chaque membre (notes + historique gardé) est visible par **tous les membres connectés** (décision du propriétaire, 2026-12-01) via `memoryFor(viewer, id)`, qui refuse sans session.
-- Le trombinoscope et le Hall of Fame ne montrent que des compteurs ; jamais qui a réagi.
+## Accès aux données
+
+- Les pages membres exigent une session Discord et l'appartenance au Royaume. Le pont revérifie l'appartenance au maximum toutes les 60 secondes et invalide ce cache dès qu'il reçoit le départ d'un membre. Une ancienne session doit être renouvelée après un retour sur le serveur.
+- Les membres connectés peuvent lire les notes partagées (décision du propriétaire, 2026-12-01). Les notes ne portent pas d'identifiant de salon d'origine.
+- Les extraits et les noms de salons exigent les permissions Discord de voir le salon et de lire son historique. Un salon inconnu du pont est masqué. Pour les fils privés, le site exige la permission de gérer les fils.
+- Le Hall of Fame affiche au plus 50 entrées. Les compteurs des fiches et du trombinoscope incluent tous les clashs qualifiés encore conservés auxquels le lecteur a accès. Les identités des personnes qui ont réagi restent privées.
 - Les membres en opt-out (`users/_optout.json`) n'apparaissent nulle part.
 - Le site est en lecture seule sur les données du bot.
 
@@ -36,14 +38,14 @@ Stockage : `<DATA_DIR>/halloffame.json` (canonique via `data_io`, donc Postgres 
 300 candidats (`HOF_MAX_CANDIDATES`), 60 membres par signal, 5 emojis par membre ; les candidats non
 qualifiés inactifs depuis 14 j partent en premier. Le site n'affiche que des compteurs, jamais qui a réagi.
 
-Branchement dans le pont : `site/bridge/halloffame-and-members.patch` (non appliqué), derrière `HALL_OF_FAME=on` :
+Le pont active la collecte avec `HALL_OF_FAME=on` :
 - intent `GuildMessageReactions` (non privilégié) + partials `Reaction`, `User` ;
 - `messageReactionAdd/Remove` sur les messages du bot → `addReaction/removeReaction` ;
 - messages du bot → `noteBotMessage` (texte + message auquel il répondait = « victime ») ;
 - messages humains → `handleMessage` (réponses au bot, liens, citations).
 
 ## Trombinoscope : photos de profil
-Derrière `SITE_MEMBERS_EXPORT=on` (même patch) : au démarrage, `guild.members.fetch()` puis toutes les 6 h,
+Derrière `SITE_MEMBERS_EXPORT=on` : au démarrage, `guild.members.fetch()` puis toutes les 6 h,
 le pont écrit `<DATA_DIR>/site/members.json` (`{ id: { name, avatar, guildAvatar } }`, pas de mémoire).
 Le site construit `https://cdn.discordapp.com/avatars/<id>/<hash>.png|gif?size=128` (ou l'avatar de serveur,
 ou l'avatar par défaut). Nécessite l'intent privilégié **GUILD_MEMBERS**, déjà activé pour ce bot.
@@ -59,21 +61,19 @@ active une connexion démo (choix d'un membre bidon). Il ne lit jamais `/app/dat
 
 ## Connexion Discord (prod)
 Scopes `identify guilds`. Le callback vérifie que `1095123126746099834` (Le Royaume)
-est dans `/users/@me/guilds`, puis pose un cookie signé HMAC (id, pseudo, avatar, 7 j).
-Le token Discord n'est pas conservé.
+est dans `/users/@me/guilds`, puis pose un cookie signé HMAC (id, pseudo, avatar, dates de session, 7 j).
+Le token Discord n'est pas conservé. Après connexion, le site revient à la page demandée, avec ses filtres.
 
 Variables d'env (secrets en env uniquement) :
 `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `SITE_BASE_URL` (redirect = `SITE_BASE_URL/auth/callback`),
 `SESSION_SECRET`, optionnel `SITE_GUILD_ID`. Sans eux (et sans `SITE_DEMO`), la connexion est désactivée.
 
-## Brancher dans le pont Fly (plus tard)
+## Intégration dans le pont Fly
+
+`SITE=on` active le site dans le serveur HTTP du pont. En production, la vérification d'accès utilise la gateway existante.
 `createSite().handle(req, res)` renvoie `false` pour les chemins qu'il ne gère pas
-(`/health`, `/act`, `/run`…). Dans `src/act_http.js`, juste avant le 404 final :
-```js
-if (site && await site.handle(req, res)) return;
-```
-avec `const site = process.env.SITE === 'on' ? require('../site/server').createSite({ dataDir: DATA_DIR, health: getHealth, version: process.env.FLY_IMAGE_REF }) : null;`
+(`/health`, `/act`, `/run`…).
 Même port 8080, même app `cum-slayer-bridge`, aucune dépendance npm en plus.
-Les stats sont mises en cache 60 s (`SITE_CACHE_MS`) pour tenir dans les 256 Mo.
+Les statistiques et les classements sont mis en cache 60 s (`SITE_CACHE_MS`).
 
 Polices : Permanent Marker et Comic Neue (SIL Open Font License).

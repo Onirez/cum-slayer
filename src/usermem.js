@@ -330,11 +330,12 @@ function compactEntry(e, max = 300) {
   return o;
 }
 
-function history(userId, { limit = 20, channelId = null, search = null, excludeId = null, max = 300 } = {}) {
+function history(userId, { limit = 20, channelId = null, search = null, excludeId = null, max = 300, canRead = null } = {}) {
   const id = assertId(userId);
   let entries = readLog(id);
   if (excludeId) entries = entries.filter((e) => e.m !== String(excludeId));
   if (channelId) entries = entries.filter((e) => e.ch === String(channelId));
+  if (canRead) entries = entries.filter((e) => canRead(e.ch));
   if (search) {
     const q = String(search).toLowerCase();
     entries = entries.filter((e) => String(e.c).toLowerCase().includes(q));
@@ -384,7 +385,7 @@ const PERIOD_MS = {
  * this bot (`selfId`, always marked `bot: true`). Skips opted-out users.
  * Optional period ('7j' | '30j' | 'tout') and channel id. Pure disk read.
  */
-function leaderboard({ period = '7j', channelId = null, limit = 10, now = Date.now(), selfId = null } = {}) {
+function leaderboard({ period = '7j', channelId = null, limit = 10, now = Date.now(), selfId = null, withChannelId = false } = {}) {
   const key = Object.prototype.hasOwnProperty.call(PERIOD_MS, period) ? period : '7j';
   const window = PERIOD_MS[key];
   const since = window == null ? null : now - window;
@@ -410,10 +411,12 @@ function leaderboard({ period = '7j', channelId = null, limit = 10, now = Date.n
     if (!entries.length) continue;
     const byCh = new Map();
     for (const e of entries) {
-      const k = e.cn ? `#${e.cn}` : e.ch;
-      byCh.set(k, (byCh.get(k) || 0) + 1);
+      const label = e.cn ? `#${e.cn}` : e.ch;
+      const k = withChannelId ? e.ch : label;
+      const prior = byCh.get(k);
+      byCh.set(k, { count: (prior?.count || 0) + 1, label, id: e.ch });
     }
-    const top = [...byCh.entries()].sort((a, b) => b[1] - a[1])[0];
+    const top = [...byCh.values()].sort((a, b) => b.count - a.count)[0];
     const name = entries.findLast((e) => e.n)?.n
       || all.findLast((e) => e.n)?.n
       || null;
@@ -421,9 +424,10 @@ function leaderboard({ period = '7j', channelId = null, limit = 10, now = Date.n
       id,
       name,
       count: entries.length,
-      top_channel: top ? top[0] : null,
+      top_channel: top?.label || null,
     };
     if (isBot) row.bot = true;
+    if (withChannelId) row.top_channel_id = top?.id || null;
     rows.push(row);
   }
   rows.sort((a, b) => b.count - a.count || String(a.name || a.id).localeCompare(String(b.name || b.id)));

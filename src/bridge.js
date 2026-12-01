@@ -2292,8 +2292,10 @@ async function flushStores() {
 function createSiteSafe() {
   if (!['1', 'on', 'true'].includes(String(process.env.SITE || 'off').trim().toLowerCase())) return null;
   try {
+    const { createDiscordAccess } = require('../site/access');
     const site = require('../site/server').createSite({
       dataDir: config.DATA_DIR,
+      viewerAccess: createDiscordAccess(client, allowedGuilds),
       log,
       health: () => ({ ready: GATEWAY_OFF || client.isReady(), gateway: GATEWAY_OFF ? 'off' : 'on' }),
       version: process.env.SITE_BOT_VERSION || null,
