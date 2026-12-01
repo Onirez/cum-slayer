@@ -12,6 +12,7 @@
  *   GET  /prefetch — Bearer, claim queued media URLs for the box-side cache worker
  *   GET  /pg-status — Bearer, row counts / sample ids (no message contents)
  *   POST /import-fly-json — Bearer, gzip tarball of a Fly data export → Postgres
+ *   GET  /, /login, /auth/*, /membres… — website (site/server.js) when SITE=on
  */
 
 const http = require('http');
@@ -205,7 +206,7 @@ function requireActAuth(req, res) {
   return true;
 }
 
-function start({ log = console.log, getReady = () => true, getHealth = null, onVoiceTest = null, prefetchQueue = null } = {}) {
+function start({ log = console.log, getReady = () => true, getHealth = null, onVoiceTest = null, prefetchQueue = null, site = null } = {}) {
   const prefetchQ = prefetchQueue || mediaPrefetch.getQueue();
   if (!flagOn('ACT_HTTP')) return null;
   const port = Number(process.env.PORT || process.env.ACT_HTTP_PORT || 8080);
@@ -367,6 +368,24 @@ function start({ log = console.log, getReady = () => true, getHealth = null, onV
           json(res, err && err.code === 'BAD_ARCHIVE' ? 400 : 500, { ok: false, error: msg });
         }
         return;
+      }
+      // Website (SITE=on): owns /, /login, /auth/*, /membres, … and returns
+      // false for anything else. Isolated so it can never take the bridge down.
+      if (site) {
+        let handled = false;
+        try {
+          handled = await site.handle(req, res);
+        } catch (err) {
+          log(`site error: ${err && err.message ? err.message : err}`);
+          if (!res.headersSent) {
+            res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+            res.end('erreur interne');
+          } else {
+            try { res.end(); } catch { /* ignore */ }
+          }
+          return;
+        }
+        if (handled) return;
       }
       json(res, 404, { ok: false, error: 'not found' });
     } catch (err) {
