@@ -36,6 +36,7 @@ function demoAvatarSvg(id, name) {
 const ROOT = path.join(__dirname, '..');
 const STATIC = {
   '/static/style.css': [path.join(__dirname, 'public', 'style.css'), 'text/css; charset=utf-8'],
+  '/static/site.js': [path.join(__dirname, 'public', 'site.js'), 'text/javascript; charset=utf-8'],
   '/static/avatar.jpg': [path.join(ROOT, 'assets', 'avatar.jpg'), 'image/jpeg'],
   '/static/banner.png': [path.join(ROOT, 'assets', 'banner_v2.png'), 'image/png'],
   '/static/fonts/PermanentMarker-Regular.ttf': [path.join(__dirname, 'public', 'fonts', 'PermanentMarker-Regular.ttf'), 'font/ttf'],
@@ -174,7 +175,7 @@ if (require.main === module) {
     process.env.USERMEM_DIR = path.join(dataDir, 'users');
   }
   if (!dataDir) { console.error('Set SITE_DATA_DIR (or SITE_DEMO=1 for the mockup).'); process.exit(1); }
-  const site = createSite({ dataDir, demoMembers, version: demoMode ? 'v64 (démo)' : null, log: (m) => console.log(m) });
+  const site = createSite({ dataDir, demoMembers, version: demoMode ? (process.env.SITE_BOT_VERSION || 'v64 (démo)') : null, log: (m) => console.log(m) });
   const port = Number(process.env.PORT || 8090);
   http.createServer(async (req, res) => {
     try {

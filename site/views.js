@@ -21,16 +21,16 @@ const TAGLINES = [
 function layout({ title, active = '', user = null, demo = false, body }) {
   const nav = NAV.map(([href, label]) => `<a href="${href}" class="${active === href ? 'on' : ''}">${label}</a>`).join('');
   return `<!doctype html><html lang="fr"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#120612">
 <title>${esc(title)} · cûm slayer</title>
-<link rel="icon" href="/static/avatar.jpg"><link rel="stylesheet" href="/static/style.css"></head>
+<link rel="icon" href="/static/avatar.jpg"><link rel="stylesheet" href="/static/style.css"><script src="/static/site.js" defer></script></head>
 <body>
 ${demo ? '<div class="demo">MAQUETTE · données d\'EXEMPLE inventées · connexion démo · rien de réel ici</div>' : ''}
 <header class="top">
   <a href="/" class="brand"><img src="/static/avatar.jpg" alt=""><span>cûm slayer</span></a>
-  <nav>${nav}</nav>
+  <nav aria-label="Navigation">${nav}</nav>
   ${user ? `<div class="me"><a href="/moi" class="mini">${user.avatar ? `<img src="${esc(user.avatar)}" alt="">` : `<b class="ini">${initial(user.name)}</b>`}<span>${esc(user.name)}</span></a>
-  <form method="post" action="/logout"><button class="ghost" title="Se déconnecter">⏏</button></form></div>` : ''}
+  <form method="post" action="/logout"><button class="ghost" title="Se déconnecter" aria-label="Se déconnecter">⏏</button></form></div>` : ''}
 </header>
 <main>${body}</main>
 <footer>👑 cûm slayer · serveur Le Royaume · ${esc(TAGLINES[Math.floor(Date.now() / 86400000) % TAGLINES.length])}</footer>
@@ -52,7 +52,7 @@ function login({ auth, demoMembers = [], error = null }) {
   } else {
     action = '<p class="warn">Connexion pas encore configurée (DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, SITE_BASE_URL, SESSION_SECRET).</p>';
   }
-  return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#120612">
 <title>Connexion · cûm slayer</title><link rel="icon" href="/static/avatar.jpg"><link rel="stylesheet" href="/static/style.css"></head>
 <body class="login-page">
 ${auth.demo ? '<div class="demo">MAQUETTE · données d\'EXEMPLE inventées · connexion démo · rien de réel ici</div>' : ''}
@@ -73,7 +73,7 @@ function statusCard(st) {
   <div class="dot"></div>
   <div><div class="marker big">${st.online ? 'EN LIGNE' : 'HORS LIGNE'}</div>
   <div class="small">${st.online ? 'Je suis là, je vous regarde. Comme d\'hab.' : 'Je fais une sieste forcée. Baptiste va me réveiller.'}</div></div>
-  <div class="ver"><span class="small">version</span><b>${esc(st.version)}</b></div>
+  <div class="ver" title="${esc(st.versionFull || st.version)}"><span class="small">version</span><b>${esc(st.version)}</b></div>
 </div>`;
 }
 
@@ -124,13 +124,13 @@ function ranking({ user, lb, ov, period, demo }) {
     <td class="rk">${i === 0 ? '👑' : i + 1}</td>
     <td>${r.bot ? `${esc(r.name)} <span class="tag">bot</span>` : `<a href="/membres/${esc(r.id)}">${esc(r.name)}</a>`}${String(r.id) === String(user.id) ? ' <span class="tag you">toi</span>' : ''}</td>
     <td class="barcell"><div><i style="width:${Math.max(2, Math.round((r.count / max) * 100))}%"></i></div><b>${fr(r.count)}</b></td>
-    <td class="small">${esc(r.top_channel || '')}</td></tr>`).join('');
+    <td class="small opt">${esc(r.top_channel || '')}</td></tr>`).join('');
   const hours = Array.from({ length: 24 }, (_, h) => `${h}h`);
   const body = `
 <h1 class="marker">Classement des pipelettes</h1>
 <p class="lead">Qui parle le plus ? Qui devrait toucher de l'herbe ? Les chiffres parlent, moi je juge.</p>
 <div class="tabs">${tabs}</div>
-<div class="card"><table class="lb"><thead><tr><th>#</th><th>Membre</th><th>Messages</th><th>Salon préféré</th></tr></thead><tbody>${rows || '<tr><td colspan="4">Silence radio. Vous êtes morts ?</td></tr>'}</tbody></table></div>
+<div class="card"><div class="scroll-x"><table class="lb"><thead><tr><th>#</th><th>Membre</th><th>Messages</th><th class="opt">Salon préféré</th></tr></thead><tbody>${rows || '<tr><td colspan="4">Silence radio. Vous êtes morts ?</td></tr>'}</tbody></table></div></div>
 <div class="grid2">
   <div class="card"><h2 class="marker">Heures de pointe</h2>${bars(ov.hours, hours, 'hours')}
     <p class="small">Pic à <b>${ov.peakHour}h</b>. Vous avez pas de vie, c'est prouvé scientifiquement.</p></div>

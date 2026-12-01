@@ -74,7 +74,8 @@ function createData({ dataDir, selfId = '1574150367325855856', health = null, ve
     const h = typeof health === 'function' ? safe(health) : null;
     return {
       online: h ? Boolean(h.ready ?? h.ok) : demo,
-      version: version || process.env.SITE_BOT_VERSION || (process.env.FLY_IMAGE_REF || '').split(':').pop() || 'inconnue',
+      version: shortVersion(version || process.env.SITE_BOT_VERSION || (process.env.FLY_IMAGE_REF || '').split(':').pop() || 'inconnue'),
+      versionFull: version || process.env.SITE_BOT_VERSION || (process.env.FLY_IMAGE_REF || '').split(':').pop() || 'inconnue',
       demo,
       details: h || null,
     };
@@ -172,6 +173,14 @@ function createData({ dataDir, selfId = '1574150367325855856', health = null, ve
   return { status, overview, leaderboard, members, publicProfile, privateMemory, hallOfFame, demo };
 }
 
+/** "deployment-01M8RM0NNCER4QXRRVRQHBSPZT" -> "build 8hspzt"; "v65" stays "v65". */
+function shortVersion(v) {
+  const t = String(v || '').trim();
+  const m = t.match(/^deployment-([A-Za-z0-9]+)$/);
+  if (m) return `build ${m[1].slice(-6).toLowerCase()}`;
+  return t.length > 14 ? `${t.slice(0, 13)}…` : t;
+}
+
 function summarize(entries, fmt) {
   if (!entries.length) return {};
   const byCh = new Map();
@@ -182,4 +191,4 @@ function summarize(entries, fmt) {
 
 function safe(fn) { try { return fn(); } catch { return null; } }
 
-module.exports = { createData };
+module.exports = { createData, shortVersion };
