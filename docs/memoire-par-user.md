@@ -67,16 +67,13 @@ Dans `act.sh`, la routine peut aussi écrire des notes dans le même appel que s
 
 Trois notes max par appel. Une note refusée n'annule pas la réponse : le refus apparaît dans `results.user_notes`.
 
-## `/memoire` — le self-service des membres
+## `/memoire` — voir sa propre mémoire (lecture seule)
 
-Les membres n'ont pas besoin de la routine ni des scripts pour gérer leurs propres données. `/memoire` agit **uniquement sur la personne qui tape la commande** (jamais de cible, jamais les données d'un autre), répond en éphémère, et tourne 100 % en local (pas d'IA, pas de webhook).
+`/memoire voir` agit **uniquement sur la personne qui tape la commande** (jamais de cible, jamais les données d'un autre), répond en éphémère, et tourne 100 % en local (pas d'IA, pas de webhook) : état de l'opt-out, nombre de messages gardés, et la liste des notes (la plus récente d'abord, avec sa date). Le corps est plafonné pour tenir dans un message, le reste est résumé (« … et X note(s) plus ancienne(s) »).
 
-- `/memoire voir` : état de l'opt-out, nombre de messages gardés, et la liste des notes (la plus récente d'abord, avec sa date). Le corps est plafonné pour tenir dans un message, le reste est résumé (« … et X note(s) plus ancienne(s) »).
-- `/memoire effacer [quoi]` : `tout` (défaut), `notes` ou `historique`. Appelle `usermem.forget` avec `legacyMemoryDir` (= `data/memory/`), donc ça marche en mode fichiers comme en mode Postgres (`data_io`/`pg_store`).
+**Pas d'effacement par la commande** : la mémoire par user est précieuse, personne ne peut la supprimer via `/memoire`.
 
-Garde-fous : cooldown de 10 s par personne (`MEMOIRE_COOLDOWN_MS`), serveur autorisé uniquement (`dm_permission: false`), valeur `quoi` validée côté pont (`memoireWhat`, tout choix inconnu est refusé), `@everyone`/`@here` neutralisés dans l'affichage des notes, et journal `slash /memoire …` dans `bridge.log` — sans jamais y écrire le contenu des notes.
-
-C'est un effacement de données locales (JSON/JSONL/Postgres), pas une action Discord modificatrice : le workflow de plan ne s'applique pas, comme pour `/restart`.
+Garde-fous : cooldown de 10 s par personne (`MEMOIRE_COOLDOWN_MS`), serveur autorisé uniquement (`dm_permission: false`), `@everyone`/`@here` neutralisés dans l'affichage des notes, et journal `slash /memoire …` dans `bridge.log`, sans jamais y écrire le contenu des notes.
 
 ## « Vieux message » (throwback)
 
