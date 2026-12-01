@@ -23,7 +23,12 @@ data/pending_plans.json
 tests
 docs
 prompts
-assets
+assets/*
+!assets/avatar.jpg
+!assets/banner_v2.png
+site/demo
+site/bridge
+site/README.md
 drafts
 
 data/img-cache/

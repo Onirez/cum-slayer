@@ -14,6 +14,8 @@ COPY src ./src
 COPY scripts ./scripts
 COPY db ./db
 COPY fonts ./fonts
+COPY site ./site
+COPY assets ./assets
 COPY AGENTS.md ./
 COPY deploy/fly/entrypoint.sh /app/entrypoint.sh
 RUN chmod +x /app/entrypoint.sh /app/scripts/*.sh \
