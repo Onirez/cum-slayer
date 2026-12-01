@@ -21,6 +21,7 @@ const { runActions, createPlan, classify } = require('./mod');
 const scope = require('./scope');
 const slash = require('./slash');
 const attachments = require('./attachments');
+const typing = require('./typing');
 
 const DIR = __dirname;
 
@@ -248,6 +249,11 @@ async function main() {
     // Reply first for speed. message_id null => standalone message in channel_id
     // (e.g. daily_roast); the guard above only lets that through in AGENTS
     // channels, channels with a recent trigger, or interacted DMs.
+    // Typing only when a text/file reply is about to go out — never for
+    // react-only or a silent act, and never at message arrival (see typing.js).
+    if (typing.shouldSignalTyping({ reply, hasFiles })) {
+      await typing.signalTyping(channelId, { dryRun });
+    }
     if (reply !== null && !messageId) {
       results.reply = await sendStandalone(channelId, reply, dryRun, files);
     } else if (reply !== null) {
