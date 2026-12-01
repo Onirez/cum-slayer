@@ -77,9 +77,10 @@ function loginUrl(destination, error) {
   return q.size ? `/login?${q}` : '/login';
 }
 
-function createSite({ dataDir, health = null, version = null, memberInfo = null, demoMembers = [], viewerAccess = null, log = () => {}, env = process.env } = {}) {
+function createSite({ dataDir, health = null, version = null, memberInfo = null, demoMembers = [], viewerAccess = null, historyForGuild = null, log = () => {}, env = process.env } = {}) {
   const auth = createAuth(env);
-  const data = createData({ dataDir, health, version, memberInfo, demo: auth.demo });
+  const historyRanking = auth.configured && !auth.demo ? historyForGuild?.(auth.guildId) : null;
+  const data = createData({ dataDir, health, version, memberInfo, historyRanking, demo: auth.demo });
 
   function send(res, code, html, extra = {}) {
     res.writeHead(code, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', ...SECURITY_HEADERS, ...extra });

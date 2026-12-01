@@ -3,6 +3,7 @@
 const { ChannelType, PermissionFlagsBits } = require('discord.js');
 
 const CHECK_MS = 60_000;
+const THREAD_TYPES = new Set([ChannelType.AnnouncementThread, ChannelType.PublicThread, ChannelType.PrivateThread]);
 
 /** Recheck membership via REST and read channel permissions from the live guild. */
 function createDiscordAccess(client, allowedGuilds) {
@@ -41,13 +42,21 @@ function createDiscordAccess(client, allowedGuilds) {
     // A cookie issued before the latest join must be renewed, even after a rejoin.
     if (!member || !Number.isFinite(member.joinedTimestamp) || member.joinedTimestamp > user.iat) return null;
     const decisions = new Map();
-    return (id) => {
-      if (decisions.has(id)) return decisions.get(id);
+    return (id, historical = null) => {
       const channel = guild.channels.cache.get(id);
-      const permissions = channel?.permissionsFor?.(member);
+      // Discord sends only active threads over the gateway. A discovered archived
+      // thread inherits the live parent permissions, with the usual private-thread guard.
+      const parent = !channel && THREAD_TYPES.has(historical?.type) ? guild.channels.cache.get(historical.parentId) : null;
+      const source = channel || parent;
+      if (!source) return false;
+      const type = channel?.type ?? historical?.type;
+      const key = `${source.id || id}:${type}:${Boolean(historical)}`;
+      if (decisions.has(key)) return decisions.get(key);
+      const permissions = source.permissionsFor?.(member);
       const allowed = Boolean(permissions?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory])
-        && (channel.type !== ChannelType.PrivateThread || permissions.has(PermissionFlagsBits.ManageThreads)));
-      decisions.set(id, allowed);
+        && (type !== ChannelType.PrivateThread || permissions.has(PermissionFlagsBits.ManageThreads))
+        && (!historical || type !== ChannelType.GuildVoice || permissions.has(PermissionFlagsBits.Connect)));
+      decisions.set(key, allowed);
       return allowed;
     };
   };

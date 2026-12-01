@@ -136,7 +136,10 @@ function home({ user, status, ov, hof, lb, demo }) {
 <div class="grid2 features">
   <div class="card">
     <div class="section-head"><h2>Podium de la semaine</h2>${arrowLink('/classement', 'Classement')}</div>
-    <ol class="podium">${podium.map((r, i) => `<li><a href="/membres/${esc(r.id)}"><span class="place">${i + 1}</span><strong>${esc(r.name || r.id)}</strong><b>${fr(r.count)} <small>msg</small></b></a></li>`).join('') || '<li class="small">Personne. Bande de fantômes.</li>'}</ol>
+    <ol class="podium">${podium.map((r, i) => {
+      const line = `<span class="place">${i + 1}</span><strong>${esc(r.name || r.id)}</strong><b>${fr(r.count)} <small>msg</small></b>`;
+      return r.hasProfile === false ? `<li><div class="podium-row">${line}</div></li>` : `<li><a href="/membres/${esc(r.id)}">${line}</a></li>`;
+    }).join('') || '<li class="small">Personne. Bande de fantômes.</li>'}</ol>
   </div>
   <div class="card clash feature-clash">
     <div class="section-head"><h2>Meilleur clash du moment</h2>${arrowLink('/hall-of-fame', 'Hall of Fame')}</div>
@@ -164,18 +167,22 @@ function ranking({ user, lb, ov, period, demo }) {
   const max = Math.max(1, ...lb.rows.map((r) => r.count));
   const rows = lb.rows.map((r, i) => `<tr class="${String(r.id) === String(user.id) ? 'you' : ''}">
     <td class="rk"><span class="place">${i + 1}</span></td>
-    <td><a href="/membres/${esc(r.id)}">${esc(r.name || r.id)}</a>${r.bot ? ' <span class="tag">Bot</span>' : ''}${String(r.id) === String(user.id) ? ' <span class="tag you">toi</span>' : ''}</td>
+    <td>${r.hasProfile === false ? esc(r.name || r.id) : `<a href="/membres/${esc(r.id)}">${esc(r.name || r.id)}</a>`}${r.bot ? ' <span class="tag">Bot</span>' : ''}${String(r.id) === String(user.id) ? ' <span class="tag you">toi</span>' : ''}</td>
     <td class="barcell"><div><i style="width:${Math.max(2, Math.round((r.count / max) * 100))}%"></i></div><b>${fr(r.count)}</b></td>
     <td class="small opt">${esc(r.top_channel || '')}</td></tr>`).join('');
   const hours = Array.from({ length: 24 }, (_, h) => `${h}h`);
+  const source = lb.source === 'discord'
+    ? `Historique Discord des salons que tu peux lire · Relevé du ${new Date(lb.updatedAt).toLocaleString('fr-FR', { timeZone: 'Europe/Paris', dateStyle: 'medium', timeStyle: 'short' })} (Paris)`
+    : `${lb.pendingHistory ? 'Historique Discord en cours de synchronisation. ' : ''}Classement basé sur les messages en mémoire (400 derniers par membre au maximum).`;
   const body = `
 ${masthead('Classement des pipelettes', 'Qui parle le plus ? Qui devrait toucher de l’herbe ? Les chiffres parlent, moi je juge.', 'rank')}
 <div class="card ranking-card">
   <div class="section-head"><h2>Messages par membre</h2><nav class="tabs" aria-label="Période du classement">${tabs}</nav></div>
+  <p class="small">${esc(source)}</p>
   <a class="more" href="#activite">Voir les graphiques ${icon('next')}</a>
   <div class="scroll-x"><table class="lb" aria-label="Messages par membre"><thead><tr><th scope="col">Rang</th><th scope="col">Membre</th><th scope="col">Messages</th><th scope="col" class="opt">Salon préféré</th></tr></thead><tbody>${rows || '<tr><td colspan="4">Silence radio. Vous êtes morts ?</td></tr>'}</tbody></table></div>
 </div>
-<div class="section-intro" id="activite" tabindex="-1"><h2>Activité du Royaume</h2><p class="small">Tout l’historique conservé · Heures de Paris</p></div>
+<div class="section-intro" id="activite" tabindex="-1"><h2>Activité du Royaume</h2><p class="small">Messages encore en mémoire · Heures de Paris</p></div>
 <div class="grid2">
   <div class="card"><h2 class="marker">Heures de pointe</h2>${bars(ov.hours, hours, 'hours')}
     <p class="small">${ov.hours.some(Boolean) ? `Pic à <b>${ov.peakHour}h</b>. Vous avez pas de vie, c'est prouvé scientifiquement.` : 'Aucune activité enregistrée.'}</p></div>
@@ -190,7 +197,7 @@ ${masthead('Classement des pipelettes', 'Qui parle le plus ? Qui devrait toucher
     <h2 class="marker">Salons les plus bruyants</h2>
     <ul class="chips">${ov.topChannels.map((c) => `<li>#${esc(c.name)} <b>${fr(c.count)}</b></li>`).join('')}</ul></div>
 </div>
-<p class="small">Compté sur ce que je garde en mémoire (400 derniers messages max par membre). Ceux qui ont demandé à pas être suivis n'apparaissent pas.</p>`;
+<p class="small">Les membres qui ont demandé à ne plus être suivis sont exclus du classement.</p>`;
   return layout({ title: 'Classement', active: '/classement', user, demo, body });
 }
 

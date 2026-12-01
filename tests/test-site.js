@@ -27,6 +27,8 @@ async function checkDiscordAccess() {
     ['public', { permissionsFor: () => ({ has: () => true }) }],
     ['restricted', { permissionsFor: () => ({ has: () => false }) }],
     ['thread', { type: ChannelType.PrivateThread, permissionsFor: () => ({ has: (bits) => bits !== PermissionFlagsBits.ManageThreads }) }],
+    ['forum', { id: 'forum', permissionsFor: () => ({ has: (bits) => bits !== PermissionFlagsBits.ManageThreads }) }],
+    ['voice', { id: 'voice', type: ChannelType.GuildVoice, permissionsFor: () => ({ has: (bits) => bits !== PermissionFlagsBits.Connect }) }],
   ]);
   const guild = { available: true, channels: { cache: channels }, members: {
     cache: memberCache,
@@ -43,6 +45,10 @@ async function checkDiscordAccess() {
   assert.strictEqual(fetches, 1, 'overlapping membership checks are deduplicated');
   assert.ok(canRead('public'));
   for (const id of ['restricted', 'thread', 'missing']) assert.strictEqual(canRead(id), false);
+  assert.ok(canRead('archive', { parentId: 'forum', type: ChannelType.PublicThread }));
+  assert.ok(!canRead('archive-private', { parentId: 'forum', type: ChannelType.PrivateThread }));
+  assert.ok(!canRead('archive-restricted', { parentId: 'restricted', type: ChannelType.PublicThread }));
+  assert.ok(!canRead('voice', { type: ChannelType.GuildVoice }), 'historical voice chat requires Connect');
   banned = true;
   client.emit('guildMemberRemove', member);
   assert.strictEqual(await access(user, 'guild'), null, 'departure invalidates cached membership immediately');

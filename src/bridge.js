@@ -2296,6 +2296,23 @@ function createSiteSafe() {
     const site = require('../site/server').createSite({
       dataDir: config.DATA_DIR,
       viewerAccess: createDiscordAccess(client, allowedGuilds),
+      historyForGuild: (guildId) => {
+        if (GATEWAY_OFF || !scope.canScanGuildHistory(guildId, allowedGuilds)) return null;
+        try {
+          const { createHistoryRanking, discordHistoryApi } = require('../site/history-ranking');
+          const history = createHistoryRanking({
+            file: path.join(config.DATA_DIR, 'site', `ranking-${guildId}.sqlite`),
+            guildId,
+            api: discordHistoryApi(client.rest),
+            log,
+          });
+          history.start(() => client.isReady() && client.guilds.cache.get(guildId)?.available);
+          return history;
+        } catch {
+          log('site ranking history index unavailable');
+          return null;
+        }
+      },
       log,
       health: () => ({ ready: GATEWAY_OFF || client.isReady(), gateway: GATEWAY_OFF ? 'off' : 'on' }),
       version: process.env.SITE_BOT_VERSION || null,

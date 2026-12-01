@@ -395,7 +395,7 @@ footer > span > span { color: var(--pink); padding: 0 .3em; }
 .section-head { margin-bottom: 10px; }
 .section-head h2, .section-head h3, .clash-foot h2 { margin: 0; }
 .podium { list-style: none; margin: 0; padding: 0; }
-.podium a {
+.podium a, .podium-row {
   display: grid;
   grid-template-columns: 35px minmax(0, 1fr) auto;
   align-items: center;
@@ -409,7 +409,7 @@ footer > span > span { color: var(--pink); padding: 0 .3em; }
 }
 .podium li + li { border-top: 1px solid var(--border); }
 .podium a:hover { background: #39253b; }
-.podium a > b, .podium a small { color: var(--muted); font-size: .76rem; white-space: nowrap; }
+.podium li b, .podium li small { color: var(--muted); font-size: .76rem; white-space: nowrap; }
 .place {
   display: inline-grid;
   place-items: center;

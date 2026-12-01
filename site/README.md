@@ -8,7 +8,7 @@ En production, le site tourne dans le pont Discord. Le mode démo local utilise 
 |---|---|
 | `/login` | Mur d'entrée : connexion Discord (ou connexion démo en maquette) |
 | `/` | QG : statut (en ligne, version), compteurs, podium de la semaine, clash le plus voté |
-| `/classement?periode=7j\|30j\|tout` | Classement des messages, heures/jours de pointe, déclencheurs, salons |
+| `/classement?periode=7j\|30j\|tout` | Classement issu de l’historique Discord. Les graphiques d’activité restent basés sur les messages en mémoire. |
 | `/membres?q=&tri=activite\|messages\|clashs\|nom` | Trombinoscope avec recherche et tri. L’onglet `?type=bots` affiche les bots qui ont une activité ou des notes enregistrées. |
 | `/membres/<id>` | Fiche d’un membre ou d’un bot avec les notes partagées et les messages des salons accessibles au lecteur (`/fiches/*` redirige ici). Le classement ouvre aussi les fiches des bots. |
 | `/moi` | Sa propre fiche ou un état vide si elle n'existe pas |
@@ -24,6 +24,12 @@ En production, le site tourne dans le pont Discord. Le mode démo local utilise 
 - Le Hall of Fame affiche au plus 50 entrées. Les compteurs des fiches et du trombinoscope incluent tous les clashs qualifiés encore conservés auxquels le lecteur a accès. Les identités des personnes qui ont réagi restent privées.
 - Les membres en opt-out (`users/_optout.json`) n'apparaissent nulle part.
 - Le site est en lecture seule sur les données du bot.
+
+## Classement historique
+
+Quand le site authentifié et la gateway sont actifs, le pont recense l’historique du Royaume en arrière-plan avec le client Discord existant. Les onglets 7 jours et 30 jours utilisent des fenêtres glissantes à la date du dernier relevé. Un relevé incrémental ajoute les nouveaux messages environ toutes les dix minutes après le relevé précédent. Le premier relevé peut prendre du temps, et le site indique tant qu’il affiche le classement provisoire de la mémoire.
+
+L’index local `<DATA_DIR>/site/ranking-<guild>.sqlite` conserve les totaux par auteur et par salon, les horodatages des 30 derniers jours et les curseurs de reprise. Aucun texte n’y est stocké. Les résultats sont filtrés selon les salons du lecteur et l’opt-out, y compris pour les fils archivés publics accessibles via leur salon parent. Les messages déjà supprimés avant le relevé sont irrécupérables. Le relevé incrémental ajoute les nouveaux messages, sans soustraire la suppression ultérieure d’un message déjà recensé.
 
 ## Hall of Fame automatique (`src/halloffame.js`)
 Le bot remplit le Hall of Fame tout seul à partir des réactions des membres à **ses** messages.

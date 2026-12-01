@@ -21,7 +21,7 @@
     "stats:render": "node src/stats_render.js --out stats.png",
     "count:full": "bash scripts/full_count.sh",
     "site:demo": "SITE_DEMO=1 node site/server.js",
-    "test:site": "node tests/test-site.js && node tests/test-halloffame.js"
+    "test:site": "node tests/test-site.js && node tests/test-halloffame.js && node tests/test-ranking-history.js"
   },
   "license": "MIT",
   "author": "Baptiste Martin",
