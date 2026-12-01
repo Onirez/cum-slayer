@@ -157,8 +157,25 @@ deploy() {
   app_exists || die "app $APP missing: run --prepare first"
   volume_exists || die "volume $VOLUME missing: run --prepare first"
 
+  # Short version for the website badge (e.g. "v66"): next Fly release number,
+  # falling back to the git short sha. Not a secret.
+  local site_version
+  site_version="$(fly releases -a "$APP" --json 2>/dev/null | python3 -c '
+import json,sys
+try:
+    rs=json.load(sys.stdin)
+    print("v%d" % (max(int(r.get("Version") or r.get("version") or 0) for r in rs)+1))
+except Exception:
+    pass
+' || true)"
+  if [[ -z "$site_version" ]]; then
+    site_version="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo inconnue)"
+  fi
+  log "Site version badge: $site_version"
+
   log "Deploying (single machine, --ha=false, region $REGION)..."
-  fly deploy "$ROOT" --config "$CONFIG" --dockerfile "$ROOT/deploy/fly/Dockerfile" --ha=false --yes --remote-only --depot=false
+  fly deploy "$ROOT" --config "$CONFIG" --dockerfile "$ROOT/deploy/fly/Dockerfile" --ha=false --yes --remote-only --depot=false \
+    --env "SITE_BOT_VERSION=$site_version"
 
   log "Waiting for the machine to come up..."
   for i in 1 2 3 4 5 6 7 8 9 10; do

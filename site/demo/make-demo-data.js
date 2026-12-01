@@ -14,10 +14,12 @@ const os = require('os');
 
 const BOT_ID = '1574150367325855856';
 const CH = [
-  ['100000000000000901', 'général'],
-  ['100000000000000902', 'memes'],
-  ['100000000000000903', 'gaming'],
-  ['100000000000000904', 'agent-1'],
+  ['100000000000000901', '💬┃général'],
+  ['100000000000000902', '😂┃memes-et-shitpost-de-qualité'],
+  ['100000000000000903', '🎮┃gaming'],
+  ['100000000000000904', '🧠┃agent-1'],
+  ['100000000000000905', '📝┃reviews'],
+  ['100000000000000906', '🧑‍💻┃tech'],
 ];
 
 // [id, name, weight, notes]
@@ -36,6 +38,14 @@ const MEMBERS = [
   ['100000000000000014', 'Exemple_Sarah', 2, []],
   ['100000000000000015', 'Exemple_Lucas', 1, []],
   ['100000000000000016', 'Exemple_Emma', 1, []],
+  ['100000000000000017', '🦊 Exemple Renard (le vrai)', 3, []],
+  ['100000000000000018', 'ＸxExemple_DarkSasuke_93xX', 2, []],
+  ['100000000000000019', 'Exemple 🍆 Aubergine 🍆', 2, []],
+  ['100000000000000020', 'Exemple_TrèsTrèsLongPseudoQuiNeFinitJamais', 1, []],
+  ['100000000000000021', '(Exemple) Bot-Like Humain', 1, []],
+  ['100000000000000022', 'Exemple_Zoé 🌸', 1, []],
+  ['100000000000000023', 'Exemple_Kylian', 1, []],
+  ['100000000000000024', 'Exemple_Manon', 1, []],
   ['100000000000000007', 'Exemple_Discret', 2, []], // opted out: must never appear
 ];
 
@@ -86,7 +96,7 @@ function build(dir = path.join(os.tmpdir(), 'cum-slayer-site-demo')) {
   fs.writeFileSync(path.join(dir, 'triggers.json'), JSON.stringify({
     triggers: Array.from({ length: 120 }, () => ({ trigger: kinds[Math.floor(rand() * kinds.length)], at: now - Math.floor(rand() * 30 * 86400000) })),
   }));
-  fs.writeFileSync(path.join(dir, 'lifetime.json'), JSON.stringify({ messagesRead: 48213 }));
+  fs.writeFileSync(path.join(dir, 'lifetime.json'), JSON.stringify({ messagesRead: 1234567 }));
   // Member directory cache (what the bridge's SITE_MEMBERS_EXPORT would write). No real avatars: demo placeholders.
   fs.mkdirSync(path.join(dir, 'site'), { recursive: true });
   const dirMembers = {};

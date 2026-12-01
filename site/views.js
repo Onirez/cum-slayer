@@ -2,6 +2,15 @@
 
 /** HTML templates (no framework). Everything dynamic goes through esc(). */
 
+// Cache-busting token for CSS/JS (iOS Safari keeps old stylesheets otherwise).
+const ASSET_V = (() => {
+  try {
+    const h = require('crypto').createHash('sha1');
+    for (const f of ['style.css', 'site.js']) h.update(require('fs').readFileSync(require('path').join(__dirname, 'public', f)));
+    return h.digest('hex').slice(0, 10);
+  } catch { return String(Date.now()); }
+})();
+
 function esc(v) {
   return String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
@@ -23,7 +32,7 @@ function layout({ title, active = '', user = null, demo = false, body }) {
   return `<!doctype html><html lang="fr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#120612">
 <title>${esc(title)} · cûm slayer</title>
-<link rel="icon" href="/static/avatar.jpg"><link rel="stylesheet" href="/static/style.css"><script src="/static/site.js" defer></script></head>
+<link rel="icon" href="/static/avatar.jpg"><link rel="stylesheet" href="/static/style.css?v=${ASSET_V}"><script src="/static/site.js?v=${ASSET_V}" defer></script></head>
 <body>
 ${demo ? '<div class="demo">MAQUETTE · données d\'EXEMPLE inventées · connexion démo · rien de réel ici</div>' : ''}
 <header class="top">
@@ -53,7 +62,7 @@ function login({ auth, demoMembers = [], error = null }) {
     action = '<p class="warn">Connexion pas encore configurée (DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, SITE_BASE_URL, SESSION_SECRET).</p>';
   }
   return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#120612">
-<title>Connexion · cûm slayer</title><link rel="icon" href="/static/avatar.jpg"><link rel="stylesheet" href="/static/style.css"></head>
+<title>Connexion · cûm slayer</title><link rel="icon" href="/static/avatar.jpg"><link rel="stylesheet" href="/static/style.css?v=${ASSET_V}"></head>
 <body class="login-page">
 ${auth.demo ? '<div class="demo">MAQUETTE · données d\'EXEMPLE inventées · connexion démo · rien de réel ici</div>' : ''}
 <div class="gate">
