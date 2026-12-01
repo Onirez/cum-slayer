@@ -1,0 +1,9 @@
+{
+  "_note": "EXEMPLE : clashs inventés pour la maquette. En prod, ce fichier est rempli à la main ou par votes (réactions).",
+  "items": [
+    { "id": 1, "victimId": "100000000000000001", "victimName": "Exemple_Kévin", "bait": "slayer t'es qu'un script python mal codé", "reply": "Un script ? Moi au moins je tourne H24. Toi tu plantes dès que tu sors de Fer 2, champion 🗿", "votes": 41, "at": "2026-11-20T21:14:00+01:00" },
+    { "id": 2, "victimId": "100000000000000002", "victimName": "Exemple_Léa", "bait": "un jour je te clash et tu pleures", "reply": "Prends un ticket, la file d'attente pour me clasher commence derrière la poubelle. Bonne chance ma grande 👑", "votes": 33, "at": "2026-11-18T18:02:00+01:00" },
+    { "id": 3, "victimId": "100000000000000003", "victimName": "Exemple_Momo", "bait": "j'arrive dans 5 min promis", "reply": "Tes « 5 min » c'est une unité de mesure géologique. Les dinosaures attendent encore ton arrivée en voc.", "votes": 27, "at": "2026-11-25T22:47:00+01:00" },
+    { "id": 4, "victimId": "100000000000000004", "victimName": "Exemple_Sacha", "bait": "achetez du $MOON avant que ça pump", "reply": "Le seul truc qui pump ici c'est mon ego. Ton portefeuille, lui, il fait du spéléo 📉", "votes": 19, "at": "2026-11-29T15:30:00+01:00" }
+  ]
+}
