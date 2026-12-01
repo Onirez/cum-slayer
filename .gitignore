@@ -6,6 +6,8 @@ node_modules/
 .env.*
 !.env.example
 **/.act_secret
+data/a9.session
+**/.a9.session
 webhook_url.txt
 
 # Runtime / logs / process files
@@ -59,3 +61,13 @@ data/full_count.log
 data/full_count.lock
 stats.png
 __pycache__/
+
+# Postgres write-ahead files (local / volume)
+data/.pgwal/
+
+# Test à blanc OpenRouter : prompts + exemples réels de messages, jamais versionnés
+src/shadow/*.md
+!src/shadow/README.md
+src/shadow/wrapper.json
+shadow-results/
+shadow-eval/
