@@ -28,13 +28,22 @@ const { createAuth } = require('../site/auth');
   res = await fetch(`${base}/auth/demo`, { method: 'POST', body: 'id=100000000000000001', headers: { 'content-type': 'application/x-www-form-urlencoded' }, redirect: 'manual' });
   const cookie = res.headers.get('set-cookie').split(';')[0];
   const get = (p) => fetch(base + p, { headers: { cookie }, redirect: 'manual' }).then((x) => x.text());
-  assert.ok((await get('/fiches/100000000000000001')).includes('Valorant'));
-  const other = await get('/fiches/100000000000000002');
+  assert.ok((await get('/membres/100000000000000001')).includes('Valorant'));
+  const other = await get('/membres/100000000000000002');
   assert.ok(!other.includes('One Piece') && other.includes('Mémoire privée'));
   res = await fetch(`${base}/`, { headers: { cookie: `${cookie.split('.')[0]}.forged` }, redirect: 'manual' });
   assert.strictEqual(res.status, 302, 'forged cookie rejected');
-  for (const p of ['/', '/classement?periode=30j', '/fiches', '/hall-of-fame', '/guide']) assert.ok((await get(p)).includes('cûm slayer'));
+  for (const p of ['/', '/classement?periode=30j', '/membres', '/membres?tri=clashs&q=a', '/hall-of-fame', '/guide']) assert.ok((await get(p)).includes('cûm slayer'));
   assert.strictEqual(await site.handle({ url: '/act', method: 'POST', headers: {} }, {}), false, 'bridge paths not owned');
+  const dir = await get('/membres');
+  assert.ok(dir.includes('/static/demo-avatar/100000000000000002.svg') && !dir.includes('Exemple_Discret'), 'directory: avatars, no opt-outs');
+  assert.ok(!dir.includes('One Piece') && !dir.includes('Valorant'), 'directory has no notes');
+  assert.ok((await get('/membres?q=l%C3%A9a')).includes('Exemple_Léa'));
+  const hofPage = await get('/hall-of-fame');
+  assert.ok(hofPage.includes('pts') && hofPage.includes('Exemple_Kévin'));
+  assert.ok(!hofPage.includes('3/10'), 'unqualified clash not shown');
+  res = await fetch(`${base}/fiches/100000000000000002`, { headers: { cookie }, redirect: 'manual' });
+  assert.strictEqual(res.headers.get('location'), '/membres/100000000000000002');
   srv.close();
 
   // 3) OAuth callback with mocked Discord: member vs non-member

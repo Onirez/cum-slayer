@@ -9,9 +9,10 @@ Site web du bot, réservé aux membres du Royaume (connexion Discord obligatoire
 | `/login` | Mur d'entrée : connexion Discord (ou connexion démo en maquette) |
 | `/` | QG : statut (en ligne, version), compteurs, podium de la semaine, clash le plus voté |
 | `/classement?periode=7j\|30j\|tout` | Classement des messages, heures/jours de pointe, déclencheurs, salons |
-| `/fiches`, `/fiches/<id>` | Fiches publiques ; sur **sa propre** fiche on voit sa mémoire complète |
+| `/membres?q=&tri=activite\|messages\|clashs\|nom` | Trombinoscope : tous les membres suivis, photo de profil Discord, stats publiques, recherche/tri |
+| `/membres/<id>` | Fiche publique ; sur **sa propre** fiche on voit sa mémoire complète (`/fiches/*` redirige ici) |
 | `/moi` | Redirige vers sa fiche |
-| `/hall-of-fame` | Meilleurs clashs (fichier `data/site/halloffame.json`) |
+| `/hall-of-fame` | Clashs élus automatiquement par les réactions des membres (`src/halloffame.js`) |
 | `/guide` | Commandes (`/stats`, `/fiche`, `/memoire voir`, `/restart`) et règles |
 
 ## Règles de confidentialité (codées dans `site/data.js`)
@@ -20,10 +21,37 @@ Site web du bot, réservé aux membres du Royaume (connexion Discord obligatoire
 - Les membres en opt-out (`users/_optout.json`) n'apparaissent nulle part.
 - Le site est en lecture seule sur les données du bot.
 
+## Hall of Fame automatique (`src/halloffame.js`)
+Le bot remplit le Hall of Fame tout seul à partir des réactions des membres à **ses** messages.
+Chaque signal est dédupliqué par membre humain distinct (bots, le bot lui-même et membres en opt-out ignorés) :
+
+    score = Σ réacteurs (2 si emoji qui rigole 😂🤣💀☠️😭😹…, sinon 1)
+          + 2 × membres qui répondent en rigolant (mdr, ptdr, xptdr, lol, jpp, ahah, 💀…)
+          + 1 × membres qui en parlent (réponse non rieuse, lien vers le message, citation « > … »)
+    personnes = |réacteurs ∪ rieurs ∪ bavards|
+    entre au Hall of Fame ⇔ personnes ≥ 3 ET score ≥ 6   (HOF_MIN_PEOPLE, HOF_MIN_SCORE)
+
+Stockage : `<DATA_DIR>/halloffame.json` (canonique via `data_io`, donc Postgres si activé), borné à
+300 candidats (`HOF_MAX_CANDIDATES`), 60 membres par signal, 5 emojis par membre ; les candidats non
+qualifiés inactifs depuis 14 j partent en premier. Le site n'affiche que des compteurs, jamais qui a réagi.
+
+Branchement dans le pont : `site/bridge/halloffame-and-members.patch` (non appliqué), derrière `HALL_OF_FAME=on` :
+- intent `GuildMessageReactions` (non privilégié) + partials `Reaction`, `User` ;
+- `messageReactionAdd/Remove` sur les messages du bot → `addReaction/removeReaction` ;
+- messages du bot → `noteBotMessage` (texte + message auquel il répondait = « victime ») ;
+- messages humains → `handleMessage` (réponses au bot, liens, citations).
+
+## Trombinoscope : photos de profil
+Derrière `SITE_MEMBERS_EXPORT=on` (même patch) : au démarrage, `guild.members.fetch()` puis toutes les 6 h,
+le pont écrit `<DATA_DIR>/site/members.json` (`{ id: { name, avatar, guildAvatar } }`, pas de mémoire).
+Le site construit `https://cdn.discordapp.com/avatars/<id>/<hash>.png|gif?size=128` (ou l'avatar de serveur,
+ou l'avatar par défaut). Nécessite l'intent privilégié **GUILD_MEMBERS**, déjà activé pour ce bot.
+Monté dans le pont, on peut passer `memberInfo(id)` à `createSite()` pour lire le cache discord.js directement.
+
 ## Lancer la maquette
 ```bash
 SITE_DEMO=1 node site/server.js      # http://127.0.0.1:8090, données INVENTÉES
-node tests/test-site.js              # tests confidentialité + OAuth simulé
+npm run test:site                    # confidentialité, OAuth simulé, scoring Hall of Fame
 ```
 `SITE_DEMO=1` génère un dossier temporaire de fausses données (`site/demo/`) et
 active une connexion démo (choix d'un membre bidon). Il ne lit jamais `/app/data`.
