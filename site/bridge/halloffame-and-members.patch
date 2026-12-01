@@ -1,0 +1,123 @@
+diff --git a/src/bridge.js b/src/bridge.js
+index 0216558..8cba901 100644
+--- a/src/bridge.js
++++ b/src/bridge.js
+@@ -22,6 +22,9 @@ const scope = require('./scope');
+ const { AGENTS_CATEGORY_ID } = scope;
+ const roast = require('./roast');
+ const userMem = require('./usermem');
++// Hall of Fame (site): scored from members' reactions/replies to the bot's messages. Off by default.
++const HALL_OF_FAME = ['1', 'on', 'true'].includes(String(process.env.HALL_OF_FAME || 'off').toLowerCase());
++const SITE_MEMBERS_EXPORT = ['1', 'on', 'true'].includes(String(process.env.SITE_MEMBERS_EXPORT || 'off').toLowerCase());
+ const images = require('./images');
+ const restart = require('./restart');
+ const slash = require('./slash');
+@@ -106,6 +109,9 @@ function channelInAgents(guild, channelId) {
+ }
+ 
+ const allowedGuilds = new Set(config.ALLOWED_GUILDS);
++const hallOfFame = HALL_OF_FAME
++  ? require('./halloffame').createHallOfFame({ selfId: config.BOT_APP_ID, optedOut: (id) => userMem.isOptedOut(id) })
++  : null;
+ 
+ const botAliases = config.BOT_ALIASES.slice();
+ 
+@@ -605,8 +611,9 @@ const client = new Client({
+     GatewayIntentBits.GuildVoiceStates,
+     GatewayIntentBits.GuildMembers,
+     GatewayIntentBits.GuildPresences,
++    ...(HALL_OF_FAME ? [GatewayIntentBits.GuildMessageReactions] : []),
+   ],
+-  partials: [Partials.Channel, Partials.Message],
++  partials: [Partials.Channel, Partials.Message, ...(HALL_OF_FAME ? [Partials.Reaction, Partials.User] : [])],
+   // Bound message cache growth on the 256MB machine; 30 min is plenty for recent[].
+   sweepers: {
+     messages: { interval: 300, lifetime: 1800 },
+@@ -1354,6 +1361,54 @@ async function registerSlashCommands(c) {
+ 
+ client.once('clientReady', onReady);
+ 
++// ---- Hall of Fame: reactions on the bot's own guild messages ----
++async function hofReaction(reaction, user, added) {
++  if (!hallOfFame) return;
++  try {
++    if (reaction.partial) await reaction.fetch();
++    const msg = reaction.message?.partial ? await reaction.message.fetch() : reaction.message;
++    if (!msg || !msg.guildId || !allowedGuilds.has(msg.guildId) || msg.author?.id !== client.user?.id) return;
++    if (user.id === client.user?.id) return; // the bot reacting to itself
++    const emoji = { id: reaction.emoji.id || null, name: reaction.emoji.name };
++    if (added) {
++      hallOfFame.addReaction({ messageId: msg.id, userId: user.id, userIsBot: Boolean(user.bot), emoji,
++        message: { ch: msg.channelId, cn: msg.channel?.name, content: msg.content, t: msg.createdTimestamp } });
++    } else {
++      hallOfFame.removeReaction({ messageId: msg.id, userId: user.id, emoji });
++    }
++  } catch (err) { log(`warn: hall of fame reaction failed: ${err.message}`); }
++}
++client.on('messageReactionAdd', (r, u) => hofReaction(r, u, true));
++client.on('messageReactionRemove', (r, u) => hofReaction(r, u, false));
++
++// ---- Site: public member directory export (display name + avatar hash only, no memory) ----
++function exportSiteMembers() {
++  if (!SITE_MEMBERS_EXPORT) return;
++  try {
++    const out = {};
++    for (const gid of allowedGuilds) {
++      const g = client.guilds.cache.get(gid);
++      if (!g) continue;
++      for (const [, m] of g.members.cache) {
++        if (m.user.bot) continue;
++        out[m.id] = { name: m.displayName, avatar: m.user.avatar || null, guildAvatar: m.avatar || null, guildId: gid };
++      }
++    }
++    require('./data_io').writeJsonAtomic(require('path').join(config.DATA_DIR, 'site', 'members.json'),
++      { updatedAt: new Date().toISOString(), members: out });
++  } catch (err) { log(`warn: site members export failed: ${err.message}`); }
++}
++client.once('clientReady', async () => {
++  if (!SITE_MEMBERS_EXPORT) return;
++  // GUILD_MEMBERS (privileged, already enabled for this bot) allows one full fetch.
++  for (const gid of allowedGuilds) {
++    try { await client.guilds.cache.get(gid)?.members.fetch(); } catch (err) { log(`warn: members fetch failed: ${err.message}`); }
++  }
++  exportSiteMembers();
++  setInterval(exportSiteMembers, 6 * 3600 * 1000).unref();
++});
++process.on('SIGTERM', () => { try { if (hallOfFame) hallOfFame.flush(); } catch { /* ignore */ } });
++
+ client.on('error', (err) => {
+   log(`client error: ${err.message}`);
+ });
+@@ -1567,6 +1622,17 @@ client.on('messageCreate', async (message) => {
+         userMem.recordMessage(message, { selfId: client.user.id }).catch((err) => log(`warn: usermem self append failed: ${err.message}`));
+         try { lifetime.noteGuildMessage(message.id); } catch (err) { log(`warn: lifetime message count failed: ${err.message}`); }
+       }
++      if (hallOfFame && message.guildId && allowedGuilds.has(message.guildId) && !message.system && !isSlashResponse(message)) {
++        try {
++          const refId = message.reference?.messageId;
++          const ref = refId ? message.channel?.messages?.cache?.get(refId) : null;
++          hallOfFame.noteBotMessage({
++            id: message.id, channelId: message.channelId, channelName: message.channel?.name,
++            content: message.content, at: message.createdTimestamp,
++            bait: ru ? { id: ru.id, name: ref?.member?.displayName || ru.globalName || ru.username, content: ref?.content || '' } : null,
++          });
++        } catch (err) { log(`warn: hall of fame noteBotMessage failed: ${err.message}`); }
++      }
+       // Conversation follow: open/refresh a short window in this guild
+       // channel. Slash responses (/stats, /fiche, /restart) do not start one.
+       if (
+@@ -1591,6 +1657,14 @@ client.on('messageCreate', async (message) => {
+     if (!authorIsBot) botLoopGuard.noteHuman(message.channelId);
+ 
+     const isDm = !message.guildId;
++    if (hallOfFame && !isDm && allowedGuilds.has(message.guildId)) {
++      try {
++        hallOfFame.handleMessage({
++          authorId: message.author?.id, authorIsBot, content: message.content, channelId: message.channelId,
++          replyToId: message.reference?.messageId || null, replyToAuthorId: message.mentions?.repliedUser?.id || null,
++        });
++      } catch (err) { log(`warn: hall of fame handleMessage failed: ${err.message}`); }
++    }
+ 
+     if (isDm) {
+       if (!ALLOW_DMS) return;
