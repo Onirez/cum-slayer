@@ -269,41 +269,14 @@ const missing = spawnSync(process.execPath, [actJs, '--dry-run'], {
 });
 ok(missing.status !== 0 && /unknown or expired/i.test(`${missing.stderr || ''}${missing.stdout || ''}`), 'unknown interaction_id is refused');
 
-// --- /memoire: read-only self-service view (own data only, no delete) ---
-const memoireCmd = slash.memoirePayload();
-ok(memoireCmd.name === 'memoire' && memoireCmd.type === 1 && memoireCmd.dm_permission === false, '/memoire is a guild chat-input command');
-ok(!memoireCmd.default_member_permissions, '/memoire is visible to everyone');
-const memoireSubs = memoireCmd.options || [];
-ok(memoireSubs.length === 1 && memoireSubs[0].type === 1 && memoireSubs[0].name === 'voir', '/memoire has only the voir subcommand');
-ok(!memoireSubs.some((o) => o.name === 'effacer'), '/memoire has no effacer subcommand');
-ok(typeof slash.memoireForgetReply === 'undefined' && typeof slash.memoireWhat === 'undefined', 'no forget helpers exported for /memoire');
-ok(!/effacer|userMem\.forget/.test(require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'bridge.js'), 'utf8').split('async function handleMemoireCommand')[1].split('async function handleRestartCommand')[0]), '/memoire handler has no delete path');
-
-slash.resetLimitsForTests();
-ok(slash.checkCooldown('memoire', A, slash.MEMOIRE_COOLDOWN_MS, now).ok, 'first /memoire is allowed');
-slash.markCooldown('memoire', A, now);
-ok(!slash.checkCooldown('memoire', A, slash.MEMOIRE_COOLDOWN_MS, now + 5_000).ok, 'same user is on a 10 s memoire cooldown');
-ok(slash.checkCooldown('memoire', B, slash.MEMOIRE_COOLDOWN_MS, now + 5_000).ok, 'another user is not blocked by the memoire cooldown');
-ok(slash.checkCooldown('memoire', A, slash.MEMOIRE_COOLDOWN_MS, now + slash.MEMOIRE_COOLDOWN_MS).ok, 'memoire allowed again after 10 s');
-
-const emptyView = slash.memoireViewReply({ notes: [], logged: 0 });
-ok(/aucune/i.test(emptyView), 'empty view says there are no notes');
-ok(emptyView.includes('0 message(s)'), 'view shows the log count');
-ok(emptyView.length <= 2000, 'view fits in one message');
-const view = slash.memoireViewReply({
-  notes: [
-    { id: 1, text: 'ancienne', at: '2026-01-02T10:00:00.000Z' },
-    { id: 2, text: 'récente @everyone', at: '2026-11-30T21:00:00.000Z' },
-  ],
-  logged: 12,
-});
-ok(view.indexOf('#2') < view.indexOf('#1'), 'view lists the newest note first');
-ok(!/@everyone/.test(view) && /@\{everyone\}/.test(view), 'view neutralizes mass mentions in note text');
-ok(view.includes('2026-11-30'), 'view shows the note date');
-const bigNotes = Array.from({ length: 200 }, (_, i) => ({ id: i + 1, text: `note ${i}`, at: '2026-01-01T00:00:00.000Z' }));
-const bigView = slash.memoireViewReply({ notes: bigNotes, logged: 1 });
-ok(/note\(s\) plus ancienne/.test(bigView), 'view caps the notes body and counts the rest');
-ok(bigView.length <= 2000, 'capped view still fits in one message');
+// --- /memoire: retired (removed everywhere, unregistered at startup) ---
+ok(typeof slash.memoirePayload === 'undefined' && typeof slash.memoireViewReply === 'undefined' && slash.MEMOIRE === undefined, '/memoire is gone from slash.js');
+ok(slash.RETIRED_COMMANDS.includes('memoire') && slash.RETIRED_COMMANDS.includes('classement'), '/memoire is unregistered at startup like /classement');
+{
+  const bridgeSrc = require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'bridge.js'), 'utf8');
+  ok(!/handleMemoireCommand|memoirePayload|slash\.MEMOIRE/.test(bridgeSrc), 'bridge no longer registers or handles /memoire');
+  ok(/userMem\.forget|usermem/.test(bridgeSrc + require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'user.js'), 'utf8')), 'per-user memory code is kept');
+}
 
 // followUpFiche dry-run redacts
 const fu = awaitOrNot();
@@ -339,7 +312,7 @@ async function awaitOrNot() { return true; }
     for (const o of p.options || []) walkDesc(o, `${where}/${o.name}`, out);
     return out;
   };
-  for (const p of [restartMod.commandPayload(), slash.statsPayload(), slash.fichePayload(), slash.memoirePayload()]) {
+  for (const p of [restartMod.commandPayload(), slash.statsPayload(), slash.fichePayload()]) {
     for (const [where, len] of walkDesc(p, p.name, [])) ok(len >= 1 && len <= 100, `/${where} description is 1..100 chars (got ${len})`);
   }
 

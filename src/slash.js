@@ -2,9 +2,8 @@
 
 /**
  * Guild slash commands other than /restart: /stats (local PNG, no AI),
- * /fiche (AI portrait via the routine webhook), and /memoire (read-only
- * self-service view of one's own usermem notes + history; no delete). /classement
- * was retired and is unregistered at startup (RETIRED_COMMANDS).
+ * and /fiche (AI portrait via the routine webhook). /classement and /memoire
+ * were retired and are unregistered at startup (RETIRED_COMMANDS).
  *
  * Interaction tokens are stored on disk so act.sh can follow up a deferred
  * /fiche. The token is never logged, never put in a webhook payload, and
@@ -22,7 +21,7 @@ try { DATA_DIR = require('./config').DATA_DIR; } catch { DATA_DIR = path.join(__
 
 const STATS = 'stats';
 const FICHE = 'fiche';
-const RETIRED_COMMANDS = ['classement'];
+const RETIRED_COMMANDS = ['classement', 'memoire'];
 const STATS_COOLDOWN_MS = 30_000;
 const FICHE_COOLDOWN_MS = 60_000;
 const FICHE_HOURLY_MAX = 20;
@@ -37,9 +36,6 @@ const STATS_BUSY = 'Je suis déjà en train de dessiner des stats, réessaie dan
 const STATS_ERROR = 'J\'ai raté le dessin des stats. Réessaie plus tard.';
 const COOLDOWN_FICHE = 'Doucement, une fiche à la fois.';
 const HOURLY_FICHE = "J'ai déjà fait mon quota de biographies. Réessaie plus tard.";
-const MEMOIRE = 'memoire';
-const MEMOIRE_COOLDOWN_MS = 10_000;
-const COOLDOWN_MEMOIRE = 'La mémoire ne bouge pas si vite. Réessaie dans quelques secondes.';
 
 const cooldowns = new Map(); // `${command}:${userId}` -> ts
 const ficheHourly = []; // timestamps of AI-bound /fiche
@@ -72,48 +68,6 @@ function fichePayload() {
       },
     ],
   };
-}
-
-function memoirePayload() {
-  return {
-    name: MEMOIRE,
-    description: 'Ta mémoire : ce que le bot garde sur toi (lecture seule).',
-    type: 1,
-    dm_permission: false,
-    options: [
-      {
-        type: 1, // SUBCOMMAND
-        name: 'voir',
-        description: 'Voir tes notes et ton historique.',
-      },
-    ],
-  };
-}
-
-/** Ephemeral /memoire voir reply: opt-out state, log count, then the notes. */
-function memoireViewReply({ notes = [], logged = 0, optedOut = false } = {}) {
-  const lines = [];
-  lines.push(optedOut ? "Opt-out actif : plus rien n'est enregistré sur toi." : 'Opt-out : inactif.');
-  lines.push(`Historique : ${Math.max(0, Number(logged) || 0)} message(s) gardé(s).`);
-  const list = (Array.isArray(notes) ? notes : []).slice().reverse(); // newest first
-  if (!list.length) {
-    lines.push('Notes sur toi : aucune.');
-    return lines.join('\n');
-  }
-  let body = 'Notes sur toi :';
-  let shown = 0;
-  for (const n of list) {
-    const date = n && n.at ? String(n.at).slice(0, 10) : null;
-    const text = sanitizeMassMentions(String((n && n.text) || ''));
-    const line = `\n- #${n && n.id != null ? n.id : '?'} « ${text} »${date ? ` (${date})` : ''}`;
-    if (body.length + line.length > 1800) break;
-    body += line;
-    shown += 1;
-  }
-  lines.push(body);
-  const rest = list.length - shown;
-  if (rest > 0) lines.push(`… et ${rest} note(s) plus ancienne(s).`);
-  return lines.join('\n');
 }
 
 function checkCooldown(command, userId, ms, now = Date.now()) {
@@ -426,12 +380,10 @@ module.exports = {
   STATS,
   RETIRED_COMMANDS,
   FICHE,
-  MEMOIRE,
   STATS_COOLDOWN_MS,
   FICHE_COOLDOWN_MS,
   FICHE_HOURLY_MAX,
   FICHE_HOURLY_MS,
-  MEMOIRE_COOLDOWN_MS,
   FICHE_HINT,
   NO_DATA_REPLY,
   BOT_REPLY,
@@ -440,11 +392,8 @@ module.exports = {
   STATS_ERROR,
   COOLDOWN_FICHE,
   HOURLY_FICHE,
-  COOLDOWN_MEMOIRE,
   statsPayload,
   fichePayload,
-  memoirePayload,
-  memoireViewReply,
   checkCooldown,
   markCooldown,
   checkFicheHourly,
