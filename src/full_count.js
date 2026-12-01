@@ -257,11 +257,13 @@ async function pageMessages(api, channelId, onPage, startBefore = null, afterPag
     if (res.status === 403) return { ok: false, noAccess: true, status: 403, pages };
     if (res.status === 404) return { ok: false, missing: true, status: 404, pages };
     if (!res.ok) return { ok: false, status: res.status, error: res.error || `HTTP ${res.status}`, pages };
-    const list = Array.isArray(res.data) ? res.data : [];
+    if (!Array.isArray(res.data)) return { ok: false, status: res.status, error: 'invalid message page', pages };
+    const list = res.data;
+    const hasMore = list.length === PAGE;
     pages += 1;
-    if (typeof onPage === 'function') onPage(list);
+    if (typeof onPage === 'function' && onPage(list, hasMore) === false) return { ok: true, pages, exhausted: false };
     if (typeof afterPage === 'function') await afterPage(pages, list);
-    if (list.length < PAGE) return { ok: true, pages, exhausted: true };
+    if (!hasMore) return { ok: true, pages, exhausted: true };
     before = list[list.length - 1].id;
   }
 }
@@ -284,7 +286,9 @@ async function listArchived(api, channelId, kind) {
     out.push(...threads);
     if (!res.data.has_more || !threads.length) break;
     const last = threads[threads.length - 1];
-    before = (last.thread_metadata && last.thread_metadata.archive_timestamp) || last.id;
+    const next = kind === 'joined-private' ? last.id : last.thread_metadata?.archive_timestamp;
+    if (!next || next === before) throw new Error('archive cursor did not advance');
+    before = next;
   }
   return { threads: out, noAccess };
 }
@@ -310,7 +314,8 @@ async function discoverTargets(api, guildId, log) {
 
   const archivedPrivateDenied = [];
   for (const parent of threadParents) {
-    for (const kind of ['public', 'private', 'joined-private']) {
+    const kinds = parent.type === 0 ? ['public', 'private', 'joined-private'] : ['public'];
+    for (const kind of kinds) {
       const listed = await listArchived(api, parent.id, kind === 'joined-private' ? 'joined-private' : kind);
       if (listed.noAccess && kind === 'private') {
         archivedPrivateDenied.push({ id: parent.id, name: parent.name, type: parent.type });
@@ -343,6 +348,7 @@ async function discoverTargets(api, guildId, log) {
       name: t.name || t.id,
       type: t.type,
       parentId: t.parent_id || null,
+      archivedAt: t.thread_metadata?.archived ? t.thread_metadata.archive_timestamp || null : null,
       thread: true,
     });
   }

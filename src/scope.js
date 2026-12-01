@@ -25,6 +25,10 @@ const THREAD_TYPES = new Set([10, 11, 12]);
 const DM_TYPES = new Set([1, 3]);
 const SOLICITED_WINDOW_MS = 15 * 60 * 1000;
 
+function canScanGuildHistory(guildId, allowedGuilds) {
+  return /^\d{5,30}$/.test(String(guildId)) && allowedGuilds.has(String(guildId));
+}
+
 function readJson(file, fallback) {
   return dataIo.readJson(file, fallback);
 }
@@ -277,7 +281,7 @@ async function assertMaySpeakIn(channelId, deps = {}) {
 module.exports = {
   AGENTS_CATEGORY_ID, BOT_ID, INTERACTIONS_FILE, THREAD_TYPES, DM_TYPES,
   readJson, writeJsonAtomic, withLock,
-  isInAgents, hasExplicitMention, decideTrigger, BotLoopGuard,
+  isInAgents, hasExplicitMention, decideTrigger, BotLoopGuard, canScanGuildHistory,
   loadInteractions, hasInteracted, recordInteraction,
   restInAgents, recentTriggerIn, triggerRecord, assertMaySpeakIn,
   dmRecipientId, dmReplyAllowed, anyTriggerInChannel,
