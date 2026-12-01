@@ -64,8 +64,6 @@ const PRESENCE_LABELS = {
   Custom: 'Statut',
 };
 const GUILD_INFO_TTL_MS = 5 * 60 * 1000;
-const TYPING_INTERVAL_MS = 8_000;
-const TYPING_MAX_MS = 90_000;
 const RECENT_LIMIT = 10;
 const CONTENT_TRUNCATE = 1_500;
 const PAYLOAD_MAX_CHARS = 80_000;
@@ -123,39 +121,10 @@ const botLoopGuard = new scope.BotLoopGuard({
   authorCooldownMs: config.BOT_AUTHOR_COOLDOWN_MS,
 });
 const globalHits = []; // timestamps of recent triggers
-const typingLoops = new Map(); // channelId -> { interval, timeout }
 
 function truncate(text, max) {
   const s = String(text ?? '');
   return s.length > max ? s.slice(0, max) : s;
-}
-
-function stopTypingLoop(channelId) {
-  const loop = typingLoops.get(channelId);
-  if (!loop) return;
-  clearInterval(loop.interval);
-  clearTimeout(loop.timeout);
-  typingLoops.delete(channelId);
-}
-
-function startTypingLoop(channel) {
-  const channelId = channel.id;
-  stopTypingLoop(channelId);
-  const ping = () => {
-    channel.sendTyping().catch((err) => {
-      log(`warn: sendTyping failed in channel ${channelId}: ${err.message}`);
-    });
-  };
-  ping();
-  const interval = setInterval(ping, TYPING_INTERVAL_MS);
-  if (typeof interval.unref === 'function') interval.unref();
-  const timeout = setTimeout(() => stopTypingLoop(channelId), TYPING_MAX_MS);
-  if (typeof timeout.unref === 'function') timeout.unref();
-  typingLoops.set(channelId, { interval, timeout });
-}
-
-function stopAllTypingLoops() {
-  for (const channelId of [...typingLoops.keys()]) stopTypingLoop(channelId);
 }
 
 function readMemoryFile(userId) {
@@ -1601,8 +1570,8 @@ function maybeScheduleFollow(message, { authorIsBot, isDm }) {
     }
     return false;
   }
-  // Typing starts at schedule time so the 2s debounce still feels responsive.
-  if (message.channel) startTypingLoop(message.channel);
+  // Do not start typing here: the indicator is sent by act.js only when a
+  // text reply is actually posted (silence / react-only must stay quiet).
   log(`follow scheduled user=${message.author.id} username=${message.author.username} channel=${message.channelId} message=${message.id} debounce_ms=${followSessions.debounceMs}`);
   return true;
 }
@@ -1610,7 +1579,6 @@ function maybeScheduleFollow(message, { authorIsBot, isDm }) {
 client.on('messageCreate', async (message) => {
   try {
     if (client.user && message.author.id === client.user.id) {
-      stopTypingLoop(message.channelId);
       // Daily roast pool: humans the bot replied to in an AGENTS channel.
       const ru = message.mentions?.repliedUser;
       if (ru && !ru.bot && message.guildId && channelInAgents(message.guild, message.channelId)) {
@@ -1780,8 +1748,6 @@ client.on('messageCreate', async (message) => {
       return;
     }
 
-    // Typing first, then disk I/O and fetches, so the indicator appears immediately.
-    startTypingLoop(message.channel);
     recordTrigger(message, trigger);
     if (inAgents && !authorIsBot && message.author.id !== CREATOR_USER_ID) {
       try { roast.recordContact(message.author.id, message.channelId); } catch (err) { log(`warn: recordContact failed: ${err.message}`); }
@@ -2193,7 +2159,6 @@ function forceRestart(reason) {
   if (watchdogRestarting) return;
   watchdogRestarting = true;
   log(`watchdog: forcing restart (${reason})`);
-  try { stopAllTypingLoops(); } catch { /* ignore */ }
   try { stopAutoVoice(); } catch { /* ignore */ }
   try { voiceGreeter.shutdown(); } catch { /* ignore */ }
   try { stopPresenceRotation(); } catch { /* ignore */ }
@@ -2353,7 +2318,6 @@ function startActHttp() {
 async function shutdown(signal) {
   log(`received ${signal}, shutting down`);
   try { await flushStores(); } catch { /* ignore */ }
-  stopAllTypingLoops();
   stopAutoVoice();
   try { voiceGreeter.shutdown(); } catch { /* ignore */ }
   stopPresenceRotation();
