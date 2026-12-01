@@ -111,7 +111,13 @@ async function checkDiscordAccess() {
   assert.ok(botProfile.includes('Rappel de démo pour le tournoi.') && botProfile.includes('Texte non conservé'));
   assert.ok(botProfile.includes('href="/membres?type=bots&amp;q=Automate&amp;tri=nom"'), 'bot profile preserves its directory filter');
   assert.ok((await get(`/membres/${NOTES_BOT_ID}`)).includes('Note de démo pour le bot des calendriers.'));
-  assert.ok((await get('/classement?periode=30j')).includes(`href="${botPath}">Exemple_Automate</a>`));
+  const monthlyRanking = await get('/classement?periode=30j');
+  assert.ok(monthlyRanking.includes(`href="${botPath}">Exemple_Automate</a>`));
+  const activity = (page) => page.match(/<section class="ranking-activity"[\s\S]*?<\/section>/)?.[0];
+  const monthlyActivity = activity(monthlyRanking);
+  assert.ok(monthlyActivity.includes('Voir les valeurs par heure') && monthlyActivity.includes('Voir les valeurs par jour'));
+  assert.ok(monthlyActivity.includes('Mention du bot (@)') && monthlyActivity.includes(' fois</dd>'));
+  assert.strictEqual(monthlyActivity, activity(await get('/classement?periode=tout')), 'activity metrics use the same source across leaderboard periods');
   res = await fetch(base + botPath, { redirect: 'manual' });
   assert.strictEqual(res.status, 302, 'bot profiles require login');
   assert.strictEqual(res.headers.get('location'), `/login?retour=%2Fmembres%2F${EXAMPLE_BOT_ID}`);

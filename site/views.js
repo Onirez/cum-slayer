@@ -153,13 +153,91 @@ function home({ user, status, ov, hof, lb, demo }) {
   return layout({ title: 'QG', active: '/', user, demo, body });
 }
 
-function bars(values, labels, cls = '') {
-  const max = Math.max(1, ...values);
-  return `<div class="bars ${cls}" aria-hidden="true">${values.map((v, i) => `<div class="b${v === max ? ' peak' : ''}" title="${esc(labels[i])} : ${fr(v)}"><i style="height:${Math.max(2, Math.round((v / max) * 100))}%"></i><span>${esc(labels[i])}</span></div>`).join('')}</div>
-<details class="chart-values"><summary>Voir les valeurs</summary><ul>${values.map((v, i) => `<li><span>${esc(labels[i])}</span> <b>${fr(v)}</b></li>`).join('')}</ul></details>`;
+const TRIG = {
+  mention: 'Mention du bot (@)', name: 'Nom ou surnom du bot', reply: 'Réponse directe au bot',
+  dm: 'Message privé reçu', slash_fiche: 'Commande /fiche', daily_roast: 'Roast du jour',
+  follow: 'Suite d’une conversation', keyword: 'Mot-clé',
+};
+
+function activityChart({ title, description, peakLabel, values, labels, shortLabels, hourly = false }) {
+  const heading = `<h3>${title}</h3><p class="small">${description}</p>`;
+  const peak = Math.max(0, ...values);
+  if (!peak) return `<div class="card activity-chart">${heading}<p class="activity-empty">Aucun message enregistré.</p></div>`;
+
+  const goal = Math.max(1, peak / 4);
+  const magnitude = 10 ** Math.floor(Math.log10(goal));
+  const step = [1, 2, 5, 10].find((multiple) => multiple * magnitude >= goal) * magnitude;
+  const levels = Math.ceil(peak / step);
+  const max = levels * step;
+  const ticks = Array.from({ length: levels + 1 }, (_, i) => max - i * step);
+  const peakIndex = values.indexOf(peak);
+  return `<div class="card activity-chart">
+  ${heading}
+  <div class="activity-peak"><span>${peakLabel}</span><strong>${esc(labels[peakIndex])}</strong><b>${fr(peak)} ${peak === 1 ? 'message' : 'messages'}</b></div>
+  <div class="chart-plot" aria-hidden="true">
+    <div class="chart-scale">${ticks.map((tick) => `<span>${fr(tick)}</span>`).join('')}</div>
+    <div class="chart-graph">
+      <div class="chart-grid">${ticks.map(() => '<span></span>').join('')}</div>
+      <div class="bars${hourly ? ' hours' : ''}">
+        ${values.map((v, i) => `<div class="b${v === peak ? ' peak' : ''}" title="${esc(labels[i])} · ${fr(v)} ${v === 1 ? 'message' : 'messages'}"><i style="height:${(v / max) * 100}%"></i><span>${esc(shortLabels[i])}</span></div>`).join('')}
+      </div>
+    </div>
+  </div>
+  <details class="chart-values"><summary>Voir les valeurs par ${hourly ? 'heure' : 'jour'}</summary>
+    <dl>${values.map((value, i) => `<div${value === peak ? ' class="peak-value"' : ''}><dt>${esc(labels[i])}</dt><dd><b>${fr(value)}</b> ${value === 1 ? 'message' : 'messages'}</dd></div>`).join('')}</dl>
+  </details>
+</div>`;
 }
 
-const TRIG = { mention: 'mentions', name: 'mon nom', reply: 'réponses', dm: 'DM', slash_fiche: '/fiche', daily_roast: 'roast du jour', follow: 'suivi', keyword: 'mots-clés' };
+function activityList(rows, [singular, plural], empty) {
+  if (!rows.length) return `<p class="activity-empty">${empty}</p>`;
+  return `<dl class="activity-list">${rows.map(([label, count]) => `<div><dt>${label}</dt><dd><b>${fr(count)}</b> ${count === 1 ? singular : plural}</dd></div>`).join('')}</dl>`;
+}
+
+function rankingActivity(ov) {
+  const hours = ov.hours.map((_, h) => `${h} h`);
+  const dayLabels = ov.dowNames.map((day) => day[0].toUpperCase() + day.slice(1));
+  const total = ov.hours.reduce((sum, count) => sum + count, 0);
+  const triggerTotal = ov.triggers.reduce((sum, { count }) => sum + count, 0);
+  const triggerCounts = new Map();
+  for (const { type, count } of ov.triggers) {
+    const label = Object.hasOwn(TRIG, type) ? TRIG[type] : 'Autre motif';
+    triggerCounts.set(label, (triggerCounts.get(label) || 0) + count);
+  }
+  const triggers = [...triggerCounts].sort((a, b) => b[1] - a[1]);
+  return `<section class="ranking-activity" aria-labelledby="activity-title">
+  <header class="activity-header" id="activite" tabindex="-1">
+    <div>
+      <h2 id="activity-title">Activité du Royaume</h2>
+      <p class="small">Les graphiques, salons et réponses résument les messages encore en mémoire du bot, toutes dates confondues.</p>
+    </div>
+    ${total ? `<div class="activity-total"><strong>${fr(total)}</strong><span>${total === 1 ? 'message pris en compte' : 'messages pris en compte'}</span></div>` : ''}
+  </header>
+  <div class="grid2 activity-charts">
+    ${activityChart({ title: 'Messages par heure', description: 'Créneaux d’une heure, à l’heure de Paris.',
+      peakLabel: 'Pic d’activité', values: ov.hours, labels: hours.map((h, i) => `${h} – ${hours[(i + 1) % hours.length]}`), shortLabels: hours, hourly: true })}
+    ${activityChart({ title: 'Messages par jour de semaine', description: 'Le total regroupe tous les lundis, tous les mardis, etc.',
+      peakLabel: 'Pic d’activité', values: ov.dows, labels: dayLabels, shortLabels: ov.dowNames.map((day) => day.slice(0, 3) + '.') })}
+  </div>
+  <div class="grid3 activity-breakdown">
+    <div class="card activity-card">
+      <h3>Salons les plus actifs</h3>
+      <p class="small">Messages conservés dans les salons que tu peux lire.</p>
+      ${activityList(ov.topChannels.map(({ name, count }) => [`#${esc(name)}`, count]), ['message', 'messages'], 'Aucun salon à afficher.')}
+    </div>
+    <div class="card activity-card">
+      <h3>Réponses au bot</h3>
+      <p class="small">Auteurs des réponses directes repérées en mémoire.</p>
+      ${activityList(ov.repliesToBot.map(({ id, name, count }) => [`<a href="/membres/${esc(id)}">${esc(name)}</a>`, count]), ['réponse', 'réponses'], 'Aucune réponse directe repérée en mémoire.')}
+    </div>
+    <div class="card activity-card">
+      <h3>Déclenchements du bot</h3>
+      ${triggerTotal ? `<p class="small">${triggerTotal === 1 ? 'Motif du seul déclenchement enregistré.' : `Motifs des ${fr(triggerTotal)} derniers déclenchements enregistrés.`}</p>` : ''}
+      ${activityList(triggers, ['fois', 'fois'], 'Aucun déclenchement enregistré.')}
+    </div>
+  </div>
+</section>`;
+}
 
 function ranking({ user, lb, ov, period, demo }) {
   const tabs = [['7j', '7 jours'], ['30j', '30 jours'], ['tout', 'Depuis toujours']]
@@ -173,7 +251,6 @@ function ranking({ user, lb, ov, period, demo }) {
     <td>${r.hasProfile === false ? esc(r.name || r.id) : `<a href="/membres/${esc(r.id)}">${esc(r.name || r.id)}</a>`}${r.bot ? ' <span class="tag">Bot</span>' : ''}${String(r.id) === String(user.id) ? ' <span class="tag you">toi</span>' : ''}</td>
     <td class="barcell"><div><i style="width:${Math.max(2, Math.round((r.count / max) * 100))}%"></i></div><b>${fr(r.count)}</b></td>
     <td class="small opt">${esc(r.top_channel || '')}</td></tr>`).join('');
-  const hours = Array.from({ length: 24 }, (_, h) => `${h}h`);
   const source = lb.source === 'discord'
     ? `Historique Discord des salons que tu peux lire · Relevé du ${new Date(lb.updatedAt).toLocaleString('fr-FR', { timeZone: 'Europe/Paris', dateStyle: 'medium', timeStyle: 'short' })} (Paris)`
     : `${lb.pendingHistory ? 'Historique Discord en cours de synchronisation. ' : ''}Classement basé sur les messages en mémoire (400 derniers par membre au maximum).`;
@@ -182,26 +259,10 @@ ${masthead('Classement des pipelettes', 'Qui parle le plus ? Qui devrait toucher
 <div class="card ranking-card">
   <div class="section-head"><h2>Messages par membre</h2><nav class="tabs ranking-periods" aria-label="Période du classement">${tabs}</nav></div>
   <p class="small ranking-source">${esc(source)}</p>
-  <a class="more" href="#activite">Voir les graphiques ${icon('next')}</a>
+  <a class="more" href="#activite">Voir l’activité du Royaume ${icon('next')}</a>
   <div class="scroll-x"><table class="lb" aria-label="Messages par membre"><thead><tr><th scope="col" class="rk">Rang</th><th scope="col">Membre</th><th scope="col" class="lb-count">Messages</th><th scope="col" class="opt">Salon préféré</th></tr></thead><tbody>${rows || '<tr><td colspan="4">Silence radio. Vous êtes morts ?</td></tr>'}</tbody></table></div>
 </div>
-<section class="ranking-activity" id="activite" tabindex="-1">
-<div class="section-intro"><h2>Activité du Royaume</h2><p class="small">Messages encore en mémoire · Heures de Paris</p></div>
-<div class="grid2">
-  <div class="card"><h2 class="marker">Heures de pointe</h2>${bars(ov.hours, hours, 'hours')}
-    <p class="small">${ov.hours.some(Boolean) ? `Pic à <b>${ov.peakHour}h</b>. Vous avez pas de vie, c'est prouvé scientifiquement.` : 'Aucune activité enregistrée.'}</p></div>
-  <div class="card"><h2 class="marker">Jours de la semaine</h2>${bars(ov.dows, ov.dowNames.map((d) => d.slice(0, 3)))}</div>
-</div>
-<div class="grid2">
-  <div class="card"><h2 class="marker">Ceux qui viennent me chercher</h2>
-    <ol class="plain">${ov.repliesToBot.map((p) => `<li><a href="/membres/${esc(p.id)}">${esc(p.name)}</a> <b>${fr(p.count)}</b> réponses</li>`).join('')}</ol>
-    <p class="small">Plus vous me répondez, plus vous perdez. C'est mathématique.</p></div>
-  <div class="card"><h2 class="marker">Pourquoi on me réveille</h2>
-    <ul class="chips">${ov.triggers.map((t) => `<li>${esc(TRIG[t.type] || t.type)} <b>${fr(t.count)}</b></li>`).join('')}</ul>
-    <h2 class="marker">Salons les plus bruyants</h2>
-    <ul class="chips">${ov.topChannels.map((c) => `<li>#${esc(c.name)} <b>${fr(c.count)}</b></li>`).join('')}</ul></div>
-</div>
-</section>
+${rankingActivity(ov)}
 <p class="small">Les membres qui ont demandé à ne plus être suivis sont exclus du classement.</p>`;
   return layout({ title: 'Classement', active: '/classement', user, demo, body });
 }
