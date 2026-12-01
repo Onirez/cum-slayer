@@ -147,7 +147,10 @@ function home({ user, status, ov, hof, lb, demo }) {
     ${top.bait ? `<p class="bait">« ${esc(top.bait)} » <span class="small">— ${esc(top.victimName)}</span></p>` : ''}
     <blockquote class="reply">${esc(top.reply)}</blockquote>
     <div class="clash-foot"><span class="small">${esc(top.reasons.join(' · '))}</span><span class="votes">${icon('activity')} ${fr(top.score)} pts</span></div>
-    ` : '<p class="small">Vide. Vous rigolez jamais ou quoi ?</p>'}
+    ` : `<div class="clash-empty">
+      <span class="tile-icon gold">${icon('crown')}</span>
+      <div><strong>Aucun clash en vedette</strong><p class="small">Les réactions et les réponses font monter les clashs au classement.</p></div>
+    </div>`}
   </div>
 </div>`;
   return layout({ title: 'QG', active: '/', user, demo, body });
