@@ -24,7 +24,7 @@ function ok(cond, msg) {
   }
 }
 
-ok(vg.GREETINGS.length === 30, `30 phrases (${vg.GREETINGS.length})`);
+ok(vg.GREETINGS.length === 40, `40 phrases (${vg.GREETINGS.length})`);
 ok(vg.GREETINGS.every((p) => p.includes('{name}')), 'every phrase has {name}');
 ok(vg.GREETINGS.every((p) => p.length <= 40), 'phrases stay very short for fast TTS');
 ok(new Set(vg.GREETINGS).size === vg.GREETINGS.length, 'phrases are unique');
@@ -135,17 +135,17 @@ ok(
     { userId: 'r1', name: 'Recent', isBot: false, inVoice: false },
     { userId: 'v1', name: 'Vocal', isBot: false, inVoice: true },
   ], { voiceIds: new Set(['v1']), recentIds: new Set(['r1']), cacheDir: tmpCache });
-  ok(plan.members === 3 && plan.total === 90 && plan.missing === 90 && plan.cached === 0, 'plan covers every greeting for every member');
-  ok(plan.jobs[0].userId === 'v1' && plan.jobs[29].userId === 'v1', 'voice members are generated first');
-  ok(plan.jobs[30].userId === 'r1' && plan.jobs[59].userId === 'r1', 'recent members come next');
-  ok(plan.jobs[60].userId === 'b1', 'bots are generated last');
+  ok(plan.members === 3 && plan.total === 120 && plan.missing === 120 && plan.cached === 0, 'plan covers every greeting for every member');
+  ok(plan.jobs[0].userId === 'v1' && plan.jobs[39].userId === 'v1', 'voice members are generated first');
+  ok(plan.jobs[40].userId === 'r1' && plan.jobs[79].userId === 'r1', 'recent members come next');
+  ok(plan.jobs[80].userId === 'b1', 'bots are generated last');
   const clips = vg.greetingTextsForName('Vocal');
-  ok(clips.length === 30 && clips[0].text.includes('Vocal'), 'greetingTextsForName fills all 30 phrases');
+  ok(clips.length === 40 && clips[0].text.includes('Vocal'), 'greetingTextsForName fills all 40 phrases');
   fs.writeFileSync(vg.cachedOggPath(plan.jobs[0].text, { cacheDir: tmpCache }), Buffer.alloc(128));
   const plan2 = vg.buildPrefetchPlan([
     { userId: 'v1', name: 'Vocal', isBot: false, inVoice: true },
   ], { voiceIds: new Set(['v1']), cacheDir: tmpCache });
-  ok(plan2.cached === 1 && plan2.missing === 29, 'already-cached ogg clips are skipped');
+  ok(plan2.cached === 1 && plan2.missing === 39, 'already-cached ogg clips are skipped');
   try { fs.rmSync(tmpCache, { recursive: true, force: true }); } catch { /* ignore */ }
 }
 
@@ -584,13 +584,13 @@ g2._runQueue().then(async () => {
       getRecentUserIds: () => [],
     });
     const started = await gPre.startPrefetch();
-    ok(started.ok && started.members === 1 && started.clips === 30, 'prefetch starts for every greeting of a member');
+    ok(started.ok && started.members === 1 && started.clips === 40, 'prefetch starts for every greeting of a member');
     const deadline = Date.now() + 40_000;
     while (gPre._prefetchState().running && Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 40));
     }
     const oggs = fs.readdirSync(memberDir).filter((f) => f.endsWith('.ogg'));
-    ok(oggs.length === 30, `generated 30 ogg clips (${oggs.length})`);
+    ok(oggs.length === 40, `generated 40 ogg clips (${oggs.length})`);
     ok(!gPre._prefetchState().running, 'prefetch stops when the queue is empty');
     const names = JSON.parse(fs.readFileSync(path.join(memberDir, 'names.json'), 'utf8'));
     ok(names.u1 === vg.cleanName('Testeur'), 'names index is persisted on disk');
@@ -602,7 +602,7 @@ g2._runQueue().then(async () => {
       await new Promise((resolve) => setTimeout(resolve, 40));
     }
     const oggs2 = fs.readdirSync(memberDir).filter((f) => f.endsWith('.ogg'));
-    ok(oggs2.length === 30, `rename replaces old clips instead of stacking them (${oggs2.length})`);
+    ok(oggs2.length === 40, `rename replaces old clips instead of stacking them (${oggs2.length})`);
     const firstOld = vg.cachedOggPath(vg.greetingTextsForName('Testeur')[0].text, { cacheDir: memberDir });
     const firstNew = vg.cachedOggPath(vg.greetingTextsForName('Nouveau')[0].text, { cacheDir: memberDir });
     ok(!fs.existsSync(firstOld) && fs.existsSync(firstNew), 'old-name audio is deleted after a display-name change');
@@ -645,8 +645,8 @@ g2._runQueue().then(async () => {
     { userId: '1', name: 'AliceMem', inVoice: true },
     { userId: '2', name: 'BobMem', inVoice: false },
   ], { cacheDir: memDir });
-  ok(pre.people === 1 && pre.loaded === 30, 'preloads every clip of members currently in voice, not the others');
-  ok(pre.entries === 30 && pre.bytes === 30 * 200, 'in-voice preload stays within the memory bound');
+  ok(pre.people === 1 && pre.loaded === 40, 'preloads every clip of members currently in voice, not the others');
+  ok(pre.entries === 40 && pre.bytes === 40 * 200, 'in-voice preload stays within the memory bound');
   const hit = await vg.ensureCachedAudio(aliceClips[0].text, {
     cacheDir: memDir,
     ttsFn: async () => { throw new Error('should be a cache hit'); },
