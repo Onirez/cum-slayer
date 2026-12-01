@@ -269,6 +269,52 @@ const missing = spawnSync(process.execPath, [actJs, '--dry-run'], {
 });
 ok(missing.status !== 0 && /unknown or expired/i.test(`${missing.stderr || ''}${missing.stdout || ''}`), 'unknown interaction_id is refused');
 
+// --- /memoire: self-service view and forget (own data only) ---
+const memoireCmd = slash.memoirePayload();
+ok(memoireCmd.name === 'memoire' && memoireCmd.type === 1 && memoireCmd.dm_permission === false, '/memoire is a guild chat-input command');
+ok(!memoireCmd.default_member_permissions, '/memoire is visible to everyone');
+const memoireSubs = memoireCmd.options || [];
+ok(memoireSubs.length === 2 && memoireSubs.every((o) => o.type === 1), '/memoire has voir and effacer subcommands');
+const effacerSub = memoireSubs.find((o) => o.name === 'effacer');
+const effacerOpt = effacerSub && effacerSub.options.find((o) => o.name === 'quoi');
+ok(effacerOpt && effacerOpt.required === false && effacerOpt.choices.length === 3, 'effacer has an optional quoi choice of 3 values');
+
+ok(slash.memoireWhat() === 'tout', 'memoireWhat defaults to tout');
+ok(slash.memoireWhat('historique') === 'history', 'historique maps to usermem history');
+ok(slash.memoireWhat('NOTES') === 'notes', 'quoi is case-insensitive');
+ok(slash.memoireWhat('les deux') === null, 'unknown quoi is refused');
+
+slash.resetLimitsForTests();
+ok(slash.checkCooldown('memoire', A, slash.MEMOIRE_COOLDOWN_MS, now).ok, 'first /memoire is allowed');
+slash.markCooldown('memoire', A, now);
+ok(!slash.checkCooldown('memoire', A, slash.MEMOIRE_COOLDOWN_MS, now + 5_000).ok, 'same user is on a 10 s memoire cooldown');
+ok(slash.checkCooldown('memoire', B, slash.MEMOIRE_COOLDOWN_MS, now + 5_000).ok, 'another user is not blocked by the memoire cooldown');
+ok(slash.checkCooldown('memoire', A, slash.MEMOIRE_COOLDOWN_MS, now + slash.MEMOIRE_COOLDOWN_MS).ok, 'memoire allowed again after 10 s');
+
+const emptyView = slash.memoireViewReply({ notes: [], logged: 0 });
+ok(/aucune/i.test(emptyView), 'empty view says there are no notes');
+ok(emptyView.includes('0 message(s)'), 'view shows the log count');
+ok(emptyView.length <= 2000, 'view fits in one message');
+const view = slash.memoireViewReply({
+  notes: [
+    { id: 1, text: 'ancienne', at: '2026-01-02T10:00:00.000Z' },
+    { id: 2, text: 'récente @everyone', at: '2026-11-30T21:00:00.000Z' },
+  ],
+  logged: 12,
+});
+ok(view.indexOf('#2') < view.indexOf('#1'), 'view lists the newest note first');
+ok(!/@everyone/.test(view) && /@\{everyone\}/.test(view), 'view neutralizes mass mentions in note text');
+ok(view.includes('2026-11-30'), 'view shows the note date');
+const bigNotes = Array.from({ length: 200 }, (_, i) => ({ id: i + 1, text: `note ${i}`, at: '2026-01-01T00:00:00.000Z' }));
+const bigView = slash.memoireViewReply({ notes: bigNotes, logged: 1 });
+ok(/note\(s\) plus ancienne/.test(bigView), 'view caps the notes body and counts the rest');
+ok(bigView.length <= 2000, 'capped view still fits in one message');
+
+ok(/rien à effacer/i.test(slash.memoireForgetReply({ what: 'tout', deleted: [] })), 'forget reply handles nothing to delete');
+ok(/Effacé : tout/.test(slash.memoireForgetReply({ what: 'tout', deleted: ['x.notes.json'] })), 'forget reply names what was deleted');
+ok(/tes notes/.test(slash.memoireForgetReply({ what: 'notes', deleted: ['x.notes.json'] })), 'notes label');
+ok(/historique/.test(slash.memoireForgetReply({ what: 'history', deleted: ['x.log.jsonl'] })), 'history label');
+
 // followUpFiche dry-run redacts
 const fu = awaitOrNot();
 async function awaitOrNot() { return true; }
@@ -295,6 +341,20 @@ async function awaitOrNot() { return true; }
     interactionId: '3',
   });
   ok(um.readLog(A).length === before, 'slash helpers do not append a usermem log line for the interaction');
+
+  // /memoire effacer: usermem.forget deletes only the caller's own data
+  const F = '666666666666666666';
+  add(F, { t: now - 1000, ch: '10', cn: 'blabla', c: 'ma propre trace', n: 'Fred' });
+  um.addNote(F, F, 'note personnelle de test');
+  ok(um.readNotes(F).notes.length === 1 && um.readLog(F).length === 1, 'precondition: Fred has a note and a log line');
+  const fNotes = await um.forget(F, 'notes');
+  ok(fNotes.deleted.length === 1 && um.readNotes(F).notes.length === 0 && um.readLog(F).length === 1, 'forget notes removes only the notes file');
+  ok(/Effacé : tes notes/.test(slash.memoireForgetReply({ what: 'notes', deleted: fNotes.deleted })), 'notes deletion gets the notes reply');
+  const fHistory = await um.forget(F, 'history');
+  ok(fHistory.deleted.length === 1 && um.readLog(F).length === 0, 'forget history removes only the log file');
+  const fAll = await um.forget(F, 'tout');
+  ok(fAll.deleted.length === 0, 'forget tout on an empty account has nothing left to delete');
+  ok(/rien à effacer/i.test(slash.memoireForgetReply({ what: 'tout', deleted: fAll.deleted })), 'empty forget gets the nothing reply');
 
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* ignore */ }
   console.log(`${pass} passed, ${fail} failed`);
