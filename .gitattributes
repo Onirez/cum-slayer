@@ -1,0 +1,4 @@
+# Les scripts shell finissent dans une image Linux (entrypoint + act.sh…) :
+# un shebang CRLF devient « No such file or directory » dans le conteneur.
+# Force LF à tout le monde, quel que soit le core.autocrlf de la machine.
+*.sh text eol=lf
