@@ -10,6 +10,7 @@ const { Client, GatewayIntentBits, Partials, ActivityType } = require('discord.j
 const { snowflakeMs } = require('./lib');
 const mediaPrefetch = require('./media_prefetch');
 const webhookRoute = require('./webhook_route');
+const shadowOpenRouter = require('./shadow_openrouter');
 // Voice presence used to be raw gateway op 4 only (no @discordjs/voice),
 // because a TLS hang on the dev box plus the library's retry loop were
 // suspected in a past freeze. Greetings now use @discordjs/voice, with a
@@ -550,6 +551,13 @@ async function postWebhook(payload) {
   const route = webhookRoute.resolveWebhookTarget({ fastConfigured, payload });
   const url = route === 'fast' ? fastUrl : fullUrl;
   const key = route === 'fast' ? fastKey : fullKey;
+  // Shadow test (SHADOW_OPENROUTER=on): parallel OpenRouter call, logged to
+  // data/shadow-openrouter.jsonl only. Fire-and-forget, never posts.
+  try {
+    let botId = null;
+    try { botId = client.user?.id || null; } catch { botId = null; }
+    shadowOpenRouter.maybeShadow({ payload, route, botId, dataDir: DATA_DIR, log });
+  } catch { /* never affects the webhook */ }
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), WEBHOOK_TIMEOUT_MS);
   const started = Date.now();
@@ -1286,7 +1294,7 @@ function onReady(c) {
     .map((g) => `${g.name}(${g.id})`)
     .join(', ') || '(none)';
   log(
-    `ready logged in as ${user.tag} id=${user.id} app=${BOT_APP_ID} guilds=[${guildList}] allowed=[${[...allowedGuilds].join(',')}] dms=${ALLOW_DMS ? 'on' : 'off'} agents_category=${AGENTS_CATEGORY_ID} agents_channels=[${agentsChannelSummary(c)}] plans=buttons daily_roast=${ROAST_ENABLED ? 'on' : 'off'} aliases=[${botAliases.join(', ')}] webhook=${webhookConfigured() ? 'configured' : 'missing'} webhook_fast=${config.routineWebhookFastConfigured() ? 'configured' : 'unset'} voice=${AUTO_VOICE ? 'on' : 'off'} greet=${VOICE_GREET ? 'on' : 'off'}`,
+    `ready logged in as ${user.tag} id=${user.id} app=${BOT_APP_ID} guilds=[${guildList}] allowed=[${[...allowedGuilds].join(',')}] dms=${ALLOW_DMS ? 'on' : 'off'} agents_category=${AGENTS_CATEGORY_ID} agents_channels=[${agentsChannelSummary(c)}] plans=buttons daily_roast=${ROAST_ENABLED ? 'on' : 'off'} aliases=[${botAliases.join(', ')}] webhook=${webhookConfigured() ? 'configured' : 'missing'} webhook_fast=${config.routineWebhookFastConfigured() ? 'configured' : 'unset'} shadow_openrouter=${shadowOpenRouter.enabled() ? 'on' : 'off'} voice=${AUTO_VOICE ? 'on' : 'off'} greet=${VOICE_GREET ? 'on' : 'off'}`,
   );
   startAutoVoiceResync();
   try {
@@ -1990,28 +1998,7 @@ async function handleMemoireCommand(interaction) {
     return;
   }
   slash.markCooldown(slash.MEMOIRE, userId);
-  const sub = interaction.options.getSubcommand(false) || 'voir';
-  if (sub === 'effacer') {
-    // Self-service delete: only the interaction user's own data, never a target.
-    const what = slash.memoireWhat(interaction.options.getString('quoi'));
-    if (!what) {
-      await interaction.reply({ content: 'Choix inconnu. Options : tout, notes, historique.', flags: 64 }).catch(() => {});
-      return;
-    }
-    let deleted = [];
-    try {
-      const r = await userMem.forget(userId, what, { legacyMemoryDir: MEMORY_DIR });
-      deleted = r.deleted || [];
-    } catch (err) {
-      log(`slash /memoire forget failed user=${userId}: ${err.message}`);
-      await interaction.reply({ content: 'J\'ai raté l\'effacement. Réessaie.', flags: 64 }).catch(() => {});
-      return;
-    }
-    log(`slash /memoire effacer user=${userId} what=${what} files=${deleted.length}`);
-    await interaction.reply({ content: slash.memoireForgetReply({ what, deleted }), flags: 64 }).catch(() => {});
-    return;
-  }
-  // voir (default): read own data, reply ephemerally. No writes, no AI.
+  // voir only: read own data, reply ephemerally. No writes, no delete, no AI.
   let notes = [];
   let logged = 0;
   let optedOut = false;

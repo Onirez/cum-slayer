@@ -57,7 +57,7 @@ Un seul processus gateway à la fois : Discord déconnecte le second s’il y en
 | **Vocal automatique** | Rejoint le salon vocal le plus rempli (micro ouvert, casque coupé), part quand il n’y a plus personne. |
 | **Présence** | Statuts rotatifs (`data/statuses.json`) dans le fuseau Europe/Paris. |
 | **Anti-boucle bots** | Au plus 5 réponses consécutives à des bots par salon, puis silence (pas d’appel à l’IA) jusqu’à ce qu’un humain écrive ou 20 s d’inactivité. |
-| **Commandes slash** | `/stats` : infographie calculée en direct sans IA (stock, messages lus depuis toujours, et total historique du serveur si un scan `full_count.json` est présent). `/fiche` : portrait via la routine. `/memoire` : voir et effacer ses propres données mémoire (notes + historique, réponse éphémère, sans IA). `/restart` : réservé au créateur. |
+| **Commandes slash** | `/stats` : infographie calculée en direct sans IA (stock, messages lus depuis toujours, et total historique du serveur si un scan `full_count.json` est présent). `/fiche` : portrait via la routine. `/memoire voir` : voir ses propres données mémoire en lecture seule (notes + historique, réponse éphémère, sans IA, pas d’effacement). `/restart` : réservé au créateur. |
 | **Watchdog** | En local : superviseur + chien de garde + gardien qui se relancent entre eux. Sur Fly : healthcheck `/health`. |
 
 ## Démarrage rapide
