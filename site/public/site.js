@@ -55,27 +55,25 @@ function initializeContextMedia(root) {
     video.setAttribute('aria-label', link.dataset.mediaDescription);
     video.loop = link.hasAttribute('data-media-loop');
     video.muted = video.loop;
-    active.hidden = true;
+    active.hidden = !playsVideo;
     status.textContent = 'Chargement…';
-    status.hidden = false;
+    status.hidden = playsVideo;
     viewer.showModal();
     active.src = link.href;
     if (playsVideo && (!video.loop || !reducedMotion.matches)) video.play().catch(() => {});
   });
-  function showMedia(event) {
-    if (!viewer.open || event.currentTarget !== active) return;
-    active.hidden = false;
+  photo.addEventListener('load', () => {
+    if (!viewer.open || active !== photo) return;
+    photo.hidden = false;
     status.hidden = true;
-  }
+  });
   function mediaFailed(event) {
     if (!viewer.open || event.currentTarget !== active) return;
     active.hidden = true;
     status.textContent = 'Impossible de charger le fichier.';
     status.hidden = false;
   }
-  photo.addEventListener('load', showMedia);
   photo.addEventListener('error', mediaFailed);
-  video.addEventListener('loadedmetadata', showMedia);
   video.addEventListener('error', mediaFailed);
   viewer.addEventListener('click', (event) => { if (event.target === viewer) viewer.close(); });
   viewer.addEventListener('close', () => {
