@@ -56,20 +56,48 @@ const big = {
   roast: long,
 };
 write('100000000000000005', big);
-const e = fiches.embed(fiches.get('100000000000000005', { dir }), 'N'.repeat(400));
+const e = fiches.embed(fiches.get('100000000000000005', { dir }), 'N'.repeat(400), { portrait: long });
 assert.ok(e.title.length <= 256 && e.title.endsWith('…'));
-assert.ok(e.description.length <= 4096);
+assert.ok(!e.description || e.description.length <= 4096);
 assert.ok(e.fields.length <= 25);
-let total = e.title.length + e.description.length + e.footer.text.length;
+let total = e.title.length + (e.description || '').length + e.footer.text.length + (e.author && e.author.name ? e.author.name.length : 0);
 for (const f of e.fields) {
   assert.ok(f.name.length <= 256 && f.value.length <= 1024, `field ${f.name} within limits`);
   assert.ok(f.value.length > 0);
   total += f.name.length + f.value.length;
 }
 assert.ok(total <= 6000, `embed total ${total} <= 6000`);
+assert.ok(e.fields.some((f) => f.name === 'Angle de roast'), 'roast field is kept when possible');
 assert.strictEqual(fiches.truncate('un deux trois quatre cinq six', 15), 'un deux trois…');
 assert.strictEqual(fiches.truncate('court', 15), 'court');
 assert.strictEqual(fiches.embed(null, 'x'), null);
+
+// Polished embed: author, thumbnail, role color, inline stats, site footer, button.
+const avatar = 'https://cdn.discordapp.com/embed/avatars/0.png';
+const polished = fiches.compose(got, 'Exemple', {
+  portrait: 'Portrait rôti de test.',
+  avatarUrl: avatar,
+  color: 0x3498db,
+  stats: { logged: 42, rank: 3, first: '1 nov. 2026', last: '2 déc. 2026', top_channels: ['#tech', '#blabla'] },
+  memberId: ID,
+  updatedAt: '2026-12-02T12:00:00.000Z',
+});
+assert.strictEqual(polished.embed.author.name, 'Exemple');
+assert.strictEqual(polished.embed.author.icon_url, avatar);
+assert.strictEqual(polished.embed.thumbnail.url, avatar);
+assert.strictEqual(polished.embed.color, 0x3498db);
+assert.strictEqual(polished.embed.description, 'Portrait rôti de test.');
+assert.ok(polished.embed.fields.some((f) => f.name === 'Messages' && f.value === '42' && f.inline));
+assert.ok(polished.embed.fields.some((f) => f.name === 'Personnalité / style' && f.value.includes('Bavard')));
+assert.ok(polished.embed.url.includes(ID));
+assert.ok(polished.embed.footer.text.includes(ID));
+assert.ok(polished.embed.timestamp);
+assert.ok(polished.components[0].components[0].style === 5 && polished.components[0].components[0].url.includes(ID));
+assert.ok(!polished.overflow);
+
+const overflowed = fiches.compose(got, 'Exemple', { portrait: 'mot '.repeat(2000), memberId: ID });
+assert.ok(overflowed.embed, 'still returns an embed when the portrait is huge');
+assert.ok((overflowed.overflow || overflowed.embed.description).length > 0);
 
 // /fiche stored reply: public-safe embed, no mentions, null without a fiche.
 const reply = slash.storedFicheReply(ID, 'Exemple', { dir });
@@ -79,11 +107,12 @@ assert.ok(text.includes('Valorant') && text.includes('encore un tour') && text.i
 assert.ok(!/salon privé|réservé|06 12|192\.168|example\.org/.test(text), 'no private or sensitive text in the embed');
 assert.strictEqual(slash.storedFicheReply('100000000000000002', 'Rien', { dir }), null);
 
-// Portrait first, fiche as a complementary embed. No fiche => portrait only.
+// Portrait lives in the embed description when it fits. No fiche => portrait only (plain text).
 const both = slash.ficheFollowUpBody({ content: 'Portrait rôti de test.', targetId: ID, displayName: 'Exemple', dir });
-assert.strictEqual(both.content, 'Portrait rôti de test.');
-assert.strictEqual(both.embeds.length, 1);
+assert.strictEqual(both.embeds[0].description, 'Portrait rôti de test.');
+assert.ok(!both.content, 'short portrait stays inside the embed');
 assert.ok(both.embeds[0].title.includes('Exemple'));
+assert.ok(both.components && both.components[0].components[0].label.includes('Voir sur le site'));
 assert.ok(!/salon privé|06 12|192\.168|example\.org/.test(JSON.stringify(both)));
 const portraitOnly = slash.ficheFollowUpBody({ content: 'Bio d\'un bot.', targetId: '100000000000000002', displayName: 'Bot', dir });
 assert.strictEqual(portraitOnly.content, 'Bio d\'un bot.');
@@ -93,15 +122,16 @@ assert.strictEqual(failed.content, slash.FICHE_FAILED);
 assert.ok(failed.embeds && failed.embeds[0].title.includes('Exemple'), 'AI failure still shows the fiche');
 assert.strictEqual(slash.ficheFollowUpBody({ targetId: '100000000000000002', dir }), null, 'no portrait and no fiche yields nothing');
 
-// followUpFiche dry-run: portrait text + fiche embed, token redacted.
+// followUpFiche dry-run: portrait in the embed, token redacted.
 {
   const logs = [];
   const orig = console.log;
   console.log = (...a) => logs.push(a.join(' '));
-  slash.followUpFiche({ applicationId: 'app', token: 'SECRET-TOKEN', content: both.content, embeds: both.embeds, dryRun: true }).then(() => {
+  slash.followUpFiche({ applicationId: 'app', token: 'SECRET-TOKEN', content: both.content, embeds: both.embeds, components: both.components, dryRun: true }).then(() => {
     console.log = orig;
     const printed = logs.join('\n');
-    assert.ok(/Portrait rôti de test/.test(printed) && /Valorant/.test(printed), 'dry-run shows portrait then fiche');
+    assert.ok(/Portrait rôti de test/.test(printed) && /Valorant/.test(printed), 'dry-run shows portrait and fiche');
+    assert.ok(/Voir sur le site/.test(printed), 'dry-run includes the site link button');
     assert.ok(!printed.includes('SECRET-TOKEN'), 'dry-run redacts the token');
     console.log('PASS test-fiches');
   }).catch((err) => { console.log = orig; console.error(err); process.exit(1); });

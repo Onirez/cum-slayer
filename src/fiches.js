@@ -103,31 +103,161 @@ function bullets(items, max) {
   return lines.join('\n');
 }
 
-const EMBED_COLOR = 0xe91e63;
-// Discord limits: title 256, description 4096, 25 fields, name 256, value 1024, footer 2048, total 6000.
-function embed(fiche, name) {
+const BRAND_COLOR = 0xff91c6;
+const LIMITS = { title: 256, description: 4096, fields: 25, fieldName: 256, fieldValue: 1024, footer: 2048, author: 256, total: 6000 };
+
+function siteBaseUrl() {
+  return String(process.env.SITE_BASE_URL || 'https://cum-slayer-bridge.fly.dev').replace(/\/$/, '');
+}
+
+function memberUrl(id) {
+  return ID_RE.test(String(id || '')) ? `${siteBaseUrl()}/membres/${id}` : '';
+}
+
+function roleColor(color) {
+  const n = Number(color);
+  return Number.isFinite(n) && n > 0 ? (n & 0xffffff) : BRAND_COLOR;
+}
+
+function formatParisDate(value) {
+  const d = value ? new Date(value) : new Date();
+  if (Number.isNaN(d.getTime())) return '';
+  try {
+    return new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', day: 'numeric', month: 'short', year: 'numeric' }).format(d);
+  } catch {
+    return d.toISOString().slice(0, 10);
+  }
+}
+
+function embedSize(e) {
+  return (e.title || '').length + (e.description || '').length
+    + (e.footer && e.footer.text ? e.footer.text.length : 0)
+    + (e.author && e.author.name ? e.author.name.length : 0)
+    + (e.fields || []).reduce((n, f) => n + f.name.length + f.value.length, 0);
+}
+
+function httpsUrl(url) {
+  return typeof url === 'string' && /^https:\/\/\S{1,500}$/.test(url) ? url : null;
+}
+
+function linkButton(url, label = 'Voir sur le site') {
+  const href = httpsUrl(url);
+  if (!href) return null;
+  return { type: 1, components: [{ type: 2, style: 5, label: truncate(label, 80), url: href }] };
+}
+
+function addField(fields, name, value, inline = false) {
+  const n = truncate(name, LIMITS.fieldName);
+  const v = truncate(value, LIMITS.fieldValue);
+  if (!n || !v || fields.length >= LIMITS.fields) return;
+  fields.push(inline ? { name: n, value: v, inline: true } : { name: n, value: v });
+}
+
+/**
+ * Polished Discord embed for a stored fiche. `opts.portrait` (the AI text)
+ * goes in the description when it fits; otherwise it is returned as
+ * `overflow` to place above the embed. Returns { embed, overflow, components }.
+ */
+function compose(fiche, name, opts = {}) {
   const f = sanitize(fiche);
   if (!f) return null;
+  const display = truncate(name || f.nom || 'membre', 80);
+  const url = httpsUrl(opts.url) || httpsUrl(memberUrl(opts.memberId));
+  const avatar = httpsUrl(opts.avatarUrl);
+  const updated = opts.updatedAt || f.updatedAt;
   const fields = [];
-  const add = (label, value) => { if (value) fields.push({ name: truncate(label, 256), value: truncate(value, 1024) }); };
-  add('Centres d\'intérêt', bullets(f.interets.slice(0, 6), 1024));
-  add('Running jokes', bullets(f.blagues.slice(0, 5), 1024));
-  add('Relations', bullets(f.relations.slice(0, 5), 1024));
-  add('Avec cûm slayer', f.bot);
-  add('Anecdotes', bullets(f.anecdotes.slice(0, 4).map((a) => (a.date ? `**${a.date}** : ${a.texte}` : a.texte)), 1024));
-  add('Angle de roast', f.roast ? `> ${f.roast}` : '');
-  const out = {
-    title: truncate(`Fiche de ${name || f.nom || 'membre'}`, 256),
-    description: truncate(f.perso, 1500) || undefined,
-    color: EMBED_COLOR,
+  const st = opts.stats && typeof opts.stats === 'object' ? opts.stats : {};
+  if (st.logged != null && st.logged !== '') addField(fields, 'Messages', String(st.logged), true);
+  if (st.rank) addField(fields, 'Rang', `#${st.rank}`, true);
+  if (st.first) addField(fields, 'Premier vu', String(st.first), true);
+  if (st.last) addField(fields, 'Dernier vu', String(st.last), true);
+  if (Array.isArray(st.top_channels) && st.top_channels.length) {
+    addField(fields, 'Salons favoris', st.top_channels.slice(0, 3).join(' · '), true);
+  }
+  addField(fields, 'Personnalité / style', f.perso);
+  addField(fields, 'Intérêts', bullets(f.interets.slice(0, 8), LIMITS.fieldValue));
+  addField(fields, 'Running jokes et surnoms', bullets(f.blagues.slice(0, 6), LIMITS.fieldValue));
+  addField(fields, 'Relations', bullets(f.relations.slice(0, 6), LIMITS.fieldValue));
+  addField(fields, 'Rapport avec cûm slayer', f.bot);
+  addField(fields, 'Anecdotes', bullets(f.anecdotes.slice(0, 6).map((a) => (a.date ? `**${a.date}** — ${a.texte}` : a.texte)), LIMITS.fieldValue));
+  addField(fields, 'Angle de roast', f.roast ? `> ${f.roast}` : '');
+
+  const dateLabel = formatParisDate(updated);
+  const footerParts = [];
+  if (url) footerParts.push(url.replace(/^https:\/\//, ''));
+  if (dateLabel) footerParts.push(dateLabel);
+  if (f.peu) footerParts.push('Peu de données');
+  if (!footerParts.length) footerParts.push('Fiche tirée des messages publics du Royaume.');
+
+  const embed = {
+    title: truncate(`Fiche de ${display}`, LIMITS.title),
+    color: roleColor(opts.color),
     fields,
-    footer: { text: f.peu ? 'Peu de données : fiche courte.' : 'Fiche tirée des messages publics du Royaume.' },
+    footer: { text: truncate(footerParts.join(' · '), LIMITS.footer) },
+    timestamp: (updated && !Number.isNaN(new Date(updated).getTime())) ? new Date(updated).toISOString() : new Date().toISOString(),
   };
-  // Hard guard on the 6000-character total: drop the last fields until it fits.
-  const size = () => out.title.length + (out.description || '').length + out.footer.text.length
-    + out.fields.reduce((n, x) => n + x.name.length + x.value.length, 0);
-  while (size() > 5800 && out.fields.length) out.fields.pop();
+  if (url) embed.url = url;
+  if (display) embed.author = { name: truncate(display, LIMITS.author), ...(avatar ? { icon_url: avatar } : {}), ...(url ? { url } : {}) };
+  if (avatar) embed.thumbnail = { url: avatar };
+
+  const portrait = truncate(String(opts.portrait || '').trim(), 4096);
+  let overflow = '';
+  const reserved = embedSize(embed);
+  const budget = Math.min(LIMITS.description, Math.max(0, LIMITS.total - 80 - reserved));
+  if (portrait) {
+    if (portrait.length <= budget) {
+      embed.description = portrait;
+    } else if (budget >= 200) {
+      embed.description = truncate(portrait, budget);
+    } else {
+      overflow = portrait.slice(0, 2000);
+    }
+  }
+  while (embedSize(embed) > LIMITS.total - 20 && embed.fields.length) {
+    const roast = embed.fields[embed.fields.length - 1];
+    const dropAt = embed.fields.length > 1 ? embed.fields.length - 2 : embed.fields.length - 1;
+    if (embed.fields[dropAt] === roast && embed.fields.length === 1) break;
+    embed.fields.splice(dropAt, 1);
+  }
+  if (embedSize(embed) > LIMITS.total - 20 && embed.description) {
+    const room = Math.max(0, LIMITS.total - 20 - (embedSize(embed) - embed.description.length));
+    if (room >= 80) embed.description = truncate(embed.description, room);
+    else { overflow = overflow || embed.description.slice(0, 2000); delete embed.description; }
+  }
+
+  const components = [];
+  const btn = linkButton(url);
+  if (btn) components.push(btn);
+  return { embed, overflow: overflow || '', components };
+}
+
+/** Back-compat: the Discord embed object only. */
+function embed(fiche, name, opts = {}) {
+  const built = compose(fiche, name, opts);
+  return built ? built.embed : null;
+}
+
+function listIds({ dir } = {}) {
+  try {
+    return fs.readdirSync(fichesDir(dir))
+      .map((file) => /^(\d{5,30})\.json$/.exec(file)?.[1])
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+// Attach mtime so callers can show an update date.
+const _get = get;
+function getWithDate(userId, opts) {
+  const out = _get(userId, opts);
+  if (!out) return out;
+  const id = String(userId || '');
+  try { out.updatedAt = fs.statSync(path.join(fichesDir(opts && opts.dir), `${id}.json`)).mtime.toISOString(); } catch { /* optional */ }
   return out;
 }
 
-module.exports = { get, sanitize, embed, truncate, bullets, fichesDir, isPublic };
+module.exports = {
+  get: getWithDate, sanitize, embed, compose, truncate, bullets, fichesDir, isPublic,
+  listIds, siteBaseUrl, memberUrl, roleColor, formatParisDate, linkButton, BRAND_COLOR, LIMITS,
+};

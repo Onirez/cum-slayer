@@ -198,7 +198,8 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
       if (prof.bot) filters.set('type', 'bots');
       if (q) filters.set('q', q);
       if (['messages', 'clashs', 'nom'].includes(sort)) filters.set('tri', sort);
-      send(res, 200, V.memberPage({ user, demo, p: prof, mem, fiche: data.ficheFor(id), own, filters, mentionFor }));
+            const people = data.members(canRead, false).concat(data.members(canRead, true)).map((m) => ({ id: m.id, name: m.name }));
+      send(res, 200, V.memberPage({ user, demo, p: prof, mem, fiche: data.ficheFor(id), own, filters, mentionFor, people }));
     } else if (p === '/hall-of-fame' || p.startsWith('/hall-of-fame/')) {
       if (p === '/hall-of-fame') {
         const hof = data.hallOfFame(canRead);

@@ -10,6 +10,16 @@ const { PermissionFlagsBits, ChannelType } = require('discord.js');
 const { build, BOT_ID, EXAMPLE_BOT_ID, NOTES_BOT_ID } = require('../site/demo/make-demo-data');
 
 const demo = build(fs.mkdtempSync(path.join(os.tmpdir(), 'cs-site-test-')));
+const demoFiche = (extra = {}) => JSON.stringify({
+  nom: 'Démo', perso: 'Fiche de démo <b>sûre</b>.', interets: ['Jeux de démo', 'Intérêt réservé (salon privé)'],
+  blagues: ['Blague de démo'], relations: ['Complice de Exemple_Léa'], bot: 'Roast de démo.',
+  anecdotes: [{ date: '~3 mars', texte: 'Anecdote publique de démo.' }, { date: '~4 mars', texte: 'Anecdote réservée de démo (salon privé)' }],
+  roast: 'Angle de roast de démo.', ...extra,
+});
+fs.mkdirSync(path.join(demo.dir, 'fiches'), { recursive: true });
+fs.writeFileSync(path.join(demo.dir, 'fiches', '100000000000000001.json'), demoFiche());
+fs.writeFileSync(path.join(demo.dir, 'fiches', '100000000000000007.json'), demoFiche());
+
 process.env.USERMEM_DIR = path.join(demo.dir, 'users');
 const { createSite } = require('../site/server');
 const { createAuth } = require('../site/auth');
@@ -191,21 +201,18 @@ async function checkDiscordAccess() {
   assert.strictEqual(res.status, 404, 'opt-out hides an already cached bot profile');
   usermem.setOptout(EXAMPLE_BOT_ID, false);
   // Fiches (data/fiches): shown on the member page, public-safe only, never for opted-out members.
-  fs.mkdirSync(path.join(demo.dir, 'fiches'), { recursive: true });
-  const demoFiche = (extra = {}) => JSON.stringify({
-    nom: 'Démo', perso: 'Fiche de démo <b>sûre</b>.', interets: ['Jeux de démo', 'Intérêt réservé (salon privé)'],
-    blagues: ['Blague de démo'], relations: ['Complice de démo'], bot: 'Roast de démo.',
-    anecdotes: [{ date: '~3 mars', texte: 'Anecdote publique de démo.' }, { date: '~4 mars', texte: 'Anecdote réservée de démo (salon privé)' }],
-    roast: 'Angle de roast de démo.', ...extra,
-  });
-  fs.writeFileSync(path.join(demo.dir, 'fiches', '100000000000000001.json'), demoFiche());
-  fs.writeFileSync(path.join(demo.dir, 'fiches', '100000000000000007.json'), demoFiche());
   const withFiche = await get('/membres/100000000000000001');
-  assert.ok(withFiche.includes('class="card fiche"') && withFiche.includes('Anecdote publique de démo.') && withFiche.includes('Angle de roast de démo.'));
-  assert.ok(withFiche.includes('Jeux de démo') && withFiche.includes('Blague de démo') && withFiche.includes('Complice de démo') && withFiche.includes('Roast de démo.'));
+  assert.ok(withFiche.includes('class="fiche fiche-board"') && withFiche.includes('Anecdote publique de démo.') && withFiche.includes('Angle de roast de démo.'));
+  assert.ok(withFiche.includes('Jeux de démo') && withFiche.includes('Blague de démo') && withFiche.includes('Roast de démo.'));
   assert.ok(withFiche.includes('Fiche de démo &lt;b&gt;sûre&lt;/b&gt;.'), 'fiche text is escaped');
+  assert.ok(withFiche.includes('fiche-timeline') && withFiche.includes('fiche-roast-quote') && withFiche.includes('stat-tiles'), 'redesigned fiche sections are present');
+  assert.ok(withFiche.includes('href="/membres/100000000000000002">Exemple_Léa</a>'), 'relations link to the other member page');
+  assert.ok(withFiche.includes('Capitaine'), 'role badge is shown when known');
   assert.ok(!withFiche.includes('réservé') && !withFiche.includes('salon privé'), 'fiche never shows restricted-channel items');
-  assert.ok(!(await get('/membres/100000000000000002')).includes('class="card fiche"'), 'no fiche file, no fiche card');
+  assert.ok(!(await get('/membres/100000000000000002')).includes('class="fiche fiche-board"'), 'no fiche file, no fiche board');
+  const directory = await get('/membres');
+  assert.ok(directory.includes('fiche-badge') && directory.includes('Exemple_Kévin'), 'member list badges members who have a fiche');
+  assert.ok(!directory.split('Exemple_Léa')[1].split('</a>')[0].includes('fiche-badge'), 'members without a fiche have no badge');
   res = await fetch(`${base}/membres/100000000000000007`, { headers: { cookie }, redirect: 'manual' });
   assert.strictEqual(res.status, 404, 'an opted-out member has no fiche page');
   assert.ok((await get('/membres/100000000000000001')).includes('Valorant'));

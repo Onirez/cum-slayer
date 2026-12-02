@@ -225,12 +225,16 @@ async function main() {
           content: reply,
           targetId: rec.target_id,
           displayName: rec.target_name,
+          avatarUrl: rec.target_avatar,
+          color: rec.target_color,
+          stats: rec.target_stats,
         });
         results.reply = await slash.followUpFiche({
           applicationId: rec.application_id,
           token: rec.token,
           content: follow && follow.content,
           embeds: follow && follow.embeds,
+          components: follow && follow.components,
           dryRun,
         });
         if (!dryRun) slash.deletePending(interactionId);

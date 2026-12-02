@@ -36,6 +36,7 @@ function createData({ dataDir, selfId = BOT_APP_ID, health = null, version = nul
   let statsCache = { at: 0, v: null };
   let hofCache = { at: 0, v: null };
   let dirCache = { at: 0, v: null };
+  let ficheCache = { at: 0, v: null };
 
   // Display names + avatar hashes. Mounted in the bridge: pass memberInfo(id)
   // (from the guild member cache). Standalone: read <dataDir>/site/members.json,
@@ -173,10 +174,12 @@ function createData({ dataDir, selfId = BOT_APP_ID, health = null, version = nul
     for (const h of hallOfFame(canRead, hofLib.MAX_CANDIDATES)) {
       if (h.victimId) counts.set(h.victimId, (counts.get(h.victimId) || 0) + 1);
     }
+    const withFiche = ficheIds();
     return memberRows().filter((t) => t.bot === bots).map((t, i) => ({
       id: t.id, name: dirName(t.id, t.name), bot: t.bot, count: t.count, rank: t.bot && !t.count ? null : i + 1, lastAt: t.lastAt,
       last: t.lastAt ? usermem.fmtTime(t.lastAt) : null, avatar: avatarUrl(t.id),
       clashes: counts.get(t.id) || 0,
+      hasFiche: withFiche.has(t.id),
     }));
   }
 
@@ -192,12 +195,15 @@ function createData({ dataDir, selfId = BOT_APP_ID, health = null, version = nul
     const rep = s.repliesToBot.people.find((p) => String(p.id) === String(id));
     const hof = hallOfFame(canRead, hofLib.MAX_CANDIDATES).filter((h) => h.victimId === row.id);
     const best = hof[0] || null;
+    const info = infoFor(row.id);
     return {
       id: row.id, name: dirName(row.id, row.name), avatar: avatarUrl(row.id), bot: row.bot,
       rank: row.bot && !row.count ? null : group.indexOf(row) + 1,
       of: group.length, count: row.count,
       first: st.first || null, last: st.last || null, topChannels: st.top_channels || [],
       repliesToBot: rep ? rep.count : 0, clashesInHall: hof.length, bestClash: best,
+      role: info.role || null, roleColor: info.roleColor || null,
+      hasFiche: ficheIds().has(row.id),
     };
   }
 
@@ -222,6 +228,12 @@ function createData({ dataDir, selfId = BOT_APP_ID, health = null, version = nul
    * Narrative fiche (<dataDir>/fiches/<id>.json), already filtered by src/fiches.js:
    * nothing from restricted channels, no phone / IP / e-mail. Null when absent.
    */
+  function ficheIds() {
+    if (Date.now() - ficheCache.at < CACHE_MS && ficheCache.v) return ficheCache.v;
+    ficheCache = { at: Date.now(), v: new Set(fiches.listIds({ dir: path.join(dataDir, 'fiches') })) };
+    return ficheCache.v;
+  }
+
   function ficheFor(userId) {
     if (!visible(userId, usermem.loadOptoutFresh())) return null;
     return fiches.get(userId, { dir: path.join(dataDir, 'fiches') });

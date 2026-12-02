@@ -1396,7 +1396,11 @@ function exportSiteMembers() {
       if (!g) continue;
       for (const [, m] of g.members.cache) {
         if (m.user.bot) continue;
-        out[m.id] = { name: m.displayName, avatar: m.user.avatar || null, guildAvatar: m.avatar || null, guildId: gid };
+        const top = m.roles?.hoist || (m.roles?.highest && m.roles.highest.id !== gid ? m.roles.highest : null);
+        out[m.id] = {
+          name: m.displayName, avatar: m.user.avatar || null, guildAvatar: m.avatar || null, guildId: gid,
+          role: (top && top.name) || null, roleColor: m.displayColor || null,
+        };
       }
     }
     require('./data_io').writeJsonAtomic(require('path').join(config.DATA_DIR, 'site', 'members.json'),
@@ -2014,11 +2018,26 @@ async function handleFicheCommand(interaction) {
   }
   // Stored fiche is a complement to the AI portrait, never a substitute:
   // same prompt, same quota. If the AI cannot run, the fiche is still shown.
-  const stored = slash.storedFicheReply(target.id, target.display_name);
+  let rank = null;
+  try {
+    const board = userMem.leaderboard({ period: 'tout', limit: 200, selfId: client.user?.id });
+    const idx = (board.rows || []).findIndex((r) => r.id === target.id);
+    if (idx >= 0) rank = idx + 1;
+  } catch { /* rank is optional */ }
+  const present = slash.fichePresentation({ member: memberInfo, context: decision.context, rank });
+  const ficheBody = (extra = {}) => slash.ficheFollowUpBody({
+    targetId: target.id,
+    displayName: target.display_name,
+    avatarUrl: present.avatarUrl,
+    color: present.color,
+    stats: present.stats,
+    ...extra,
+  });
   if (!webhookConfigured()) {
-    if (stored) {
+    const offline = ficheBody({ fallback: slash.BRAIN_OFFLINE_FICHE });
+    if (offline && offline.embeds) {
       log(`slash /fiche offline, stored fiche only user=${userId} target=${target.id}`);
-      await interaction.reply({ content: slash.BRAIN_OFFLINE_FICHE, embeds: stored.embeds, allowedMentions: stored.allowedMentions }).catch((err) => log(`slash /fiche offline fiche reply failed: ${err.message}`));
+      await interaction.reply(offline).catch((err) => log(`slash /fiche offline fiche reply failed: ${err.message}`));
     } else {
       await interaction.reply({ content: 'Le cerveau est hors-ligne. Réessaie plus tard.', flags: 64 }).catch(() => {});
     }
@@ -2037,6 +2056,9 @@ async function handleFicheCommand(interaction) {
     userId,
     targetId: target.id,
     targetName: target.display_name,
+    targetAvatar: present.avatarUrl,
+    targetColor: present.color,
+    targetStats: present.stats,
     now,
   });
   const inAgents = channelInAgents(interaction.guild, interaction.channelId);
@@ -2055,8 +2077,7 @@ async function handleFicheCommand(interaction) {
     try {
       await slash.followUpFiche({
         applicationId, token: interaction.token,
-        content: stored ? slash.FICHE_FAILED : 'J\'ai merdé, réessaie.',
-        embeds: stored ? stored.embeds : undefined,
+        ...((ficheBody({ fallback: slash.FICHE_FAILED }) ) || { content: 'J\'ai merdé, réessaie.' }),
       });
     } catch (err) {
       log(`slash /fiche token-guard follow-up failed: ${err.message}`);
@@ -2071,8 +2092,7 @@ async function handleFicheCommand(interaction) {
     try {
       await slash.followUpFiche({
         applicationId, token: interaction.token,
-        content: stored ? slash.FICHE_FAILED : 'J\'ai merdé, réessaie.',
-        embeds: stored ? stored.embeds : undefined,
+        ...((ficheBody({ fallback: slash.FICHE_FAILED }) ) || { content: 'J\'ai merdé, réessaie.' }),
       });
     } catch (err) {
       log(`slash /fiche failure follow-up failed: ${err.message}`);
@@ -2376,7 +2396,14 @@ function createSiteSafe() {
       memberInfo: (id) => {
         for (const gid of allowedGuilds) {
           const m = client.guilds.cache.get(gid)?.members?.cache?.get(String(id));
-          if (m) return { name: m.displayName, bot: m.user?.bot === true, avatar: m.user?.avatar || null, guildAvatar: m.avatar || null, guildId: gid };
+          if (m) {
+            const top = m.roles?.hoist || (m.roles?.highest && m.roles.highest.id !== gid ? m.roles.highest : null);
+            return {
+              name: m.displayName, bot: m.user?.bot === true,
+              avatar: m.user?.avatar || null, guildAvatar: m.avatar || null, guildId: gid,
+              role: (top && top.name) || null, roleColor: m.displayColor || null,
+            };
+          }
         }
         return null;
       },
