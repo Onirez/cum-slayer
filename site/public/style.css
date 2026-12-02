@@ -432,7 +432,7 @@ footer > span > span { color: var(--pink); padding: 0 .3em; }
 .bait, .reply { overflow-wrap: anywhere; }
 .user-mention { color: #ffacd7; font-weight: 650; overflow-wrap: anywhere; }
 .user-mention:hover { color: #ffd5eb; }
-.bait { color: var(--muted); font-size: .84rem; }
+.bait { margin-bottom: 12px; color: var(--muted); font-size: .84rem; }
 .reply {
   margin: 0 0 12px;
   padding: 13px 15px;
@@ -442,8 +442,48 @@ footer > span > span { color: var(--pink); padding: 0 .3em; }
   color: #ffe8f2;
   font-size: .9rem;
   font-weight: 650;
-  white-space: pre-wrap;
 }
+.message-markdown { min-width: 0; overflow-wrap: anywhere; }
+.message-markdown :where(p, ul, ol, blockquote, pre, h1, h2, h3, h4, h5, h6, table) { margin: 0 0 .65em; }
+.message-markdown :where(ul, ol) { padding-inline-start: 1.55em; }
+.message-markdown li::marker { color: var(--muted); }
+.message-markdown :where(h1, h2, h3, h4, h5, h6) {
+  color: var(--text);
+  font-size: 1.05em;
+  line-height: 1.28;
+  letter-spacing: -.015em;
+}
+.message-markdown h1 { font-size: 1.42em; }
+.message-markdown h2 { font-size: 1.2em; }
+.message-markdown blockquote { padding-inline-start: .8em; border-inline-start: 2px solid #98648a; color: var(--muted); }
+.message-markdown pre {
+  max-width: 100%;
+  overflow: auto;
+  scrollbar-color: #815370 #140e18;
+  padding: .7em .86em;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: #140e18;
+}
+.message-markdown code { color: #ffdbed; font: .9em/1.5 ui-monospace, Consolas, monospace; }
+.message-markdown :not(pre) > code { padding: .12em .3em; border: 1px solid #5f4465; border-radius: 4px; background: #140e18; }
+.message-markdown table { display: block; max-width: 100%; overflow: auto; border-collapse: collapse; }
+.message-markdown :is(th, td) { padding: .32em .64em; border: 1px solid var(--border); }
+.message-markdown th { background: var(--surface-soft); }
+.message-markdown hr { border: 0; border-top: 1px solid var(--border); }
+.message-markdown .md-subtext { color: var(--muted); font-size: .79em; }
+.message-markdown > :last-child, .message-markdown :is(blockquote, li) > :last-child { margin-bottom: 0; }
+.md-spoiler-toggle {
+  padding: .08em .55em;
+  border: 1px solid #815674;
+  border-radius: 5px;
+  background: #382439;
+  color: #ffcae5;
+  font-size: .82em;
+  font-weight: 650;
+}
+.md-spoiler-toggle:hover { background: #512e4b; }
+.md-spoiler-toggle[aria-expanded="true"] { margin-inline-end: .38em; }
 .clash-foot .small { flex: 1 1 180px; }
 .feature-clash {
   display: flex;
@@ -702,11 +742,11 @@ select { padding: 7px 12px; font-size: .85rem; }
 .mini-clash { margin-top: 13px; }
 .mini-clash .reply { margin-top: 6px; }
 .notes { display: grid; gap: 6px; }
-.notes li { padding: 9px 11px; border: 1px solid #5b3b51; border-radius: 9px; background: #36253a; }
+.notes > li { padding: 9px 11px; border: 1px solid #5b3b51; border-radius: 9px; background: #36253a; }
 .log-head { margin-top: 22px; }
 .log { max-height: 480px; overflow: auto; padding: 0 6px 0 0; scrollbar-color: #815370 #201624; }
-.log li { padding: 8px 5px; border-bottom: 1px solid var(--border); }
-.log li p { margin: 2px 0 0; white-space: pre-wrap; }
+.log > li { padding: 8px 5px; border-bottom: 1px solid var(--border); }
+.log > li > .message-markdown { margin-top: 2px; }
 
 .hof-banner {
   display: flex;
@@ -856,13 +896,12 @@ select { padding: 7px 12px; font-size: .85rem; }
   transition: background .2s var(--ease), border-color .2s var(--ease);
 }
 .hof-quote:hover, .hof-quote:focus-within { border-color: #9b6587; background: #2b1b2c; }
-.hof-quote blockquote {
+.hof-quote > blockquote {
   flex: 1;
   margin: 0;
   padding: 13px 15px;
   font-size: .94rem;
   line-height: 1.57;
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 .hof-open {
@@ -878,14 +917,14 @@ select { padding: 7px 12px; font-size: .85rem; }
   font-weight: 750;
   text-decoration: none;
 }
-/* The quote opens its conversation, and each mention has its own link. */
+/* Links, spoilers and scrollable blocks sit above the card's conversation link. */
 .hof-open::after { content: ''; position: absolute; inset: 0; border-radius: 12px; }
-.hof-quote .user-mention { position: relative; z-index: 1; }
+.hof-quote .message-markdown :is(a, button, pre, table) { position: relative; z-index: 1; }
 .hof-open-arrow { transition: translate .2s var(--ease); }
 .hof-pin .hof-open { color: var(--gold); }
 .hof-bait { padding-inline-start: 10px; border-inline-start: 2px solid #795773; }
 .hof-bait img { display: inline-block; vertical-align: middle; border-radius: 50%; margin-inline-end: 5px; }
-.hof-bait p { margin: 3px 0 0; color: var(--muted); font-size: .85rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.hof-bait .message-markdown { margin-top: 3px; color: var(--muted); font-size: .85rem; }
 .hof-metrics {
   display: flex;
   flex-wrap: wrap;
@@ -929,7 +968,7 @@ select { padding: 7px 12px; font-size: .85rem; }
   border-radius: var(--radius);
   background: #1d1422;
 }
-.context-group h2, .context-target h2 {
+.context-group > h2, .context-target > h2 {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -938,7 +977,7 @@ select { padding: 7px 12px; font-size: .85rem; }
   font-size: .91rem;
   letter-spacing: 0;
 }
-.context-group h2 span { color: var(--muted); font-size: .74rem; font-weight: 500; }
+.context-group > h2 span { color: var(--muted); font-size: .74rem; font-weight: 500; }
 .context-log {
   display: grid;
   gap: 1px;
@@ -949,15 +988,15 @@ select { padding: 7px 12px; font-size: .85rem; }
   list-style: none;
   background: var(--border);
 }
-.context-log li { min-width: 0; padding: clamp(9px, 1.5vw, 14px); background: #241a29; }
-.context-log li:first-child { border-radius: 11px 11px 0 0; }
-.context-log li:last-child { border-radius: 0 0 11px 11px; }
-.context-log li:only-child { border-radius: 11px; }
+.context-log > li { min-width: 0; padding: clamp(9px, 1.5vw, 14px); background: #241a29; }
+.context-log > li:first-child { border-radius: 11px 11px 0 0; }
+.context-log > li:last-child { border-radius: 0 0 11px 11px; }
+.context-log > li:only-child { border-radius: 11px; }
 .context-message { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 10px; }
 .context-message .hof-avatar { min-width: 32px; width: 32px; height: 32px; border-radius: 9px; }
 .context-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 8px; font-size: .87rem; overflow-wrap: anywhere; }
 .context-meta time { color: var(--muted); font-size: .73rem; font-variant-numeric: tabular-nums; }
-.context-text { margin: 4px 0 0; font-size: .94rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.context-text { margin: 4px 0 0; font-size: .94rem; line-height: 1.6; }
 .context-note, .context-empty { margin: 4px 0 0; color: var(--muted); font-size: .81rem; }
 .context-pin { color: var(--gold); }
 .context-pin a { color: inherit; }
@@ -1069,14 +1108,14 @@ html:has(.context-media-viewer[open]) { overflow: hidden; }
   border-radius: 13px;
   background: linear-gradient(125deg, #422c2a, #332132 78%);
 }
-.context-target h2 { color: var(--gold); }
+.context-target > h2 { color: var(--gold); }
 .context-target .context-text { font-size: 1rem; font-weight: 550; }
 :is(.hof-section, .hof-card) { scroll-margin-top: 20px; }
 :is(.context-group, .context-target, .context-log li[id]) { scroll-margin-top: 78px; }
 .cmds { display: grid; gap: 9px; }
 .cmds dt { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 5px; }
 .cmds dd { margin: 0 0 5px; color: var(--muted); }
-code { padding: 5px 8px; border: 1px solid #5f4465; border-radius: 7px; color: #ffe0f0; background: #352238; font-size: .83em; overflow-wrap: anywhere; }
+.cmds code { padding: 5px 8px; border: 1px solid #5f4465; border-radius: 7px; color: #ffe0f0; background: #352238; font-size: .83em; overflow-wrap: anywhere; }
 .copy {
   min-height: 37px;
   padding: 5px 9px;
