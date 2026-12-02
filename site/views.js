@@ -24,7 +24,7 @@ const NAV = [
 
 const GLYPHS = {
   home: '⌂', rank: '▥', people: '◎', crown: '♛', guide: '☷', arrow: '↗', next: '→',
-  left: '←', logout: '⇥', activity: 'ϟ', messages: '≋', spark: '✦', search: '⌕',
+  left: '←', down: '↓', logout: '⇥', activity: 'ϟ', messages: '≋', spark: '✦', search: '⌕', pin: '📌',
 };
 const DEMO_NOTICE = '<div class="demo">Mode démo <span>·</span> Données fictives</div>';
 
@@ -354,73 +354,131 @@ function memberPage({ user, p, mem, demo, own = false, filters = new URLSearchPa
   return layout({ title: p.name, active: '/membres', user, demo, body });
 }
 
-function hofQuote(entry) {
-  return `<a class="hof-quote" href="/hall-of-fame/${esc(entry.id)}"><blockquote class="reply">${esc(entry.reply)}</blockquote><span class="more">Voir le contexte ${icon('next')}</span></a>`;
+const HOF_DATE = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', dateStyle: 'medium' });
+const HOF_TIME = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', timeStyle: 'short' });
+
+function hofTime(at, relativeDay = null) {
+  if (!at) return '';
+  const date = new Date(at);
+  if (!Number.isFinite(date.getTime())) return '';
+  const day = HOF_DATE.format(date);
+  const time = relativeDay ? HOF_TIME.format(date) : '';
+  const full = time ? `${day}, ${time}` : day;
+  return `<time datetime="${date.toISOString()}"${day === relativeDay ? ` aria-label="${esc(full)}" title="${esc(full)}"` : ''}>${esc(day === relativeDay ? time : full)}</time>`;
 }
 
-function hofMetadata(entry) {
-  return `<span class="small">${[entry.channelName ? '#' + entry.channelName : '', entry.atLabel].filter(Boolean).map(esc).join(' · ')}</span>`;
+function hofChannel(entry) {
+  return entry.channelName ? `<span class="hof-channel">#${esc(entry.channelName)}</span>` : '';
+}
+
+function hofQuote(entry) {
+  const id = esc(entry.id);
+  return `<a class="hof-quote" href="/hall-of-fame/${id}" aria-labelledby="hof-action-${id} hof-title-${id}">
+  <blockquote>${esc(entry.reply)}</blockquote>
+  <span class="hof-open" id="hof-action-${id}">Lire la conversation <span>${icon('next')}</span></span>
+</a>`;
+}
+
+function pinnedCard(entry) {
+  const name = entry.authorName || 'Auteur inconnu';
+  return `<article class="hof-card hof-pin" id="clash-${esc(entry.id)}" tabindex="-1">
+  <header class="hof-card-head"><span class="hof-avatar" aria-hidden="true">${initial(name)}</span>
+    <div><h3 id="hof-title-${esc(entry.id)}">${esc(name)}</h3><div class="hof-meta">${hofChannel(entry)}${hofTime(entry.at)}</div></div>
+  </header>
+  ${hofQuote(entry)}
+</article>`;
+}
+
+function scoredCard(entry, index) {
+  return `<article class="hof-card hof-scored" id="clash-${esc(entry.id)}" tabindex="-1">
+  <header class="hof-card-head"><span class="hof-avatar" aria-hidden="true">#${fr(index + 1)}</span>
+    <div><h3 id="hof-title-${esc(entry.id)}">${index === 0 ? 'Meilleur clash' : `Clash n°${fr(index + 1)}`}</h3><div class="hof-meta">${hofChannel(entry)}${hofTime(entry.at)}</div></div>
+    <span class="votes">${fr(entry.score)} pts</span>
+  </header>
+  ${entry.bait ? `<div class="hof-bait"><span class="small">${entry.victimAvatar ? `<img src="${esc(entry.victimAvatar)}" alt="" width="22" height="22">` : ''}En réponse à ${entry.victimId ? `<a href="/membres/${esc(entry.victimId)}">${esc(entry.victimName)}</a>` : esc(entry.victimName || 'un message')}</span><p>${esc(entry.bait)}</p></div>` : ''}
+  ${hofQuote(entry)}
+  <dl class="hof-metrics">
+    <div><dt>Personnes</dt><dd>${fr(entry.people)}</dd></div>
+    <div><dt>Réactions</dt><dd>${fr(entry.reactors)}${entry.laughReactors ? ` <small>dont ${fr(entry.laughReactors)} de rire</small>` : ''}</dd></div>
+    <div><dt>Réponses amusées</dt><dd>${fr(entry.laughReplies)}</dd></div>
+    ${entry.talkers ? `<div><dt>Citations et partages</dt><dd>${fr(entry.talkers)}</dd></div>` : ''}
+    ${entry.topEmojis.length ? `<div><dt>Principaux émojis</dt><dd class="hof-emojis">${entry.topEmojis.map(({ emoji, count }) => `<span>${esc(emoji)} <small>×${fr(count)}</small></span>`).join('')}</dd></div>` : ''}
+  </dl>
+</article>`;
 }
 
 function hallOfFame({ user, hof, pinned = [], demo, rules }) {
   const body = `
-${masthead('Hall of Fame', 'Les clashs les plus votés et les blagues repérées dans les épingles d’AGENTS.', 'crown')}
-<div class="hall-tools">
-  <p class="small">${fr(hof.length)} clash${hof.length === 1 ? '' : 's'} · Jusqu’aux 50 meilleurs de tes salons</p>
-  <details class="score-rules"><summary>Comment ça se classe ?</summary><p>Une réaction vaut 1 pt (2 si ça rigole), une réponse qui rigole 2 pts et une citation ou un partage 1 pt. Une personne compte une fois par type. Les bots et moi-même, on compte pas.</p><p>Il faut au moins <b>${rules.minPeople} personnes</b> et <b>${rules.minScore} pts</b>.</p></details>
-</div>
-${hof.length || !pinned.length ? `<div class="hof">${hof.map((h, i) => `<article class="card clash hall-card">
-  <div class="clash-foot"><h2 class="hall-rank">#${i + 1}${i === 0 ? ' <span>Meilleur clash</span>' : ''}</h2><span class="votes">${icon('activity')} ${fr(h.score)} pts</span></div>
-  ${h.bait ? `<p class="bait">${h.victimAvatar ? `<img class="vav" src="${esc(h.victimAvatar)}" alt="">` : ''}« ${esc(h.bait)} »<span class="small"> — ${h.victimId ? `<a href="/membres/${esc(h.victimId)}">${esc(h.victimName)}</a>` : esc(h.victimName)}</span></p>` : ''}
-  ${hofQuote(h)}
-  <div class="why">
-    <span class="chip">👥 ${fr(h.people)} personnes</span>
-    <span class="chip">🫵 ${fr(h.reactors)} réactions${h.laughReactors ? ` (${fr(h.laughReactors)} mortes de rire)` : ''}</span>
-    <span class="chip">💬 ${fr(h.laughReplies)} « ptdr »</span>
-    ${h.talkers ? `<span class="chip">📎 ${fr(h.talkers)} cité / partagé</span>` : ''}
-    <span class="emojis">${h.topEmojis.map((e) => `${esc(e.emoji)}<sub>${e.count}</sub>`).join(' ')}</span>
+<header class="hof-banner">
+  <div><div class="hof-emblem" aria-hidden="true">${icon('crown')}</div>
+    <h1>Hall of <em>Fame</em></h1>
+    <p class="lead">Les blagues épinglées dans AGENTS et les meilleurs clashs du Royaume.</p>
   </div>
-  ${hofMetadata(h)}
-</article>`).join('') || '<div class="card empty"><h2>Aucun clash visible</h2><p>Vide. Vous rigolez jamais ou quoi ?</p></div>'}</div>` : ''}
-${pinned.length ? `<section class="hof-pinned" aria-labelledby="hof-pinned-heading">
-  <h2 id="hof-pinned-heading">Blagues épinglées</h2>
-  <div class="hof">${pinned.map((entry) => `<article class="card clash hall-card">
-    <h3 class="hof-pin-author">${esc(entry.authorName || 'Auteur inconnu')}</h3>
-    ${hofQuote(entry)}
-    ${hofMetadata(entry)}
-  </article>`).join('')}</div>
-</section>` : ''}`;
+  <nav class="hof-jumps" aria-label="Sections du Hall of Fame">
+    <a href="#epingles">${icon('pin')} <span>Blagues épinglées</span> <b>${fr(pinned.length)}</b>${icon('down')}</a>
+    <a href="#clashs">${icon('activity')} <span>Clashs classés</span> <b>${fr(hof.length)}</b>${icon('down')}</a>
+  </nav>
+</header>
+<section class="hof-section" id="epingles" tabindex="-1" aria-labelledby="hof-pinned-heading">
+  <div class="hof-section-head"><h2 id="hof-pinned-heading">Blagues épinglées</h2></div>
+  ${pinned.length ? `<div class="hof-grid hof-grid-pins">${pinned.map(pinnedCard).join('')}</div>` : '<p class="hof-empty">Aucune blague épinglée dans les salons auxquels tu as accès.</p>'}
+</section>
+<section class="hof-section" id="clashs" tabindex="-1" aria-labelledby="hof-scored-heading">
+  <div class="hof-section-head">
+    <div><h2 id="hof-scored-heading">Clashs classés</h2><p>Jusqu’aux 50 clashs les mieux notés de tes salons.</p></div>
+    <details class="score-rules"><summary>Comment sont calculés les points ?</summary><p>Une réaction vaut 1 pt (2 si ça rigole), une réponse qui rigole 2 pts et une citation ou un partage 1 pt. Une personne compte une fois par type. Les bots et moi-même, on compte pas.</p><p>Il faut au moins <b>${rules.minPeople} personnes</b> et <b>${rules.minScore} pts</b>.</p></details>
+  </div>
+  ${hof.length ? `<div class="hof-grid">${hof.map(scoredCard).join('')}</div>` : '<p class="hof-empty">Aucun clash visible pour le moment.</p>'}
+</section>`;
   return layout({ title: 'Hall of Fame', active: '/hall-of-fame', user, demo, body });
 }
 
-const CONTEXT_DATE = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', dateStyle: 'medium', timeStyle: 'short' });
-
-function contextMessage(message) {
-  return `<div class="context-meta"><strong>${esc(message.authorName)}</strong>${message.at ? `<time datetime="${new Date(message.at).toISOString()}">${CONTEXT_DATE.format(message.at)}</time>` : ''}</div>
-  ${message.content ? `<p class="context-text">${esc(message.content)}</p>` : ''}
-  ${message.hasAttachment ? '<p class="small">Pièce jointe sur Discord</p>' : ''}
-  ${!message.content && !message.hasAttachment ? '<p class="small">Texte indisponible</p>' : ''}`;
+function contextMessage(message, day) {
+  return `<div class="context-message">
+  <span class="hof-avatar" aria-hidden="true">${initial(message.authorName)}</span>
+  <div>
+    <div class="context-meta"><strong>${esc(message.authorName)}</strong>${hofTime(message.at, day)}</div>
+    ${message.content ? `<p class="context-text">${esc(message.content)}</p>` : ''}
+    ${message.hasAttachment ? '<p class="context-note">Pièce jointe sur Discord</p>' : ''}
+    ${!message.content && !message.hasAttachment ? '<p class="context-note">Texte indisponible</p>' : ''}
+  </div>
+</div>`;
 }
 
-function contextGroup(title, messages) {
-  return `<section class="context-group">
-    <h2>${title} <span class="small">${messages.length} message${messages.length === 1 ? '' : 's'}</span></h2>
-    ${messages.length ? `<ol>${messages.map((message) => `<li>${contextMessage(message)}</li>`).join('')}</ol>` : '<p class="small">Aucun message à afficher.</p>'}
-  </section>`;
+function contextGroup(id, title, messages, day) {
+  return `<section class="context-group" id="${id}" tabindex="-1" aria-labelledby="${id}-heading">
+  <h2 id="${id}-heading">${title} <span>${messages.length} message${messages.length === 1 ? '' : 's'}</span></h2>
+  ${messages.length ? `<ol class="context-log" role="list">${messages.map((message) => `<li>${contextMessage(message, day)}</li>`).join('')}</ol>` : '<p class="context-empty">Aucun message à afficher.</p>'}
+</section>`;
 }
 
 function hallContext({ user, demo, entry, context, guildId }) {
+  const date = context?.center.at;
+  const day = date ? HOF_DATE.format(date) : null;
+  const source = entry.authorId ? 'Blague épinglée' : 'Clash classé';
   const body = `
-${masthead('Contexte du message', entry.channelName ? '#' + entry.channelName : 'Hall of Fame', 'crown')}
-<div class="card hall-context">
-  <div class="section-head">
-    <a class="more" href="/hall-of-fame">${icon('left')} Retour au Hall of Fame</a>
-    ${context && guildId ? `<a class="more" href="https://discord.com/channels/${esc(guildId)}/${esc(entry.channelId)}/${esc(entry.id)}" target="_blank" rel="noopener noreferrer">Ouvrir dans Discord ${icon('arrow')}</a>` : ''}
+<div class="hall-context">
+  <div class="context-actions">
+    <a class="more" href="/hall-of-fame#clash-${esc(entry.id)}">${icon('left')} Retour au Hall of Fame</a>
+    ${context && guildId ? `<a class="context-discord" href="https://discord.com/channels/${esc(guildId)}/${esc(entry.channelId)}/${esc(entry.id)}" target="_blank" rel="noopener noreferrer">Voir sur Discord ${icon('arrow')}</a>` : ''}
   </div>
-  ${context ? `${contextGroup('Avant le message', context.before)}
-    <section class="context-target"><h2>Message du Hall of Fame</h2>${contextMessage(context.center)}</section>
-    ${contextGroup('Après le message', context.after)}`
-    : '<p class="small">Le contexte de ce message est indisponible sur Discord.</p>'}
+  <header class="context-header">
+    <div class="hof-meta">${hofChannel(entry)}${hofTime(date)}</div>
+    <h1>Contexte du message</h1>
+  </header>
+  ${context ? `<nav class="context-jumps" aria-label="Parcourir la conversation">
+    <a href="#avant">Avant <b>${fr(context.before.length)}</b></a>
+    <a class="context-jump-main" href="#message">${icon(entry.authorId ? 'pin' : 'activity')} Message</a>
+    <a href="#apres">Après <b>${fr(context.after.length)}</b></a>
+  </nav>
+  <div class="context-thread">
+    ${contextGroup('avant', 'Avant le message', context.before, day)}
+    <section class="context-target" id="message" tabindex="-1" aria-labelledby="message-heading">
+      <h2 id="message-heading">${icon(entry.authorId ? 'pin' : 'activity')} ${source}</h2>
+      ${contextMessage(context.center, day)}
+    </section>
+    ${contextGroup('apres', 'Après le message', context.after, day)}
+  </div>` : '<p class="hof-empty">Le contexte de ce message est indisponible sur Discord.</p>'}
 </div>`;
   return layout({ title: 'Contexte · Hall of Fame', active: '/hall-of-fame', user, demo, body });
 }

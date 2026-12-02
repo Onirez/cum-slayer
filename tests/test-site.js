@@ -181,12 +181,19 @@ async function checkDiscordAccess() {
   assert.ok(hofPage.includes('Blagues épinglées') && hofPage.includes(pin.reply));
   assert.strictEqual(hofPage.split(`href="/hall-of-fame/${top.id}"`).length, 2, 'a scored pin appears once');
   const pinPath = '/hall-of-fame/' + pin.id;
+  assert.ok(hofPage.includes(`id="clash-${pin.id}"`) && hofPage.includes(`href="${pinPath}"`), 'the pin has a stable return anchor');
   res = await fetch(base + pinPath, { redirect: 'manual' });
   assert.strictEqual(res.headers.get('location'), '/login?retour=' + encodeURIComponent(pinPath));
   assert.strictEqual(contextCalls, 0, 'anonymous requests do not read Discord history');
   const context = await get(pinPath);
   assert.ok(context.includes('Avant le message') && context.includes('Après le message') && context.includes('Avant 5') && context.includes('Après 5'));
   assert.ok(context.includes('&lt;script&gt;exemple&lt;/script&gt;') && !context.includes('<script>exemple</script>'));
+  assert.ok(context.includes(`href="/hall-of-fame#clash-${pin.id}"`), 'the back link returns to the pin');
+  for (const jump of ['avant', 'message', 'apres']) {
+    assert.ok(context.includes(`href="#${jump}"`) && context.includes(`id="${jump}" tabindex="-1"`), 'each context jump has a focusable target');
+  }
+  assert.ok(context.indexOf('Avant 5') < context.indexOf('id="message"') && context.indexOf('id="message"') < context.indexOf('Après 1'),
+    'the featured message appears between the two chronological groups');
   assert.strictEqual(contextCalls, 1);
   canRead = () => false;
   assert.strictEqual((await fetch(base + pinPath, { headers: { cookie } })).status, 404);
