@@ -733,6 +733,9 @@ select { padding: 7px 12px; font-size: .85rem; }
 .empty p { color: var(--muted); }
 .backlink { margin: 0 0 7px; }
 .profile { grid-template-columns: minmax(230px, .85fr) minmax(0, 1.35fr); align-items: start; }
+.profile-main { display: grid; gap: 17px; min-width: 0; }
+.fiche h3 { margin: 16px 0 6px; }
+.fiche p { margin: 0; }
 .profile-head { display: grid; justify-items: start; gap: 12px; margin-bottom: 19px; }
 .profile-head .av { width: 85px; height: 85px; font-size: 3rem; }
 .profile-head h1 { margin: 0; font: 700 clamp(2.1rem, 4.5vw, 3.6rem)/.96 var(--display); }

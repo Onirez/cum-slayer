@@ -12,6 +12,7 @@
  *  - opted-out members (_optout.json) never appear anywhere;
  *  - directory rows / profiles carry counts and channels only;
  *  - notes are shared with logged-in Royaume members (owner decision, 2026-12-01);
+ *  - fiches (data/fiches, read-only) are filtered by src/fiches.js: no restricted-channel material;
  *  - messages, clash excerpts and channel names require channel access.
  */
 
@@ -19,6 +20,7 @@ const fs = require('fs');
 const path = require('path');
 const dataIo = require('../src/data_io');
 const { BOT_APP_ID } = require('../src/config');
+const fiches = require('../src/fiches');
 
 const CACHE_MS = Number(process.env.SITE_CACHE_MS || 60_000);
 
@@ -216,6 +218,15 @@ function createData({ dataDir, selfId = BOT_APP_ID, health = null, version = nul
     };
   }
 
+  /**
+   * Narrative fiche (<dataDir>/fiches/<id>.json), already filtered by src/fiches.js:
+   * nothing from restricted channels, no phone / IP / e-mail. Null when absent.
+   */
+  function ficheFor(userId) {
+    if (!visible(userId, usermem.loadOptoutFresh())) return null;
+    return fiches.get(userId, { dir: path.join(dataDir, 'fiches') });
+  }
+
   function hofEntries() {
     if (!hofCache.v || Date.now() - hofCache.at >= CACHE_MS) {
       const store = hofLib.readStore(process.env.HOF_FILE || path.join(dataDir, 'halloffame.json'));
@@ -244,7 +255,7 @@ function createData({ dataDir, selfId = BOT_APP_ID, health = null, version = nul
     }));
   }
 
-  return { status, overview, leaderboard, members, publicProfile, memoryFor, mentionLookup, hallOfFame, pinnedJokes, demo };
+  return { status, overview, leaderboard, members, publicProfile, memoryFor, ficheFor, mentionLookup, hallOfFame, pinnedJokes, demo };
 }
 
 /** "deployment-01M8RM0NNCER4QXRRVRQHBSPZT" -> "build 8hspzt"; "v65" stays "v65". */
