@@ -20,6 +20,34 @@ function esc(v) {
 function fr(n) { return n == null ? '—' : Number(n).toLocaleString('fr-FR'); }
 function initial(name) { return esc(Array.from(String(name || '?').replace(/^Exemple_/, ''))[0]?.toUpperCase() || '?'); }
 
+function formatFicheDate(value) {
+  try { return require('../src/fiches').formatParisDate(value); } catch { return ''; }
+}
+
+/** Link known member names inside an already-plain string. Names are escaped. */
+function linkMemberNames(text, people, { skipId } = {}) {
+  const raw = String(text ?? '');
+  const list = (people || []).filter((m) => m && m.id && m.name && m.id !== skipId)
+    .sort((a, b) => b.name.length - a.name.length);
+  if (!raw || !list.length) return esc(raw);
+  const parts = [{ t: raw, id: null }];
+  for (const m of list) {
+    if (m.name.length < 2) continue;
+    const next = [];
+    for (const part of parts) {
+      if (part.id) { next.push(part); continue; }
+      const chunks = part.t.split(m.name);
+      chunks.forEach((chunk, i) => {
+        if (chunk) next.push({ t: chunk, id: null });
+        if (i < chunks.length - 1) next.push({ t: m.name, id: m.id });
+      });
+    }
+    parts.length = 0;
+    parts.push(...next);
+  }
+  return parts.map((p) => (p.id ? `<a href="/membres/${esc(p.id)}">${esc(p.t)}</a>` : esc(p.t))).join('');
+}
+
 const NAV = [
   ['/', 'QG', 'home'], ['/classement', 'Classement', 'rank'], ['/membres', 'Membres', 'people'],
   ['/hall-of-fame', 'Hall of Fame', 'crown'], ['/guide', 'Mode d\'emploi', 'guide'],
@@ -318,7 +346,7 @@ ${bots ? masthead('Les bots', 'Les fiches et les mémoires des bots du Royaume.'
 <div class="results"><span>${fr(list.length)} ${subject}${list.length === 1 ? '' : 's'}${needle ? ` pour « ${esc(q.trim())} »` : ''}</span>${needle ? arrowLink(clearUrl, 'Effacer la recherche') : ''}</div>
 <div class="cards">${list.map((m) => `<a class="card member ${m.id === String(user.id) ? 'you' : ''}" href="/membres/${esc(m.id)}${filters.size ? `?${esc(filters)}` : ''}">
   <div class="member-head">${avatar(m)}${icon('arrow')}</div>
-  <strong class="member-name">${esc(m.name)}</strong>${m.bot ? '<span class="tag">Bot</span>' : ''}${m.id === String(user.id) ? '<span class="tag you">toi</span>' : ''}
+  <strong class="member-name">${esc(m.name)}</strong>${m.bot ? '<span class="tag">Bot</span>' : ''}${m.hasFiche ? '<span class="tag fiche-badge">Fiche</span>' : ''}${m.id === String(user.id) ? '<span class="tag you">toi</span>' : ''}
   <ul class="mstats">
     <li><b>${m.rank ? `#${m.rank}` : '—'}</b><span>rang</span></li>
     <li><b>${fr(m.count)}</b><span>messages</span></li>
@@ -329,7 +357,7 @@ ${bots ? masthead('Les bots', 'Les fiches et les mémoires des bots du Royaume.'
   return layout({ title: 'Membres', active: '/membres', user, demo, body });
 }
 
-function memberPage({ user, p, mem, fiche = null, demo, own = false, filters = new URLSearchParams(), mentionFor }) {
+function memberPage({ user, p, mem, fiche = null, demo, own = false, filters = new URLSearchParams(), mentionFor, people = [] }) {
   const who = esc(p.name);
   const privateBlock = mem
     ? `<div class="card private">
@@ -341,37 +369,68 @@ function memberPage({ user, p, mem, fiche = null, demo, own = false, filters = n
   <ul class="log" tabindex="0" aria-label="Historique des messages visibles">${mem.history.items.slice().reverse().map((e) => `<li><span class="small">${esc(e.t)} · ${esc(e.ch)}</span><div class="message-markdown">${p.bot && !e.c ? '<span class="small">Texte non conservé</span>' : discordText(e.c, mentionFor)}</div></li>`).join('') || '<li class="small">Aucun message gardé.</li>'}</ul>
 </div>`
     : '';
-  const ficheList = (title, items) => (items && items.length
-    ? `<h3>${title}</h3><ul class="notes">${items.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '');
+
+  const tile = (label, value) => `<div class="stat-tile"><span class="small">${label}</span><b>${value}</b></div>`;
+  const roleStyle = p.roleColor ? ` style="--role:${esc('#' + (Number(p.roleColor) >>> 0).toString(16).padStart(6, '0'))}"` : '';
+  const hero = `<div class="card profile-hero">
+  <div class="profile-head">${avatar(p)}
+    <div class="profile-titles">
+      <h1>${esc(p.name)}</h1>
+      <p class="profile-badges">
+        ${p.bot ? '<span class="tag">Bot</span>' : '<span class="tag">Membre</span>'}
+        ${p.role ? `<span class="tag role-badge"${roleStyle}>${esc(p.role)}</span>` : ''}
+        ${fiche ? '<span class="tag fiche-badge">Fiche</span>' : ''}
+        ${own ? '<span class="tag you">c\'est toi</span>' : ''}
+      </p>
+    </div>
+  </div>
+  <div class="stat-tiles" aria-label="Statistiques">
+    ${tile('Rang', p.rank ? `#${p.rank} sur ${p.of}` : '—')}
+    ${tile('Messages gardés', fr(p.count))}
+    ${tile('Premier vu', esc(p.first || '—'))}
+    ${tile('Dernier vu', esc(p.last || '—'))}
+    ${tile('Salons favoris', esc((p.topChannels || []).join(', ') || '—'))}
+    ${tile('M\'a répondu', `${fr(p.repliesToBot)} fois`)}
+    ${tile('Clashs visibles', p.clashesInHall ? `${p.clashesInHall} qualifiés 💀` : 'aucun')}
+  </div>
+  ${p.bestClash ? `<div class="mini-clash"><span class="small">Sa pire humiliation (${fr(p.bestClash.score)} pts)</span><blockquote class="reply message-markdown">${discordText(p.bestClash.reply, mentionFor)}</blockquote></div>` : ''}
+</div>`;
+
+  const linkItems = (items) => (items || []).map((x) => `<li>${linkMemberNames(x, people, { skipId: p.id })}</li>`).join('');
+  const section = (id, title, inner) => inner ? `<section class="card fiche-section" id="${id}" aria-labelledby="${id}-title"><h2 id="${id}-title">${title}</h2>${inner}</section>` : '';
+  const ficheNav = [];
+  const pushNav = (id, label, show) => { if (show) ficheNav.push(`<a href="#${id}">${label}</a>`); };
+  if (fiche) {
+    pushNav('fiche-perso', 'Personnalité', fiche.perso);
+    pushNav('fiche-interets', 'Intérêts', fiche.interets && fiche.interets.length);
+    pushNav('fiche-jokes', 'Running jokes', fiche.blagues && fiche.blagues.length);
+    pushNav('fiche-relations', 'Relations', fiche.relations && fiche.relations.length);
+    pushNav('fiche-bot', 'cûm slayer', fiche.bot);
+    pushNav('fiche-anecdotes', 'Anecdotes', fiche.anecdotes && fiche.anecdotes.length);
+    pushNav('fiche-roast', 'Angle de roast', fiche.roast);
+  }
+  const updated = fiche && fiche.updatedAt ? formatFicheDate(fiche.updatedAt) : '';
   const ficheBlock = fiche
-    ? `<div class="card fiche">
-  <h2>${own ? 'Ma fiche sur toi' : `Fiche de ${who}`}</h2>
-  ${fiche.peu ? '<p class="small">Peu de données : fiche courte.</p>' : ''}
-  ${fiche.perso ? `<h3>Personnalité</h3><p>${esc(fiche.perso)}</p>` : ''}
-  ${ficheList('Centres d\'intérêt', fiche.interets)}
-  ${ficheList('Running jokes', fiche.blagues)}
-  ${ficheList('Relations', fiche.relations)}
-  ${fiche.bot ? `<h3>Avec cûm slayer</h3><p>${esc(fiche.bot)}</p>` : ''}
-  ${fiche.anecdotes.length ? `<h3>Anecdotes</h3><ul class="notes">${fiche.anecdotes.map((a) => `<li>${a.date ? `<span class="small">${esc(a.date)}</span><br>` : ''}${esc(a.texte)}</li>`).join('')}</ul>` : ''}
-  ${fiche.roast ? `<h3>Angle de roast</h3><blockquote class="reply">${esc(fiche.roast)}</blockquote>` : ''}
-  <p class="small">Fiche tirée des messages publics du Royaume.</p>
+    ? `<div class="fiche fiche-board">
+  <div class="fiche-board-head">
+    <div><h2 class="fiche-kicker">${own ? 'Ma fiche sur toi' : `Fiche de ${who}`}</h2>
+    <p class="small">${fiche.peu ? 'Peu de données : fiche courte. ' : ''}Tirée des messages publics du Royaume${updated ? ` · mise à jour le ${esc(updated)}` : ''}.</p></div>
+    ${ficheNav.length > 1 ? `<nav class="fiche-nav" aria-label="Sections de la fiche">${ficheNav.join('')}</nav>` : ''}
+  </div>
+  ${section('fiche-perso', 'Personnalité', fiche.perso ? `<p>${esc(fiche.perso)}</p>` : '')}
+  ${section('fiche-interets', 'Intérêts', fiche.interets.length ? `<ul class="fiche-chips">${fiche.interets.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '')}
+  ${section('fiche-jokes', 'Running jokes et surnoms', fiche.blagues.length ? `<ul class="fiche-chips jokes">${linkItems(fiche.blagues)}</ul>` : '')}
+  ${section('fiche-relations', 'Relations', fiche.relations.length ? `<ul class="notes fiche-relations">${linkItems(fiche.relations)}</ul>` : '')}
+  ${section('fiche-bot', 'Rapport avec cûm slayer', fiche.bot ? `<p>${esc(fiche.bot)}</p>` : '')}
+  ${section('fiche-anecdotes', 'Anecdotes', fiche.anecdotes.length ? `<ol class="fiche-timeline">${fiche.anecdotes.map((a) => `<li>${a.date ? `<time>${esc(a.date)}</time>` : ''}<p>${esc(a.texte)}</p></li>`).join('')}</ol>` : '')}
+  ${section('fiche-roast', 'Angle de roast', fiche.roast ? `<blockquote class="fiche-roast-quote">${esc(fiche.roast)}</blockquote>` : '')}
 </div>`
     : '';
+
   const body = `
 <a class="more backlink" href="${directoryUrl(filters)}">${icon('left')} ${filters.has('q') || filters.has('tri') ? 'Retour aux résultats' : p.bot ? 'Tous les bots' : 'Tous les membres'}</a>
 <div class="profile">
-  <div class="card id"><div class="profile-head">${avatar(p)}<h1>${esc(p.name)}</h1>${p.bot ? '<span class="tag">Bot</span>' : ''}${own ? '<span class="tag you">c\'est toi</span>' : ''}</div>
-    <dl class="profile-stats">
-      <dt>Rang</dt><dd>${p.rank ? `#${p.rank} sur ${p.of}` : '—'}</dd>
-      <dt>Messages gardés</dt><dd>${fr(p.count)}</dd>
-      <dt>Premier vu</dt><dd>${esc(p.first || '—')}</dd>
-      <dt>Dernier vu</dt><dd>${esc(p.last || '—')}</dd>
-      <dt>Salons favoris</dt><dd>${p.topChannels.map(esc).join(', ') || '—'}</dd>
-      <dt>M'a répondu</dt><dd>${fr(p.repliesToBot)} fois</dd>
-      <dt>Clashs visibles</dt><dd>${p.clashesInHall ? `${p.clashesInHall} qualifiés 💀` : 'aucun clash visible'}</dd>
-    </dl>
-    ${p.bestClash ? `<div class="mini-clash"><span class="small">Sa pire humiliation (${fr(p.bestClash.score)} pts)</span><blockquote class="reply message-markdown">${discordText(p.bestClash.reply, mentionFor)}</blockquote></div>` : ''}
-  </div>
+  ${hero}
   ${ficheBlock || privateBlock ? `<div class="profile-main">${ficheBlock}${privateBlock}</div>` : ''}
 </div>`;
   return layout({ title: p.name, active: '/membres', user, demo, body });

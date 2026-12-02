@@ -113,7 +113,7 @@ function build(dir = path.join(os.tmpdir(), 'cum-slayer-site-demo')) {
   // Member directory cache (what the bridge's SITE_MEMBERS_EXPORT would write). No real avatars: demo placeholders.
   fs.mkdirSync(path.join(dir, 'site'), { recursive: true });
   const dirMembers = {};
-  for (const [id, name] of MEMBERS) dirMembers[id] = { name, avatar: null, demo: true };
+  for (const [id, name] of MEMBERS) dirMembers[id] = { name, avatar: null, demo: true, role: id === '100000000000000001' ? 'Capitaine' : null, roleColor: id === '100000000000000001' ? 0xff91c6 : null };
   dirMembers[EXAMPLE_BOT_ID] = { name: 'Exemple_Automate', bot: true, demo: true };
   dirMembers[NOTES_BOT_ID] = { name: 'Exemple_Calendrier', bot: true, demo: true };
   fs.writeFileSync(path.join(dir, 'site', 'members.json'), JSON.stringify({ updatedAt: new Date(now).toISOString(), members: dirMembers }));

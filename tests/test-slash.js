@@ -293,7 +293,7 @@ const withFiche = spawnSync(process.execPath, [actJs, '--dry-run'], {
 });
 const withOut = `${withFiche.stdout || ''}${withFiche.stderr || ''}`;
 ok(withFiche.status === 0, `act.js --dry-run with stored fiche exits 0 (status=${withFiche.status})`);
-ok(/Portrait de test, zéro ping/.test(withOut) && /Fiche de Alice/.test(withOut) && /Valorant/.test(withOut), 'follow-up keeps the AI portrait and appends the fiche embed');
+ok(/Portrait de test, zéro ping/.test(withOut) && /Fiche de Alice/.test(withOut) && /Valorant/.test(withOut), 'follow-up keeps the AI portrait and the fiche embed');
 ok(!out.includes(SECRET) && !withOut.includes(SECRET), 'combined follow-up never prints the interaction token');
 
 // missing / expired interaction_id
