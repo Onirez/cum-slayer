@@ -1985,12 +1985,6 @@ async function handleFicheCommand(interaction) {
   }
   const userId = interaction.user.id;
   const now = Date.now();
-  const cd = slash.checkCooldown(slash.FICHE, userId, slash.FICHE_COOLDOWN_MS, now);
-  if (!cd.ok) {
-    await interaction.reply({ content: slash.COOLDOWN_FICHE, flags: 64 }).catch(() => {});
-    return;
-  }
-  const hourly = slash.checkFicheHourly(now);
   const targetUser = interaction.options.getUser('membre');
   const targetMember = interaction.options.getMember('membre');
   const memberInfo = slash.ficheMemberInfo(targetMember, targetUser);
@@ -2000,13 +1994,38 @@ async function handleFicheCommand(interaction) {
     display_name: targetMember?.displayName || targetUser.globalName || targetUser.username,
     bot: Boolean(targetUser.bot),
   } : null;
+  // Instant stored fiche: no AI, no defer, no quota.
+  // The polished embed is sent as a regular reply; the hourly cap and
+  // cooldown are not checked or consumed.
+  if (target && !userMem.isOptedOut(target.id) && slash.storedFicheReply(target.id, target.display_name)) {
+    const context = userMem.contextFor(target.id, { limit: USERMEM_AUTHOR_LIMIT, max: 220, role: 'target' });
+    let rank = null;
+    try {
+      const board = userMem.leaderboard({ period: 'tout', limit: 200, selfId: client.user?.id });
+      const idx = (board.rows || []).findIndex((r) => r.id === target.id);
+      if (idx >= 0) rank = idx + 1;
+    } catch { /* rank is optional */ }
+    const present = slash.fichePresentation({ member: memberInfo, context, rank });
+    const stored = slash.storedFicheReply(target.id, target.display_name, present);
+    log(`slash /fiche stored user=${userId} target=${target.id}`);
+    await interaction.reply(stored).catch((err) => log(`slash /fiche stored reply failed: ${err.message}`));
+    return;
+  }
+
+  // AI portrait path for bots and members without a fiche (unchanged).
+  const cd = slash.checkCooldown(slash.FICHE, userId, slash.FICHE_COOLDOWN_MS, now);
+  if (!cd.ok) {
+    await interaction.reply({ content: slash.COOLDOWN_FICHE, flags: 64 }).catch(() => {});
+    return;
+  }
+  const hourly = slash.checkFicheHourly(now);
+  slash.markCooldown(slash.FICHE, userId, now);
   const decision = slash.decideFiche({
     target,
     selfId: client.user?.id,
     isOptedOut: (id) => userMem.isOptedOut(id),
     context: (id) => userMem.contextFor(id, { limit: USERMEM_AUTHOR_LIMIT, max: 220, role: 'target' }),
   });
-  slash.markCooldown(slash.FICHE, userId, now);
   if (!decision.ok) {
     log(`slash /fiche local user=${userId} target=${target && target.id} reason=${decision.reason}`);
     await interaction.reply({ content: decision.reply, allowedMentions: { parse: [] } }).catch(() => {});
@@ -2016,31 +2035,8 @@ async function handleFicheCommand(interaction) {
     await interaction.reply({ content: slash.HOURLY_FICHE, flags: 64 }).catch(() => {});
     return;
   }
-  // Stored fiche is a complement to the AI portrait, never a substitute:
-  // same prompt, same quota. If the AI cannot run, the fiche is still shown.
-  let rank = null;
-  try {
-    const board = userMem.leaderboard({ period: 'tout', limit: 200, selfId: client.user?.id });
-    const idx = (board.rows || []).findIndex((r) => r.id === target.id);
-    if (idx >= 0) rank = idx + 1;
-  } catch { /* rank is optional */ }
-  const present = slash.fichePresentation({ member: memberInfo, context: decision.context, rank });
-  const ficheBody = (extra = {}) => slash.ficheFollowUpBody({
-    targetId: target.id,
-    displayName: target.display_name,
-    avatarUrl: present.avatarUrl,
-    color: present.color,
-    stats: present.stats,
-    ...extra,
-  });
   if (!webhookConfigured()) {
-    const offline = ficheBody({ fallback: slash.BRAIN_OFFLINE_FICHE });
-    if (offline && offline.embeds) {
-      log(`slash /fiche offline, stored fiche only user=${userId} target=${target.id}`);
-      await interaction.reply(offline).catch((err) => log(`slash /fiche offline fiche reply failed: ${err.message}`));
-    } else {
-      await interaction.reply({ content: 'Le cerveau est hors-ligne. Réessaie plus tard.', flags: 64 }).catch(() => {});
-    }
+    await interaction.reply({ content: 'Le cerveau est hors-ligne. Réessaie plus tard.', flags: 64 }).catch(() => {});
     return;
   }
 
@@ -2075,10 +2071,7 @@ async function handleFicheCommand(interaction) {
   if (slash.payloadContainsSecret(payload, interaction.token)) {
     log('slash /fiche aborted: payload would have included the interaction token');
     try {
-      await slash.followUpFiche({
-        applicationId, token: interaction.token,
-        ...((ficheBody({ fallback: slash.FICHE_FAILED }) ) || { content: 'J\'ai merdé, réessaie.' }),
-      });
+      await slash.followUpFiche({ applicationId, token: interaction.token, content: 'J\'ai merdé, réessaie.' });
     } catch (err) {
       log(`slash /fiche token-guard follow-up failed: ${err.message}`);
     }
@@ -2090,10 +2083,7 @@ async function handleFicheCommand(interaction) {
   if (!ok) {
     log(`slash /fiche webhook failed interaction=${interaction.id}`);
     try {
-      await slash.followUpFiche({
-        applicationId, token: interaction.token,
-        ...((ficheBody({ fallback: slash.FICHE_FAILED }) ) || { content: 'J\'ai merdé, réessaie.' }),
-      });
+      await slash.followUpFiche({ applicationId, token: interaction.token, content: 'J\'ai merdé, réessaie.' });
     } catch (err) {
       log(`slash /fiche failure follow-up failed: ${err.message}`);
     }

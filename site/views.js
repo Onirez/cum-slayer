@@ -633,7 +633,7 @@ function hallContext({ user, demo, entry, context, guildId, mentionFor }) {
 function guide({ user, demo }) {
   const cmds = [
     ['/stats', 'Infographie des stats du serveur, calculée en direct. Sans IA, juste des chiffres qui font mal.'],
-    ['/fiche membre:@quelqu\'un', 'Portrait rôti d\'un membre ou d\'un bot, d\'après sa mémoire publique et sa fiche serveur.'],
+    ['/fiche membre:@quelqu\'un', 'Fiche d\'un membre, ou portrait rôti (IA) pour un bot ou un membre sans fiche.'],
     ['/restart', 'Me redémarre. Réservé au créateur. Toi, touche pas.'],
   ];
   const body = `

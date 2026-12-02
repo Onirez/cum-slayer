@@ -2,8 +2,8 @@
 
 /**
  * Guild slash commands other than /restart: /stats (local PNG, no AI),
- * and /fiche (AI portrait via the routine webhook, plus the stored fiche
- * as a complementary embed when one exists). /classement and /memoire
+ * and /fiche (stored fiche embed immediately when one exists; otherwise
+ * an AI portrait via the routine webhook). /classement and /memoire
  * were retired and are unregistered at startup (RETIRED_COMMANDS).
  *
  * Interaction tokens are stored on disk so act.sh can follow up a deferred
@@ -58,7 +58,7 @@ function statsPayload() {
 function fichePayload() {
   return {
     name: FICHE,
-    description: 'Portrait rôti d\'un membre ou d\'un bot, d\'après sa mémoire publique et sa fiche serveur (IA).',
+    description: 'Fiche d\'un membre, ou portrait rôti (IA) pour un bot ou un membre sans fiche.',
     type: 1,
     dm_permission: false,
     options: [
@@ -138,9 +138,8 @@ function fichePresentation({ member, context, rank } = {}) {
 
 /**
  * Stored fiche as a polished embed (data/fiches/<id>.json), or null when the
- * member has none. Public-safe content only, within Discord's limits. Used
- * alongside the AI portrait (in the description when it fits), never as a
- * replacement for the portrait flow.
+ * member has none. Public-safe content only, within Discord's limits. The
+ * description is the personnalité summary (or opts.portrait when provided).
  */
 function storedFicheReply(targetId, displayName, opts = {}) {
   const fiche = fiches.get(targetId, { dir: opts.dir });
@@ -165,19 +164,19 @@ const FICHE_FAILED = "J'ai merdé, voici la fiche quand même.";
 const BRAIN_OFFLINE_FICHE = 'Le cerveau est hors-ligne, voici la fiche quand même.';
 
 /**
- * /fiche follow-up body: one polished embed when a stored fiche exists
- * (AI portrait in the description, fiche fields below). Portrait-only
- * (plain text) for bots and members without a fiche. When the portrait
- * is missing, `fallback` is shown as text above the fiche embed.
+ * /fiche body: polished stored-fiche embed when one exists (no AI portrait).
+ * Portrait-only (plain text) for bots and members without a fiche.
+ * `fallback` is shown as text above the fiche only when explicitly passed
+ * (legacy follow-up / offline); the instant path does not use it.
  */
 function ficheFollowUpBody({ content, targetId, displayName, dir, fallback, avatarUrl, color, stats } = {}) {
   const text = sanitizeMassMentions(String(content ?? '')).slice(0, 2000);
   const fb = sanitizeMassMentions(String(fallback ?? '')).slice(0, 2000);
   const stored = storedFicheReply(targetId, displayName, {
-    dir, portrait: text || undefined, avatarUrl, color, stats,
+    dir, avatarUrl, color, stats,
   });
   if (stored) {
-    if (!stored.content && fb) stored.content = fb;
+    if (fb) stored.content = fb;
     return stored;
   }
   if (text) return { content: text, allowed_mentions: allowedMentions() };
