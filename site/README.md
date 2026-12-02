@@ -40,7 +40,7 @@ Chaque signal est dédupliqué par membre humain distinct (bots, le bot lui-mêm
           + 2 × membres qui répondent en rigolant (mdr, ptdr, xptdr, lol, jpp, ahah, 💀…)
           + 1 × membres qui en parlent (réponse non rieuse, lien vers le message, citation « > … »)
     personnes = |réacteurs ∪ rieurs ∪ bavards|
-    entre au Hall of Fame ⇔ personnes ≥ 3 ET score ≥ 6   (HOF_MIN_PEOPLE, HOF_MIN_SCORE)
+    entre au Hall of Fame ⇔ personnes ≥ 2 ET score ≥ 4   (HOF_MIN_PEOPLE, HOF_MIN_SCORE)
 
 Stockage : `<DATA_DIR>/halloffame.json` (canonique via `data_io`, donc Postgres si activé), borné à
 300 candidats (`HOF_MAX_CANDIDATES`), 60 membres par signal, 5 emojis par membre ; les candidats non
