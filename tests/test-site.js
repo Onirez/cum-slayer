@@ -67,7 +67,7 @@ async function checkDiscordAccess() {
   const mentioned = { id: '100000000000000005', name: 'Inès <QA> & Co' };
   const hiddenId = '100000000000000007';
   const mention = `<@${mentioned.id}>`;
-  const mentionLink = `<a class="user-mention" href="/membres/${mentioned.id}">Inès &lt;QA&gt; &amp; Co</a>`;
+  const mentionLink = `<a class="user-mention" href="/membres/${mentioned.id}">@Inès &lt;QA&gt; &amp; Co</a>`;
   const pinText = 'Une blague épinglée de démo';
   const pin = { id: '400000000000000100', authorId: '100000000000000002', authorName: 'Exemple_Auteur',
     reply: `${pinText} avec ${mention} et <@${hiddenId}>.`,
@@ -200,7 +200,7 @@ async function checkDiscordAccess() {
   const context = await get(pinPath);
   assert.ok(context.includes('Avant le message') && context.includes('Après le message') && context.includes('Avant 5') && context.includes('Après 5'));
   assert.ok(context.includes('&lt;script&gt;exemple&lt;/script&gt;') && !context.includes('<script>exemple</script>'));
-  assert.ok(context.includes(`${mentionLink} et Invité Discord puis Membre.`), 'legacy mentions link to a profile and handle missing or hidden profiles');
+  assert.ok(context.includes(`${mentionLink} et @Invité Discord puis Membre.`), 'legacy mentions link to a profile and handle missing or hidden profiles');
   assert.ok(!context.includes(hiddenId) && !context.includes('Identité masquée') && !context.includes(`/membres/${untracked.id}`));
   assert.ok(!hofPage.includes(`&lt;@${mentioned.id}&gt;`) && !context.includes(`&lt;@!${mentioned.id}&gt;`), 'raw mention IDs are not printed as text');
   assert.ok(context.includes(`href="/hall-of-fame#clash-${pin.id}"`), 'the back link returns to the pin');
