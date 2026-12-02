@@ -443,6 +443,22 @@ footer > span > span { color: var(--pink); padding: 0 .3em; }
   white-space: pre-wrap;
 }
 .clash-foot .small { flex: 1 1 180px; }
+.hof-quote { display: block; border-radius: 12px; color: var(--text); text-decoration: none; }
+.hof-quote .reply { margin-bottom: 4px; transition: background .2s; }
+.hof-quote:hover .reply, .hof-quote:focus-visible .reply { background: #482742; }
+.hof-pinned { margin-top: 24px; }
+.hof-pin-author { margin: 0 0 8px; }
+.hall-context { max-width: 860px; margin: 0 auto 17px; }
+.context-group { padding-block: 14px; }
+.context-group h2, .context-target h2 { margin: 0 0 8px; font-size: 1rem; }
+.context-group h2 .small { margin-inline-start: 6px; font-weight: 450; }
+.context-group ol { list-style: none; padding: 0; margin: 0; }
+.context-group li { border-top: 1px solid var(--border); padding-block: 9px; }
+.context-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; font-size: .83rem; }
+.context-meta time { color: var(--muted); font-size: .72rem; }
+.context-text { margin: 3px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.context-meta ~ p.small { margin: 3px 0 0; }
+.context-target { padding: clamp(12px, 2vw, 18px); border: 1px solid #6b4760; border-radius: 12px; background: #382338; }
 .feature-clash {
   display: flex;
   flex-direction: column;

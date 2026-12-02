@@ -44,4 +44,5 @@ data/full_count.state.json
 data/full_count.log
 data/full_count.lock
 data/site/ranking-*.sqlite*
+data/site/hof-reviewed-pins.json
 stats.png
