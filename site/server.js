@@ -166,8 +166,9 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
       return redirect(res, loginUrl(destination, 'membership')), true;
     }
 
+    const mentionFor = data.mentionLookup();
     if (p === '/') {
-      send(res, 200, V.home({ user, demo, status: data.status(), ov: data.overview(canRead), hof: data.hallOfFame(canRead), lb: data.leaderboard('7j', canRead) }));
+      send(res, 200, V.home({ user, demo, status: data.status(), ov: data.overview(canRead), hof: data.hallOfFame(canRead), lb: data.leaderboard('7j', canRead), mentionFor }));
     } else if (p === '/classement') {
       const period = ['7j', '30j', 'tout'].includes(url.searchParams.get('periode')) ? url.searchParams.get('periode') : '7j';
       send(res, 200, V.ranking({ user, demo, period, lb: data.leaderboard(period, canRead), ov: data.overview(canRead) }));
@@ -192,14 +193,14 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
       if (prof.bot) filters.set('type', 'bots');
       if (q) filters.set('q', q);
       if (['messages', 'clashs', 'nom'].includes(sort)) filters.set('tri', sort);
-      send(res, 200, V.memberPage({ user, demo, p: prof, mem, own, filters }));
+      send(res, 200, V.memberPage({ user, demo, p: prof, mem, own, filters, mentionFor }));
     } else if (p === '/hall-of-fame' || p.startsWith('/hall-of-fame/')) {
       const readPin = (channelId) => canRead(channelId) && (demo || isPinnedChannel?.(auth.guildId, channelId));
       if (p === '/hall-of-fame') {
         const hof = data.hallOfFame(canRead);
         const scoredIds = new Set(hof.map(({ id }) => id));
         const pinned = data.pinnedJokes(readPin).filter(({ id }) => !scoredIds.has(id)).slice(0, 50);
-        send(res, 200, V.hallOfFame({ user, demo, hof, pinned, rules: { minPeople: HOF.MIN_PEOPLE, minScore: HOF.MIN_SCORE } }));
+        send(res, 200, V.hallOfFame({ user, demo, hof, pinned, rules: { minPeople: HOF.MIN_PEOPLE, minScore: HOF.MIN_SCORE }, mentionFor }));
         return true;
       }
 
@@ -217,7 +218,7 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
       } catch {
         log('site Hall of Fame context unavailable');
       }
-      send(res, 200, V.hallContext({ user, demo, entry, context, guildId: auth.guildId }));
+      send(res, 200, V.hallContext({ user, demo, entry, context, guildId: auth.guildId, mentionFor }));
     } else if (p === '/guide') {
       send(res, 200, V.guide({ user, demo }));
     } else {

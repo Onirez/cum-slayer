@@ -14,6 +14,22 @@ const ASSET_V = (() => {
 function esc(v) {
   return String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
+
+function discordText(value, mentionFor, mentionNames) {
+  const text = String(value ?? '');
+  let html = '';
+  let offset = 0;
+  for (const match of text.matchAll(/<@!?(\d{5,30})>/g)) {
+    const id = match[1];
+    const member = mentionFor?.(id, mentionNames?.get(id));
+    const label = esc(member?.name || 'Membre');
+    html += esc(text.slice(offset, match.index));
+    html += member?.hasProfile ? `<a class="user-mention" href="/membres/${id}">${label}</a>` : label;
+    offset = match.index + match[0].length;
+  }
+  return html + esc(text.slice(offset));
+}
+
 function fr(n) { return n == null ? '—' : Number(n).toLocaleString('fr-FR'); }
 function initial(name) { return esc(Array.from(String(name || '?').replace(/^Exemple_/, ''))[0]?.toUpperCase() || '?'); }
 
@@ -115,7 +131,7 @@ function statusCard(st) {
 </div>`;
 }
 
-function home({ user, status, ov, hof, lb, demo }) {
+function home({ user, status, ov, hof, lb, demo, mentionFor }) {
   const top = hof[0];
   const podium = lb.rows.filter((r) => !r.bot).slice(0, 3);
   const body = `
@@ -144,8 +160,8 @@ function home({ user, status, ov, hof, lb, demo }) {
   <div class="card clash feature-clash">
     <div class="section-head"><h2>Meilleur clash du moment</h2>${arrowLink('/hall-of-fame', 'Hall of Fame')}</div>
     ${top ? `
-    ${top.bait ? `<p class="bait">« ${esc(top.bait)} » <span class="small">— ${esc(top.victimName)}</span></p>` : ''}
-    <blockquote class="reply">${esc(top.reply)}</blockquote>
+    ${top.bait ? `<p class="bait">« ${discordText(top.bait, mentionFor)} » <span class="small">— ${esc(top.victimName)}</span></p>` : ''}
+    <blockquote class="reply">${discordText(top.reply, mentionFor)}</blockquote>
     <div class="clash-foot"><span class="small">${esc(top.reasons.join(' · '))}</span><span class="votes">${icon('activity')} ${fr(top.score)} pts</span></div>
     ` : `<div class="clash-empty">
       <span class="tile-icon gold">${icon('crown')}</span>
@@ -322,7 +338,7 @@ ${bots ? masthead('Les bots', 'Les fiches et les mémoires des bots du Royaume.'
   return layout({ title: 'Membres', active: '/membres', user, demo, body });
 }
 
-function memberPage({ user, p, mem, demo, own = false, filters = new URLSearchParams() }) {
+function memberPage({ user, p, mem, demo, own = false, filters = new URLSearchParams(), mentionFor }) {
   const who = esc(p.name);
   const privateBlock = mem
     ? `<div class="card private">
@@ -331,7 +347,7 @@ function memberPage({ user, p, mem, demo, own = false, filters = new URLSearchPa
   <h3>${own ? 'Mes notes sur toi' : 'Mes notes'}</h3>
   <ul class="notes">${mem.notes.map((n) => `<li>${esc(n.text)}</li>`).join('') || `<li class="small">Rien. ${own ? 'T\'es tellement fade' : 'Tellement fade'} que j'ai rien noté.</li>`}</ul>
   <div class="section-head log-head"><h3>${own ? 'Tes derniers messages' : 'Ses derniers messages'}</h3><span class="tag">${fr(mem.history.total)} visibles</span></div>
-  <ul class="log" tabindex="0" aria-label="Historique des messages visibles">${mem.history.items.slice().reverse().map((e) => `<li><span class="small">${esc(e.t)} · ${esc(e.ch)}</span><p>${p.bot && !e.c ? '<span class="small">Texte non conservé</span>' : esc(e.c)}</p></li>`).join('') || '<li class="small">Aucun message gardé.</li>'}</ul>
+  <ul class="log" tabindex="0" aria-label="Historique des messages visibles">${mem.history.items.slice().reverse().map((e) => `<li><span class="small">${esc(e.t)} · ${esc(e.ch)}</span><p>${p.bot && !e.c ? '<span class="small">Texte non conservé</span>' : discordText(e.c, mentionFor)}</p></li>`).join('') || '<li class="small">Aucun message gardé.</li>'}</ul>
 </div>`
     : '';
   const body = `
@@ -347,7 +363,7 @@ function memberPage({ user, p, mem, demo, own = false, filters = new URLSearchPa
       <dt>M'a répondu</dt><dd>${fr(p.repliesToBot)} fois</dd>
       <dt>Clashs visibles</dt><dd>${p.clashesInHall ? `${p.clashesInHall} qualifiés 💀` : 'aucun clash visible'}</dd>
     </dl>
-    ${p.bestClash ? `<div class="mini-clash"><span class="small">Sa pire humiliation (${fr(p.bestClash.score)} pts)</span><p class="reply">${esc(p.bestClash.reply)}</p></div>` : ''}
+    ${p.bestClash ? `<div class="mini-clash"><span class="small">Sa pire humiliation (${fr(p.bestClash.score)} pts)</span><p class="reply">${discordText(p.bestClash.reply, mentionFor)}</p></div>` : ''}
   </div>
   ${privateBlock}
 </div>`;
@@ -371,32 +387,34 @@ function hofChannel(entry) {
   return entry.channelName ? `<span class="hof-channel">#${esc(entry.channelName)}</span>` : '';
 }
 
-function hofQuote(entry) {
+function hofQuote(entry, mentionFor) {
   const id = esc(entry.id);
-  return `<a class="hof-quote" href="/hall-of-fame/${id}" aria-labelledby="hof-action-${id} hof-title-${id}">
-  <blockquote>${esc(entry.reply)}</blockquote>
-  <span class="hof-open" id="hof-action-${id}">Lire la conversation <span>${icon('next')}</span></span>
-</a>`;
+  return `<div class="hof-quote">
+  <blockquote>${discordText(entry.reply, mentionFor)}</blockquote>
+  <a class="hof-open" href="/hall-of-fame/${id}" aria-labelledby="hof-action-${id} hof-title-${id}">
+    <span id="hof-action-${id}">Lire la conversation</span> <span class="hof-open-arrow">${icon('next')}</span>
+  </a>
+</div>`;
 }
 
-function pinnedCard(entry) {
+function pinnedCard(entry, mentionFor) {
   const name = entry.authorName || 'Auteur inconnu';
   return `<article class="hof-card hof-pin" id="clash-${esc(entry.id)}" tabindex="-1">
   <header class="hof-card-head"><span class="hof-avatar" aria-hidden="true">${initial(name)}</span>
     <div><h3 id="hof-title-${esc(entry.id)}">${esc(name)}</h3><div class="hof-meta">${hofChannel(entry)}${hofTime(entry.at)}</div></div>
   </header>
-  ${hofQuote(entry)}
+  ${hofQuote(entry, mentionFor)}
 </article>`;
 }
 
-function scoredCard(entry, index) {
+function scoredCard(entry, index, mentionFor) {
   return `<article class="hof-card hof-scored" id="clash-${esc(entry.id)}" tabindex="-1">
   <header class="hof-card-head"><span class="hof-avatar" aria-hidden="true">#${fr(index + 1)}</span>
     <div><h3 id="hof-title-${esc(entry.id)}">${index === 0 ? 'Meilleur clash' : `Clash n°${fr(index + 1)}`}</h3><div class="hof-meta">${hofChannel(entry)}${hofTime(entry.at)}</div></div>
     <span class="votes">${fr(entry.score)} pts</span>
   </header>
-  ${entry.bait ? `<div class="hof-bait"><span class="small">${entry.victimAvatar ? `<img src="${esc(entry.victimAvatar)}" alt="" width="22" height="22">` : ''}En réponse à ${entry.victimId ? `<a href="/membres/${esc(entry.victimId)}">${esc(entry.victimName)}</a>` : esc(entry.victimName || 'un message')}</span><p>${esc(entry.bait)}</p></div>` : ''}
-  ${hofQuote(entry)}
+  ${entry.bait ? `<div class="hof-bait"><span class="small">${entry.victimAvatar ? `<img src="${esc(entry.victimAvatar)}" alt="" width="22" height="22">` : ''}En réponse à ${entry.victimId ? `<a href="/membres/${esc(entry.victimId)}">${esc(entry.victimName)}</a>` : esc(entry.victimName || 'un message')}</span><p>${discordText(entry.bait, mentionFor)}</p></div>` : ''}
+  ${hofQuote(entry, mentionFor)}
   <dl class="hof-metrics">
     <div><dt>Personnes</dt><dd>${fr(entry.people)}</dd></div>
     <div><dt>Réactions</dt><dd>${fr(entry.reactors)}${entry.laughReactors ? ` <small>dont ${fr(entry.laughReactors)} de rire</small>` : ''}</dd></div>
@@ -407,7 +425,7 @@ function scoredCard(entry, index) {
 </article>`;
 }
 
-function hallOfFame({ user, hof, pinned = [], demo, rules }) {
+function hallOfFame({ user, hof, pinned = [], demo, rules, mentionFor }) {
   const body = `
 <header class="hof-banner">
   <div><div class="hof-emblem" aria-hidden="true">${icon('crown')}</div>
@@ -421,38 +439,38 @@ function hallOfFame({ user, hof, pinned = [], demo, rules }) {
 </header>
 <section class="hof-section" id="epingles" tabindex="-1" aria-labelledby="hof-pinned-heading">
   <div class="hof-section-head"><h2 id="hof-pinned-heading">Blagues épinglées</h2></div>
-  ${pinned.length ? `<div class="hof-grid hof-grid-pins">${pinned.map(pinnedCard).join('')}</div>` : '<p class="hof-empty">Aucune blague épinglée dans les salons auxquels tu as accès.</p>'}
+  ${pinned.length ? `<div class="hof-grid hof-grid-pins">${pinned.map((entry) => pinnedCard(entry, mentionFor)).join('')}</div>` : '<p class="hof-empty">Aucune blague épinglée dans les salons auxquels tu as accès.</p>'}
 </section>
 <section class="hof-section" id="clashs" tabindex="-1" aria-labelledby="hof-scored-heading">
   <div class="hof-section-head">
     <div><h2 id="hof-scored-heading">Clashs classés</h2><p>Jusqu’aux 50 clashs les mieux notés de tes salons.</p></div>
     <details class="score-rules"><summary>Comment sont calculés les points ?</summary><p>Une réaction vaut 1 pt (2 si ça rigole), une réponse qui rigole 2 pts et une citation ou un partage 1 pt. Une personne compte une fois par type. Les bots et moi-même, on compte pas.</p><p>Il faut au moins <b>${rules.minPeople} personnes</b> et <b>${rules.minScore} pts</b>.</p></details>
   </div>
-  ${hof.length ? `<div class="hof-grid">${hof.map(scoredCard).join('')}</div>` : '<p class="hof-empty">Aucun clash visible pour le moment.</p>'}
+  ${hof.length ? `<div class="hof-grid">${hof.map((entry, index) => scoredCard(entry, index, mentionFor)).join('')}</div>` : '<p class="hof-empty">Aucun clash visible pour le moment.</p>'}
 </section>`;
   return layout({ title: 'Hall of Fame', active: '/hall-of-fame', user, demo, body });
 }
 
-function contextMessage(message, day) {
+function contextMessage(message, day, mentionFor) {
   return `<div class="context-message">
   <span class="hof-avatar" aria-hidden="true">${initial(message.authorName)}</span>
   <div>
     <div class="context-meta"><strong>${esc(message.authorName)}</strong>${hofTime(message.at, day)}</div>
-    ${message.content ? `<p class="context-text">${esc(message.content)}</p>` : ''}
+    ${message.content ? `<p class="context-text">${discordText(message.content, mentionFor, message.mentionNames)}</p>` : ''}
     ${message.hasAttachment ? '<p class="context-note">Pièce jointe sur Discord</p>' : ''}
     ${!message.content && !message.hasAttachment ? '<p class="context-note">Texte indisponible</p>' : ''}
   </div>
 </div>`;
 }
 
-function contextGroup(id, title, messages, day) {
+function contextGroup(id, title, messages, day, mentionFor) {
   return `<section class="context-group" id="${id}" tabindex="-1" aria-labelledby="${id}-heading">
   <h2 id="${id}-heading">${title} <span>${messages.length} message${messages.length === 1 ? '' : 's'}</span></h2>
-  ${messages.length ? `<ol class="context-log" role="list">${messages.map((message) => `<li>${contextMessage(message, day)}</li>`).join('')}</ol>` : '<p class="context-empty">Aucun message à afficher.</p>'}
+  ${messages.length ? `<ol class="context-log" role="list">${messages.map((message) => `<li>${contextMessage(message, day, mentionFor)}</li>`).join('')}</ol>` : '<p class="context-empty">Aucun message à afficher.</p>'}
 </section>`;
 }
 
-function hallContext({ user, demo, entry, context, guildId }) {
+function hallContext({ user, demo, entry, context, guildId, mentionFor }) {
   const date = context?.center.at;
   const day = date ? HOF_DATE.format(date) : null;
   const source = entry.authorId ? 'Blague épinglée' : 'Clash classé';
@@ -472,12 +490,12 @@ function hallContext({ user, demo, entry, context, guildId }) {
     <a href="#apres">Après <b>${fr(context.after.length)}</b></a>
   </nav>
   <div class="context-thread">
-    ${contextGroup('avant', 'Avant le message', context.before, day)}
+    ${contextGroup('avant', 'Avant le message', context.before, day, mentionFor)}
     <section class="context-target" id="message" tabindex="-1" aria-labelledby="message-heading">
       <h2 id="message-heading">${icon(entry.authorId ? 'pin' : 'activity')} ${source}</h2>
-      ${contextMessage(context.center, day)}
+      ${contextMessage(context.center, day, mentionFor)}
     </section>
-    ${contextGroup('apres', 'Après le message', context.after, day)}
+    ${contextGroup('apres', 'Après le message', context.after, day, mentionFor)}
   </div>` : '<p class="hof-empty">Le contexte de ce message est indisponible sur Discord.</p>'}
 </div>`;
   return layout({ title: 'Contexte · Hall of Fame', active: '/hall-of-fame', user, demo, body });

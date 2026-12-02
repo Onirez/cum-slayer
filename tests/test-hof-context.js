@@ -116,7 +116,12 @@ async function run() {
   const syntheticCredential = ['a'.repeat(24), 'b'.repeat(6), 'c'.repeat(30)].join('.');
   const visible = fixture({
     center: message(0, { author: { id: authorId, global_name: 'Affichage' },
-      content: `Une mention <@${authorId}>`, attachments: [{ url: 'https://example.invalid/fixture' }] }),
+      content: `Une mention <@${authorId}>`,
+      mentions: [
+        { id: authorId, global_name: 'Pseudo', member: { nick: 'Pseudo serveur' } },
+        { id: optedOutId, username: 'Masqué' },
+      ],
+      attachments: [{ url: 'https://example.invalid/fixture' }] }),
     before: [message(-1), message(-5), message(-2), message(-3), message(-4), message(-6), message(-2),
       message(7), message(-7, { channel_id: '100000000000000999' })],
     after: [message(2, { content: syntheticCredential }), message(5), message(1), message(0),
@@ -130,6 +135,7 @@ async function run() {
     id: centerId,
     authorName: 'Affichage',
     content: `Une mention <@${authorId}>`,
+    mentionNames: new Map([[authorId, 'Pseudo serveur']]),
     at: Date.parse(timestamp),
     hasAttachment: true,
   });
