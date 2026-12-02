@@ -1085,6 +1085,14 @@ select { padding: 7px 12px; font-size: .85rem; }
   transition: background .2s var(--ease);
 }
 .context-media:hover .context-media-expand { background: #482942; }
+.context-media[data-media-video] .context-media-expand {
+  inset: 50% auto auto 50%;
+  width: 46px;
+  height: 46px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  box-shadow: 0 2px 12px #10091499;
+}
 .context-media-label { display: grid; justify-items: center; gap: 5px; padding: 8px; color: var(--muted); font-size: .79rem; text-align: center; }
 .context-media-label strong { color: var(--text); }
 .context-media-play {
