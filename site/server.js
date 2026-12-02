@@ -17,6 +17,7 @@ const fs = require('fs');
 const path = require('path');
 const http = require('http');
 const { createAuth } = require('./auth');
+const { MEDIA_ORIGINS } = require('./context-media');
 const { createData } = require('./data');
 const V = require('./views');
 const HOF = require('../src/halloffame');
@@ -52,7 +53,7 @@ const SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
   'Referrer-Policy': 'same-origin',
-  'Content-Security-Policy': "default-src 'self'; img-src 'self' https://cdn.discordapp.com https://media.discordapp.net; style-src 'self'; style-src-attr 'unsafe-inline'; font-src 'self'; form-action 'self' https://discord.com; frame-ancestors 'none'",
+  'Content-Security-Policy': `default-src 'self'; img-src 'self' ${MEDIA_ORIGINS}; media-src 'self' ${MEDIA_ORIGINS}; style-src 'self'; style-src-attr 'unsafe-inline'; font-src 'self'; form-action 'self' https://discord.com; frame-ancestors 'none'`,
 };
 
 function readBody(req, max = 2048) {
