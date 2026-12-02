@@ -455,22 +455,29 @@ function hallOfFame({ user, hof, pinned = [], demo, rules, mentionFor }) {
   return layout({ title: 'Hall of Fame', active: '/hall-of-fame', user, demo, body });
 }
 
-function contextMessage(message, day, mentionFor) {
+function contextMessage(message, day, mentionFor, anchors) {
+  const pinnedAnchor = anchors.get(message.pin?.targetId);
+  const body = message.pin
+    ? `<p class="context-note context-pin">${icon('pin')} A épinglé ${pinnedAnchor ? `<a href="#${esc(pinnedAnchor)}">un message</a>` : 'un message'}.</p>`
+    : `${message.content ? `<p class="context-text">${discordText(message.content, mentionFor, message.mentionNames)}</p>` : ''}
+    ${message.hasAttachment ? '<p class="context-note">Pièce jointe sur Discord</p>' : ''}
+    ${!message.content && !message.hasAttachment ? '<p class="context-note">Texte indisponible</p>' : ''}`;
   return `<div class="context-message">
   <span class="hof-avatar" aria-hidden="true">${initial(message.authorName)}</span>
   <div>
     <div class="context-meta"><strong>${esc(message.authorName)}</strong>${hofTime(message.at, day)}</div>
-    ${message.content ? `<p class="context-text">${discordText(message.content, mentionFor, message.mentionNames)}</p>` : ''}
-    ${message.hasAttachment ? '<p class="context-note">Pièce jointe sur Discord</p>' : ''}
-    ${!message.content && !message.hasAttachment ? '<p class="context-note">Texte indisponible</p>' : ''}
+    ${body}
   </div>
 </div>`;
 }
 
-function contextGroup(id, title, messages, day, mentionFor) {
+function contextGroup(id, title, messages, day, mentionFor, anchors) {
   return `<section class="context-group" id="${id}" tabindex="-1" aria-labelledby="${id}-heading">
   <h2 id="${id}-heading">${title} <span>${messages.length} message${messages.length === 1 ? '' : 's'}</span></h2>
-  ${messages.length ? `<ol class="context-log" role="list">${messages.map((message) => `<li>${contextMessage(message, day, mentionFor)}</li>`).join('')}</ol>` : '<p class="context-empty">Aucun message à afficher.</p>'}
+  ${messages.length ? `<ol class="context-log" role="list">${messages.map((message) => {
+    const anchor = anchors.get(message.id);
+    return `<li${anchor ? ` id="${esc(anchor)}" tabindex="-1"` : ''}>${contextMessage(message, day, mentionFor, anchors)}</li>`;
+  }).join('')}</ol>` : '<p class="context-empty">Aucun message à afficher.</p>'}
 </section>`;
 }
 
@@ -478,6 +485,12 @@ function hallContext({ user, demo, entry, context, guildId, mentionFor }) {
   const date = context?.center.at;
   const day = date ? HOF_DATE.format(date) : null;
   const source = entry.authorId ? 'Blague épinglée' : 'Clash classé';
+  const anchors = new Map([[entry.id, 'message']]);
+  if (context) {
+    for (const message of [...context.before, ...context.after]) {
+      if (message.id && !message.pin) anchors.set(message.id, `context-message-${message.id}`);
+    }
+  }
   const body = `
 <div class="hall-context">
   <div class="context-actions">
@@ -494,12 +507,12 @@ function hallContext({ user, demo, entry, context, guildId, mentionFor }) {
     <a href="#apres">Après <b>${fr(context.after.length)}</b></a>
   </nav>
   <div class="context-thread">
-    ${contextGroup('avant', 'Avant le message', context.before, day, mentionFor)}
+    ${contextGroup('avant', 'Avant le message', context.before, day, mentionFor, anchors)}
     <section class="context-target" id="message" tabindex="-1" aria-labelledby="message-heading">
       <h2 id="message-heading">${icon(entry.authorId ? 'pin' : 'activity')} ${source}</h2>
-      ${contextMessage(context.center, day, mentionFor)}
+      ${contextMessage(context.center, day, mentionFor, anchors)}
     </section>
-    ${contextGroup('apres', 'Après le message', context.after, day, mentionFor)}
+    ${contextGroup('apres', 'Après le message', context.after, day, mentionFor, anchors)}
   </div>` : '<p class="hof-empty">Le contexte de ce message est indisponible sur Discord.</p>'}
 </div>`;
   return layout({ title: 'Contexte · Hall of Fame', active: '/hall-of-fame', user, demo, body });
