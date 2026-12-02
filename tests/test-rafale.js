@@ -1,0 +1,123 @@
+'use strict';
+// /rafale: permissions, whitelist persistence, one-per-channel, auto-stop,
+// spacing, payload field, registration. Offline, no Discord.
+const assert = require('assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { Rafale, commandPayload, stopText, OWNER_ID, REFUSAL, OWNER_ONLY } = require('../src/rafale');
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rafale-'));
+const file = path.join(dir, 'rafale.json');
+const T0 = 1_800_000_000_000;
+const CH = '1455708291731820627';
+const A9 = '1573860551610863766';
+const SELF = '1574150367325855856';
+const LEO = '161097653214511104';
+const RANDO = '100000000000000009';
+
+assert.strictEqual(OWNER_ID, '965544860528562216', 'owner is hardcoded');
+const r = new Rafale({ file });
+const on = (userId, extra = {}) => r.handle({
+  userId, sub: 'on', bot: { id: A9, bot: true, name: 'ARCHIVE-9' }, channelId: CH, selfId: SELF, guildAllowed: true, now: T0, ...extra,
+});
+
+// ---- permissions ----
+let res = on(RANDO);
+assert.strictEqual(res.ephemeral, true, 'refusal is ephemeral');
+assert.strictEqual(res.reply, REFUSAL, 'non-whitelisted cannot start');
+assert.strictEqual(r.list().length, 0);
+assert.strictEqual(r.handle({ userId: RANDO, sub: 'off', channelId: CH, guildAllowed: true }).reply, REFUSAL, 'non-whitelisted cannot stop');
+assert.strictEqual(r.handle({ userId: LEO, group: 'whitelist', sub: 'add', targetId: LEO, guildAllowed: true }).reply, OWNER_ONLY, 'whitelist is owner only');
+assert.strictEqual(r.handle({ userId: LEO, group: 'whitelist', sub: 'list', guildAllowed: true }).reply, OWNER_ONLY);
+assert.ok(r.handle({ userId: RANDO, sub: 'status', guildAllowed: true }).reply, 'status is open to everyone');
+assert.strictEqual(on(OWNER_ID, { guildAllowed: false }).reply, 'Serveur non autorisé.');
+
+// ---- whitelist + persistence ----
+assert.ok(/est sur la liste/.test(r.handle({ userId: OWNER_ID, group: 'whitelist', sub: 'add', targetId: LEO, guildAllowed: true }).reply));
+assert.ok(/Un bot/.test(r.handle({ userId: OWNER_ID, group: 'whitelist', sub: 'add', targetId: A9, targetIsBot: true, guildAllowed: true }).reply));
+assert.deepStrictEqual(new Rafale({ file }).whitelistList(), [LEO], 'whitelist persisted on disk');
+assert.ok(new Rafale({ file }).canToggle(LEO), 'whitelisted member can toggle after a restart');
+assert.ok(/<@161097653214511104>/.test(r.handle({ userId: OWNER_ID, group: 'whitelist', sub: 'list', guildAllowed: true }).reply));
+
+// ---- on: target must be a bot, not self; one per channel ----
+assert.ok(/avec un bot/.test(on(LEO, { bot: { id: RANDO, bot: false, name: 'x' } }).reply), 'human target refused');
+assert.ok(/moi-même/.test(on(LEO, { bot: { id: SELF, bot: true, name: 'cûm' } }).reply), 'cannot target itself');
+res = on(LEO);
+assert.strictEqual(res.ephemeral, false, 'start is announced publicly');
+assert.ok(/Rafale lancée/.test(res.reply) && res.announce.channelId === CH);
+assert.strictEqual(r.get(CH).started_by, LEO);
+assert.ok(/déjà/.test(on(OWNER_ID).reply), 'same bot again: already running');
+assert.ok(/Une à la fois/.test(on(OWNER_ID, { bot: { id: '100000000000000777', bot: true, name: 'Autre' } }).reply), 'one rafale per channel');
+assert.ok(!/@everyone|@here/.test(on(OWNER_ID, { channelId: '100000000000000555', bot: { id: A9, bot: true, name: '@everyone @here' } }).reply), 'no mass mention in the announcement');
+r.stop('100000000000000555');
+assert.ok(new Rafale({ file }).get(CH), 'active rafale persisted');
+
+// ---- trigger flow, payload field, spacing ----
+assert.strictEqual(r.onBotMessage(CH, RANDO, T0 + 1000).inactive, true, 'other authors never trigger');
+assert.strictEqual(r.onBotMessage('100000000000000001', A9, T0 + 1000).inactive, true, 'other channels never trigger');
+let m = r.onBotMessage(CH, A9, T0 + 1000);
+assert.ok(m.fire && m.delayMs === 0, 'first bot message fires right away, no mention needed');
+assert.deepStrictEqual(r.payloadField(m.record), { active: true, bot_id: A9, channel_id: CH, started_by: LEO }, 'exact payload field shape');
+m = r.onBotMessage(CH, A9, T0 + 2500);
+assert.ok(m.fire && m.delayMs === 2500, 'second message waits so triggers are 4 s apart');
+m = r.onBotMessage(CH, A9, T0 + 3000);
+assert.strictEqual(m.skip, 'coalesced', 'a third message inside the pending slot is coalesced');
+m = r.onBotMessage(CH, A9, T0 + 9000);
+assert.ok(m.fire && m.delayMs === 0, 'after the gap it fires immediately again');
+
+// ---- auto-stop ----
+const lim = { maxMs: 2 * 3600e3, maxMessages: 300, silenceMs: 600e3, minGapMs: 4000 };
+const f2 = path.join(dir, 'r2.json');
+let a = new Rafale({ file: f2 });
+a.start({ channelId: CH, botId: A9, startedBy: LEO, now: T0 });
+assert.deepStrictEqual(a.limits, lim, 'defaults: 2 h, 300 messages, 10 min silence, 4 s');
+a.onBotMessage(CH, A9, T0 + 60e3);
+assert.strictEqual(a.tick(T0 + 60e3 + 599e3).length, 0, 'still active before 10 min of silence');
+let st = a.tick(T0 + 60e3 + 600e3);
+assert.strictEqual(st.length, 1); assert.strictEqual(st[0].reason, 'silence', 'auto-stop after 10 min of silence');
+assert.strictEqual(a.get(CH), null);
+assert.ok(/dix minutes/.test(stopText('silence')));
+a = new Rafale({ file: f2 });
+a.start({ channelId: CH, botId: A9, startedBy: LEO, now: T0 });
+for (let t = 1; t <= 12; t++) a.onBotMessage(CH, A9, T0 + t * 590e3); // keeps talking every <10 min
+st = a.tick(T0 + 2 * 3600e3);
+assert.strictEqual(st[0] && st[0].reason, 'max_ms', 'auto-stop after 2 h');
+a = new Rafale({ file: f2, limits: { maxMessages: 3, minGapMs: 0 } });
+a.start({ channelId: CH, botId: A9, startedBy: LEO, now: T0 });
+for (let i = 1; i <= 3; i++) assert.ok(a.onBotMessage(CH, A9, T0 + i * 1000).fire, `message ${i} triggers`);
+m = a.onBotMessage(CH, A9, T0 + 4000);
+assert.strictEqual(m.stopped.reason, 'max_messages', 'auto-stop after the message cap');
+assert.strictEqual(a.get(CH), null);
+assert.ok(a.onBotMessage(CH, A9, T0 + 5000).inactive, 'no trigger once stopped');
+process.env.RAFALE_MAX_MESSAGES = '7'; process.env.RAFALE_MAX_MS = '1000'; process.env.RAFALE_SILENCE_MS = '500'; process.env.RAFALE_MIN_GAP_MS = '9';
+assert.deepStrictEqual(new Rafale({ file: path.join(dir, 'r3.json') }).limits, { maxMs: 1000, maxMessages: 7, silenceMs: 500, minGapMs: 9 }, 'limits are configurable by env');
+for (const k of ['RAFALE_MAX_MESSAGES', 'RAFALE_MAX_MS', 'RAFALE_SILENCE_MS', 'RAFALE_MIN_GAP_MS']) delete process.env[k];
+
+// ---- off + status ----
+res = r.handle({ userId: LEO, sub: 'off', channelId: CH, guildAllowed: true });
+assert.strictEqual(res.ephemeral, false); assert.ok(/Rafale terminée/.test(res.reply)); assert.strictEqual(r.get(CH), null);
+assert.ok(/Pas de rafale/.test(r.handle({ userId: LEO, sub: 'off', channelId: CH, guildAllowed: true }).reply));
+assert.ok(/Aucune rafale/.test(r.handle({ userId: RANDO, sub: 'status', guildAllowed: true }).reply));
+
+// ---- command payload + registration + bridge wiring ----
+const p = commandPayload();
+assert.strictEqual(p.name, 'rafale');
+const walk = (o) => { assert.ok(o.description.length >= 1 && o.description.length <= 100, `description length ${o.name}`); (o.options || []).forEach(walk); };
+walk(p);
+const subs = p.options.map((o) => o.name + ':' + o.type);
+assert.deepStrictEqual(subs, ['on:1', 'off:1', 'status:1', 'whitelist:2']);
+assert.deepStrictEqual(p.options[3].options.map((o) => o.name), ['add', 'remove', 'list']);
+assert.deepStrictEqual(p.options[0].options.map((o) => `${o.name}:${o.type}:${o.required}`), ['bot:6:true', 'salon:7:false']);
+const bridge = fs.readFileSync(path.join(__dirname, '..', 'src', 'bridge.js'), 'utf8');
+assert.ok(/rafaleMod\.commandPayload\(\)\]/.test(bridge), '/rafale registered with the other guild commands');
+assert.ok(/name === rafaleMod\.COMMAND_NAME/.test(bridge), '/rafale dispatched');
+assert.ok(/payload\.rafale = rafaleState\.payloadField\(rafaleRec\)/.test(bridge), 'payload carries rafale');
+assert.ok(/trigger: 'rafale'/.test(bridge));
+assert.ok(/!rafaleRec && botLoopGuard\.isCapped/.test(bridge), 'bot-loop cap bypassed only in rafale');
+assert.ok(/allowedMentions: \{ parse: \[\] \}/.test(bridge), 'announcements ping nobody');
+assert.ok(/webhookOnce\.claim\(sourceId\)/.test(bridge), 'one-POST-per-message guard still in place');
+assert.ok(fs.readFileSync(path.join(__dirname, '..', 'src', 'act.js'), 'utf8').includes('replied.claimReply'), 'one-reply-per-message dedupe still in act.js');
+
+fs.rmSync(dir, { recursive: true, force: true });
+console.log('PASS test-rafale');

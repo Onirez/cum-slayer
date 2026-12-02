@@ -1,0 +1,261 @@
+'use strict';
+
+/**
+ * Mode rafale: endless exchange with ONE other bot in ONE channel.
+ *  - /rafale on|off|status, /rafale whitelist add|remove|list.
+ *  - on/off: Onirez (hardcoded owner) or a whitelisted member. The whitelist
+ *    is owner-only. Everyone else gets an ephemeral refusal.
+ *  - State (whitelist + active rafales) lives in data/rafale.json on the
+ *    volume (outside users/ and memory/).
+ *  - At most one rafale per channel; auto-stop after RAFALE_MAX_MS (2 h),
+ *    RAFALE_MAX_MESSAGES (300 bot messages), or RAFALE_SILENCE_MS (10 min of
+ *    silence from the target bot); RAFALE_MIN_GAP_MS (4 s) between triggers.
+ * Pure logic + file persistence: no Discord I/O here (bridge.js applies it).
+ */
+
+const fs = require('fs');
+const path = require('path');
+const config = require('./config');
+const { sanitizeMassMentions } = require('./lib');
+
+const COMMAND_NAME = 'rafale';
+const OWNER_ID = '965544860528562216';
+
+const num = (name, fallback) => {
+  const n = Number(process.env[name]);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+};
+function defaultLimits() {
+  return {
+    maxMs: num('RAFALE_MAX_MS', 2 * 60 * 60 * 1000),
+    maxMessages: num('RAFALE_MAX_MESSAGES', 300),
+    silenceMs: num('RAFALE_SILENCE_MS', 10 * 60 * 1000),
+    minGapMs: num('RAFALE_MIN_GAP_MS', 4000),
+  };
+}
+
+const REFUSAL = "Non. T'es pas sur la liste d'Onirez. Circule.";
+const OWNER_ONLY = 'La liste, c\'est Onirez et personne d\'autre. Circule.';
+const STOP_REASONS = {
+  manual: 'Rafale terminée. Chacun rentre dans sa boîte.',
+  max_ms: 'Deux heures de rafale, j\'arrête. Même les boîtes de conserve ont besoin de dormir.',
+  max_messages: 'Trois cents messages, j\'ai assez parlé à cette boîte de conserve. Rafale terminée.',
+  silence: 'Il ne répond plus depuis dix minutes. Rafale terminée, je parle pas à un mur.',
+};
+
+function commandPayload() {
+  return {
+    name: COMMAND_NAME,
+    description: 'Mode rafale : discussion sans fin avec un bot (Onirez et liste blanche).',
+    type: 1,
+    dm_permission: false,
+    options: [
+      {
+        type: 1, name: 'on', description: 'Lance la rafale avec un bot.',
+        options: [
+          { type: 6, name: 'bot', description: 'Le bot avec qui discuter.', required: true },
+          { type: 7, name: 'salon', description: 'Le salon (par défaut : ici).', required: false, channel_types: [0, 5, 11, 12] },
+        ],
+      },
+      {
+        type: 1, name: 'off', description: 'Arrête la rafale.',
+        options: [{ type: 7, name: 'salon', description: 'Le salon (par défaut : ici).', required: false, channel_types: [0, 5, 11, 12] }],
+      },
+      { type: 1, name: 'status', description: 'Montre les rafales en cours.' },
+      {
+        type: 2, name: 'whitelist', description: 'Liste blanche (Onirez uniquement).',
+        options: [
+          { type: 1, name: 'add', description: 'Autorise un membre.', options: [{ type: 6, name: 'membre', description: 'Le membre.', required: true }] },
+          { type: 1, name: 'remove', description: 'Retire un membre.', options: [{ type: 6, name: 'membre', description: 'Le membre.', required: true }] },
+          { type: 1, name: 'list', description: 'Montre la liste.' },
+        ],
+      },
+    ],
+  };
+}
+
+function cleanName(s) {
+  return sanitizeMassMentions(String(s || '')).replace(/[`*_~|<>@]/g, '').trim().slice(0, 60) || 'ce bot';
+}
+
+class Rafale {
+  constructor({ file, limits } = {}) {
+    this.file = file || process.env.RAFALE_FILE || path.join(config.DATA_DIR, 'rafale.json');
+    this.limits = { ...defaultLimits(), ...(limits || {}) };
+    this.state = { whitelist: [], active: {} };
+    this.load();
+  }
+
+  load() {
+    try {
+      const d = JSON.parse(fs.readFileSync(this.file, 'utf8'));
+      if (d && typeof d === 'object') {
+        this.state.whitelist = Array.isArray(d.whitelist) ? d.whitelist.map(String).filter((x) => /^\d{5,25}$/.test(x)) : [];
+        this.state.active = d.active && typeof d.active === 'object' ? d.active : {};
+      }
+    } catch { /* missing or corrupt: empty state */ }
+    return this;
+  }
+
+  save() {
+    fs.mkdirSync(path.dirname(this.file), { recursive: true });
+    const tmp = `${this.file}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(this.state, null, 1));
+    fs.renameSync(tmp, this.file);
+  }
+
+  // ----- permissions -----
+  isOwner(userId) { return String(userId || '') === OWNER_ID; }
+  isWhitelisted(userId) { return this.state.whitelist.includes(String(userId || '')); }
+  canToggle(userId) { return this.isOwner(userId) || this.isWhitelisted(userId); }
+  whitelistList() { return [...this.state.whitelist]; }
+  whitelistAdd(id) {
+    id = String(id);
+    if (this.isOwner(id) || this.isWhitelisted(id)) return false;
+    this.state.whitelist.push(id); this.save(); return true;
+  }
+  whitelistRemove(id) {
+    id = String(id);
+    const i = this.state.whitelist.indexOf(id);
+    if (i < 0) return false;
+    this.state.whitelist.splice(i, 1); this.save(); return true;
+  }
+
+  // ----- lifecycle -----
+  get(channelId) { return this.state.active[String(channelId)] || null; }
+  list() { return Object.values(this.state.active); }
+
+  start({ channelId, botId, startedBy, now = Date.now() }) {
+    channelId = String(channelId); botId = String(botId);
+    const cur = this.get(channelId);
+    if (cur) return { ok: false, reason: cur.bot_id === botId ? 'already' : 'busy', record: cur };
+    const rec = {
+      channel_id: channelId, bot_id: botId, started_by: String(startedBy),
+      started_at: now, last_bot_at: now, bot_messages: 0, last_trigger_at: 0,
+    };
+    this.state.active[channelId] = rec;
+    this.save();
+    return { ok: true, record: rec };
+  }
+
+  stop(channelId, reason = 'manual') {
+    const rec = this.get(channelId);
+    if (!rec) return null;
+    delete this.state.active[String(channelId)];
+    this.save();
+    return { record: rec, reason };
+  }
+
+  /** Check time-based limits. Returns the stops that happened (bridge announces them). */
+  tick(now = Date.now()) {
+    const stopped = [];
+    for (const rec of this.list()) {
+      const reason = this._expired(rec, now);
+      if (reason) stopped.push(this.stop(rec.channel_id, reason));
+    }
+    return stopped;
+  }
+
+  _expired(rec, now) {
+    if (now - rec.started_at >= this.limits.maxMs) return 'max_ms';
+    if (now - rec.last_bot_at >= this.limits.silenceMs) return 'silence';
+    if (rec.bot_messages >= this.limits.maxMessages) return 'max_messages';
+    return null;
+  }
+
+  /** The active record when this author is the rafale target in this channel. */
+  activeFor(channelId, authorId) {
+    const rec = this.get(channelId);
+    return rec && rec.bot_id === String(authorId) ? rec : null;
+  }
+
+  /**
+   * Called for every message of the target bot. Returns:
+   *  { stopped }                      limit hit (rafale ended, handle normally)
+   *  { skip:'coalesced' }             a trigger is already scheduled inside the gap
+   *  { fire:true, delayMs, record }   trigger after delayMs (>= 4 s since the last one)
+   */
+  onBotMessage(channelId, authorId, now = Date.now()) {
+    const rec = this.activeFor(channelId, authorId);
+    if (!rec) return { inactive: true };
+    const early = this._expired(rec, now);
+    if (early) return { stopped: this.stop(channelId, early) };
+    rec.bot_messages += 1;
+    rec.last_bot_at = now;
+    const over = rec.bot_messages > this.limits.maxMessages;
+    if (over) return { stopped: this.stop(channelId, 'max_messages') };
+    let delayMs = 0;
+    if (rec.last_trigger_at > now) {
+      this.save();
+      return { skip: 'coalesced', record: rec };
+    }
+    const next = rec.last_trigger_at + this.limits.minGapMs;
+    if (next > now) delayMs = next - now;
+    rec.last_trigger_at = now + delayMs;
+    this.save();
+    return { fire: true, delayMs, record: rec };
+  }
+
+  payloadField(rec) {
+    return { active: true, bot_id: rec.bot_id, channel_id: rec.channel_id, started_by: rec.started_by };
+  }
+
+  // ----- /rafale command (pure: returns what the bridge must send) -----
+  /**
+   * input: { userId, group, sub, bot:{id,bot,name}, channelId, channelName,
+   *          targetId (user for whitelist), targetName, selfId, guildAllowed, now }
+   * returns { reply, ephemeral, announce?: { channelId, text } }
+   */
+  handle(input) {
+    const { userId, group, sub } = input;
+    const now = input.now || Date.now();
+    if (!input.guildAllowed) return { reply: 'Serveur non autorisé.', ephemeral: true };
+    if (group === 'whitelist') {
+      if (!this.isOwner(userId)) return { reply: OWNER_ONLY, ephemeral: true };
+      if (sub === 'list') {
+        const ids = this.whitelistList();
+        return { reply: ids.length ? `Sur la liste d'Onirez : ${ids.map((i) => `<@${i}>`).join(', ')}.` : 'Personne sur la liste, à part Onirez.', ephemeral: true };
+      }
+      if (!input.targetId) return { reply: 'Il me faut un membre.', ephemeral: true };
+      if (input.targetIsBot) return { reply: 'Un bot sur la liste ? Non.', ephemeral: true };
+      if (sub === 'add') {
+        return { reply: this.whitelistAdd(input.targetId) ? `<@${input.targetId}> est sur la liste.` : 'Déjà dedans (ou c\'est Onirez).', ephemeral: true };
+      }
+      if (sub === 'remove') {
+        return { reply: this.whitelistRemove(input.targetId) ? `<@${input.targetId}> est retiré de la liste.` : 'Il n\'était pas sur la liste.', ephemeral: true };
+      }
+      return { reply: 'Commande inconnue.', ephemeral: true };
+    }
+    if (sub === 'status') {
+      const list = this.list();
+      if (!list.length) return { reply: 'Aucune rafale en cours.', ephemeral: true };
+      const lines = list.map((r) => {
+        const left = Math.max(0, this.limits.maxMs - (now - r.started_at));
+        return `<#${r.channel_id}> avec <@${r.bot_id}> : ${r.bot_messages}/${this.limits.maxMessages} messages, encore ${Math.ceil(left / 60000)} min (lancée par <@${r.started_by}>).`;
+      });
+      return { reply: lines.join('\n'), ephemeral: true };
+    }
+    if (sub !== 'on' && sub !== 'off') return { reply: 'Commande inconnue.', ephemeral: true };
+    if (!this.canToggle(userId)) return { reply: REFUSAL, ephemeral: true };
+    const channelId = String(input.channelId || '');
+    if (!channelId) return { reply: 'Il me faut un salon.', ephemeral: true };
+    if (sub === 'on') {
+      const bot = input.bot;
+      if (!bot || !bot.id || !bot.bot) return { reply: 'Une rafale, ça se fait avec un bot. Les humains, je les rôtis autrement.', ephemeral: true };
+      if (input.selfId && String(bot.id) === String(input.selfId)) return { reply: 'Je vais pas me parler à moi-même. Pas encore.', ephemeral: true };
+      const res = this.start({ channelId, botId: bot.id, startedBy: userId, now });
+      if (!res.ok) {
+        return { reply: res.reason === 'already' ? 'La rafale tourne déjà ici avec ce bot.' : 'Une rafale tourne déjà dans ce salon. Une à la fois.', ephemeral: true };
+      }
+      const text = `Rafale lancée avec ${cleanName(bot.name)}. On parle jusqu'à ce que l'un de nous craque.`;
+      return { reply: text, ephemeral: false, announce: { channelId, text }, started: res.record };
+    }
+    const stopped = this.stop(channelId, 'manual');
+    if (!stopped) return { reply: 'Pas de rafale dans ce salon.', ephemeral: true };
+    return { reply: STOP_REASONS.manual, ephemeral: false, announce: { channelId, text: STOP_REASONS.manual }, stopped };
+  }
+}
+
+function stopText(reason) { return STOP_REASONS[reason] || STOP_REASONS.manual; }
+
+module.exports = { Rafale, commandPayload, stopText, COMMAND_NAME, OWNER_ID, REFUSAL, OWNER_ONLY, STOP_REASONS, defaultLimits };
