@@ -99,18 +99,20 @@ const overflowed = fiches.compose(got, 'Exemple', { portrait: 'mot '.repeat(2000
 assert.ok(overflowed.embed, 'still returns an embed when the portrait is huge');
 assert.ok((overflowed.overflow || overflowed.embed.description).length > 0);
 
-// /fiche stored reply: public-safe embed, no mentions, null without a fiche.
+// /fiche stored reply: personnalité in the description, no AI portrait, no mentions.
 const reply = slash.storedFicheReply(ID, 'Exemple', { dir });
 assert.deepStrictEqual(reply.allowedMentions.parse, []);
+assert.strictEqual(reply.embeds[0].description, 'Bavard et têtu.');
+assert.ok(!reply.embeds[0].fields.some((f) => f.name.startsWith('Personnalité')), 'personnalité is not repeated as a field');
 const text = JSON.stringify(reply.embeds[0]);
 assert.ok(text.includes('Valorant') && text.includes('encore un tour') && text.includes('photo de son chat'));
 assert.ok(!/salon privé|réservé|06 12|192\.168|example\.org/.test(text), 'no private or sensitive text in the embed');
 assert.strictEqual(slash.storedFicheReply('100000000000000002', 'Rien', { dir }), null);
 
-// Portrait lives in the embed description when it fits. No fiche => portrait only (plain text).
+// Instant fiche body ignores a leftover AI portrait. No fiche => portrait only (plain text).
 const both = slash.ficheFollowUpBody({ content: 'Portrait rôti de test.', targetId: ID, displayName: 'Exemple', dir });
-assert.strictEqual(both.embeds[0].description, 'Portrait rôti de test.');
-assert.ok(!both.content, 'short portrait stays inside the embed');
+assert.strictEqual(both.embeds[0].description, 'Bavard et têtu.');
+assert.ok(!both.content, 'stored fiche is embed-only, no AI text');
 assert.ok(both.embeds[0].title.includes('Exemple'));
 assert.ok(both.components && both.components[0].components[0].label.includes('Voir sur le site'));
 assert.ok(!/salon privé|06 12|192\.168|example\.org/.test(JSON.stringify(both)));
@@ -119,10 +121,10 @@ assert.strictEqual(portraitOnly.content, 'Bio d\'un bot.');
 assert.ok(!portraitOnly.embeds, 'no fiche, no embed');
 const failed = slash.ficheFollowUpBody({ targetId: ID, displayName: 'Exemple', dir, fallback: slash.FICHE_FAILED });
 assert.strictEqual(failed.content, slash.FICHE_FAILED);
-assert.ok(failed.embeds && failed.embeds[0].title.includes('Exemple'), 'AI failure still shows the fiche');
+assert.ok(failed.embeds && failed.embeds[0].title.includes('Exemple') && failed.embeds[0].description === 'Bavard et têtu.');
 assert.strictEqual(slash.ficheFollowUpBody({ targetId: '100000000000000002', dir }), null, 'no portrait and no fiche yields nothing');
 
-// followUpFiche dry-run: portrait in the embed, token redacted.
+// followUpFiche dry-run: stored fiche embed, token redacted.
 {
   const logs = [];
   const orig = console.log;
@@ -130,7 +132,8 @@ assert.strictEqual(slash.ficheFollowUpBody({ targetId: '100000000000000002', dir
   slash.followUpFiche({ applicationId: 'app', token: 'SECRET-TOKEN', content: both.content, embeds: both.embeds, components: both.components, dryRun: true }).then(() => {
     console.log = orig;
     const printed = logs.join('\n');
-    assert.ok(/Portrait rôti de test/.test(printed) && /Valorant/.test(printed), 'dry-run shows portrait and fiche');
+    assert.ok(/Bavard et têtu/.test(printed) && /Valorant/.test(printed), 'dry-run shows the stored fiche');
+    assert.ok(!/Portrait rôti de test/.test(printed), 'dry-run does not include an AI portrait');
     assert.ok(/Voir sur le site/.test(printed), 'dry-run includes the site link button');
     assert.ok(!printed.includes('SECRET-TOKEN'), 'dry-run redacts the token');
     console.log('PASS test-fiches');

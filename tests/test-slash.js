@@ -293,7 +293,7 @@ const withFiche = spawnSync(process.execPath, [actJs, '--dry-run'], {
 });
 const withOut = `${withFiche.stdout || ''}${withFiche.stderr || ''}`;
 ok(withFiche.status === 0, `act.js --dry-run with stored fiche exits 0 (status=${withFiche.status})`);
-ok(/Portrait de test, zéro ping/.test(withOut) && /Fiche de Alice/.test(withOut) && /Valorant/.test(withOut), 'follow-up keeps the AI portrait and the fiche embed');
+ok(/Fiche de Alice/.test(withOut) && /Valorant/.test(withOut), 'follow-up of a stored fiche is the polished embed');
 ok(!out.includes(SECRET) && !withOut.includes(SECRET), 'combined follow-up never prints the interaction token');
 
 // missing / expired interaction_id
@@ -310,9 +310,8 @@ ok(slash.RETIRED_COMMANDS.includes('memoire') && slash.RETIRED_COMMANDS.includes
 {
   const bridgeSrc = require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'bridge.js'), 'utf8');
   ok(!/handleMemoireCommand|memoirePayload|slash\.MEMOIRE/.test(bridgeSrc), 'bridge no longer registers or handles /memoire');
-  ok(!/answers directly: no AI call/.test(bridgeSrc), '/fiche no longer short-circuits the AI portrait when a stored fiche exists');
-  ok(/targetId: target\.id/.test(bridgeSrc) && /postWebhook\(shrinkPayload\(payload\)/.test(bridgeSrc), '/fiche still posts the AI webhook and stores the target for the fiche embed');
-  ok(/FICHE_FAILED/.test(bridgeSrc) && /BRAIN_OFFLINE_FICHE/.test(bridgeSrc), 'a failed or offline AI call still shows the stored fiche');
+  ok(/Instant stored fiche: no AI, no defer, no quota/.test(bridgeSrc), '/fiche answers immediately with the stored fiche, without AI or quota');
+  ok(/postWebhook\(shrinkPayload\(payload\)/.test(bridgeSrc), '/fiche still posts the AI webhook for bots and members without a fiche');
   ok(/userMem\.forget|usermem/.test(bridgeSrc + require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'user.js'), 'utf8')), 'per-user memory code is kept');
 }
 

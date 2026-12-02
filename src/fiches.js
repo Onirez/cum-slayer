@@ -154,9 +154,10 @@ function addField(fields, name, value, inline = false) {
 }
 
 /**
- * Polished Discord embed for a stored fiche. `opts.portrait` (the AI text)
- * goes in the description when it fits; otherwise it is returned as
- * `overflow` to place above the embed. Returns { embed, overflow, components }.
+ * Polished Discord embed for a stored fiche. The description is a short
+ * summary (personnalité / style), or `opts.portrait` when one is provided.
+ * A custom portrait that does not fit is returned as `overflow`.
+ * Returns { embed, overflow, components }.
  */
 function compose(fiche, name, opts = {}) {
   const f = sanitize(fiche);
@@ -174,7 +175,9 @@ function compose(fiche, name, opts = {}) {
   if (Array.isArray(st.top_channels) && st.top_channels.length) {
     addField(fields, 'Salons favoris', st.top_channels.slice(0, 3).join(' · '), true);
   }
-  addField(fields, 'Personnalité / style', f.perso);
+  const summary = truncate(String(opts.portrait || f.perso || '').trim(), 4096);
+  // Personnalité goes in the description; keep the field only when a custom portrait is used.
+  if (opts.portrait && f.perso) addField(fields, 'Personnalité / style', f.perso);
   addField(fields, 'Intérêts', bullets(f.interets.slice(0, 8), LIMITS.fieldValue));
   addField(fields, 'Running jokes et surnoms', bullets(f.blagues.slice(0, 6), LIMITS.fieldValue));
   addField(fields, 'Relations', bullets(f.relations.slice(0, 6), LIMITS.fieldValue));
@@ -200,17 +203,18 @@ function compose(fiche, name, opts = {}) {
   if (display) embed.author = { name: truncate(display, LIMITS.author), ...(avatar ? { icon_url: avatar } : {}), ...(url ? { url } : {}) };
   if (avatar) embed.thumbnail = { url: avatar };
 
-  const portrait = truncate(String(opts.portrait || '').trim(), 4096);
   let overflow = '';
   const reserved = embedSize(embed);
   const budget = Math.min(LIMITS.description, Math.max(0, LIMITS.total - 80 - reserved));
-  if (portrait) {
-    if (portrait.length <= budget) {
-      embed.description = portrait;
+  if (summary) {
+    if (summary.length <= budget) {
+      embed.description = summary;
     } else if (budget >= 200) {
-      embed.description = truncate(portrait, budget);
+      embed.description = truncate(summary, budget);
+    } else if (opts.portrait) {
+      overflow = summary.slice(0, 2000);
     } else {
-      overflow = portrait.slice(0, 2000);
+      embed.description = truncate(summary, Math.max(budget, 80));
     }
   }
   while (embedSize(embed) > LIMITS.total - 20 && embed.fields.length) {
