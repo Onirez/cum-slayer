@@ -2003,15 +2003,6 @@ async function handleFicheCommand(interaction) {
     context: (id) => userMem.contextFor(id, { limit: USERMEM_AUTHOR_LIMIT, max: 220, role: 'target' }),
   });
   slash.markCooldown(slash.FICHE, userId, now);
-  if (decision.ok) {
-    // A stored fiche (data/fiches, public-safe) answers directly: no AI call, no hourly quota.
-    const stored = slash.storedFicheReply(target.id, target.display_name);
-    if (stored) {
-      log(`slash /fiche stored user=${userId} target=${target.id}`);
-      await interaction.reply(stored).catch((err) => log(`slash /fiche stored reply failed: ${err.message}`));
-      return;
-    }
-  }
   if (!decision.ok) {
     log(`slash /fiche local user=${userId} target=${target && target.id} reason=${decision.reason}`);
     await interaction.reply({ content: decision.reply, allowedMentions: { parse: [] } }).catch(() => {});
@@ -2021,8 +2012,16 @@ async function handleFicheCommand(interaction) {
     await interaction.reply({ content: slash.HOURLY_FICHE, flags: 64 }).catch(() => {});
     return;
   }
+  // Stored fiche is a complement to the AI portrait, never a substitute:
+  // same prompt, same quota. If the AI cannot run, the fiche is still shown.
+  const stored = slash.storedFicheReply(target.id, target.display_name);
   if (!webhookConfigured()) {
-    await interaction.reply({ content: 'Le cerveau est hors-ligne. Réessaie plus tard.', flags: 64 }).catch(() => {});
+    if (stored) {
+      log(`slash /fiche offline, stored fiche only user=${userId} target=${target.id}`);
+      await interaction.reply({ content: slash.BRAIN_OFFLINE_FICHE, embeds: stored.embeds, allowedMentions: stored.allowedMentions }).catch((err) => log(`slash /fiche offline fiche reply failed: ${err.message}`));
+    } else {
+      await interaction.reply({ content: 'Le cerveau est hors-ligne. Réessaie plus tard.', flags: 64 }).catch(() => {});
+    }
     return;
   }
 
@@ -2036,6 +2035,8 @@ async function handleFicheCommand(interaction) {
     channelId: interaction.channelId,
     guildId: interaction.guildId,
     userId,
+    targetId: target.id,
+    targetName: target.display_name,
     now,
   });
   const inAgents = channelInAgents(interaction.guild, interaction.channelId);
@@ -2052,7 +2053,11 @@ async function handleFicheCommand(interaction) {
   if (slash.payloadContainsSecret(payload, interaction.token)) {
     log('slash /fiche aborted: payload would have included the interaction token');
     try {
-      await slash.followUpFiche({ applicationId, token: interaction.token, content: 'J\'ai merdé, réessaie.' });
+      await slash.followUpFiche({
+        applicationId, token: interaction.token,
+        content: stored ? slash.FICHE_FAILED : 'J\'ai merdé, réessaie.',
+        embeds: stored ? stored.embeds : undefined,
+      });
     } catch (err) {
       log(`slash /fiche token-guard follow-up failed: ${err.message}`);
     }
@@ -2064,7 +2069,11 @@ async function handleFicheCommand(interaction) {
   if (!ok) {
     log(`slash /fiche webhook failed interaction=${interaction.id}`);
     try {
-      await slash.followUpFiche({ applicationId, token: interaction.token, content: 'J\'ai merdé, réessaie.' });
+      await slash.followUpFiche({
+        applicationId, token: interaction.token,
+        content: stored ? slash.FICHE_FAILED : 'J\'ai merdé, réessaie.',
+        embeds: stored ? stored.embeds : undefined,
+      });
     } catch (err) {
       log(`slash /fiche failure follow-up failed: ${err.message}`);
     }

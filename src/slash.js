@@ -2,7 +2,8 @@
 
 /**
  * Guild slash commands other than /restart: /stats (local PNG, no AI),
- * and /fiche (AI portrait via the routine webhook). /classement and /memoire
+ * and /fiche (AI portrait via the routine webhook, plus the stored fiche
+ * as a complementary embed when one exists). /classement and /memoire
  * were retired and are unregistered at startup (RETIRED_COMMANDS).
  *
  * Interaction tokens are stored on disk so act.sh can follow up a deferred
@@ -116,14 +117,34 @@ function hasFicheLogs(ctx) {
 }
 
 /**
- * Reply built from the stored fiche (data/fiches/<id>.json), or null when the
- * member has none (the AI portrait flow then runs as before). Public-safe
- * content only, and one embed within Discord's limits.
+ * Stored fiche as a complementary embed (data/fiches/<id>.json), or null when
+ * the member has none. Public-safe content only, one embed within Discord's
+ * limits. Used alongside the AI portrait, never as a replacement.
  */
 function storedFicheReply(targetId, displayName, { dir } = {}) {
   const fiche = fiches.get(targetId, { dir });
   const embed = fiche && fiches.embed(fiche, displayName);
-  return embed ? { embeds: [embed], allowedMentions: { parse: [] } } : null;
+  return embed ? { embeds: [embed], allowedMentions: allowedMentions() } : null;
+}
+
+const FICHE_FAILED = "J'ai merdé, voici la fiche quand même.";
+const BRAIN_OFFLINE_FICHE = 'Le cerveau est hors-ligne, voici la fiche quand même.';
+
+/**
+ * /fiche follow-up body: AI portrait text first (when present), then the
+ * stored fiche as a complementary embed. No fiche (or a bot without one)
+ * yields the portrait only. When the portrait is missing, `fallback` may
+ * stand in so a fiche can still be shown after an AI failure.
+ */
+function ficheFollowUpBody({ content, targetId, displayName, dir, fallback } = {}) {
+  const text = sanitizeMassMentions(String(content ?? '')).slice(0, 2000);
+  const fb = sanitizeMassMentions(String(fallback ?? '')).slice(0, 2000);
+  const stored = storedFicheReply(targetId, displayName, { dir });
+  const body = { allowed_mentions: allowedMentions() };
+  if (text) body.content = text;
+  else if (fb) body.content = fb;
+  if (stored) body.embeds = stored.embeds;
+  return body.content || body.embeds ? body : null;
 }
 
 function decideFiche({ target, selfId, isOptedOut, context } = {}) {
@@ -265,7 +286,7 @@ function purgePending(now = Date.now()) {
   return pending;
 }
 
-function savePending({ id, applicationId, token, channelId, guildId, userId, now = Date.now() }) {
+function savePending({ id, applicationId, token, channelId, guildId, userId, targetId, targetName, now = Date.now() }) {
   if (!id || !applicationId || !token) throw new Error('pending interaction needs id, applicationId, token');
   const pending = purgePending(now);
   pending[String(id)] = {
@@ -274,6 +295,8 @@ function savePending({ id, applicationId, token, channelId, guildId, userId, now
     channel_id: channelId ? String(channelId) : null,
     guild_id: guildId ? String(guildId) : null,
     user_id: userId ? String(userId) : null,
+    target_id: targetId ? String(targetId) : null,
+    target_name: targetName ? String(targetName).slice(0, 80) : null,
     expires_at: now + INTERACTION_TTL_MS,
   };
   writeIx(pending);
@@ -306,11 +329,14 @@ function redactToken(text, token) {
   return s;
 }
 
-async function followUpFiche({ applicationId, token, content, dryRun = false } = {}) {
+async function followUpFiche({ applicationId, token, content, embeds, dryRun = false } = {}) {
   const text = sanitizeMassMentions(String(content ?? '')).slice(0, 2000);
-  if (!text) throw new Error('empty reply');
+  const list = Array.isArray(embeds) ? embeds.slice(0, 10) : [];
+  if (!text && !list.length) throw new Error('empty reply');
   if (!applicationId || !token) throw new Error('missing application id or interaction token');
-  const body = { content: text, allowed_mentions: allowedMentions() };
+  const body = { allowed_mentions: allowedMentions() };
+  if (text) body.content = text;
+  if (list.length) body.embeds = list;
   if (dryRun) {
     console.log('dry-run PATCH /webhooks/{application_id}/[interaction-token]/messages/@original');
     console.log(JSON.stringify(body));
@@ -390,6 +416,9 @@ async function removeGuildCommands({ applicationCommands, guildIds, names, log }
 
 module.exports = {
   storedFicheReply,
+  ficheFollowUpBody,
+  FICHE_FAILED,
+  BRAIN_OFFLINE_FICHE,
   STATS,
   RETIRED_COMMANDS,
   FICHE,

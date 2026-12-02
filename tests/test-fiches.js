@@ -73,10 +73,36 @@ assert.strictEqual(fiches.embed(null, 'x'), null);
 
 // /fiche stored reply: public-safe embed, no mentions, null without a fiche.
 const reply = slash.storedFicheReply(ID, 'Exemple', { dir });
-assert.deepStrictEqual(reply.allowedMentions, { parse: [] });
+assert.deepStrictEqual(reply.allowedMentions.parse, []);
 const text = JSON.stringify(reply.embeds[0]);
 assert.ok(text.includes('Valorant') && text.includes('encore un tour') && text.includes('photo de son chat'));
 assert.ok(!/salon privé|réservé|06 12|192\.168|example\.org/.test(text), 'no private or sensitive text in the embed');
 assert.strictEqual(slash.storedFicheReply('100000000000000002', 'Rien', { dir }), null);
 
-console.log('PASS test-fiches');
+// Portrait first, fiche as a complementary embed. No fiche => portrait only.
+const both = slash.ficheFollowUpBody({ content: 'Portrait rôti de test.', targetId: ID, displayName: 'Exemple', dir });
+assert.strictEqual(both.content, 'Portrait rôti de test.');
+assert.strictEqual(both.embeds.length, 1);
+assert.ok(both.embeds[0].title.includes('Exemple'));
+assert.ok(!/salon privé|06 12|192\.168|example\.org/.test(JSON.stringify(both)));
+const portraitOnly = slash.ficheFollowUpBody({ content: 'Bio d\'un bot.', targetId: '100000000000000002', displayName: 'Bot', dir });
+assert.strictEqual(portraitOnly.content, 'Bio d\'un bot.');
+assert.ok(!portraitOnly.embeds, 'no fiche, no embed');
+const failed = slash.ficheFollowUpBody({ targetId: ID, displayName: 'Exemple', dir, fallback: slash.FICHE_FAILED });
+assert.strictEqual(failed.content, slash.FICHE_FAILED);
+assert.ok(failed.embeds && failed.embeds[0].title.includes('Exemple'), 'AI failure still shows the fiche');
+assert.strictEqual(slash.ficheFollowUpBody({ targetId: '100000000000000002', dir }), null, 'no portrait and no fiche yields nothing');
+
+// followUpFiche dry-run: portrait text + fiche embed, token redacted.
+{
+  const logs = [];
+  const orig = console.log;
+  console.log = (...a) => logs.push(a.join(' '));
+  slash.followUpFiche({ applicationId: 'app', token: 'SECRET-TOKEN', content: both.content, embeds: both.embeds, dryRun: true }).then(() => {
+    console.log = orig;
+    const printed = logs.join('\n');
+    assert.ok(/Portrait rôti de test/.test(printed) && /Valorant/.test(printed), 'dry-run shows portrait then fiche');
+    assert.ok(!printed.includes('SECRET-TOKEN'), 'dry-run redacts the token');
+    console.log('PASS test-fiches');
+  }).catch((err) => { console.log = orig; console.error(err); process.exit(1); });
+}
