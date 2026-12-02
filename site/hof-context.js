@@ -1,12 +1,17 @@
 'use strict';
 
-const { MessageType, Routes } = require('discord.js');
+const { AttachmentFlags, MessageType, Routes } = require('discord.js');
 const { TEXT_TYPES } = require('../src/full_count');
 const { canScanGuildHistory } = require('../src/scope');
 const { scrub, sensitiveReason } = require('../src/usermem');
 
 const ID = /^\d{5,30}$/;
 const LIMIT = 5;
+const PHOTO_TYPES = new Set(['image/avif', 'image/gif', 'image/jpeg', 'image/png', 'image/webp']);
+const PHOTO_EXT = /\.(?:avif|gif|jpe?g|png|webp)$/i;
+const THUMBNAIL_SIZE = 960;
+const HIDDEN_PHOTO_FLAGS = AttachmentFlags.IsSpoiler | AttachmentFlags.ContainsExplicitContent |
+  AttachmentFlags.ContainsGoreContent | AttachmentFlags.ContainsSelfHarmContent;
 
 function isId(id) { return typeof id === 'string' && ID.test(id); }
 
@@ -14,6 +19,40 @@ function displayText(text) {
   const clean = String(text ?? '').split(/\r?\n/).map(scrub).join('\n').trim();
   // Discord mentions contain snowflakes, not phone numbers.
   return sensitiveReason(clean.replace(/<[@#][!&]?\d+>/g, ' ')) ? 'Texte masqué' : clean;
+}
+
+function attachmentUrl(value, domain, prefix) {
+  const url = typeof value === 'string' ? URL.parse(value) : null;
+  return url?.origin === `https://${domain}` && !url.username && !url.password &&
+    url.pathname.startsWith(prefix) && url.pathname.length > prefix.length ? url : null;
+}
+
+function photoFor(attachment, channelId) {
+  if (!isId(attachment?.id) || attachment.ephemeral || typeof attachment.filename !== 'string') return null;
+  const { width, height } = attachment;
+  const sized = Number.isSafeInteger(width) && width > 0 && Number.isSafeInteger(height) && height > 0;
+  const type = String(attachment.content_type ?? '').split(';', 1)[0].trim().toLowerCase();
+  if (type ? !PHOTO_TYPES.has(type) : !sized || !PHOTO_EXT.test(attachment.filename)) return null;
+
+  const prefix = `/attachments/${channelId}/${attachment.id}/`;
+  const original = attachmentUrl(attachment.url, 'cdn.discordapp.com', prefix);
+  if (!original) return null;
+
+  const spoiler = attachment.filename.startsWith('SPOILER_') || Boolean(attachment.flags & HIDDEN_PHOTO_FLAGS);
+  const preview = spoiler ? null : attachmentUrl(attachment.proxy_url, 'media.discordapp.net', prefix);
+  if (preview && sized && Math.max(width, height) > THUMBNAIL_SIZE) {
+    const scale = THUMBNAIL_SIZE / Math.max(width, height);
+    preview.searchParams.set('width', String(Math.max(1, Math.round(width * scale))));
+    preview.searchParams.set('height', String(Math.max(1, Math.round(height * scale))));
+  }
+  return {
+    url: original.href,
+    preview: spoiler ? null : preview?.href || original.href,
+    width: sized ? width : null,
+    height: sized ? height : null,
+    description: displayText(attachment.description).slice(0, 200),
+    spoiler,
+  };
 }
 
 function toMessage(message, channelId, guildId, optedOut) {
@@ -37,6 +76,8 @@ function toMessage(message, channelId, guildId, optedOut) {
     pin = { targetId: sameChannel ? ref.message_id : null };
   }
 
+  const attachments = Array.isArray(message.attachments) ? message.attachments : [];
+  const photos = attachments.map((attachment) => photoFor(attachment, channelId)).filter(Boolean);
   return {
     id: message.id,
     authorName: displayText(message.member?.nick || message.author.global_name || message.author.username || 'Membre'),
@@ -44,7 +85,8 @@ function toMessage(message, channelId, guildId, optedOut) {
     mentionNames,
     pin,
     at: Number.isFinite(at) ? at : null,
-    hasAttachment: Array.isArray(message.attachments) && message.attachments.length > 0,
+    photos,
+    hasOtherAttachments: attachments.length > photos.length,
   };
 }
 

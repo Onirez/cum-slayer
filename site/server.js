@@ -52,7 +52,7 @@ const SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
   'Referrer-Policy': 'same-origin',
-  'Content-Security-Policy': "default-src 'self'; img-src 'self' https://cdn.discordapp.com; style-src 'self'; style-src-attr 'unsafe-inline'; font-src 'self'; form-action 'self' https://discord.com; frame-ancestors 'none'",
+  'Content-Security-Policy': "default-src 'self'; img-src 'self' https://cdn.discordapp.com https://media.discordapp.net; style-src 'self'; style-src-attr 'unsafe-inline'; font-src 'self'; form-action 'self' https://discord.com; frame-ancestors 'none'",
 };
 
 function readBody(req, max = 2048) {

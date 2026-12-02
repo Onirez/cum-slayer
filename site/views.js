@@ -40,7 +40,7 @@ const NAV = [
 
 const GLYPHS = {
   home: '⌂', rank: '▥', people: '◎', crown: '♛', guide: '☷', arrow: '↗', next: '→',
-  left: '←', down: '↓', logout: '⇥', activity: 'ϟ', messages: '≋', spark: '✦', search: '⌕', pin: '📌',
+  left: '←', down: '↓', logout: '⇥', activity: 'ϟ', messages: '≋', spark: '✦', search: '⌕', pin: '📌', expand: '⤢',
 };
 const DEMO_NOTICE = '<div class="demo">Mode démo <span>·</span> Données fictives</div>';
 
@@ -455,13 +455,51 @@ function hallOfFame({ user, hof, pinned = [], demo, rules, mentionFor }) {
   return layout({ title: 'Hall of Fame', active: '/hall-of-fame', user, demo, body });
 }
 
+function contextPhotos(photos) {
+  return `<div class="context-photos" role="group" aria-label="Photos jointes">${photos.map((photo, index) => {
+    const alt = photo.description || 'Photo jointe';
+    const action = photo.spoiler ? 'Afficher la photo masquée' : 'Agrandir la photo';
+    const position = photos.length > 1 ? ` ${index + 1} sur ${photos.length}` : '';
+    const label = action + position + (!photo.spoiler && photo.description ? ` · ${photo.description}` : '');
+    const sized = photo.width && photo.height;
+    return `<a class="context-photo" href="${esc(photo.url)}" target="_blank" rel="noopener noreferrer"
+      data-context-photo data-photo-alt="${esc(alt)}" aria-label="${esc(label)}"${sized ? ` style="--photo-ratio: ${photo.width} / ${photo.height}"` : ''}>
+      ${photo.spoiler
+        ? '<span class="context-photo-label"><strong>Photo masquée</strong><span>Afficher</span></span>'
+        : `<img src="${esc(photo.preview)}" alt="${esc(alt)}" loading="lazy" decoding="async" referrerpolicy="no-referrer"${sized ? ` width="${photo.width}" height="${photo.height}"` : ''}>
+           <span class="context-photo-label context-photo-error" hidden>Aperçu indisponible</span>`}
+      <span class="context-photo-expand">${icon('expand')}</span>
+    </a>`;
+  }).join('')}</div>`;
+}
+
+function contextPhotoViewer() {
+  return `<dialog class="context-photo-viewer" aria-labelledby="context-photo-title">
+  <div class="context-photo-panel">
+    <header class="context-photo-toolbar">
+      <h2 id="context-photo-title">Photo jointe</h2>
+      <div>
+        <a class="more" target="_blank" rel="noopener noreferrer">Ouvrir l’original ${icon('arrow')}</a>
+        <form method="dialog"><button class="context-photo-close" type="submit" aria-label="Fermer l’aperçu" autofocus>×</button></form>
+      </div>
+    </header>
+    <div class="context-photo-stage">
+      <p class="context-photo-status" role="status">Chargement de la photo…</p>
+      <img alt="" referrerpolicy="no-referrer" hidden>
+    </div>
+  </div>
+</dialog>`;
+}
+
 function contextMessage(message, day, mentionFor, anchors) {
   const pinnedAnchor = anchors.get(message.pin?.targetId);
+  const photos = message.photos || [];
   const body = message.pin
     ? `<p class="context-note context-pin">${icon('pin')} A épinglé ${pinnedAnchor ? `<a href="#${esc(pinnedAnchor)}">un message</a>` : 'un message'}.</p>`
     : `${message.content ? `<p class="context-text">${discordText(message.content, mentionFor, message.mentionNames)}</p>` : ''}
-    ${message.hasAttachment ? '<p class="context-note">Pièce jointe sur Discord</p>' : ''}
-    ${!message.content && !message.hasAttachment ? '<p class="context-note">Texte indisponible</p>' : ''}`;
+    ${photos.length ? contextPhotos(photos) : ''}
+    ${message.hasOtherAttachments ? '<p class="context-note">Pièce jointe sur Discord</p>' : ''}
+    ${!message.content && !photos.length && !message.hasOtherAttachments ? '<p class="context-note">Texte indisponible</p>' : ''}`;
   return `<div class="context-message">
   <span class="hof-avatar" aria-hidden="true">${initial(message.authorName)}</span>
   <div>
@@ -486,6 +524,7 @@ function hallContext({ user, demo, entry, context, guildId, mentionFor }) {
   const day = date ? HOF_DATE.format(date) : null;
   const source = entry.authorId ? 'Blague épinglée' : 'Clash classé';
   const anchors = new Map([[entry.id, 'message']]);
+  const hasPhotos = context && [context.center, ...context.before, ...context.after].some((message) => message.photos?.length);
   if (context) {
     for (const message of [...context.before, ...context.after]) {
       if (message.id && !message.pin) anchors.set(message.id, `context-message-${message.id}`);
@@ -513,7 +552,8 @@ function hallContext({ user, demo, entry, context, guildId, mentionFor }) {
       ${contextMessage(context.center, day, mentionFor, anchors)}
     </section>
     ${contextGroup('apres', 'Après le message', context.after, day, mentionFor, anchors)}
-  </div>` : '<p class="hof-empty">Le contexte de ce message est indisponible sur Discord.</p>'}
+  </div>
+  ${hasPhotos ? contextPhotoViewer() : ''}` : '<p class="hof-empty">Le contexte de ce message est indisponible sur Discord.</p>'}
 </div>`;
   return layout({ title: 'Contexte · Hall of Fame', active: '/hall-of-fame', user, demo, body });
 }
