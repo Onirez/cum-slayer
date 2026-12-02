@@ -21,6 +21,7 @@ const { runActions, createPlan, classify } = require('./mod');
 const scope = require('./scope');
 const slash = require('./slash');
 const attachments = require('./attachments');
+const replied = require('./replied');
 
 const DIR = __dirname;
 
@@ -189,7 +190,7 @@ async function main() {
   const replyText = body.reply == null ? '' : String(body.reply);
   const hasFiles = files.length > 0;
   const reply = replyText !== '' || hasFiles ? replyText : null;
-  const react = body.react == null || body.react === '' ? null : String(body.react);
+  let react = body.react == null || body.react === '' ? null : String(body.react);
   const memoryAppend = Array.isArray(body.memory_append) ? body.memory_append : [];
   const userNotes = Array.isArray(body.user_notes) ? body.user_notes.slice(0, 3) : [];
   const skillCreate = body.skill_create && typeof body.skill_create === 'object' ? body.skill_create : null;
@@ -245,24 +246,51 @@ async function main() {
       }
     }
   } else {
-    // Discord Agent Rules: no unsolicited messages. The target must be a
-    // recorded bridge trigger, or the channel must be in AGENTS / an interacted DM.
-    const trig = messageId ? scope.triggerRecord(messageId) : null;
-    if ((reply !== null || react !== null || hasFiles) && !trig) {
-      try { await scope.assertMaySpeakIn(channelId); } catch (e) {
-        console.error(`error: ${e.message}`);
-        process.exit(3);
+    // One text reply per source message, whichever routine (normal or fast)
+    // or helper sends it. A refused duplicate drops its reaction too: the
+    // first act already answered this message.
+    let duplicate = false;
+    const wantsText = reply !== null && Boolean(messageId);
+    if (!dryRun && wantsText) {
+      const claim = replied.claimReply(messageId);
+      if (!claim.ok) {
+        duplicate = true;
+        console.log(`skipped duplicate reply message=${messageId} channel=${channelId} first_reply_age_ms=${Date.now() - claim.at}`);
       }
+    } else if (!dryRun && react !== null && messageId && replied.hasReplied(messageId)) {
+      duplicate = true;
+      console.log(`skipped reaction message=${messageId} channel=${channelId}: a reply was already posted`);
     }
+    if (duplicate) {
+      results.skipped = 'duplicate_reply';
+      react = null;
+    }
+    if (!duplicate) {
+      // Discord Agent Rules: no unsolicited messages. The target must be a
+      // recorded bridge trigger, or the channel must be in AGENTS / an interacted DM.
+      const trig = messageId ? scope.triggerRecord(messageId) : null;
+      if ((reply !== null || react !== null || hasFiles) && !trig) {
+        try { await scope.assertMaySpeakIn(channelId); } catch (e) {
+          if (!dryRun && wantsText) replied.releaseReply(messageId);
+          console.error(`error: ${e.message}`);
+          process.exit(3);
+        }
+      }
 
-    // Reply first for speed. message_id null => standalone message in channel_id
-    // (e.g. daily_roast); the guard above only lets that through in AGENTS
-    // channels, channels with a recent trigger, or interacted DMs.
-    if (reply !== null && !messageId) {
-      results.reply = await sendStandalone(channelId, reply, dryRun, files);
-    } else if (reply !== null) {
-      results.reply = await sendReply(channelId, messageId, reply, dryRun, files);
-      if (!dryRun && trig && trig.author_id) scope.recordInteraction(trig.author_id, 'replied');
+      // Reply first for speed. message_id null => standalone message in channel_id
+      // (e.g. daily_roast); the guard above only lets that through in AGENTS
+      // channels, channels with a recent trigger, or interacted DMs.
+      if (reply !== null && !messageId) {
+        results.reply = await sendStandalone(channelId, reply, dryRun, files);
+      } else if (reply !== null) {
+        try {
+          results.reply = await sendReply(channelId, messageId, reply, dryRun, files);
+        } catch (err) {
+          if (!dryRun) replied.releaseReply(messageId);
+          throw err;
+        }
+        if (!dryRun && trig && trig.author_id) scope.recordInteraction(trig.author_id, 'replied');
+      }
     }
   }
 
