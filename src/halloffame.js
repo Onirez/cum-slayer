@@ -2,7 +2,7 @@
 
 /**
  * Hall of Fame : cûm slayer fills it himself from how members react to HIS
- * messages. No AI, no manual curation.
+ * messages. Reviewed AGENTS pins are stored separately from this scoring.
  *
  * Signals, all deduped per distinct human user (bots and the bot itself ignored):
  *   - reaction on a bot message           1 pt, 2 pts if it is a laughing emoji
@@ -27,6 +27,7 @@ const dataIo = require('./data_io');
 const MIN_PEOPLE = Number(process.env.HOF_MIN_PEOPLE || 3);
 const MIN_SCORE = Number(process.env.HOF_MIN_SCORE || 6);
 const MAX_CANDIDATES = Number(process.env.HOF_MAX_CANDIDATES || 300);
+const MAX_PINNED_JOKES = 300;
 const MAX_USERS_PER_SIGNAL = 60;
 const STALE_MS = 14 * 24 * 3600 * 1000;
 const RECENT_BOT_MSGS = 100; // in-memory ring for "> quote" detection
@@ -184,6 +185,32 @@ function createHallOfFame({ file, selfId, now = () => Date.now(), optedOut = () 
     for (const x of left.slice(MAX_CANDIDATES)) delete doc.candidates[x.id];
   }
 
+  /** One successful channel scan replaces its previous snapshot. */
+  function replacePinnedJokes(channelId, entries) {
+    if (!ID_RE.test(channelId)) return;
+    const pinned = doc.pinned || {};
+    const next = Object.fromEntries(Object.entries(pinned).filter(([, p]) => p.channelId !== channelId));
+    for (const entry of entries) {
+      if (!ID_RE.test(entry.id) || !ID_RE.test(entry.authorId) || optedOut(entry.authorId)) continue;
+      const reply = cut(entry.content, 500);
+      if (reply) next[entry.id] = {
+        id: entry.id, channelId, channelName: cut(entry.channelName, 40),
+        authorId: entry.authorId, authorName: cut(entry.authorName, 80),
+        reply, at: entry.at, pinnedAt: entry.pinnedAt,
+      };
+    }
+    const kept = Object.values(next).sort((a, b) => b.pinnedAt - a.pinnedAt).slice(0, MAX_PINNED_JOKES);
+    const snapshot = Object.fromEntries(kept.map((entry) => [entry.id, entry]));
+    if (JSON.stringify(pinned) === JSON.stringify(snapshot)) return;
+    doc.pinned = snapshot;
+    save();
+  }
+
+  function listPinnedJokes() {
+    return Object.values(doc.pinned || {}).filter((entry) => !optedOut(entry.authorId))
+      .sort((a, b) => b.pinnedAt - a.pinnedAt);
+  }
+
   function save() {
     if (saveDelayMs <= 0) return flush();
     if (timer) return undefined;
@@ -213,7 +240,10 @@ function createHallOfFame({ file, selfId, now = () => Date.now(), optedOut = () 
       }));
   }
 
-  return { noteBotMessage, addReaction, removeReaction, handleMessage, list, flush, file, get size() { return Object.keys(doc.candidates).length; } };
+  return {
+    noteBotMessage, addReaction, removeReaction, handleMessage, list, replacePinnedJokes, listPinnedJokes, flush, file,
+    get size() { return Object.keys(doc.candidates).length; },
+  };
 }
 
 /** Read-only view of a store file (for the site). */

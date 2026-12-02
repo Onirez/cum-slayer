@@ -6,7 +6,7 @@
  * read from the environment only and must never be logged or written to disk.
  */
 
-const { Client, GatewayIntentBits, Partials, ActivityType } = require('discord.js');
+const { Client, GatewayIntentBits, Partials, ActivityType, PermissionFlagsBits } = require('discord.js');
 const { snowflakeMs } = require('./lib');
 const mediaPrefetch = require('./media_prefetch');
 const webhookRoute = require('./webhook_route');
@@ -107,9 +107,14 @@ function channelInAgents(guild, channelId) {
 }
 
 const allowedGuilds = new Set(config.ALLOWED_GUILDS);
-const hallOfFame = HALL_OF_FAME
-  ? require('./halloffame').createHallOfFame({ selfId: config.BOT_APP_ID, optedOut: (id) => userMem.isOptedOut(id) })
-  : null;
+let hallOfFame = null;
+let hallStore = null;
+function getHallStore() {
+  hallStore ??= require('./halloffame').createHallOfFame({
+    file: process.env.HOF_FILE, selfId: config.BOT_APP_ID, optedOut: (id) => userMem.isOptedOut(id),
+  });
+  return hallStore;
+}
 
 const botAliases = config.BOT_ALIASES.slice();
 
@@ -1376,8 +1381,6 @@ client.once('clientReady', async () => {
   exportSiteMembers();
   setInterval(exportSiteMembers, 6 * 3600 * 1000).unref();
 });
-process.on('SIGTERM', () => { try { if (hallOfFame) hallOfFame.flush(); } catch { /* ignore */ } });
-
 client.on('error', (err) => {
   log(`client error: ${err.message}`);
 });
@@ -2247,9 +2250,42 @@ process.on('uncaughtException', (err) => {
 });
 
 async function flushStores() {
+  try { hallStore?.flush(); } catch { /* ignore */ }
   try { lifetime.flush(); } catch { /* ignore */ }
   try { await userMem.flush(); } catch { /* ignore */ }
   try { if (pgStore.isEnabled()) await pgStore.flush(); } catch { /* ignore */ }
+}
+
+function isPinnedChannel(guildId, channelId) {
+  if (!client.isReady() || !scope.canScanGuildHistory(guildId, allowedGuilds)) return false;
+  const guild = client.guilds.cache.get(guildId);
+  const channel = guild?.channels.cache.get(channelId);
+  return Boolean(guild?.available && guild.members.me && channel?.messages && !channel.isVoiceBased()
+    && channelInAgents(guild, channelId)
+    && channel.permissionsFor(guild.members.me)?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory]));
+}
+
+function startPinnedJokes(guildId) {
+  const { syncPinnedJokes } = require('./hof_pins');
+  const store = getHallStore();
+  async function tick() {
+    let delay = 30_000;
+    try {
+      const guild = client.guilds.cache.get(guildId);
+      if (!client.isReady() || !guild?.available || !guild.members.me) return;
+      delay = 10 * 60_000;
+      const channels = [...guild.channels.cache.values()].filter((ch) => isPinnedChannel(guildId, ch.id));
+      const optout = userMem.loadOptoutFresh();
+      const reviewed = dataIo.readJson(path.join(DATA_DIR, 'site', 'hof-reviewed-pins.json'), {});
+      const reviewedPins = new Map(Object.entries(reviewed || {}));
+      await syncPinnedJokes({ rest: client.rest, channels, hallOfFame: store, reviewedPins, isOptedOut: (id) => optout.has(id), log });
+    } catch {
+      log('Hall of Fame pin scan unavailable');
+    } finally {
+      setTimeout(tick, delay).unref();
+    }
+  }
+  setTimeout(tick, 25_000).unref();
 }
 
 // Website (site/), mounted on the act-http server. Off unless SITE=on.
@@ -2258,9 +2294,12 @@ function createSiteSafe() {
   if (!['1', 'on', 'true'].includes(String(process.env.SITE || 'off').trim().toLowerCase())) return null;
   try {
     const { createDiscordAccess } = require('../site/access');
+    const { createHofContext } = require('../site/hof-context');
     const site = require('../site/server').createSite({
       dataDir: config.DATA_DIR,
       viewerAccess: createDiscordAccess(client, allowedGuilds),
+      contextFor: createHofContext(client, allowedGuilds),
+      isPinnedChannel,
       historyForGuild: (guildId) => {
         if (GATEWAY_OFF || !scope.canScanGuildHistory(guildId, allowedGuilds)) return null;
         try {
@@ -2289,6 +2328,9 @@ function createSiteSafe() {
         return null;
       },
     });
+    if (!GATEWAY_OFF && site.auth.configured && !site.auth.demo && scope.canScanGuildHistory(site.auth.guildId, allowedGuilds)) {
+      startPinnedJokes(site.auth.guildId);
+    }
     log(`site on (oauth=${site.auth.oauthReady ? 'on' : 'off'}, login=${site.auth.configured ? 'on' : 'off'}, demo=${site.auth.demo ? 'on' : 'off'})`);
     return site;
   } catch (err) {
@@ -2336,6 +2378,7 @@ async function boot() {
     log(`postgres init failed: ${err.message}`);
     if (process.env.DATABASE_URL) process.exit(1);
   }
+  if (HALL_OF_FAME) hallOfFame = getHallStore();
   startActHttp();
   if (GATEWAY_OFF) {
     log('gateway off; HTTP health is up, Discord gateway stays disconnected');
