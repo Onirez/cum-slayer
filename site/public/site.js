@@ -8,6 +8,66 @@ function resetHero(hero) {
   hero?.style.removeProperty('--art-y');
 }
 
+function plainClick(event) {
+  return !event.defaultPrevented && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+}
+
+function initializeContextPhotos(root) {
+  const thread = root.querySelector('.context-thread');
+  const viewer = root.querySelector('.context-photo-viewer');
+  if (!thread || !viewer) return;
+
+  function previewFailed(image) {
+    const link = image.closest('[data-context-photo]');
+    if (!link) return;
+    if (image.src !== link.href) {
+      image.src = link.href;
+      return;
+    }
+    image.hidden = true;
+    link.querySelector('.context-photo-error').hidden = false;
+  }
+  thread.addEventListener('error', (event) => {
+    if (event.target instanceof HTMLImageElement) previewFailed(event.target);
+  }, true);
+  for (const image of thread.querySelectorAll('[data-context-photo] img')) {
+    if (image.complete && !image.naturalWidth) previewFailed(image);
+  }
+
+  if (typeof viewer.showModal !== 'function') return;
+  const full = viewer.querySelector('img');
+  const status = viewer.querySelector('[role="status"]');
+  const original = viewer.querySelector('a');
+  let opener = null;
+  thread.addEventListener('click', (event) => {
+    const link = event.target.closest?.('[data-context-photo]');
+    if (!link || !plainClick(event)) return;
+    event.preventDefault();
+    opener = link;
+    original.href = link.href;
+    full.alt = link.dataset.photoAlt;
+    full.hidden = true;
+    status.textContent = 'Chargement de la photo…';
+    status.hidden = false;
+    viewer.showModal();
+    full.src = link.href;
+  });
+  full.addEventListener('load', () => {
+    if (!viewer.open) return;
+    full.hidden = false;
+    status.hidden = true;
+  });
+  full.addEventListener('error', () => {
+    if (viewer.open) status.textContent = 'Impossible de charger la photo.';
+  });
+  viewer.addEventListener('click', (event) => { if (event.target === viewer) viewer.close(); });
+  viewer.addEventListener('close', () => {
+    full.removeAttribute('src');
+    opener?.focus({ preventScroll: true });
+    opener = null;
+  });
+}
+
 function initializeContent(root) {
   const hero = root.querySelector('.hero, .gate');
   if (hero) {
@@ -20,6 +80,7 @@ function initializeContent(root) {
     hero.addEventListener('pointerleave', () => resetHero(hero));
   }
 
+  initializeContextPhotos(root);
   if (!navigator.clipboard?.writeText) return;
   const status = root.querySelector('#copie-statut');
   for (const button of root.querySelectorAll('button[data-copy]')) {
@@ -232,7 +293,7 @@ function enableNavigation(main) {
   }
 
   document.addEventListener('click', (event) => {
-    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (!plainClick(event)) return;
     const link = event.target.closest?.('a[href]');
     if (!link || link.hasAttribute('download') || (link.target && link.target !== '_self')) return;
     const url = new URL(link.href, location.href);

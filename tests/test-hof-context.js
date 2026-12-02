@@ -1,7 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const { ChannelType, MessageType } = require('discord.js');
+const { AttachmentFlags, ChannelType, MessageType } = require('discord.js');
 const { createHofContext } = require('../site/hof-context');
 
 const guildId = '100000000000000001';
@@ -114,6 +114,16 @@ async function run() {
   assert.equal(changingAccess.calls.length, 1);
 
   const syntheticCredential = ['a'.repeat(24), 'b'.repeat(6), 'c'.repeat(30)].join('.');
+  const photoId = '300000000000000001';
+  const photoPath = `/attachments/${channelId}/${photoId}/portrait.png?ex=fake&is=fake&hm=fake`;
+  const photo = {
+    id: photoId, filename: 'portrait.png', content_type: 'image/png', width: 900, height: 1600,
+    description: 'Un portrait de démo',
+    url: 'https://cdn.discordapp.com' + photoPath,
+    proxy_url: 'https://media.discordapp.net' + photoPath,
+  };
+  const spoiler = { ...photo, id: '300000000000000002', flags: AttachmentFlags.IsSpoiler,
+    url: photo.url.replace(photoId, '300000000000000002'), proxy_url: photo.proxy_url.replace(photoId, '300000000000000002') };
   const pin = { type: MessageType.ChannelPinnedMessage, content: '', message_reference: { message_id: centerId, channel_id: channelId } };
   const visible = fixture({
     center: message(0, { author: { id: authorId, global_name: 'Affichage' },
@@ -122,13 +132,17 @@ async function run() {
         { id: authorId, global_name: 'Pseudo', member: { nick: 'Pseudo serveur' } },
         { id: optedOutId, username: 'Masqué' },
       ],
-      attachments: [{ url: 'https://example.invalid/fixture' }] }),
-    before: [message(-1), message(-5), message(-2), message(-3), message(-4), message(-6), message(-2),
+      attachments: [photo, spoiler, { ...photo, filename: 'drawing.svg', content_type: 'image/svg+xml' },
+        { ...photo, url: photo.url.replace('cdn.discordapp.com', 'cdn.discordapp.com.example.invalid') },
+        { ...photo, url: photo.url.replace(channelId, '100000000000000099') },
+      ] }),
+    before: [message(-1, { content: '', attachments: [{ ...photo, content_type: undefined, proxy_url: 'https://example.invalid/fixture' }] }),
+      message(-5), message(-2), message(-3), message(-4), message(-6), message(-2),
       message(7), message(-7, { channel_id: '100000000000000999' })],
     after: [message(2, { content: syntheticCredential }),
       message(5, { ...pin, message_reference: { message_id: centerId, channel_id: '100000000000000999' } }),
       message(1, pin), message(0),
-      message(3, { author: { id: optedOutId } }), message(6, { guild_id: '100000000000000999' }),
+      message(3, { author: { id: optedOutId }, attachments: [photo] }), message(6, { guild_id: '100000000000000999' }),
       message(4, { id: 'invalid' })],
   });
   const context = await visible.get();
@@ -141,8 +155,15 @@ async function run() {
     mentionNames: new Map([[authorId, 'Pseudo serveur']]),
     pin: null,
     at: Date.parse(timestamp),
-    hasAttachment: true,
+    photos: [
+      { url: photo.url, preview: photo.proxy_url + '&width=540&height=960', width: 900, height: 1600,
+        description: photo.description, spoiler: false },
+      { url: spoiler.url, preview: null, width: 900, height: 1600, description: photo.description, spoiler: true },
+    ],
+    hasOtherAttachments: true,
   });
+  assert.equal(context.before.at(-1).photos[0].preview, photo.url, 'legacy images can fall back to the original');
+  assert.equal(context.before.at(-1).hasOtherAttachments, false);
   assert.deepEqual(context.after[0].pin, { targetId: centerId });
   assert.equal(context.after[0].content, '');
   assert.equal(context.after[1].content, 'Texte masqué');
