@@ -131,8 +131,8 @@ function statusCard(st) {
 </div>`;
 }
 
-function home({ user, status, ov, hof, lb, demo, mentionFor }) {
-  const top = hof[0];
+function home({ user, status, ov, clash, pin, lb, demo, mentionFor }) {
+  const featured = clash || pin;
   const podium = lb.rows.filter((r) => !r.bot).slice(0, 3);
   const body = `
 <section class="hero">
@@ -158,11 +158,15 @@ function home({ user, status, ov, hof, lb, demo, mentionFor }) {
     }).join('') || '<li class="small">Personne. Bande de fantômes.</li>'}</ol>
   </div>
   <div class="card clash feature-clash">
-    <div class="section-head"><h2>Meilleur clash du moment</h2>${arrowLink('/hall-of-fame', 'Hall of Fame')}</div>
-    ${top ? `
-    ${top.bait ? `<p class="bait">« ${discordText(top.bait, mentionFor)} » <span class="small">— ${esc(top.victimName)}</span></p>` : ''}
-    <blockquote class="reply">${discordText(top.reply, mentionFor)}</blockquote>
-    <div class="clash-foot"><span class="small">${esc(top.reasons.join(' · '))}</span><span class="votes">${icon('activity')} ${fr(top.score)} pts</span></div>
+    <div class="section-head"><h2>${pin ? 'Blague épinglée à la une' : 'Meilleur clash du moment'}</h2>${arrowLink('/hall-of-fame', 'Hall of Fame')}</div>
+    ${featured ? `
+    ${clash?.bait ? `<p class="bait">« ${discordText(clash.bait, mentionFor)} » <span class="small">— ${esc(clash.victimName)}</span></p>` : ''}
+    <blockquote class="reply">${discordText(featured.reply, mentionFor)}</blockquote>
+    <div class="clash-foot">
+      <span class="small">${clash ? esc(clash.reasons.join(' · ')) : `${esc(pin.authorName || 'Auteur inconnu')}${pin.channelName ? ` · ${hofChannel(pin)}` : ''}`}</span>
+      ${clash ? `<span class="votes">${icon('activity')} ${fr(clash.score)} pts</span>` : ''}
+      <a class="more" href="/hall-of-fame/${esc(featured.id)}">Lire la conversation ${icon('next')}</a>
+    </div>
     ` : `<div class="clash-empty">
       <span class="tile-icon gold">${icon('crown')}</span>
       <div><strong>Aucun clash en vedette</strong><p class="small">Les réactions et les réponses font monter les clashs au classement.</p></div>
