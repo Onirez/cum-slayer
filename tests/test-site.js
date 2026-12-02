@@ -75,6 +75,8 @@ async function checkDiscordAccess() {
   const photoPath = `/attachments/${pin.channelId}/400000000000000101/photo.jpg`;
   const photoPreview = 'https://media.discordapp.net' + photoPath;
   const spoilerUrl = 'https://cdn.discordapp.com' + photoPath.replace('photo.jpg', 'SPOILER_photo.jpg');
+  const clipUrl = 'https://cdn.discordapp.com' + photoPath.replace('photo.jpg', 'clip.mp4');
+  const gifUrl = 'https://media.tenor.com/exemple/tenor.mp4';
   const untracked = { id: '100000000000000099', name: 'Exemple_Nouveau' };
   const site = createSite({
     dataDir: demo.dir, demoMembers: [...demo.members, untracked], env: { SITE_DEMO: '1' },
@@ -87,13 +89,15 @@ async function checkDiscordAccess() {
       const sample = (name, i) => ({ content: `${name} ${i + 1}`, authorName: 'Démo', at: 1 });
       const before = Array.from({ length: 5 }, (_, i) => sample('Avant', i));
       before[0].content = '';
-      before[0].photos = [
-        { url: 'https://cdn.discordapp.com' + photoPath, preview: photoPreview, width: 1200, height: 800, description: 'Photo <démo>' },
-        { url: spoilerUrl, preview: null, spoiler: true },
+      before[0].media = [
+        { kind: 'photo', url: 'https://cdn.discordapp.com' + photoPath, preview: photoPreview, width: 1200, height: 800, description: 'Photo <démo>' },
+        { kind: 'photo', url: spoilerUrl, preview: null, spoiler: true },
+        { kind: 'video', video: true, url: clipUrl, preview: null },
       ];
       before[4].id = '400000000000000090';
       const after = Array.from({ length: 5 }, (_, i) => sample('Après', i));
       after[4].hasOtherAttachments = true;
+      after[4].media = [{ kind: 'gif', video: true, url: gifUrl, preview: 'https://media.tenor.com/exemple/tenor.gif' }];
       const pinNotice = (targetId) => ({ authorName: 'Démo', at: 1, content: '', pin: { targetId } });
       after[1] = pinNotice(entry.id);
       after[2] = pinNotice(before[4].id);
@@ -224,6 +228,7 @@ async function checkDiscordAccess() {
   assert.strictEqual(contextCalls, 0, 'anonymous requests do not read Discord history');
   res = await fetch(base + pinPath, { headers: { cookie }, redirect: 'manual' });
   assert.match(res.headers.get('content-security-policy'), /img-src [^;]*https:\/\/media\.discordapp\.net/);
+  assert.match(res.headers.get('content-security-policy'), /media-src [^;]*https:\/\/media\.tenor\.com/);
   const context = await res.text();
   assert.ok(context.includes('Avant le message') && context.includes('Après le message') && context.includes('Avant 5') && context.includes('Après 5'));
   assert.ok(context.includes('A épinglé <a href="#message">un message</a>.') && !context.includes('Texte indisponible'),
@@ -234,10 +239,15 @@ async function checkDiscordAccess() {
   assert.ok(context.includes('A épinglé un message.') && !context.includes('400000000000000999'),
     'a message outside the visible excerpt is not linked');
   assert.ok(context.includes(`<img src="${photoPreview}" alt="Photo &lt;démo&gt;" loading="lazy"`)
-    && context.includes('<dialog class="context-photo-viewer"') && context.includes('Pièce jointe sur Discord'),
+    && context.includes('<dialog class="context-media-viewer"') && context.includes('Pièce jointe sur Discord'),
     'photos render in the thread with a viewer while other attachments keep a Discord notice');
   assert.ok(context.includes(`href="${spoilerUrl}"`) && context.includes('Afficher la photo masquée') && !context.includes(`src="${spoilerUrl}"`),
     'the spoiler is revealed only by opening it');
+  assert.ok(context.includes('Lire la vidéo') && context.includes('data-media-title="GIF"')
+    && context.includes('data-media-video data-media-loop') && context.includes('<video controls playsinline'),
+    'video files and GIF previews open the same native player with appropriate controls');
+  assert.ok(!context.includes(`src="${clipUrl}"`) && !context.includes(`src="${gifUrl}"`),
+    'video requests start only after clicking a gallery tile');
   assert.ok(context.includes('&lt;script&gt;exemple&lt;/script&gt;') && !context.includes('<script>exemple</script>'));
   assert.ok(context.includes(`${mentionLink} et @Invité Discord puis Membre.`), 'legacy mentions link to a profile and handle missing or hidden profiles');
   assert.ok(!context.includes(hiddenId) && !context.includes('Identité masquée') && !context.includes(`/membres/${untracked.id}`));

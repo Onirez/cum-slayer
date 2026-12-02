@@ -56,7 +56,7 @@ Le site authentifié recense aussi les épingles des salons textuels et fils act
 
 Un relevé vérifié manuellement peut aussi fournir `<DATA_DIR>/site/hof-reviewed-pins.json`, un objet associant chaque identifiant de message retenu à sa date de dernière édition Discord (ou à sa date de création pour un message intact). Ce fichier ne contient aucun texte. Le pont vérifie que la version correspond encore à une épingle visible dans AGENTS et applique les mêmes filtres de confidentialité.
 
-Le contexte est lu à la demande dans le salon d’origine, après vérification de la session et des permissions sur Discord. Jusqu’à cinq messages sont demandés de chaque côté. Les auteurs en opt-out sont masqués et ce contexte n’est pas stocké. Les photos jointes se consultent dans le fil à partir des [liens signés de Discord](https://docs.discord.com/developers/reference#signed-attachment-cdn-urls). Les autres pièces jointes restent consultables sur Discord.
+Le contexte est lu à la demande dans le salon d’origine, après vérification de la session et des permissions sur Discord. Jusqu’à cinq messages sont demandés de chaque côté. Les auteurs en opt-out sont masqués et ce contexte n’est pas stocké. Les photos, GIFs et vidéos joints se consultent dans le fil à partir des [liens signés de Discord](https://docs.discord.com/developers/reference#signed-attachment-cdn-urls). Les [GIFs intégrés](https://docs.discord.com/developers/resources/message#embed-types) et les vidéos directes des CDN pris en charge s’ouvrent aussi dans la visionneuse. Les autres pièces jointes restent consultables sur Discord.
 
 ## Trombinoscope : photos de profil
 Derrière `SITE_MEMBERS_EXPORT=on` : au démarrage, `guild.members.fetch()` puis toutes les 6 h,

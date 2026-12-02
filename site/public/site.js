@@ -12,57 +12,79 @@ function plainClick(event) {
   return !event.defaultPrevented && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
 }
 
-function initializeContextPhotos(root) {
+function initializeContextMedia(root) {
   const thread = root.querySelector('.context-thread');
-  const viewer = root.querySelector('.context-photo-viewer');
+  const viewer = root.querySelector('.context-media-viewer');
   if (!thread || !viewer) return;
 
   function previewFailed(image) {
-    const link = image.closest('[data-context-photo]');
+    const link = image.closest('[data-context-media]');
     if (!link) return;
-    if (image.src !== link.href) {
+    if (!link.hasAttribute('data-media-video') && image.src !== link.href) {
       image.src = link.href;
       return;
     }
     image.hidden = true;
-    link.querySelector('.context-photo-error').hidden = false;
+    link.querySelector('.context-media-label').hidden = false;
   }
   thread.addEventListener('error', (event) => {
     if (event.target instanceof HTMLImageElement) previewFailed(event.target);
   }, true);
-  for (const image of thread.querySelectorAll('[data-context-photo] img')) {
+  for (const image of thread.querySelectorAll('[data-context-media] img')) {
     if (image.complete && !image.naturalWidth) previewFailed(image);
   }
 
   if (typeof viewer.showModal !== 'function') return;
-  const full = viewer.querySelector('img');
+  const photo = viewer.querySelector('img');
+  const video = viewer.querySelector('video');
+  const title = viewer.querySelector('h2');
   const status = viewer.querySelector('[role="status"]');
   const original = viewer.querySelector('a');
   let opener = null;
+  let active = null;
   thread.addEventListener('click', (event) => {
-    const link = event.target.closest?.('[data-context-photo]');
+    const link = event.target.closest?.('[data-context-media]');
     if (!link || !plainClick(event)) return;
     event.preventDefault();
     opener = link;
+    const playsVideo = link.hasAttribute('data-media-video');
+    active = playsVideo ? video : photo;
+    title.textContent = link.dataset.mediaTitle;
     original.href = link.href;
-    full.alt = link.dataset.photoAlt;
-    full.hidden = true;
-    status.textContent = 'Chargement de la photo…';
+    photo.alt = link.dataset.mediaDescription;
+    video.setAttribute('aria-label', link.dataset.mediaDescription);
+    video.loop = link.hasAttribute('data-media-loop');
+    video.muted = video.loop;
+    active.hidden = true;
+    status.textContent = 'Chargement…';
     status.hidden = false;
     viewer.showModal();
-    full.src = link.href;
+    active.src = link.href;
+    if (playsVideo && (!video.loop || !reducedMotion.matches)) video.play().catch(() => {});
   });
-  full.addEventListener('load', () => {
-    if (!viewer.open) return;
-    full.hidden = false;
+  function showMedia(event) {
+    if (!viewer.open || event.currentTarget !== active) return;
+    active.hidden = false;
     status.hidden = true;
-  });
-  full.addEventListener('error', () => {
-    if (viewer.open) status.textContent = 'Impossible de charger la photo.';
-  });
+  }
+  function mediaFailed(event) {
+    if (!viewer.open || event.currentTarget !== active) return;
+    active.hidden = true;
+    status.textContent = 'Impossible de charger le fichier.';
+    status.hidden = false;
+  }
+  photo.addEventListener('load', showMedia);
+  photo.addEventListener('error', mediaFailed);
+  video.addEventListener('loadedmetadata', showMedia);
+  video.addEventListener('error', mediaFailed);
   viewer.addEventListener('click', (event) => { if (event.target === viewer) viewer.close(); });
   viewer.addEventListener('close', () => {
-    full.removeAttribute('src');
+    if (active) {
+      active.hidden = true;
+      active.removeAttribute('src');
+      if (active === video) video.load();
+      active = null;
+    }
     opener?.focus({ preventScroll: true });
     opener = null;
   });
@@ -80,7 +102,7 @@ function initializeContent(root) {
     hero.addEventListener('pointerleave', () => resetHero(hero));
   }
 
-  initializeContextPhotos(root);
+  initializeContextMedia(root);
   if (!navigator.clipboard?.writeText) return;
   const status = root.querySelector('#copie-statut');
   for (const button of root.querySelectorAll('button[data-copy]')) {
@@ -265,6 +287,7 @@ function enableNavigation(main) {
         show(destination, savedEntry, { keepTop });
         return;
       }
+      main.querySelector('.context-media-viewer[open]')?.close();
       main.replaceChildren(...content.childNodes);
       topline.replaceChildren(...nextTopline.childNodes);
       document.title = page.title;
