@@ -959,6 +959,8 @@ select { padding: 7px 12px; font-size: .85rem; }
 .context-meta time { color: var(--muted); font-size: .73rem; font-variant-numeric: tabular-nums; }
 .context-text { margin: 4px 0 0; font-size: .94rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .context-note, .context-empty { margin: 4px 0 0; color: var(--muted); font-size: .81rem; }
+.context-pin { color: var(--gold); }
+.context-pin a { color: inherit; }
 .context-target {
   padding: clamp(12px, 1.9vw, 19px);
   border: 1px solid #956f4e;
@@ -968,7 +970,7 @@ select { padding: 7px 12px; font-size: .85rem; }
 .context-target h2 { color: var(--gold); }
 .context-target .context-text { font-size: 1rem; font-weight: 550; }
 :is(.hof-section, .hof-card) { scroll-margin-top: 20px; }
-:is(.context-group, .context-target) { scroll-margin-top: 78px; }
+:is(.context-group, .context-target, .context-log li[id]) { scroll-margin-top: 78px; }
 .cmds { display: grid; gap: 9px; }
 .cmds dt { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 5px; }
 .cmds dd { margin: 0 0 5px; color: var(--muted); }
@@ -1126,7 +1128,7 @@ code { padding: 5px 8px; border: 1px solid #5f4465; border-radius: 7px; color: #
   .topline { min-height: 48px; }
   :is(.hof-section, .hof-card) { scroll-margin-top: 68px; }
   .context-jumps { top: calc(60px + env(safe-area-inset-top)); }
-  :is(.context-group, .context-target) { scroll-margin-top: calc(126px + env(safe-area-inset-top)); }
+  :is(.context-group, .context-target, .context-log li[id]) { scroll-margin-top: calc(126px + env(safe-area-inset-top)); }
   .hero-content { width: min(62%, 470px); }
   .hero { --hero-title: clamp(4.05rem, 10vw, 6.6rem); }
 }

@@ -71,7 +71,7 @@ async function checkDiscordAccess() {
   const pinText = 'Une blague épinglée de démo';
   const pin = { id: '400000000000000100', authorId: '100000000000000002', authorName: 'Exemple_Auteur',
     reply: `${pinText} avec ${mention} et <@${hiddenId}>.`,
-    channelId: '100000000000000901', channelName: 'agent-1', at: 1, pinnedAt: 2 };
+    channelId: '100000000000000910', channelName: 'agent-1', at: 1, pinnedAt: 2 };
   const untracked = { id: '100000000000000099', name: 'Exemple_Nouveau' };
   const site = createSite({
     dataDir: demo.dir, demoMembers: [...demo.members, untracked], env: { SITE_DEMO: '1' },
@@ -82,12 +82,19 @@ async function checkDiscordAccess() {
       assert.strictEqual(entry.channelId, pin.channelId);
       assert.ok(!optedOut(pin.authorId));
       const sample = (name, i) => ({ content: `${name} ${i + 1}`, authorName: 'Démo', at: 1 });
+      const before = Array.from({ length: 5 }, (_, i) => sample('Avant', i));
+      before[4].id = '400000000000000090';
+      const after = Array.from({ length: 5 }, (_, i) => sample('Après', i));
+      const pinNotice = (targetId) => ({ authorName: 'Démo', at: 1, content: '', pin: { targetId } });
+      after[1] = pinNotice(entry.id);
+      after[2] = pinNotice(before[4].id);
+      after[3] = pinNotice('400000000000000999');
       return {
-        before: Array.from({ length: 5 }, (_, i) => sample('Avant', i)),
+        before,
         center: { content: `<script>exemple</script> <@!${mentioned.id}> et <@${untracked.id}> puis <@${hiddenId}>.`,
           mentionNames: new Map([[untracked.id, 'Invité Discord'], [hiddenId, 'Identité masquée']]),
           authorName: 'Démo', at: 1 },
-        after: Array.from({ length: 5 }, (_, i) => sample('Après', i)),
+        after,
       };
     },
   });
@@ -101,7 +108,8 @@ async function checkDiscordAccess() {
     const id = String(400000000000000000n + BigInt(i));
     hofDoc.candidates[id] = { ...hofDoc.candidates[top.id], m: id, t: 1 };
   }
-  hofDoc.pinned = { [pin.id]: pin, [top.id]: { ...pin, id: top.id } };
+  const olderPin = { ...pin, id: top.id, reply: 'Ancienne épingle de démo', pinnedAt: 1 };
+  hofDoc.pinned = { [olderPin.id]: olderPin, [pin.id]: pin };
   fs.writeFileSync(hofFile, JSON.stringify(hofDoc));
   assert.strictEqual(D.hallOfFame().length, 50, 'the page is capped at 50');
   assert.ok(D.publicProfile(top.victimId).clashesInHall > 50, 'the profile includes qualified retained clashes beyond the top 50');
@@ -189,16 +197,31 @@ async function checkDiscordAccess() {
   assert.ok(hofPage.includes('pts') && hofPage.includes(top.victimName));
   assert.ok(!hofPage.includes('3/10'), 'unqualified clash not shown');
   assert.ok(hofPage.includes('Blagues épinglées') && hofPage.includes(`${pinText} avec ${mentionLink} et Membre.`));
-  assert.ok((await get('/')).includes(mentionLink), 'the featured clash on the home page also links to the member');
+  const pinPath = '/hall-of-fame/' + pin.id;
+  const home = await get('/');
+  assert.ok(home.includes('Meilleur clash du moment') && home.includes(mentionLink)
+    && home.includes(`href="/hall-of-fame/${top.id}"`) && !home.includes(pinText), 'the featured clash takes priority');
+  canRead = (id) => id === pin.channelId;
+  const pinnedHome = await get('/');
+  assert.ok(pinnedHome.includes('Blague épinglée à la une') && pinnedHome.includes(`${pinText} avec ${mentionLink} et Membre.`)
+    && pinnedHome.includes(`href="${pinPath}"`) && !pinnedHome.includes(olderPin.reply) && !pinnedHome.includes('class="votes"'),
+    'the latest readable pin fills the card when no scored clash is visible');
+  canRead = () => true;
   assert.ok((await get(`/membres/${mentioned.id}`)).includes('Ce que je sais sur Inès &lt;QA&gt; &amp; Co'), 'the mention opens the memory profile');
   assert.strictEqual(hofPage.split(`href="/hall-of-fame/${top.id}"`).length, 2, 'a scored pin appears once');
-  const pinPath = '/hall-of-fame/' + pin.id;
   assert.ok(hofPage.includes(`id="clash-${pin.id}"`) && hofPage.includes(`href="${pinPath}"`), 'the pin has a stable return anchor');
   res = await fetch(base + pinPath, { redirect: 'manual' });
   assert.strictEqual(res.headers.get('location'), '/login?retour=' + encodeURIComponent(pinPath));
   assert.strictEqual(contextCalls, 0, 'anonymous requests do not read Discord history');
   const context = await get(pinPath);
   assert.ok(context.includes('Avant le message') && context.includes('Après le message') && context.includes('Avant 5') && context.includes('Après 5'));
+  assert.ok(context.includes('A épinglé <a href="#message">un message</a>.') && !context.includes('Texte indisponible'),
+    'a pin notification links to the featured message when it matches');
+  const neighborAnchor = 'context-message-400000000000000090';
+  assert.ok(context.includes(`A épinglé <a href="#${neighborAnchor}">un message</a>.`) && context.includes(`id="${neighborAnchor}" tabindex="-1"`),
+    'the notice can link to another visible message in the excerpt');
+  assert.ok(context.includes('A épinglé un message.') && !context.includes('400000000000000999'),
+    'a message outside the visible excerpt is not linked');
   assert.ok(context.includes('&lt;script&gt;exemple&lt;/script&gt;') && !context.includes('<script>exemple</script>'));
   assert.ok(context.includes(`${mentionLink} et @Invité Discord puis Membre.`), 'legacy mentions link to a profile and handle missing or hidden profiles');
   assert.ok(!context.includes(hiddenId) && !context.includes('Identité masquée') && !context.includes(`/membres/${untracked.id}`));
@@ -216,10 +239,15 @@ async function checkDiscordAccess() {
   canRead = () => false;
   assert.strictEqual((await fetch(base + pinPath, { headers: { cookie } })).status, 404);
   assert.ok(!(await get('/hall-of-fame')).includes(pinText));
-  canRead = () => true;
+  const hiddenHome = await get('/');
+  assert.ok(hiddenHome.includes('Aucun clash en vedette') && !hiddenHome.includes(pinText) && !hiddenHome.includes(pinPath),
+    'the home page does not reveal a pin from a restricted channel');
+  canRead = (id) => id === pin.channelId;
   usermem.setOptout(pin.authorId, true);
   assert.strictEqual((await fetch(base + pinPath, { headers: { cookie } })).status, 404);
+  assert.ok(!(await get('/')).includes(pinText), 'the home page hides the pin when its author opts out');
   usermem.setOptout(pin.authorId, false);
+  canRead = () => true;
   assert.strictEqual(contextCalls, 1, 'hidden entries do not read Discord history');
   const originalReadLog = dataIo.readLog;
   let reads = 0;
