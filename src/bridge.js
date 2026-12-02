@@ -1994,52 +1994,45 @@ async function handleFicheCommand(interaction) {
     display_name: targetMember?.displayName || targetUser.globalName || targetUser.username,
     bot: Boolean(targetUser.bot),
   } : null;
-  // Instant stored fiche: no AI, no defer, no quota.
-  // The polished embed is sent as a regular reply; the hourly cap and
-  // cooldown are not checked or consumed.
-  if (target && !userMem.isOptedOut(target.id) && slash.storedFicheReply(target.id, target.display_name)) {
-    const context = userMem.contextFor(target.id, { limit: USERMEM_AUTHOR_LIMIT, max: 220, role: 'target' });
-    let rank = null;
+  const context = (target && !userMem.isOptedOut(target.id))
+    ? userMem.contextFor(target.id, { limit: USERMEM_AUTHOR_LIMIT, max: 220, role: 'target' })
+    : undefined;
+  let rank = null;
+  if (target && slash.storedFicheReply(target.id, target.display_name)) {
     try {
       const board = userMem.leaderboard({ period: 'tout', limit: 200, selfId: client.user?.id });
       const idx = (board.rows || []).findIndex((r) => r.id === target.id);
       if (idx >= 0) rank = idx + 1;
     } catch { /* rank is optional */ }
-    const present = slash.fichePresentation({ member: memberInfo, context, rank });
-    const stored = slash.storedFicheReply(target.id, target.display_name, present);
-    log(`slash /fiche stored user=${userId} target=${target.id}`);
-    await interaction.reply(stored).catch((err) => log(`slash /fiche stored reply failed: ${err.message}`));
-    return;
   }
-
-  // AI portrait path for bots and members without a fiche (unchanged).
-  const cd = slash.checkCooldown(slash.FICHE, userId, slash.FICHE_COOLDOWN_MS, now);
-  if (!cd.ok) {
-    await interaction.reply({ content: slash.COOLDOWN_FICHE, flags: 64 }).catch(() => {});
-    return;
-  }
-  const hourly = slash.checkFicheHourly(now);
-  slash.markCooldown(slash.FICHE, userId, now);
-  const decision = slash.decideFiche({
+  const plan = slash.planFicheCommand({
     target,
     selfId: client.user?.id,
     isOptedOut: (id) => userMem.isOptedOut(id),
-    context: (id) => userMem.contextFor(id, { limit: USERMEM_AUTHOR_LIMIT, max: 220, role: 'target' }),
+    stored: (id, name, opts) => slash.storedFicheReply(id, name, opts),
+    member: memberInfo,
+    context,
+    rank,
+    cooldown: slash.checkCooldown(slash.FICHE, userId, slash.FICHE_COOLDOWN_MS, now),
+    hourly: slash.checkFicheHourly(now),
+    webhookConfigured: webhookConfigured(),
   });
-  if (!decision.ok) {
-    log(`slash /fiche local user=${userId} target=${target && target.id} reason=${decision.reason}`);
-    await interaction.reply({ content: decision.reply, allowedMentions: { parse: [] } }).catch(() => {});
+  // Instant stored fiche: no AI, no defer, no quota.
+  if (plan.mode === 'stored') {
+    log(`slash /fiche stored user=${userId} target=${target.id} bot=${target.bot ? 'yes' : 'no'}`);
+    await interaction.reply(plan.reply).catch((err) => log(`slash /fiche stored reply failed: ${err.message}`));
     return;
   }
-  if (!hourly.ok) {
-    await interaction.reply({ content: slash.HOURLY_FICHE, flags: 64 }).catch(() => {});
-    return;
-  }
-  if (!webhookConfigured()) {
-    await interaction.reply({ content: 'Le cerveau est hors-ligne. Réessaie plus tard.', flags: 64 }).catch(() => {});
+  if (plan.mode === 'local') {
+    log(`slash /fiche local user=${userId} target=${target && target.id} reason=${plan.reason}`);
+    await interaction.reply(plan.reply).catch(() => {});
     return;
   }
 
+  // AI portrait path for members (and bots) without a stored fiche.
+  // plan.pending is fully built by the planner — never reads a `present`
+  // variable from the stored-fiche branch (v94 regression: "present is not defined").
+  slash.markCooldown(slash.FICHE, userId, now);
   await interaction.deferReply();
   slash.markFicheHourly(now);
   const applicationId = interaction.applicationId || client.application?.id || BOT_APP_ID;
@@ -2050,11 +2043,11 @@ async function handleFicheCommand(interaction) {
     channelId: interaction.channelId,
     guildId: interaction.guildId,
     userId,
-    targetId: target.id,
-    targetName: target.display_name,
-    targetAvatar: present.avatarUrl,
-    targetColor: present.color,
-    targetStats: present.stats,
+    targetId: plan.pending.targetId,
+    targetName: plan.pending.targetName,
+    targetAvatar: plan.pending.targetAvatar,
+    targetColor: plan.pending.targetColor,
+    targetStats: plan.pending.targetStats,
     now,
   });
   const inAgents = channelInAgents(interaction.guild, interaction.channelId);
@@ -2064,7 +2057,7 @@ async function handleFicheCommand(interaction) {
     inAgents,
     requester: slashAuthor(interaction),
     target,
-    targetContext: decision.context,
+    targetContext: plan.context,
     interactionId: interaction.id,
     member: memberInfo,
   });

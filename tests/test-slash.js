@@ -310,8 +310,9 @@ ok(slash.RETIRED_COMMANDS.includes('memoire') && slash.RETIRED_COMMANDS.includes
 {
   const bridgeSrc = require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'bridge.js'), 'utf8');
   ok(!/handleMemoireCommand|memoirePayload|slash\.MEMOIRE/.test(bridgeSrc), 'bridge no longer registers or handles /memoire');
-  ok(/Instant stored fiche: no AI, no defer, no quota/.test(bridgeSrc), '/fiche answers immediately with the stored fiche, without AI or quota');
-  ok(/postWebhook\(shrinkPayload\(payload\)/.test(bridgeSrc), '/fiche still posts the AI webhook for bots and members without a fiche');
+  ok(/planFicheCommand/.test(bridgeSrc) && /plan\.pending\.targetAvatar/.test(bridgeSrc), '/fiche AI path uses the planner pending fields, not a present variable from the stored branch');
+  ok(!/targetAvatar: present\./.test(bridgeSrc), 'v94 regression: present is not referenced on the AI path');
+  ok(/postWebhook\(shrinkPayload\(payload\)/.test(bridgeSrc), '/fiche still posts the AI webhook for members without a fiche');
   ok(/userMem\.forget|usermem/.test(bridgeSrc + require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'user.js'), 'utf8')), 'per-user memory code is kept');
 }
 
