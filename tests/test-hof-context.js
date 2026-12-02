@@ -175,6 +175,9 @@ async function run() {
     url: `https://cdn.discordapp.com/attachments/${channelId}/300000000000000003/clip.mp4?ex=fake&is=fake&hm=fake`,
     size: 40 * 1024 * 1024,
   };
+  const clipProxy = clip.url.replace('cdn.discordapp.com', 'media.discordapp.net');
+  const clipPreview = clipProxy + '&format=webp&width=960&height=540';
+  const clipEmbed = { type: 'video', video: { url: clipProxy + '&animated=true', width: 1280, height: 720 } };
   const gif = { ...photo, id: '300000000000000004', filename: 'loop.gif', content_type: 'image/gif',
     url: `https://cdn.discordapp.com/attachments/${channelId}/300000000000000004/loop.gif` };
   const gifEmbed = {
@@ -185,20 +188,23 @@ async function run() {
   };
   const motion = await fixture({
     center: message(0, { content: '', attachments: [clip, gif],
-      embeds: [{ type: 'video', video: { url: clip.url.replace('cdn.discordapp.com', 'media.discordapp.net') } }] }),
-    before: [message(-1, { content: gifEmbed.url, embeds: [gifEmbed] })],
+      embeds: [clipEmbed] }),
+    before: [message(-1, { content: gifEmbed.url, embeds: [gifEmbed] }), message(-2, { embeds: [clipEmbed] })],
     after: [
       message(1, { content: 'Voici un GIF', flags: MessageFlags.SuppressEmbeds, embeds: [gifEmbed] }),
       message(2, { content: 'Vidéo externe', embeds: [{ type: 'video', video: { url: 'https://example.invalid/video.mp4' } }] }),
       message(3, { content: `||${gifEmbed.url}||`, embeds: [gifEmbed] }),
       message(4, { content: '', embeds: [{ type: 'image', image: { url: 'https://media1.giphy.com/media/exemple/giphy.gif' } }] }),
+      message(5, { attachments: [{ ...clip, flags: AttachmentFlags.IsSpoiler }] }),
     ],
   }).get();
   assert.deepEqual(motion.center.media.map(({ kind, video }) => [kind, video]), [['video', true], ['gif', false]]);
   assert.equal(motion.center.hasOtherAttachments, false);
-  assert.equal(motion.center.media[0].preview, null, 'the uploaded video needs no preview request');
-  assert.equal(motion.before[0].content, '', 'the GIF replaces a message consisting of its URL');
-  assert.deepEqual(motion.before[0].media[0], {
+  assert.equal(motion.center.media[0].url, clip.url, 'playback keeps the original signed file');
+  assert.equal(motion.center.media[0].preview, clipPreview, 'a Discord upload gets a resized image with the same signature');
+  assert.equal(motion.before[0].media[0].preview, clipPreview, 'a proxied video without a thumbnail gets a still frame');
+  assert.equal(motion.before[1].content, '', 'the GIF replaces a message consisting of its URL');
+  assert.deepEqual(motion.before[1].media[0], {
     kind: 'gif', video: true, url: gifEmbed.video.proxy_url, preview: gifEmbed.thumbnail.url,
     width: 320, height: 240, description: gifEmbed.title, spoiler: false,
   });
@@ -208,6 +214,7 @@ async function run() {
   assert.equal(motion.after[2].media[0].spoiler, true);
   assert.equal(motion.after[3].media[0].kind, 'gif', 'a direct GIF embed remains an image');
   assert.equal(motion.after[3].media[0].video, false);
+  assert.equal(motion.after[4].media[0].preview, null, 'video spoilers do not preload their thumbnail');
 
   assert.equal(await fixture({ after: {} }).get(), null);
   console.log('test-hof-context: ok');
