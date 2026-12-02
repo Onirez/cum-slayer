@@ -151,6 +151,20 @@ function createData({ dataDir, selfId = BOT_APP_ID, health = null, version = nul
     return stats().talkers.filter((t) => visible(t.id, optout));
   }
 
+  /** Resolve mentions from the same directory and profile rows as /membres. */
+  function mentionLookup() {
+    let optout;
+    let profiles;
+    return (id, fallback) => {
+      optout ??= usermem.loadOptoutFresh();
+      if (!visible(id, optout)) return null;
+      profiles ??= new Map(stats().talkers.map((row) => [row.id, row]));
+      const profile = profiles.get(id);
+      const name = [dirName(id), profile?.name, fallback].find((value) => typeof value === 'string' && value.trim() && value !== id);
+      return name ? { name, hasProfile: Boolean(profile) } : null;
+    };
+  }
+
   /** Reuse the ranking and timestamps from the cached stats scan. */
   function members(canRead = defaultCanRead, bots = false) {
     const counts = new Map();
@@ -230,7 +244,7 @@ function createData({ dataDir, selfId = BOT_APP_ID, health = null, version = nul
     }));
   }
 
-  return { status, overview, leaderboard, members, publicProfile, memoryFor, hallOfFame, pinnedJokes, demo };
+  return { status, overview, leaderboard, members, publicProfile, memoryFor, mentionLookup, hallOfFame, pinnedJokes, demo };
 }
 
 /** "deployment-01M8RM0NNCER4QXRRVRQHBSPZT" -> "build 8hspzt"; "v65" stays "v65". */

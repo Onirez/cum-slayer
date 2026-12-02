@@ -430,6 +430,8 @@ footer > span > span { color: var(--pink); padding: 0 .3em; }
   background: #473226;
 }
 .bait, .reply { overflow-wrap: anywhere; }
+.user-mention { color: #ffacd7; font-weight: 650; overflow-wrap: anywhere; }
+.user-mention:hover { color: #ffd5eb; }
 .bait { color: var(--muted); font-size: .84rem; }
 .reply {
   margin: 0 0 12px;
@@ -842,6 +844,8 @@ select { padding: 7px 12px; font-size: .85rem; }
 }
 .hof-channel { color: #e6bedb; font-weight: 650; }
 .hof-quote {
+  position: relative;
+  isolation: isolate;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -849,10 +853,9 @@ select { padding: 7px 12px; font-size: .85rem; }
   border-radius: 12px;
   color: var(--text);
   background: #1b1220;
-  text-decoration: none;
   transition: background .2s var(--ease), border-color .2s var(--ease);
 }
-.hof-quote:hover, .hof-quote:focus-visible { border-color: #9b6587; background: #2b1b2c; }
+.hof-quote:hover, .hof-quote:focus-within { border-color: #9b6587; background: #2b1b2c; }
 .hof-quote blockquote {
   flex: 1;
   margin: 0;
@@ -873,8 +876,12 @@ select { padding: 7px 12px; font-size: .85rem; }
   color: #ffa8d4;
   font-size: .77rem;
   font-weight: 750;
+  text-decoration: none;
 }
-.hof-open > span { transition: translate .2s var(--ease); }
+/* The quote opens its conversation, and each mention has its own link. */
+.hof-open::after { content: ''; position: absolute; inset: 0; border-radius: 12px; }
+.hof-quote .user-mention { position: relative; z-index: 1; }
+.hof-open-arrow { transition: translate .2s var(--ease); }
 .hof-pin .hof-open { color: var(--gold); }
 .hof-bait { padding-inline-start: 10px; border-inline-start: 2px solid #795773; }
 .hof-bait img { display: inline-block; vertical-align: middle; border-radius: 50%; margin-inline-end: 5px; }
@@ -1023,7 +1030,7 @@ code { padding: 5px 8px; border: 1px solid #5f4465; border-radius: 7px; color: #
 }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
   .btn:hover, .member:hover { translate: 0 -2px; }
-  .hof-quote:hover .hof-open > span { translate: 3px 0; }
+  .hof-open:hover .hof-open-arrow { translate: 3px 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

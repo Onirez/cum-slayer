@@ -21,10 +21,17 @@ function toMessage(message, channelId, guildId, optedOut) {
       (message.guild_id && message.guild_id !== guildId) ||
       !isId(message.author?.id) || optedOut(message.author.id)) return null;
   const at = Date.parse(message.timestamp);
+  const mentionNames = new Map();
+  for (const mention of Array.isArray(message.mentions) ? message.mentions : []) {
+    if (!isId(mention?.id) || optedOut(mention.id)) continue;
+    const name = displayText(mention.member?.nick || mention.global_name || mention.username);
+    if (name) mentionNames.set(mention.id, name);
+  }
   return {
     id: message.id,
     authorName: displayText(message.member?.nick || message.author.global_name || message.author.username || 'Membre'),
     content: displayText(message.content),
+    mentionNames,
     at: Number.isFinite(at) ? at : null,
     hasAttachment: Array.isArray(message.attachments) && message.attachments.length > 0,
   };
