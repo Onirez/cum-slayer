@@ -22,7 +22,7 @@ function discordText(value, mentionFor, mentionNames) {
   for (const match of text.matchAll(/<@!?(\d{5,30})>/g)) {
     const id = match[1];
     const member = mentionFor?.(id, mentionNames?.get(id));
-    const label = esc(member?.name || 'Membre');
+    const label = member?.name ? `@${esc(member.name)}` : 'Membre';
     html += esc(text.slice(offset, match.index));
     html += member?.hasProfile ? `<a class="user-mention" href="/membres/${id}">${label}</a>` : label;
     offset = match.index + match[0].length;
