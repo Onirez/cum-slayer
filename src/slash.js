@@ -58,7 +58,7 @@ function statsPayload() {
 function fichePayload() {
   return {
     name: FICHE,
-    description: 'Fiche d\'un membre, ou portrait rôti (IA) pour un bot ou un membre sans fiche.',
+    description: 'Fiche d\'un membre ou d\'un bot, ou portrait rôti (IA) s\'il n\'en a pas.',
     type: 1,
     dm_permission: false,
     options: [
@@ -152,6 +152,7 @@ function storedFicheReply(targetId, displayName, opts = {}) {
     memberId: targetId,
     updatedAt: fiche.updatedAt,
     url: opts.url,
+    bot: Boolean(opts.bot || fiche.isBot),
   });
   if (!built) return null;
   const body = { embeds: [built.embed], allowedMentions: allowedMentions() };
@@ -184,7 +185,60 @@ function ficheFollowUpBody({ content, targetId, displayName, dir, fallback, avat
   return null;
 }
 
+/**
+ * Pure planner for /fiche (no Discord I/O). Returns:
+ *   { mode: 'stored', reply }  — instant embed, no AI, no quota
+ *   { mode: 'local', reply, reason?, ephemeral? } — immediate text (opt-out, cooldown…)
+ *   { mode: 'ai', pending, context } — defer + webhook; `pending` is always
+ *     fully built here (never depends on a variable from the stored branch).
+ */
+function planFicheCommand({
+  target, selfId, isOptedOut, stored, member, context, rank,
+  cooldown, hourly, webhookConfigured,
+} = {}) {
+  if (!target || !target.id) {
+    return { mode: 'local', reason: 'no_target', reply: { content: NO_DATA_REPLY, allowedMentions: { parse: [] } } };
+  }
+  if (typeof isOptedOut === 'function' && isOptedOut(target.id)) {
+    return { mode: 'local', reason: 'optout', reply: { content: NO_DATA_REPLY, allowedMentions: { parse: [] } } };
+  }
+  const present = fichePresentation({ member, context, rank });
+  const opts = { ...present, bot: Boolean(target.bot) };
+  const ficheReply = typeof stored === 'function'
+    ? stored(target.id, target.display_name || target.username, opts)
+    : stored || null;
+  if (ficheReply) {
+    return { mode: 'stored', reply: ficheReply, present };
+  }
+  const decision = decideFiche({ target, selfId, isOptedOut, context });
+  if (!decision.ok) {
+    return { mode: 'local', reason: decision.reason, reply: { content: decision.reply, allowedMentions: { parse: [] } } };
+  }
+  if (cooldown && !cooldown.ok) {
+    return { mode: 'local', reason: 'cooldown', ephemeral: true, reply: { content: COOLDOWN_FICHE, flags: 64 } };
+  }
+  if (hourly && !hourly.ok) {
+    return { mode: 'local', reason: 'hourly', ephemeral: true, reply: { content: HOURLY_FICHE, flags: 64 } };
+  }
+  if (!webhookConfigured) {
+    return { mode: 'local', reason: 'offline', ephemeral: true, reply: { content: 'Le cerveau est hors-ligne. Réessaie plus tard.', flags: 64 } };
+  }
+  return {
+    mode: 'ai',
+    context: decision.context,
+    present,
+    pending: {
+      targetId: String(target.id),
+      targetName: target.display_name || target.username || null,
+      targetAvatar: present.avatarUrl,
+      targetColor: present.color,
+      targetStats: present.stats,
+    },
+  };
+}
+
 function decideFiche({ target, selfId, isOptedOut, context } = {}) {
+
   if (!target || !target.id) {
     return { ok: false, reason: 'no_target', reply: NO_DATA_REPLY, ephemeral: false };
   }
@@ -466,6 +520,7 @@ module.exports = {
   storedFicheReply,
   ficheFollowUpBody,
   fichePresentation,
+  planFicheCommand,
   FICHE_FAILED,
   BRAIN_OFFLINE_FICHE,
   STATS,

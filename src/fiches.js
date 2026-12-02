@@ -64,6 +64,7 @@ function sanitize(doc) {
     anecdotes,
     roast: isPublic(doc.roast) ? clean(doc.roast, 300) : '',
     peu: Boolean(doc.peu),
+    isBot: doc.isBot === true,
   };
   const any = out.perso || out.interets.length || out.blagues.length || out.relations.length || out.anecdotes.length || out.roast;
   return any ? out : null;
@@ -189,6 +190,8 @@ function compose(fiche, name, opts = {}) {
   const footerParts = [];
   if (url) footerParts.push(url.replace(/^https:\/\//, ''));
   if (dateLabel) footerParts.push(dateLabel);
+  const isBot = Boolean(opts.bot || f.isBot);
+  if (isBot) footerParts.push('Bot');
   if (f.peu) footerParts.push('Peu de données');
   if (!footerParts.length) footerParts.push('Fiche tirée des messages publics du Royaume.');
 
@@ -200,7 +203,10 @@ function compose(fiche, name, opts = {}) {
     timestamp: (updated && !Number.isNaN(new Date(updated).getTime())) ? new Date(updated).toISOString() : new Date().toISOString(),
   };
   if (url) embed.url = url;
-  if (display) embed.author = { name: truncate(display, LIMITS.author), ...(avatar ? { icon_url: avatar } : {}), ...(url ? { url } : {}) };
+  if (display) {
+    const authorName = isBot ? `${display} · Bot` : display;
+    embed.author = { name: truncate(authorName, LIMITS.author), ...(avatar ? { icon_url: avatar } : {}), ...(url ? { url } : {}) };
+  }
   if (avatar) embed.thumbnail = { url: avatar };
 
   let overflow = '';

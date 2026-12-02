@@ -124,6 +124,77 @@ assert.strictEqual(failed.content, slash.FICHE_FAILED);
 assert.ok(failed.embeds && failed.embeds[0].title.includes('Exemple') && failed.embeds[0].description === 'Bavard et têtu.');
 assert.strictEqual(slash.ficheFollowUpBody({ targetId: '100000000000000002', dir }), null, 'no portrait and no fiche yields nothing');
 
+// Bot fiche: same embed with a « Bot » badge, personnalité in the description.
+const BOT = '1573860551610863766';
+write(BOT, {
+  nom: 'ARCHIVE-9', isBot: true,
+  perso: 'Bot de Léo : il voit tout et archive.',
+  interets: ['Archivage'],
+  blagues: ['« ARCHIVE-404 »'],
+  relations: ['Bot de Léo'],
+  bot: "Ce n'est pas un membre humain : c'est le bot archiviste de Léo.",
+  roast: "L'archiviste qui voit tout.",
+});
+const botEmbed = fiches.compose(fiches.get(BOT, { dir }), 'ARCHIVE-9', { bot: true, memberId: BOT });
+assert.ok(botEmbed.embed.author.name.endsWith('· Bot') || botEmbed.embed.author.name.includes('Bot'), 'author line has a Bot badge');
+assert.ok(botEmbed.embed.footer.text.includes('Bot'));
+assert.strictEqual(botEmbed.embed.description, 'Bot de Léo : il voit tout et archive.');
+assert.ok(botEmbed.embed.fields.some((f) => f.name === 'Rapport avec cûm slayer'));
+assert.ok(!slash.storedFicheReply(ID, 'Exemple', { dir }).embeds[0].author.name.includes('Bot'), 'a human fiche is not labelled Bot');
+
+const storedBot = slash.planFicheCommand({
+  target: { id: BOT, display_name: 'ARCHIVE-9', bot: true },
+  isOptedOut: () => false,
+  stored: (id, name, opts) => slash.storedFicheReply(id, name, { ...opts, dir }),
+  cooldown: { ok: false },
+  hourly: { ok: false },
+  webhookConfigured: false,
+});
+assert.strictEqual(storedBot.mode, 'stored', '/fiche on a bot with a fiche is instant, even if cooldown/hourly would block the AI path');
+assert.ok(storedBot.reply.embeds[0].author.name.includes('Bot'));
+assert.ok(!storedBot.reply.content);
+
+// Member without a fiche: AI path, pending is fully built (v94 regression: present is not defined).
+const aiMember = slash.planFicheCommand({
+  target: { id: ID, display_name: 'Exemple', bot: false },
+  selfId: '1574150367325855856',
+  isOptedOut: () => false,
+  stored: () => null,
+  member: { avatar_url: 'https://cdn.discordapp.com/embed/avatars/0.png', color: 0x3498db },
+  context: { notes: ['x'], recent: ['y'], stats: { logged: 12, first: '1 nov.', last: '2 déc.', top_channels: ['#tech'] } },
+  rank: 4,
+  cooldown: { ok: true },
+  hourly: { ok: true },
+  webhookConfigured: true,
+});
+assert.strictEqual(aiMember.mode, 'ai', 'a member without a stored fiche stays on the AI portrait path');
+assert.strictEqual(aiMember.pending.targetId, ID);
+assert.strictEqual(aiMember.pending.targetName, 'Exemple');
+assert.strictEqual(aiMember.pending.targetAvatar, 'https://cdn.discordapp.com/embed/avatars/0.png');
+assert.strictEqual(aiMember.pending.targetColor, 0x3498db);
+assert.strictEqual(aiMember.pending.targetStats.logged, 12);
+assert.strictEqual(aiMember.pending.targetStats.rank, 4);
+assert.ok(aiMember.pending);
+
+// Bot without a stored fiche: also AI, even with empty logs (isBotTarget).
+const QUIET = '100000000000000080';
+const aiBot = slash.planFicheCommand({
+  target: { id: QUIET, display_name: 'QuietBot', bot: true },
+  selfId: '1574150367325855856',
+  isOptedOut: () => false,
+  stored: () => null,
+  member: { avatar_url: 'https://cdn.discordapp.com/embed/avatars/1.png' },
+  context: { notes: [], recent: [], stats: null },
+  cooldown: { ok: true },
+  hourly: { ok: true },
+  webhookConfigured: true,
+});
+assert.strictEqual(aiBot.mode, 'ai', 'a bot without a fiche still gets the AI portrait path');
+assert.strictEqual(aiBot.pending.targetId, QUIET);
+assert.strictEqual(aiBot.pending.targetAvatar, 'https://cdn.discordapp.com/embed/avatars/1.png');
+assert.ok('targetAvatar' in aiBot.pending && 'targetColor' in aiBot.pending && 'targetStats' in aiBot.pending);
+
+
 // followUpFiche dry-run: stored fiche embed, token redacted.
 {
   const logs = [];
