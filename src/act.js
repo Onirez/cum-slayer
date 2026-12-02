@@ -221,10 +221,16 @@ async function main() {
     }
     if (reply !== null) {
       try {
+        const follow = slash.ficheFollowUpBody({
+          content: reply,
+          targetId: rec.target_id,
+          displayName: rec.target_name,
+        });
         results.reply = await slash.followUpFiche({
           applicationId: rec.application_id,
           token: rec.token,
-          content: reply,
+          content: follow && follow.content,
+          embeds: follow && follow.embeds,
           dryRun,
         });
         if (!dryRun) slash.deletePending(interactionId);
