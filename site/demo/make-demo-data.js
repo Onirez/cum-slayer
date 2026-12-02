@@ -131,7 +131,7 @@ const CLASHES = [
   ['100000000000000008', 'je vends mes skins pour investir', 'Investir dans quoi, ta propre faillite ? Même la Banque de France te rendrait la monnaie en Kinder.', [4, 2, 1, 1]],
   ['100000000000000010', 'ce soir film : Sharknado 4', 'Sharknado 4. T\'as choisi un film où même les requins ont honte d\'être là.', [3, 2, 1, 0]],
   ['100000000000000012', 'frr t\'es pas drôle frr', 'Frr, t\'as dit « frr » deux fois en six mots. C\'est pas un tic, c\'est un appel au secours.', [2, 1, 0, 0]],
-  ['100000000000000005', 'slayer note mon meme sur 10', '3/10. Le point bonus c\'est parce que t\'as réussi à l\'uploader.', [1, 1, 0, 0]],
+  ['100000000000000005', 'slayer note mon meme sur 10', '3/10. Le point bonus c\'est parce que t\'as réussi à l\'uploader.', [1, 0, 0, 0]],
 ];
 const LAUGH = ['😂', '💀', '🤣', '😭'];
 const OTHER = ['🔥', '👑', '😳', '👀'];

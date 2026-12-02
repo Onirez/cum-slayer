@@ -11,7 +11,7 @@
  * A user counts ONCE per signal family, with their best value:
  *   score = Σ_reactors (laugh ? 2 : 1) + 2·laughRepliers + 1·talkers
  *   people = |reactors ∪ laughRepliers ∪ talkers|
- *   qualified ⇔ people ≥ MIN_PEOPLE (3) AND score ≥ MIN_SCORE (6)
+ *   qualified ⇔ people ≥ MIN_PEOPLE (2) AND score ≥ MIN_SCORE (4)
  * The person the bot was answering ("victime") counts like anyone else: if
  * they laugh at their own roast, that's a point.
  *
@@ -24,8 +24,8 @@
 const path = require('path');
 const dataIo = require('./data_io');
 
-const MIN_PEOPLE = Number(process.env.HOF_MIN_PEOPLE || 3);
-const MIN_SCORE = Number(process.env.HOF_MIN_SCORE || 6);
+const MIN_PEOPLE = Number(process.env.HOF_MIN_PEOPLE || 2);
+const MIN_SCORE = Number(process.env.HOF_MIN_SCORE || 4);
 const MAX_CANDIDATES = Number(process.env.HOF_MAX_CANDIDATES || 300);
 const MAX_PINNED_JOKES = 300;
 const MAX_USERS_PER_SIGNAL = 60;

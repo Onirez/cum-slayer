@@ -26,11 +26,17 @@ assert.ok(hof.addReaction({ messageId: '900', userId: U(2), emoji: '😂' }));
 assert.strictEqual(hof.addReaction({ messageId: '900', userId: U(2), emoji: '😂' }), false);
 hof.addReaction({ messageId: '900', userId: U(2), emoji: '💀' }); // same user: still counts once
 assert.strictEqual(hof.list().length, 0, 'one person is not enough');
+assert.strictEqual(H.MIN_PEOPLE, 2);
+assert.strictEqual(H.MIN_SCORE, 4);
 
 hof.addReaction({ messageId: '900', userId: U(3), emoji: '👍' });
-hof.handleMessage({ authorId: U(4), content: 'PTDR il l\'a détruit', channelId: '50', replyToId: '900', replyToAuthorId: BOT });
 let s = H.scoreCandidate(JSON.parse(fs.readFileSync(file, 'utf8')).candidates['900']);
-assert.deepStrictEqual([s.score, s.people, s.reactors, s.laughReactors, s.laughReplies, s.qualified], [2 + 1 + 2, 3, 2, 1, 1, false]);
+assert.deepStrictEqual([s.score, s.people, s.reactors, s.laughReactors, s.laughReplies, s.qualified], [2 + 1, 2, 2, 1, 0, false], '2 people and score 3 stay out');
+assert.strictEqual(hof.list().length, 0, 'score 3 is not enough');
+
+hof.handleMessage({ authorId: U(4), content: 'PTDR il l\'a détruit', channelId: '50', replyToId: '900', replyToAuthorId: BOT });
+s = H.scoreCandidate(JSON.parse(fs.readFileSync(file, 'utf8')).candidates['900']);
+assert.deepStrictEqual([s.score, s.people, s.reactors, s.laughReactors, s.laughReplies, s.qualified], [2 + 1 + 2, 3, 2, 1, 1, true], '3 people and score 5 now qualify');
 
 hof.handleMessage({ authorId: U(5), content: 'regardez https://discord.com/channels/1/50/900 😂', channelId: '51' });
 hof.handleMessage({ authorId: U(1), content: '> Ferme-la, champion.\nok t\'as gagné', channelId: '50' });
@@ -62,4 +68,13 @@ assert.strictEqual(H.readStore(file).listPinnedJokes().length, 0, 'unpin removes
 const big = H.createHallOfFame({ file: file + '2', selfId: BOT, saveDelayMs: 0 });
 for (let i = 0; i < H.MAX_CANDIDATES + 40; i++) big.addReaction({ messageId: String(1000 + i), userId: U(2), emoji: '😂', message: { ch: '50', content: 'x' } });
 assert.ok(big.size <= H.MAX_CANDIDATES, `bounded (${big.size})`);
+
+// threshold boundaries (defaults: 2 people, score 4); pinned jokes are stored separately
+const laugh = (u) => [u, [{ k: '😂', laugh: true }]];
+assert.strictEqual(H.scoreCandidate({ reactions: Object.fromEntries([laugh('1'), laugh('2')]) }).qualified, true, '2 laugh reactions = 2 people, score 4');
+assert.strictEqual(H.scoreCandidate({ reactions: Object.fromEntries([laugh('1')]), laughReplies: { '2': 1 } }).qualified, true, '1 laugh reaction + 1 laugh reply');
+assert.strictEqual(H.scoreCandidate({ reactions: Object.fromEntries([laugh('1')]), talks: { '2': 1 } }).qualified, false, '2 people, score 3 is below');
+assert.strictEqual(H.scoreCandidate({ reactions: Object.fromEntries([laugh('1'), laugh('2'), laugh('3'), laugh('4'), laugh('5')]) }).people, 5);
+assert.strictEqual(H.scoreCandidate({ reactions: Object.fromEntries([laugh('1'), laugh('2'), laugh('3'), laugh('4'), laugh('5')]) }).qualified, true);
+assert.strictEqual(H.scoreCandidate({ reactions: { '1': [{ k: '😂', laugh: true }] }, laughReplies: { '1': 1 } }).qualified, false, 'one person never qualifies, even at score 4');
 console.log('test-halloffame: ok');
