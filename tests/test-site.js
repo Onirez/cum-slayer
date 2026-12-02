@@ -88,6 +88,7 @@ async function checkDiscordAccess() {
   const photoPreview = 'https://media.discordapp.net' + photoPath;
   const spoilerUrl = 'https://cdn.discordapp.com' + photoPath.replace('photo.jpg', 'SPOILER_photo.jpg');
   const clipUrl = 'https://cdn.discordapp.com' + photoPath.replace('photo.jpg', 'clip.mp4');
+  const clipPreview = clipUrl.replace('cdn.discordapp.com', 'media.discordapp.net') + '?format=webp';
   const gifUrl = 'https://media.tenor.com/exemple/tenor.mp4';
   const untracked = { id: '100000000000000099', name: 'Exemple_Nouveau' };
   const site = createSite({
@@ -104,7 +105,7 @@ async function checkDiscordAccess() {
       before[0].media = [
         { kind: 'photo', url: 'https://cdn.discordapp.com' + photoPath, preview: photoPreview, width: 1200, height: 800, description: 'Photo <démo>' },
         { kind: 'photo', url: spoilerUrl, preview: null, spoiler: true },
-        { kind: 'video', video: true, url: clipUrl, preview: null },
+        { kind: 'video', video: true, url: clipUrl, preview: clipPreview },
       ];
       before[1].content = [
         '# Journal', '-# Sous-texte', '', '***Important***, __souligné__, ~~barré~~ et `**code brut**`.',
@@ -281,6 +282,7 @@ async function checkDiscordAccess() {
   assert.ok(context.includes('Lire la vidéo') && context.includes('data-media-title="GIF"')
     && context.includes('data-media-video data-media-loop') && context.includes('<video controls playsinline'),
     'video files and GIF previews open the same native player with appropriate controls');
+  assert.ok(context.includes(`<img src="${clipPreview}" alt="Vidéo" loading="lazy"`), 'the video thumbnail is visible before playback');
   assert.ok(!context.includes(`src="${clipUrl}"`) && !context.includes(`src="${gifUrl}"`),
     'video requests start only after clicking a gallery tile');
   assert.ok(context.includes('&lt;script&gt;exemple&lt;/script&gt;') && !context.includes('<script>exemple</script>'));

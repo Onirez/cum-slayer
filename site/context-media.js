@@ -37,14 +37,23 @@ function contentType(value) {
   return String(value ?? '').split(';', 1)[0].trim().toLowerCase();
 }
 
-function imagePreview(attachment, prefix, { width, height }) {
-  const preview = attachmentUrl(attachment.proxy_url, PROXY_HOST, prefix);
-  if (preview && Math.max(width, height) > THUMBNAIL_SIZE) {
-    const scale = THUMBNAIL_SIZE / Math.max(width, height);
-    preview.searchParams.set('width', String(Math.max(1, Math.round(width * scale))));
-    preview.searchParams.set('height', String(Math.max(1, Math.round(height * scale))));
+function discordPreview(source, { width, height }, video) {
+  const preview = new URL(source);
+  if (video && preview.hostname === UPLOAD_HOST) preview.hostname = PROXY_HOST;
+  if (!DISCORD_PROXIES.has(preview.hostname)) return video ? null : preview.href;
+  if (video) {
+    // The media proxy serves a still frame while preserving the attachment signature.
+    preview.searchParams.set('format', 'webp');
+    preview.searchParams.delete('animated');
   }
-  return preview?.href || null;
+  const longest = Math.max(width, height);
+  if (video || longest > THUMBNAIL_SIZE) {
+    const scale = longest > THUMBNAIL_SIZE ? THUMBNAIL_SIZE / longest : 1;
+    const fit = (length) => String(Math.max(1, Math.round((length || THUMBNAIL_SIZE) * scale)));
+    preview.searchParams.set('width', fit(width));
+    preview.searchParams.set('height', fit(height));
+  }
+  return preview.href;
 }
 
 function attachedMedia(attachment, channelId) {
@@ -60,6 +69,7 @@ function attachedMedia(attachment, channelId) {
   const prefix = `/attachments/${channelId}/${attachment.id}/`;
   const original = attachmentUrl(attachment.url, UPLOAD_HOST, prefix);
   if (!original) return null;
+  const proxy = attachmentUrl(attachment.proxy_url, PROXY_HOST, prefix);
 
   const spoiler = attachment.filename.startsWith('SPOILER_') || Boolean(attachment.flags & HIDDEN_ATTACHMENT_FLAGS);
   const gif = type === 'image/gif' || GIF_EXT.test(attachment.filename) || Boolean(attachment.flags & AttachmentFlags.IsAnimated);
@@ -67,7 +77,7 @@ function attachedMedia(attachment, channelId) {
     kind: video ? 'video' : gif ? 'gif' : 'photo',
     video,
     url: original.href,
-    preview: spoiler || video ? null : imagePreview(attachment, prefix, size) || original.href,
+    preview: spoiler ? null : discordPreview(proxy || original, size, video),
     ...size,
     description: attachment.description,
     spoiler,
@@ -96,13 +106,20 @@ function embeddedMedia(embed, channelId, spoilerLink) {
   if (!source) return null;
 
   const spoiler = spoilerLink || Boolean(embed.flags & HIDDEN_EMBED_FLAGS);
-  const preview = video && !spoiler && embedFile(image, channelId, (path) => imageType ? PHOTO_TYPES.has(imageType) : PHOTO_EXT.test(path));
+  const size = dimensions(video ? embed.video : image);
+  let preview = null;
+  if (!spoiler) {
+    preview = video
+      ? embedFile(image, channelId, (path) => imageType ? PHOTO_TYPES.has(imageType) : PHOTO_EXT.test(path))?.href
+        || discordPreview(video, size, true)
+      : source.href;
+  }
   return {
     kind: kind === 'video' ? 'video' : 'gif',
     video: Boolean(video),
     url: source.href,
-    preview: spoiler ? null : video ? preview?.href || null : source.href,
-    ...dimensions(video ? embed.video : image),
+    preview,
+    ...size,
     description: (video ? embed.video.description : image.description) || embed.title,
     spoiler,
   };
