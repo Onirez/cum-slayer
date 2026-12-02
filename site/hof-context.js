@@ -11,10 +11,12 @@ const LIMIT = 5;
 
 function isId(id) { return typeof id === 'string' && ID.test(id); }
 
-function displayText(text) {
+function displayText(text, preserveSpacing = false) {
   const clean = String(text ?? '').split(/\r?\n/).map(scrub).join('\n').trim();
   // Discord mentions contain snowflakes, not phone numbers.
-  return sensitiveReason(clean.replace(/<[@#][!&]?\d+>/g, ' ')) ? 'Texte masqué' : clean;
+  if (sensitiveReason(clean.replace(/<[@#][!&]?\d+>/g, ' '))) return 'Texte masqué';
+  // Redact the same tokens while keeping line breaks and indentation for Markdown.
+  return preserveSpacing && clean ? String(text).replace(/\S+/g, (word) => scrub(word)) : clean;
 }
 
 function toMessage(message, channelId, guildId, optedOut) {
@@ -42,7 +44,7 @@ function toMessage(message, channelId, guildId, optedOut) {
   return {
     id: message.id,
     authorName: displayText(message.member?.nick || message.author.global_name || message.author.username || 'Membre'),
-    content: displayText(content),
+    content: displayText(content, true),
     mentionNames,
     pin,
     at: Number.isFinite(at) ? at : null,

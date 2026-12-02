@@ -342,6 +342,15 @@ function enableNavigation(main) {
   window.addEventListener('pageshow', (event) => { if (event.persisted) location.reload(); });
 }
 
+document.addEventListener('click', (event) => {
+  const toggle = event.target.closest?.('[data-md-spoiler]');
+  if (!toggle) return;
+  const content = toggle.nextElementSibling;
+  content.hidden = !content.hidden;
+  toggle.setAttribute('aria-expanded', String(!content.hidden));
+  toggle.textContent = content.hidden ? 'Afficher le spoiler' : 'Masquer le spoiler';
+});
+
 initializeContent(document);
 canMove.addEventListener?.('change', () => resetHero(document.querySelector('.hero, .gate')));
 const main = document.querySelector('.app #contenu');

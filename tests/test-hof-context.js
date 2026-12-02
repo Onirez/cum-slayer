@@ -125,9 +125,11 @@ async function run() {
   const spoiler = { ...photo, id: '300000000000000002', flags: AttachmentFlags.IsSpoiler,
     url: photo.url.replace(photoId, '300000000000000002'), proxy_url: photo.proxy_url.replace(photoId, '300000000000000002') };
   const pin = { type: MessageType.ChannelPinnedMessage, content: '', message_reference: { message_id: centerId, channel_id: channelId } };
+  const formatted = [`Une mention <@${authorId}>`, '', '- Liste', '  - Imbriquée', '',
+    '```js', '  const value = "deux  espaces";', '```'].join('\n');
   const visible = fixture({
     center: message(0, { author: { id: authorId, global_name: 'Affichage' },
-      content: `Une mention <@${authorId}>`,
+      content: formatted,
       mentions: [
         { id: authorId, global_name: 'Pseudo', member: { nick: 'Pseudo serveur' } },
         { id: optedOutId, username: 'Masqué' },
@@ -151,7 +153,7 @@ async function run() {
   assert.deepEqual(context.center, {
     id: centerId,
     authorName: 'Affichage',
-    content: `Une mention <@${authorId}>`,
+    content: formatted,
     mentionNames: new Map([[authorId, 'Pseudo serveur']]),
     pin: null,
     at: Date.parse(timestamp),
