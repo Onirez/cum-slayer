@@ -1,7 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const { AttachmentFlags, ChannelType, MessageType } = require('discord.js');
+const { AttachmentFlags, ChannelType, MessageFlags, MessageType } = require('discord.js');
 const { createHofContext } = require('../site/hof-context');
 
 const guildId = '100000000000000001';
@@ -155,20 +155,59 @@ async function run() {
     mentionNames: new Map([[authorId, 'Pseudo serveur']]),
     pin: null,
     at: Date.parse(timestamp),
-    photos: [
-      { url: photo.url, preview: photo.proxy_url + '&width=540&height=960', width: 900, height: 1600,
+    media: [
+      { kind: 'photo', video: false, url: photo.url, preview: photo.proxy_url + '&width=540&height=960', width: 900, height: 1600,
         description: photo.description, spoiler: false },
-      { url: spoiler.url, preview: null, width: 900, height: 1600, description: photo.description, spoiler: true },
+      { kind: 'photo', video: false, url: spoiler.url, preview: null, width: 900, height: 1600, description: photo.description, spoiler: true },
     ],
     hasOtherAttachments: true,
   });
-  assert.equal(context.before.at(-1).photos[0].preview, photo.url, 'legacy images can fall back to the original');
+  assert.equal(context.before.at(-1).media[0].preview, photo.url, 'legacy images can fall back to the original');
   assert.equal(context.before.at(-1).hasOtherAttachments, false);
   assert.deepEqual(context.after[0].pin, { targetId: centerId });
   assert.equal(context.after[0].content, '');
   assert.equal(context.after[1].content, 'Texte masqué');
   assert.deepEqual(context.after[2].pin, { targetId: null }, 'the notice remains visible without a reference to another channel');
   assert.equal(visible.calls.length, 3);
+
+  const clip = {
+    id: '300000000000000003', filename: 'clip.mp4', content_type: 'video/mp4', width: 1280, height: 720,
+    url: `https://cdn.discordapp.com/attachments/${channelId}/300000000000000003/clip.mp4?ex=fake&is=fake&hm=fake`,
+    size: 40 * 1024 * 1024,
+  };
+  const gif = { ...photo, id: '300000000000000004', filename: 'loop.gif', content_type: 'image/gif',
+    url: `https://cdn.discordapp.com/attachments/${channelId}/300000000000000004/loop.gif` };
+  const gifEmbed = {
+    type: 'gifv', url: 'https://tenor.com/view/exemple-300000000000000010', title: 'Une danse',
+    video: { url: 'https://media.tenor.com/exemple/tenor.mp4',
+      proxy_url: 'https://images-ext-1.discordapp.net/external/exemple/https/media.tenor.com/exemple/tenor.mp4', width: 320, height: 240 },
+    thumbnail: { url: 'https://media.tenor.com/exemple/tenor.gif' },
+  };
+  const motion = await fixture({
+    center: message(0, { content: '', attachments: [clip, gif],
+      embeds: [{ type: 'video', video: { url: clip.url.replace('cdn.discordapp.com', 'media.discordapp.net') } }] }),
+    before: [message(-1, { content: gifEmbed.url, embeds: [gifEmbed] })],
+    after: [
+      message(1, { content: 'Voici un GIF', flags: MessageFlags.SuppressEmbeds, embeds: [gifEmbed] }),
+      message(2, { content: 'Vidéo externe', embeds: [{ type: 'video', video: { url: 'https://example.invalid/video.mp4' } }] }),
+      message(3, { content: `||${gifEmbed.url}||`, embeds: [gifEmbed] }),
+      message(4, { content: '', embeds: [{ type: 'image', image: { url: 'https://media1.giphy.com/media/exemple/giphy.gif' } }] }),
+    ],
+  }).get();
+  assert.deepEqual(motion.center.media.map(({ kind, video }) => [kind, video]), [['video', true], ['gif', false]]);
+  assert.equal(motion.center.hasOtherAttachments, false);
+  assert.equal(motion.center.media[0].preview, null, 'the uploaded video needs no preview request');
+  assert.equal(motion.before[0].content, '', 'the GIF replaces a message consisting of its URL');
+  assert.deepEqual(motion.before[0].media[0], {
+    kind: 'gif', video: true, url: gifEmbed.video.proxy_url, preview: gifEmbed.thumbnail.url,
+    width: 320, height: 240, description: gifEmbed.title, spoiler: false,
+  });
+  assert.deepEqual(motion.after[0].media, [], 'suppressed embeds stay hidden');
+  assert.deepEqual(motion.after[1].media, [], 'unknown external origins are rejected');
+  assert.equal(motion.after[2].media[0].preview, null, 'GIF spoilers do not preload their thumbnail');
+  assert.equal(motion.after[2].media[0].spoiler, true);
+  assert.equal(motion.after[3].media[0].kind, 'gif', 'a direct GIF embed remains an image');
+  assert.equal(motion.after[3].media[0].video, false);
 
   assert.equal(await fixture({ after: {} }).get(), null);
   console.log('test-hof-context: ok');

@@ -569,6 +569,7 @@ module.exports = {
   previewUrl,
   VIDEO_MAX_BYTES,
   VIDEO_MAX_COUNT,
+  normalizeVideoType,
   FILE_MAX_COUNT,
   FILE_MAX_BYTES,
   LINK_MAX_COUNT,
