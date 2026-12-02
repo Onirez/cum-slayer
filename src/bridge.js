@@ -31,6 +31,9 @@ const slash = require('./slash');
 const lifetime = require('./lifetime');
 const statsRender = require('./stats_render');
 const followMod = require('./follow');
+const repliedMod = require('./replied');
+const rafaleMod = require('./rafale');
+const rafaleState = new rafaleMod.Rafale();
 const voiceGreet = require('./voice_greet');
 const autoVoicePolicy = require('./auto_voice_policy');
 const config = require('./config');
@@ -553,7 +556,21 @@ async function getReferenced(message) {
   }
 }
 
+const webhookOnce = new repliedMod.WebhookOnce();
+
 async function postWebhook(payload) {
+  // One webhook POST per source message (normal OR fast route, never both).
+  const sourceId = payload && payload.message_id && !payload.interaction_id ? String(payload.message_id) : '';
+  if (sourceId && !webhookOnce.claim(sourceId)) {
+    log(`skip webhook POST: message=${sourceId} already sent to a routine`);
+    return true;
+  }
+  const ok = await postWebhookOnce(payload);
+  if (sourceId && !ok) webhookOnce.release(sourceId);
+  return ok;
+}
+
+async function postWebhookOnce(payload) {
   const fullUrl = config.ROUTINE_WEBHOOK_URL;
   const fullKey = config.ROUTINE_WEBHOOK_KEY;
   const fastUrl = config.ROUTINE_WEBHOOK_FAST_URL;
@@ -1340,7 +1357,7 @@ async function registerSlashCommands(c) {
     await slash.registerGuildCommands({
       applicationCommands: c.application.commands,
       guildIds: [...allowedGuilds],
-      commands: [restart.commandPayload(), slash.statsPayload(), slash.fichePayload()],
+      commands: [restart.commandPayload(), slash.statsPayload(), slash.fichePayload(), rafaleMod.commandPayload()],
       log,
     });
   } catch (err) {
@@ -1396,7 +1413,11 @@ function exportSiteMembers() {
       if (!g) continue;
       for (const [, m] of g.members.cache) {
         if (m.user.bot) continue;
-        out[m.id] = { name: m.displayName, avatar: m.user.avatar || null, guildAvatar: m.avatar || null, guildId: gid };
+        const top = m.roles?.hoist || (m.roles?.highest && m.roles.highest.id !== gid ? m.roles.highest : null);
+        out[m.id] = {
+          name: m.displayName, avatar: m.user.avatar || null, guildAvatar: m.avatar || null, guildId: gid,
+          role: (top && top.name) || null, roleColor: m.displayColor || null,
+        };
       }
     }
     require('./data_io').writeJsonAtomic(require('path').join(config.DATA_DIR, 'site', 'members.json'),
@@ -1717,9 +1738,29 @@ client.on('messageCreate', async (message) => {
       }
     }
 
+    // Rafale: while active for (channel, this bot), every message from that bot
+    // triggers the routine (no mention needed, bot-loop cap bypassed), with a
+    // minimum gap between triggers. Limits (2 h / 300 msgs / 10 min silence)
+    // end it and are announced in the channel.
+    let rafaleRec = null;
+    if (authorIsBot && !isDm) {
+      const rf = rafaleState.onBotMessage(message.channelId, message.author.id);
+      if (rf.stopped) {
+        log(`rafale auto-stop channel=${message.channelId} bot=${message.author.id} reason=${rf.stopped.reason} messages=${rf.stopped.record.bot_messages}`);
+        rafaleAnnounce(message.channelId, rafaleMod.stopText(rf.stopped.reason));
+      } else if (rf.skip) {
+        log(`skip rafale trigger channel=${message.channelId} bot=${message.author.id} message=${message.id} reason=${rf.skip} (one already scheduled within ${rafaleState.limits.minGapMs}ms)`);
+        return;
+      } else if (rf.fire) {
+        if (rf.delayMs > 0) await new Promise((r) => setTimeout(r, rf.delayMs));
+        rafaleRec = rafaleState.get(message.channelId);
+        if (!rafaleRec || rafaleRec.bot_id !== message.author.id) return; // stopped while waiting
+      }
+    }
+
     // Once the consecutive bot-reply cap is hit, ignore bot authors silently
     // (no webhook, no reaction) until a human posts or the idle timer elapses.
-    if (authorIsBot && botLoopGuard.isCapped(message.channelId)) {
+    if (authorIsBot && !rafaleRec && botLoopGuard.isCapped(message.channelId)) {
       log(`skip bot-loop trigger=capped bot=${message.author.id} username=${message.author.username} channel=${message.channelId} message=${message.id} reason=max ${botLoopGuard.max} consecutive bot replies`);
       return;
     }
@@ -1739,9 +1780,11 @@ client.on('messageCreate', async (message) => {
     const replyToBot = await isReplyToBot(message, client);
     const keyword = hasKeyword(message.content || '');
 
-    const decision = scope.decideTrigger({
-      isDm, inAgents, explicitMention, mentioned, named, replyToBot, keyword,
-    });
+    const decision = rafaleRec
+      ? { trigger: 'rafale', skipped: null }
+      : scope.decideTrigger({
+        isDm, inAgents, explicitMention, mentioned, named, replyToBot, keyword,
+      });
     const trigger = decision.trigger;
     if (!trigger) {
       const followed = maybeScheduleFollow(message, { authorIsBot, isDm });
@@ -1752,7 +1795,7 @@ client.on('messageCreate', async (message) => {
     }
     if (!authorIsBot && !isDm) followSessions.noteRealTrigger(message.channelId);
 
-    if (authorIsBot) {
+    if (authorIsBot && !rafaleRec) {
       const g = botLoopGuard.check(message.channelId, message.author.id);
       if (!g.ok) {
         log(`skip bot-loop trigger=${trigger} bot=${message.author.id} username=${message.author.username} channel=${message.channelId} message=${message.id} reason=${g.reason}`);
@@ -1760,7 +1803,8 @@ client.on('messageCreate', async (message) => {
       }
     }
 
-    const limit = checkRateLimits(message.author.id);
+    // Rafale has its own spacing (RAFALE_MIN_GAP_MS), not the per-user cooldown.
+    const limit = rafaleRec ? { ok: true } : checkRateLimits(message.author.id);
     if (!limit.ok) {
       log(
         `skip trigger=${trigger} user=${message.author.id} channel=${message.channelId} message=${message.id} reason=${limit.reason}`,
@@ -1769,7 +1813,7 @@ client.on('messageCreate', async (message) => {
     }
 
     markTriggered(message.author.id);
-    if (authorIsBot) botLoopGuard.record(message.channelId, message.author.id);
+    if (authorIsBot && !rafaleRec) botLoopGuard.record(message.channelId, message.author.id);
     log(
       `trigger=${trigger} user=${message.author.id} username=${message.author.username} channel=${message.channelId} message=${message.id} guild=${message.guildId || 'dm'} is_dm=${isDm} in_agents=${inAgents} author_bot=${authorIsBot}`,
     );
@@ -1825,6 +1869,7 @@ client.on('messageCreate', async (message) => {
       skills: loadActiveSkills(),
       trigger,
     };
+    if (rafaleRec) payload.rafale = rafaleState.payloadField(rafaleRec);
     // files + attachments_summary always (humans and bots). images/videos
     // stay gated on shouldAttachImages for the triggering message.
     images.withMedia(payload, message, includeImages);
@@ -1974,6 +2019,61 @@ async function handleStatsCommand(interaction) {
   }
 }
 
+// ---- /rafale: endless exchange with one bot (see src/rafale.js) ----
+async function rafaleAnnounce(channelId, text) {
+  try {
+    const ch = client.channels.cache.get(channelId) || await client.channels.fetch(channelId);
+    if (ch && typeof ch.send === 'function') await ch.send({ content: text, allowedMentions: { parse: [] } });
+  } catch (err) {
+    log(`rafale announce failed channel=${channelId}: ${err.message}`);
+  }
+}
+
+async function handleRafaleCommand(interaction) {
+  const group = interaction.options.getSubcommandGroup(false) || null;
+  const sub = interaction.options.getSubcommand(false);
+  const botUser = sub === 'on' ? interaction.options.getUser('bot') : null;
+  const targetUser = group === 'whitelist' ? interaction.options.getUser('membre') : null;
+  const chosen = (sub === 'on' || sub === 'off') ? interaction.options.getChannel('salon') : null;
+  const channelId = chosen?.id || interaction.channelId;
+  const channelGuild = chosen?.guildId || interaction.guildId;
+  const res = rafaleState.handle({
+    userId: interaction.user.id,
+    group,
+    sub,
+    bot: botUser ? { id: botUser.id, bot: Boolean(botUser.bot), name: botUser.globalName || botUser.username } : null,
+    targetId: targetUser?.id || null,
+    targetIsBot: Boolean(targetUser?.bot),
+    channelId,
+    selfId: client.user?.id,
+    guildAllowed: slashAllowed(interaction) && allowedGuilds.has(channelGuild),
+  });
+  log(`slash /rafale ${group ? group + ' ' : ''}${sub} user=${interaction.user.id} channel=${channelId} ok=${res.ephemeral ? 'no/info' : 'yes'}`);
+  const here = channelId === interaction.channelId;
+  if (res.announce && !here) {
+    await interaction.reply({ content: `Fait, dans <#${channelId}>.`, flags: 64 }).catch(() => {});
+    await rafaleAnnounce(channelId, res.announce.text);
+    return;
+  }
+  await interaction.reply({
+    content: res.reply,
+    allowedMentions: { parse: [] },
+    ...(res.ephemeral ? { flags: 64 } : {}),
+  }).catch((err) => log(`slash /rafale reply failed: ${err.message}`));
+}
+
+async function rafaleTick() {
+  try {
+    for (const st of rafaleState.tick()) {
+      log(`rafale auto-stop channel=${st.record.channel_id} bot=${st.record.bot_id} reason=${st.reason} messages=${st.record.bot_messages}`);
+      await rafaleAnnounce(st.record.channel_id, rafaleMod.stopText(st.reason));
+    }
+  } catch (err) {
+    log(`rafale tick error: ${err.message}`);
+  }
+}
+setInterval(rafaleTick, 30_000).unref();
+
 async function handleFicheCommand(interaction) {
   if (!slashAllowed(interaction)) {
     await interaction.reply({ content: 'Serveur non autorisé.', flags: 64 }).catch(() => {});
@@ -1981,12 +2081,6 @@ async function handleFicheCommand(interaction) {
   }
   const userId = interaction.user.id;
   const now = Date.now();
-  const cd = slash.checkCooldown(slash.FICHE, userId, slash.FICHE_COOLDOWN_MS, now);
-  if (!cd.ok) {
-    await interaction.reply({ content: slash.COOLDOWN_FICHE, flags: 64 }).catch(() => {});
-    return;
-  }
-  const hourly = slash.checkFicheHourly(now);
   const targetUser = interaction.options.getUser('membre');
   const targetMember = interaction.options.getMember('membre');
   const memberInfo = slash.ficheMemberInfo(targetMember, targetUser);
@@ -1996,27 +2090,45 @@ async function handleFicheCommand(interaction) {
     display_name: targetMember?.displayName || targetUser.globalName || targetUser.username,
     bot: Boolean(targetUser.bot),
   } : null;
-  const decision = slash.decideFiche({
+  const context = (target && !userMem.isOptedOut(target.id))
+    ? userMem.contextFor(target.id, { limit: USERMEM_AUTHOR_LIMIT, max: 220, role: 'target' })
+    : undefined;
+  let rank = null;
+  if (target && slash.storedFicheReply(target.id, target.display_name)) {
+    try {
+      const board = userMem.leaderboard({ period: 'tout', limit: 200, selfId: client.user?.id });
+      const idx = (board.rows || []).findIndex((r) => r.id === target.id);
+      if (idx >= 0) rank = idx + 1;
+    } catch { /* rank is optional */ }
+  }
+  const plan = slash.planFicheCommand({
     target,
     selfId: client.user?.id,
     isOptedOut: (id) => userMem.isOptedOut(id),
-    context: (id) => userMem.contextFor(id, { limit: USERMEM_AUTHOR_LIMIT, max: 220, role: 'target' }),
+    stored: (id, name, opts) => slash.storedFicheReply(id, name, opts),
+    member: memberInfo,
+    context,
+    rank,
+    cooldown: slash.checkCooldown(slash.FICHE, userId, slash.FICHE_COOLDOWN_MS, now),
+    hourly: slash.checkFicheHourly(now),
+    webhookConfigured: webhookConfigured(),
   });
-  slash.markCooldown(slash.FICHE, userId, now);
-  if (!decision.ok) {
-    log(`slash /fiche local user=${userId} target=${target && target.id} reason=${decision.reason}`);
-    await interaction.reply({ content: decision.reply, allowedMentions: { parse: [] } }).catch(() => {});
+  // Instant stored fiche: no AI, no defer, no quota.
+  if (plan.mode === 'stored') {
+    log(`slash /fiche stored user=${userId} target=${target.id} bot=${target.bot ? 'yes' : 'no'}`);
+    await interaction.reply(plan.reply).catch((err) => log(`slash /fiche stored reply failed: ${err.message}`));
     return;
   }
-  if (!hourly.ok) {
-    await interaction.reply({ content: slash.HOURLY_FICHE, flags: 64 }).catch(() => {});
-    return;
-  }
-  if (!webhookConfigured()) {
-    await interaction.reply({ content: 'Le cerveau est hors-ligne. Réessaie plus tard.', flags: 64 }).catch(() => {});
+  if (plan.mode === 'local') {
+    log(`slash /fiche local user=${userId} target=${target && target.id} reason=${plan.reason}`);
+    await interaction.reply(plan.reply).catch(() => {});
     return;
   }
 
+  // AI portrait path for members (and bots) without a stored fiche.
+  // plan.pending is fully built by the planner — never reads a `present`
+  // variable from the stored-fiche branch (v94 regression: "present is not defined").
+  slash.markCooldown(slash.FICHE, userId, now);
   await interaction.deferReply();
   slash.markFicheHourly(now);
   const applicationId = interaction.applicationId || client.application?.id || BOT_APP_ID;
@@ -2027,6 +2139,11 @@ async function handleFicheCommand(interaction) {
     channelId: interaction.channelId,
     guildId: interaction.guildId,
     userId,
+    targetId: plan.pending.targetId,
+    targetName: plan.pending.targetName,
+    targetAvatar: plan.pending.targetAvatar,
+    targetColor: plan.pending.targetColor,
+    targetStats: plan.pending.targetStats,
     now,
   });
   const inAgents = channelInAgents(interaction.guild, interaction.channelId);
@@ -2036,7 +2153,7 @@ async function handleFicheCommand(interaction) {
     inAgents,
     requester: slashAuthor(interaction),
     target,
-    targetContext: decision.context,
+    targetContext: plan.context,
     interactionId: interaction.id,
     member: memberInfo,
   });
@@ -2104,6 +2221,10 @@ client.on('interactionCreate', async (interaction) => {
       }
       if (name === slash.FICHE) {
         await handleFicheCommand(interaction);
+        return;
+      }
+      if (name === rafaleMod.COMMAND_NAME) {
+        await handleRafaleCommand(interaction);
         return;
       }
     }
@@ -2358,7 +2479,14 @@ function createSiteSafe() {
       memberInfo: (id) => {
         for (const gid of allowedGuilds) {
           const m = client.guilds.cache.get(gid)?.members?.cache?.get(String(id));
-          if (m) return { name: m.displayName, bot: m.user?.bot === true, avatar: m.user?.avatar || null, guildAvatar: m.avatar || null, guildId: gid };
+          if (m) {
+            const top = m.roles?.hoist || (m.roles?.highest && m.roles.highest.id !== gid ? m.roles.highest : null);
+            return {
+              name: m.displayName, bot: m.user?.bot === true,
+              avatar: m.user?.avatar || null, guildAvatar: m.avatar || null, guildId: gid,
+              role: (top && top.name) || null, roleColor: m.displayColor || null,
+            };
+          }
         }
         return null;
       },

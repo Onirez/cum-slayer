@@ -113,7 +113,7 @@ function build(dir = path.join(os.tmpdir(), 'cum-slayer-site-demo')) {
   // Member directory cache (what the bridge's SITE_MEMBERS_EXPORT would write). No real avatars: demo placeholders.
   fs.mkdirSync(path.join(dir, 'site'), { recursive: true });
   const dirMembers = {};
-  for (const [id, name] of MEMBERS) dirMembers[id] = { name, avatar: null, demo: true };
+  for (const [id, name] of MEMBERS) dirMembers[id] = { name, avatar: null, demo: true, role: id === '100000000000000001' ? 'Capitaine' : null, roleColor: id === '100000000000000001' ? 0xff91c6 : null };
   dirMembers[EXAMPLE_BOT_ID] = { name: 'Exemple_Automate', bot: true, demo: true };
   dirMembers[NOTES_BOT_ID] = { name: 'Exemple_Calendrier', bot: true, demo: true };
   fs.writeFileSync(path.join(dir, 'site', 'members.json'), JSON.stringify({ updatedAt: new Date(now).toISOString(), members: dirMembers }));
@@ -131,7 +131,7 @@ const CLASHES = [
   ['100000000000000008', 'je vends mes skins pour investir', 'Investir dans quoi, ta propre faillite ? Même la Banque de France te rendrait la monnaie en Kinder.', [4, 2, 1, 1]],
   ['100000000000000010', 'ce soir film : Sharknado 4', 'Sharknado 4. T\'as choisi un film où même les requins ont honte d\'être là.', [3, 2, 1, 0]],
   ['100000000000000012', 'frr t\'es pas drôle frr', 'Frr, t\'as dit « frr » deux fois en six mots. C\'est pas un tic, c\'est un appel au secours.', [2, 1, 0, 0]],
-  ['100000000000000005', 'slayer note mon meme sur 10', '3/10. Le point bonus c\'est parce que t\'as réussi à l\'uploader.', [1, 1, 0, 0]],
+  ['100000000000000005', 'slayer note mon meme sur 10', '3/10. Le point bonus c\'est parce que t\'as réussi à l\'uploader.', [1, 0, 0, 0]],
 ];
 const LAUGH = ['😂', '💀', '🤣', '😭'];
 const OTHER = ['🔥', '👑', '😳', '👀'];

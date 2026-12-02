@@ -260,6 +260,41 @@ ok(ran.status === 0, `act.js --dry-run with interaction_id exits 0 (status=${ran
 ok(/dry-run PATCH \/webhooks/.test(out) && /interaction-token/.test(out), 'dry-run describes a webhook edit without the raw token path');
 ok(!out.includes(SECRET), 'act.js output never prints the interaction token');
 ok(/Portrait de test/.test(out), 'dry-run still shows the fiche text');
+ok(!/"embeds"/.test(out), 'follow-up without a stored fiche stays portrait-only');
+
+// Portrait + complementary fiche embed when the pending interaction names a target with a fiche.
+const fichesDir = path.join(tmp, 'fiches');
+fs.mkdirSync(fichesDir, { recursive: true });
+fs.writeFileSync(path.join(fichesDir, `${A}.json`), JSON.stringify({
+  nom: 'Alice', perso: 'Bavarde.', interets: ['Valorant'], roast: 'Toujours la première à parler.',
+}));
+slash.savePending({
+  id: '111222333444555666',
+  applicationId: 'app',
+  token: SECRET,
+  channelId: '1574094942085586995',
+  userId: B,
+  targetId: A,
+  targetName: 'Alice',
+  now: Date.now(),
+});
+const withFiche = spawnSync(process.execPath, [actJs, '--dry-run'], {
+  encoding: 'utf8',
+  env: { ...process.env, DRY_RUN: '1', FICHES_DIR: fichesDir },
+  input: JSON.stringify({
+    channel_id: '1574094942085586995',
+    message_id: null,
+    interaction_id: '111222333444555666',
+    reply: 'Portrait de test, zéro ping.',
+    react: null,
+    memory_append: [],
+    skill_create: null,
+  }),
+});
+const withOut = `${withFiche.stdout || ''}${withFiche.stderr || ''}`;
+ok(withFiche.status === 0, `act.js --dry-run with stored fiche exits 0 (status=${withFiche.status})`);
+ok(/Fiche de Alice/.test(withOut) && /Valorant/.test(withOut), 'follow-up of a stored fiche is the polished embed');
+ok(!out.includes(SECRET) && !withOut.includes(SECRET), 'combined follow-up never prints the interaction token');
 
 // missing / expired interaction_id
 const missing = spawnSync(process.execPath, [actJs, '--dry-run'], {
@@ -275,6 +310,9 @@ ok(slash.RETIRED_COMMANDS.includes('memoire') && slash.RETIRED_COMMANDS.includes
 {
   const bridgeSrc = require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'bridge.js'), 'utf8');
   ok(!/handleMemoireCommand|memoirePayload|slash\.MEMOIRE/.test(bridgeSrc), 'bridge no longer registers or handles /memoire');
+  ok(/planFicheCommand/.test(bridgeSrc) && /plan\.pending\.targetAvatar/.test(bridgeSrc), '/fiche AI path uses the planner pending fields, not a present variable from the stored branch');
+  ok(!/targetAvatar: present\./.test(bridgeSrc), 'v94 regression: present is not referenced on the AI path');
+  ok(/postWebhook\(shrinkPayload\(payload\)/.test(bridgeSrc), '/fiche still posts the AI webhook for members without a fiche');
   ok(/userMem\.forget|usermem/.test(bridgeSrc + require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'user.js'), 'utf8')), 'per-user memory code is kept');
 }
 

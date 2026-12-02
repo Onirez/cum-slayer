@@ -2,7 +2,8 @@
 
 /**
  * Guild slash commands other than /restart: /stats (local PNG, no AI),
- * and /fiche (AI portrait via the routine webhook). /classement and /memoire
+ * and /fiche (stored fiche embed immediately when one exists; otherwise
+ * an AI portrait via the routine webhook). /classement and /memoire
  * were retired and are unregistered at startup (RETIRED_COMMANDS).
  *
  * Interaction tokens are stored on disk so act.sh can follow up a deferred
@@ -15,6 +16,7 @@ const path = require('path');
 const { sanitizeMassMentions, allowedMentions } = require('./lib');
 const dataIo = require('./data_io');
 const pgStore = require('./pg_store');
+const fiches = require('./fiches');
 
 let DATA_DIR;
 try { DATA_DIR = require('./config').DATA_DIR; } catch { DATA_DIR = path.join(__dirname, 'data'); }
@@ -56,7 +58,7 @@ function statsPayload() {
 function fichePayload() {
   return {
     name: FICHE,
-    description: 'Portrait rôti d\'un membre ou d\'un bot, d\'après sa mémoire publique et sa fiche serveur (IA).',
+    description: 'Fiche d\'un membre ou d\'un bot, ou portrait rôti (IA) s\'il n\'en a pas.',
     type: 1,
     dm_permission: false,
     options: [
@@ -114,7 +116,129 @@ function hasFicheLogs(ctx) {
   return Boolean(notes.length || recent.length || logged);
 }
 
+/**
+ * Presentation extras (avatar, role color, activity stats) forwarded from
+ * the slash command into the follow-up, so act.js can rebuild the embed
+ * without a Discord client. Never includes tokens.
+ */
+function fichePresentation({ member, context, rank } = {}) {
+  const st = context && context.stats && typeof context.stats === 'object' ? context.stats : {};
+  return {
+    avatarUrl: (member && member.avatar_url) || null,
+    color: (member && member.color) || null,
+    stats: {
+      logged: st.logged,
+      first: st.first,
+      last: st.last,
+      top_channels: st.top_channels,
+      rank: rank || st.rank || null,
+    },
+  };
+}
+
+/**
+ * Stored fiche as a polished embed (data/fiches/<id>.json), or null when the
+ * member has none. Public-safe content only, within Discord's limits. The
+ * description is the personnalité summary (or opts.portrait when provided).
+ */
+function storedFicheReply(targetId, displayName, opts = {}) {
+  const fiche = fiches.get(targetId, { dir: opts.dir });
+  if (!fiche) return null;
+  const built = fiches.compose(fiche, displayName, {
+    portrait: opts.portrait,
+    avatarUrl: opts.avatarUrl,
+    color: opts.color,
+    stats: opts.stats,
+    memberId: targetId,
+    updatedAt: fiche.updatedAt,
+    url: opts.url,
+    bot: Boolean(opts.bot || fiche.isBot),
+  });
+  if (!built) return null;
+  const body = { embeds: [built.embed], allowedMentions: allowedMentions() };
+  if (built.overflow) body.content = built.overflow;
+  if (built.components && built.components.length) body.components = built.components;
+  return body;
+}
+
+const FICHE_FAILED = "J'ai merdé, voici la fiche quand même.";
+const BRAIN_OFFLINE_FICHE = 'Le cerveau est hors-ligne, voici la fiche quand même.';
+
+/**
+ * /fiche body: polished stored-fiche embed when one exists (no AI portrait).
+ * Portrait-only (plain text) for bots and members without a fiche.
+ * `fallback` is shown as text above the fiche only when explicitly passed
+ * (legacy follow-up / offline); the instant path does not use it.
+ */
+function ficheFollowUpBody({ content, targetId, displayName, dir, fallback, avatarUrl, color, stats } = {}) {
+  const text = sanitizeMassMentions(String(content ?? '')).slice(0, 2000);
+  const fb = sanitizeMassMentions(String(fallback ?? '')).slice(0, 2000);
+  const stored = storedFicheReply(targetId, displayName, {
+    dir, avatarUrl, color, stats,
+  });
+  if (stored) {
+    if (fb) stored.content = fb;
+    return stored;
+  }
+  if (text) return { content: text, allowed_mentions: allowedMentions() };
+  if (fb) return { content: fb, allowed_mentions: allowedMentions() };
+  return null;
+}
+
+/**
+ * Pure planner for /fiche (no Discord I/O). Returns:
+ *   { mode: 'stored', reply }  — instant embed, no AI, no quota
+ *   { mode: 'local', reply, reason?, ephemeral? } — immediate text (opt-out, cooldown…)
+ *   { mode: 'ai', pending, context } — defer + webhook; `pending` is always
+ *     fully built here (never depends on a variable from the stored branch).
+ */
+function planFicheCommand({
+  target, selfId, isOptedOut, stored, member, context, rank,
+  cooldown, hourly, webhookConfigured,
+} = {}) {
+  if (!target || !target.id) {
+    return { mode: 'local', reason: 'no_target', reply: { content: NO_DATA_REPLY, allowedMentions: { parse: [] } } };
+  }
+  if (typeof isOptedOut === 'function' && isOptedOut(target.id)) {
+    return { mode: 'local', reason: 'optout', reply: { content: NO_DATA_REPLY, allowedMentions: { parse: [] } } };
+  }
+  const present = fichePresentation({ member, context, rank });
+  const opts = { ...present, bot: Boolean(target.bot) };
+  const ficheReply = typeof stored === 'function'
+    ? stored(target.id, target.display_name || target.username, opts)
+    : stored || null;
+  if (ficheReply) {
+    return { mode: 'stored', reply: ficheReply, present };
+  }
+  const decision = decideFiche({ target, selfId, isOptedOut, context });
+  if (!decision.ok) {
+    return { mode: 'local', reason: decision.reason, reply: { content: decision.reply, allowedMentions: { parse: [] } } };
+  }
+  if (cooldown && !cooldown.ok) {
+    return { mode: 'local', reason: 'cooldown', ephemeral: true, reply: { content: COOLDOWN_FICHE, flags: 64 } };
+  }
+  if (hourly && !hourly.ok) {
+    return { mode: 'local', reason: 'hourly', ephemeral: true, reply: { content: HOURLY_FICHE, flags: 64 } };
+  }
+  if (!webhookConfigured) {
+    return { mode: 'local', reason: 'offline', ephemeral: true, reply: { content: 'Le cerveau est hors-ligne. Réessaie plus tard.', flags: 64 } };
+  }
+  return {
+    mode: 'ai',
+    context: decision.context,
+    present,
+    pending: {
+      targetId: String(target.id),
+      targetName: target.display_name || target.username || null,
+      targetAvatar: present.avatarUrl,
+      targetColor: present.color,
+      targetStats: present.stats,
+    },
+  };
+}
+
 function decideFiche({ target, selfId, isOptedOut, context } = {}) {
+
   if (!target || !target.id) {
     return { ok: false, reason: 'no_target', reply: NO_DATA_REPLY, ephemeral: false };
   }
@@ -159,8 +283,13 @@ function ficheMemberInfo(member, user) {
   let avatar_url = null;
   try {
     if (u && typeof u.displayAvatarURL === 'function') {
-      avatar_url = u.displayAvatarURL({ size: 256, extension: 'png' }) || null;
+      avatar_url = u.displayAvatarURL({ size: 512, extension: 'png' }) || null;
     }
+  } catch { /* ignore */ }
+  let color = null;
+  try {
+    const c = member && (member.displayColor ?? (member.roles && member.roles.color && member.roles.color.color));
+    if (Number(c) > 0) color = Number(c);
   } catch { /* ignore */ }
   const status = member && member.presence && member.presence.status;
   return {
@@ -171,6 +300,7 @@ function ficheMemberInfo(member, user) {
     created_at: isoFrom((u && u.createdAt) || (u && u.createdTimestamp)),
     joined_at: isoFrom((member && member.joinedAt) || (member && member.joinedTimestamp)),
     avatar_url,
+    color,
     nickname: (member && member.nickname) || null,
     roles,
     status: status && status !== 'offline' ? status : null,
@@ -253,7 +383,7 @@ function purgePending(now = Date.now()) {
   return pending;
 }
 
-function savePending({ id, applicationId, token, channelId, guildId, userId, now = Date.now() }) {
+function savePending({ id, applicationId, token, channelId, guildId, userId, targetId, targetName, targetAvatar, targetColor, targetStats, now = Date.now() }) {
   if (!id || !applicationId || !token) throw new Error('pending interaction needs id, applicationId, token');
   const pending = purgePending(now);
   pending[String(id)] = {
@@ -262,6 +392,11 @@ function savePending({ id, applicationId, token, channelId, guildId, userId, now
     channel_id: channelId ? String(channelId) : null,
     guild_id: guildId ? String(guildId) : null,
     user_id: userId ? String(userId) : null,
+    target_id: targetId ? String(targetId) : null,
+    target_name: targetName ? String(targetName).slice(0, 80) : null,
+    target_avatar: targetAvatar ? String(targetAvatar).slice(0, 300) : null,
+    target_color: Number(targetColor) > 0 ? Number(targetColor) : null,
+    target_stats: targetStats && typeof targetStats === 'object' ? targetStats : null,
     expires_at: now + INTERACTION_TTL_MS,
   };
   writeIx(pending);
@@ -294,11 +429,16 @@ function redactToken(text, token) {
   return s;
 }
 
-async function followUpFiche({ applicationId, token, content, dryRun = false } = {}) {
+async function followUpFiche({ applicationId, token, content, embeds, components, dryRun = false } = {}) {
   const text = sanitizeMassMentions(String(content ?? '')).slice(0, 2000);
-  if (!text) throw new Error('empty reply');
+  const list = Array.isArray(embeds) ? embeds.slice(0, 10) : [];
+  const rows = Array.isArray(components) ? components.slice(0, 5) : [];
+  if (!text && !list.length) throw new Error('empty reply');
   if (!applicationId || !token) throw new Error('missing application id or interaction token');
-  const body = { content: text, allowed_mentions: allowedMentions() };
+  const body = { allowed_mentions: allowedMentions() };
+  if (text) body.content = text;
+  if (list.length) body.embeds = list;
+  if (rows.length) body.components = rows;
   if (dryRun) {
     console.log('dry-run PATCH /webhooks/{application_id}/[interaction-token]/messages/@original');
     console.log(JSON.stringify(body));
@@ -377,6 +517,12 @@ async function removeGuildCommands({ applicationCommands, guildIds, names, log }
 }
 
 module.exports = {
+  storedFicheReply,
+  ficheFollowUpBody,
+  fichePresentation,
+  planFicheCommand,
+  FICHE_FAILED,
+  BRAIN_OFFLINE_FICHE,
   STATS,
   RETIRED_COMMANDS,
   FICHE,

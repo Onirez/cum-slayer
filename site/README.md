@@ -9,7 +9,7 @@ En production, le site tourne dans le pont Discord. Le mode démo local utilise 
 | `/login` | Mur d'entrée : connexion Discord (ou connexion démo en maquette) |
 | `/` | QG : statut (en ligne, version), compteurs, podium de la semaine, clash le plus voté |
 | `/classement?periode=7j\|30j\|tout` | Classement issu de l’historique Discord. Les graphiques d’activité restent basés sur les messages en mémoire. |
-| `/membres?q=&tri=activite\|messages\|clashs\|nom` | Trombinoscope avec recherche et tri. L’onglet `?type=bots` affiche les bots qui ont une activité ou des notes enregistrées. |
+| `/membres?q=&tri=activite\|messages\|clashs\|nom` | Trombinoscope avec recherche et tri. Un badge « Fiche » marque les membres qui ont une fiche rédigée. L’onglet `?type=bots` affiche les bots qui ont une activité ou des notes enregistrées. |
 | `/membres/<id>` | Fiche d’un membre ou d’un bot avec les notes partagées et les messages des salons accessibles au lecteur (`/fiches/*` redirige ici). Le classement ouvre aussi les fiches des bots. |
 | `/moi` | Sa propre fiche ou un état vide si elle n'existe pas |
 | `/hall-of-fame` | Clashs élus par les réactions et blagues épinglées dans AGENTS |
@@ -20,6 +20,7 @@ En production, le site tourne dans le pont Discord. Le mode démo local utilise 
 
 - Les pages membres exigent une session Discord et l'appartenance au Royaume. Le pont revérifie l'appartenance au maximum toutes les 60 secondes et invalide ce cache dès qu'il reçoit le départ d'un membre. Une ancienne session doit être renouvelée après un retour sur le serveur.
 - Les membres connectés peuvent lire les notes partagées (décision du propriétaire, 2026-12-01). Les notes ne portent pas d'identifiant de salon d'origine.
+- La fiche rédigée d'un membre (personnalité, intérêts, running jokes, relations, anecdotes, angle de roast) vient de `<DATA_DIR>/fiches/<id>.json`, en lecture seule, séparée de `data/users` et `data/memory`. Le site et `/fiche` ne montrent jamais ce qui est marqué « (salon privé) » (ou `prive: true`) ni ce qui ressemble à un numéro de téléphone, une IP ou un e-mail. `/fiche` répond tout de suite avec l'embed de la fiche (avatar, badge Bot le cas échéant, stats, personnalité en description, intérêts, running jokes, relations, anecdotes, angle de roast), sans appel IA ni quota, quand une fiche existe — y compris pour les bots du Royaume. Un bouton « Voir sur le site » pointe vers `/membres/<id>`. Les membres sans fiche gardent le portrait IA habituel (même prompt, même quota).
 - Les extraits et les noms de salons exigent les permissions Discord de voir le salon et de lire son historique. Un salon inconnu du pont est masqué. Pour les fils privés, le site exige la permission de gérer les fils.
 - Les entrées historiques enregistrées sans texte affichent uniquement leur date et leur salon, avec la mention « Texte non conservé ».
 - Le Hall of Fame affiche au plus 50 clashs classés et 50 blagues épinglées. Les compteurs des fiches et du trombinoscope incluent tous les clashs qualifiés encore conservés auxquels le lecteur a accès. Les identités des personnes qui ont réagi restent privées.
@@ -40,7 +41,7 @@ Chaque signal est dédupliqué par membre humain distinct (bots, le bot lui-mêm
           + 2 × membres qui répondent en rigolant (mdr, ptdr, xptdr, lol, jpp, ahah, 💀…)
           + 1 × membres qui en parlent (réponse non rieuse, lien vers le message, citation « > … »)
     personnes = |réacteurs ∪ rieurs ∪ bavards|
-    entre au Hall of Fame ⇔ personnes ≥ 3 ET score ≥ 6   (HOF_MIN_PEOPLE, HOF_MIN_SCORE)
+    entre au Hall of Fame ⇔ personnes ≥ 2 ET score ≥ 4   (HOF_MIN_PEOPLE, HOF_MIN_SCORE)
 
 Stockage : `<DATA_DIR>/halloffame.json` (canonique via `data_io`, donc Postgres si activé), borné à
 300 candidats (`HOF_MAX_CANDIDATES`), 60 membres par signal, 5 emojis par membre ; les candidats non
