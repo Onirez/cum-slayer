@@ -31,6 +31,7 @@ const slash = require('./slash');
 const lifetime = require('./lifetime');
 const statsRender = require('./stats_render');
 const followMod = require('./follow');
+const repliedMod = require('./replied');
 const voiceGreet = require('./voice_greet');
 const autoVoicePolicy = require('./auto_voice_policy');
 const config = require('./config');
@@ -553,7 +554,21 @@ async function getReferenced(message) {
   }
 }
 
+const webhookOnce = new repliedMod.WebhookOnce();
+
 async function postWebhook(payload) {
+  // One webhook POST per source message (normal OR fast route, never both).
+  const sourceId = payload && payload.message_id && !payload.interaction_id ? String(payload.message_id) : '';
+  if (sourceId && !webhookOnce.claim(sourceId)) {
+    log(`skip webhook POST: message=${sourceId} already sent to a routine`);
+    return true;
+  }
+  const ok = await postWebhookOnce(payload);
+  if (sourceId && !ok) webhookOnce.release(sourceId);
+  return ok;
+}
+
+async function postWebhookOnce(payload) {
   const fullUrl = config.ROUTINE_WEBHOOK_URL;
   const fullKey = config.ROUTINE_WEBHOOK_KEY;
   const fastUrl = config.ROUTINE_WEBHOOK_FAST_URL;
