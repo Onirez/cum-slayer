@@ -69,8 +69,10 @@ async function checkDiscordAccess() {
   const mention = `<@${mentioned.id}>`;
   const mentionLink = `<a class="user-mention" href="/membres/${mentioned.id}">@Inès &lt;QA&gt; &amp; Co</a>`;
   const pinText = 'Une blague épinglée de démo';
+  const pinBold = `<strong>${pinText}</strong>`;
+  const pinMarkup = `${pinBold} avec ${mentionLink} et Membre.`;
   const pin = { id: '400000000000000100', authorId: '100000000000000002', authorName: 'Exemple_Auteur',
-    reply: `${pinText} avec ${mention} et <@${hiddenId}>.`,
+    reply: `**${pinText}** avec ${mention} et <@${hiddenId}>.`,
     channelId: '100000000000000910', channelName: 'agent-1', at: 1, pinnedAt: 2 };
   const photoPath = `/attachments/${pin.channelId}/400000000000000101/photo.jpg`;
   const photoPreview = 'https://media.discordapp.net' + photoPath;
@@ -94,6 +96,14 @@ async function checkDiscordAccess() {
         { kind: 'photo', url: spoilerUrl, preview: null, spoiler: true },
         { kind: 'video', video: true, url: clipUrl, preview: null },
       ];
+      before[1].content = [
+        '# Journal', '-# Sous-texte', '', '***Important***, __souligné__, ~~barré~~ et `**code brut**`.',
+        '', '- Parent', '  - Enfant', '', '1. Première étape', '', '> Citation **lisible**',
+        '', '```js', '  const fragment = "<exemple>";', '```',
+        '', 'Un ||**spoiler** [Détail](https://example.org/details)|| et [Guide](https://example.org/guide).',
+        '[Lien bloqué](javascript:alert(1)) ![Illustration](https://example.org/pixel.png)',
+      ].join('\n');
+      before[2].content = '>>> Première ligne\nDeuxième **ligne**\n\n- Élément cité';
       before[4].id = '400000000000000090';
       const after = Array.from({ length: 5 }, (_, i) => sample('Après', i));
       after[4].hasOtherAttachments = true;
@@ -209,14 +219,14 @@ async function checkDiscordAccess() {
   const hofPage = await get('/hall-of-fame');
   assert.ok(hofPage.includes('pts') && hofPage.includes(top.victimName));
   assert.ok(!hofPage.includes('3/10'), 'unqualified clash not shown');
-  assert.ok(hofPage.includes('Blagues épinglées') && hofPage.includes(`${pinText} avec ${mentionLink} et Membre.`));
+  assert.ok(hofPage.includes('Blagues épinglées') && hofPage.includes(pinMarkup));
   const pinPath = '/hall-of-fame/' + pin.id;
   const home = await get('/');
   assert.ok(home.includes('Meilleur clash du moment') && home.includes(mentionLink)
     && home.includes(`href="/hall-of-fame/${top.id}"`) && !home.includes(pinText), 'the featured clash takes priority');
   canRead = (id) => id === pin.channelId;
   const pinnedHome = await get('/');
-  assert.ok(pinnedHome.includes('Blague épinglée à la une') && pinnedHome.includes(`${pinText} avec ${mentionLink} et Membre.`)
+  assert.ok(pinnedHome.includes('Blague épinglée à la une') && pinnedHome.includes(pinMarkup)
     && pinnedHome.includes(`href="${pinPath}"`) && !pinnedHome.includes(olderPin.reply) && !pinnedHome.includes('class="votes"'),
     'the latest readable pin fills the card when no scored clash is visible');
   canRead = () => true;
@@ -249,6 +259,16 @@ async function checkDiscordAccess() {
   assert.ok(!context.includes(`src="${clipUrl}"`) && !context.includes(`src="${gifUrl}"`),
     'video requests start only after clicking a gallery tile');
   assert.ok(context.includes('&lt;script&gt;exemple&lt;/script&gt;') && !context.includes('<script>exemple</script>'));
+  assert.ok(context.includes('<h1>Journal</h1>') && context.includes('<p class="md-subtext">Sous-texte</p>'));
+  assert.ok(context.includes('<em><strong>Important</strong></em>, <u>souligné</u>, <s>barré</s> et <code>**code brut**</code>'));
+  assert.ok(context.includes('<li>Parent\n<ul>\n<li>Enfant</li>') && context.includes('<ol>\n<li>Première étape</li>'));
+  assert.ok(context.includes('<blockquote>\n<p>Citation <strong>lisible</strong></p>')
+    && context.includes('<blockquote>\n<p>Première ligne<br>\nDeuxième <strong>ligne</strong></p>\n<ul>\n<li>Élément cité</li>'));
+  assert.ok(context.includes('<pre><code class="language-js">  const fragment = &quot;&lt;exemple&gt;&quot;;'));
+  assert.ok(context.includes('data-md-spoiler aria-expanded="false">Afficher le spoiler</button><span hidden><strong>spoiler</strong>'));
+  assert.ok(context.includes('<a href="https://example.org/guide" target="_blank" rel="noopener noreferrer">Guide</a>'));
+  assert.ok(!context.includes('href="javascript:') && !context.includes('src="https://example.org/pixel.png'),
+    'message text cannot add executable links or load remote images outside the media renderer');
   assert.ok(context.includes(`${mentionLink} et @Invité Discord puis Membre.`), 'legacy mentions link to a profile and handle missing or hidden profiles');
   assert.ok(!context.includes(hiddenId) && !context.includes('Identité masquée') && !context.includes(`/membres/${untracked.id}`));
   assert.ok(!hofPage.includes(`&lt;@${mentioned.id}&gt;`) && !context.includes(`&lt;@!${mentioned.id}&gt;`), 'raw mention IDs are not printed as text');
@@ -260,7 +280,7 @@ async function checkDiscordAccess() {
     'the featured message appears between the two chronological groups');
   assert.strictEqual(contextCalls, 1);
   usermem.setOptout(mentioned.id, true);
-  assert.ok((await get('/hall-of-fame')).includes(`${pinText} avec Membre et Membre.`), 'a recently hidden mention stops linking');
+  assert.ok((await get('/hall-of-fame')).includes(`${pinBold} avec Membre et Membre.`), 'a recently hidden mention stops linking');
   usermem.setOptout(mentioned.id, false);
   canRead = () => false;
   assert.strictEqual((await fetch(base + pinPath, { headers: { cookie } })).status, 404);

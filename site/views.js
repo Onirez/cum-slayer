@@ -1,6 +1,8 @@
 'use strict';
 
-/** HTML templates (no framework). Everything dynamic goes through esc(). */
+/** HTML templates (no framework). Dynamic text is escaped or rendered as Discord Markdown. */
+
+const { discordText } = require('./discord-markdown');
 
 // Cache-busting token for CSS/JS (iOS Safari keeps old stylesheets otherwise).
 const ASSET_V = (() => {
@@ -13,21 +15,6 @@ const ASSET_V = (() => {
 
 function esc(v) {
   return String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
-
-function discordText(value, mentionFor, mentionNames) {
-  const text = String(value ?? '');
-  let html = '';
-  let offset = 0;
-  for (const match of text.matchAll(/<@!?(\d{5,30})>/g)) {
-    const id = match[1];
-    const member = mentionFor?.(id, mentionNames?.get(id));
-    const label = member?.name ? `@${esc(member.name)}` : 'Membre';
-    html += esc(text.slice(offset, match.index));
-    html += member?.hasProfile ? `<a class="user-mention" href="/membres/${id}">${label}</a>` : label;
-    offset = match.index + match[0].length;
-  }
-  return html + esc(text.slice(offset));
 }
 
 function fr(n) { return n == null ? '—' : Number(n).toLocaleString('fr-FR'); }
@@ -160,8 +147,8 @@ function home({ user, status, ov, clash, pin, lb, demo, mentionFor }) {
   <div class="card clash feature-clash">
     <div class="section-head"><h2>${pin ? 'Blague épinglée à la une' : 'Meilleur clash du moment'}</h2>${arrowLink('/hall-of-fame', 'Hall of Fame')}</div>
     ${featured ? `
-    ${clash?.bait ? `<p class="bait">« ${discordText(clash.bait, mentionFor)} » <span class="small">— ${esc(clash.victimName)}</span></p>` : ''}
-    <blockquote class="reply">${discordText(featured.reply, mentionFor)}</blockquote>
+    ${clash?.bait ? `<div class="bait"><div class="message-markdown">${discordText(clash.bait, mentionFor)}</div><span class="small">— ${esc(clash.victimName)}</span></div>` : ''}
+    <blockquote class="reply message-markdown">${discordText(featured.reply, mentionFor)}</blockquote>
     <div class="clash-foot">
       <span class="small">${clash ? esc(clash.reasons.join(' · ')) : `${esc(pin.authorName || 'Auteur inconnu')}${pin.channelName ? ` · ${hofChannel(pin)}` : ''}`}</span>
       ${clash ? `<span class="votes">${icon('activity')} ${fr(clash.score)} pts</span>` : ''}
@@ -349,9 +336,9 @@ function memberPage({ user, p, mem, demo, own = false, filters = new URLSearchPa
   <h2>${own ? 'Ce que je sais sur toi' : `Ce que je sais sur ${who}`}</h2>
   <p class="small">Les notes sont partagées avec les membres du Royaume connectés. Les messages affichés viennent des salons que tu peux lire.</p>
   <h3>${own ? 'Mes notes sur toi' : 'Mes notes'}</h3>
-  <ul class="notes">${mem.notes.map((n) => `<li>${esc(n.text)}</li>`).join('') || `<li class="small">Rien. ${own ? 'T\'es tellement fade' : 'Tellement fade'} que j'ai rien noté.</li>`}</ul>
+  <ul class="notes">${mem.notes.map((n) => `<li class="message-markdown">${discordText(n.text, mentionFor)}</li>`).join('') || `<li class="small">Rien. ${own ? 'T\'es tellement fade' : 'Tellement fade'} que j'ai rien noté.</li>`}</ul>
   <div class="section-head log-head"><h3>${own ? 'Tes derniers messages' : 'Ses derniers messages'}</h3><span class="tag">${fr(mem.history.total)} visibles</span></div>
-  <ul class="log" tabindex="0" aria-label="Historique des messages visibles">${mem.history.items.slice().reverse().map((e) => `<li><span class="small">${esc(e.t)} · ${esc(e.ch)}</span><p>${p.bot && !e.c ? '<span class="small">Texte non conservé</span>' : discordText(e.c, mentionFor)}</p></li>`).join('') || '<li class="small">Aucun message gardé.</li>'}</ul>
+  <ul class="log" tabindex="0" aria-label="Historique des messages visibles">${mem.history.items.slice().reverse().map((e) => `<li><span class="small">${esc(e.t)} · ${esc(e.ch)}</span><div class="message-markdown">${p.bot && !e.c ? '<span class="small">Texte non conservé</span>' : discordText(e.c, mentionFor)}</div></li>`).join('') || '<li class="small">Aucun message gardé.</li>'}</ul>
 </div>`
     : '';
   const body = `
@@ -367,7 +354,7 @@ function memberPage({ user, p, mem, demo, own = false, filters = new URLSearchPa
       <dt>M'a répondu</dt><dd>${fr(p.repliesToBot)} fois</dd>
       <dt>Clashs visibles</dt><dd>${p.clashesInHall ? `${p.clashesInHall} qualifiés 💀` : 'aucun clash visible'}</dd>
     </dl>
-    ${p.bestClash ? `<div class="mini-clash"><span class="small">Sa pire humiliation (${fr(p.bestClash.score)} pts)</span><p class="reply">${discordText(p.bestClash.reply, mentionFor)}</p></div>` : ''}
+    ${p.bestClash ? `<div class="mini-clash"><span class="small">Sa pire humiliation (${fr(p.bestClash.score)} pts)</span><blockquote class="reply message-markdown">${discordText(p.bestClash.reply, mentionFor)}</blockquote></div>` : ''}
   </div>
   ${privateBlock}
 </div>`;
@@ -394,7 +381,7 @@ function hofChannel(entry) {
 function hofQuote(entry, mentionFor) {
   const id = esc(entry.id);
   return `<div class="hof-quote">
-  <blockquote>${discordText(entry.reply, mentionFor)}</blockquote>
+  <blockquote class="message-markdown">${discordText(entry.reply, mentionFor)}</blockquote>
   <a class="hof-open" href="/hall-of-fame/${id}" aria-labelledby="hof-action-${id} hof-title-${id}">
     <span id="hof-action-${id}">Lire la conversation</span> <span class="hof-open-arrow">${icon('next')}</span>
   </a>
@@ -417,7 +404,7 @@ function scoredCard(entry, index, mentionFor) {
     <div><h3 id="hof-title-${esc(entry.id)}">${index === 0 ? 'Meilleur clash' : `Clash n°${fr(index + 1)}`}</h3><div class="hof-meta">${hofChannel(entry)}${hofTime(entry.at)}</div></div>
     <span class="votes">${fr(entry.score)} pts</span>
   </header>
-  ${entry.bait ? `<div class="hof-bait"><span class="small">${entry.victimAvatar ? `<img src="${esc(entry.victimAvatar)}" alt="" width="22" height="22">` : ''}En réponse à ${entry.victimId ? `<a href="/membres/${esc(entry.victimId)}">${esc(entry.victimName)}</a>` : esc(entry.victimName || 'un message')}</span><p>${discordText(entry.bait, mentionFor)}</p></div>` : ''}
+  ${entry.bait ? `<div class="hof-bait"><span class="small">${entry.victimAvatar ? `<img src="${esc(entry.victimAvatar)}" alt="" width="22" height="22">` : ''}En réponse à ${entry.victimId ? `<a href="/membres/${esc(entry.victimId)}">${esc(entry.victimName)}</a>` : esc(entry.victimName || 'un message')}</span><div class="message-markdown">${discordText(entry.bait, mentionFor)}</div></div>` : ''}
   ${hofQuote(entry, mentionFor)}
   <dl class="hof-metrics">
     <div><dt>Personnes</dt><dd>${fr(entry.people)}</dd></div>
@@ -506,7 +493,7 @@ function contextMessage(message, day, mentionFor, anchors) {
   const media = message.media || [];
   const body = message.pin
     ? `<p class="context-note context-pin">${icon('pin')} A épinglé ${pinnedAnchor ? `<a href="#${esc(pinnedAnchor)}">un message</a>` : 'un message'}.</p>`
-    : `${message.content ? `<p class="context-text">${discordText(message.content, mentionFor, message.mentionNames)}</p>` : ''}
+    : `${message.content ? `<div class="context-text message-markdown">${discordText(message.content, mentionFor, message.mentionNames)}</div>` : ''}
     ${media.length ? contextMedia(media) : ''}
     ${message.hasOtherAttachments ? '<p class="context-note">Pièce jointe sur Discord</p>' : ''}
     ${!message.content && !media.length && !message.hasOtherAttachments ? '<p class="context-note">Texte indisponible</p>' : ''}`;
