@@ -63,8 +63,25 @@ async function checkDiscordAccess() {
   // 1) data layer privacy
   let membership = true;
   let canRead = () => true;
+  let contextCalls = 0;
+  const pin = { id: '400000000000000100', authorId: '100000000000000002', authorName: 'Exemple_Auteur', reply: 'Une blague épinglée de démo',
+    channelId: '100000000000000901', channelName: 'agent-1', at: 1, pinnedAt: 2 };
   const untracked = { id: '100000000000000099', name: 'Exemple_Nouveau' };
-  const site = createSite({ dataDir: demo.dir, demoMembers: [...demo.members, untracked], env: { SITE_DEMO: '1' }, viewerAccess: async () => membership ? canRead : null });
+  const site = createSite({
+    dataDir: demo.dir, demoMembers: [...demo.members, untracked], env: { SITE_DEMO: '1' },
+    viewerAccess: async () => membership ? canRead : null,
+    contextFor: async ({ entry, optedOut }) => {
+      contextCalls++;
+      assert.strictEqual(entry.channelId, pin.channelId);
+      assert.ok(!optedOut(pin.authorId));
+      const sample = (name, i) => ({ content: `${name} ${i + 1}`, authorName: 'Démo', at: 1 });
+      return {
+        before: Array.from({ length: 5 }, (_, i) => sample('Avant', i)),
+        center: { content: '<script>exemple</script>', authorName: 'Démo', at: 1 },
+        after: Array.from({ length: 5 }, (_, i) => sample('Après', i)),
+      };
+    },
+  });
   const D = site.data;
   const hofFile = path.join(demo.dir, 'halloffame.json');
   const hofDoc = JSON.parse(fs.readFileSync(hofFile, 'utf8'));
@@ -74,6 +91,7 @@ async function checkDiscordAccess() {
     const id = String(400000000000000000n + BigInt(i));
     hofDoc.candidates[id] = { ...hofDoc.candidates[top.id], m: id, t: 1 };
   }
+  hofDoc.pinned = { [pin.id]: pin, [top.id]: { ...pin, id: top.id } };
   fs.writeFileSync(hofFile, JSON.stringify(hofDoc));
   assert.strictEqual(D.hallOfFame().length, 50, 'the page is capped at 50');
   assert.ok(D.publicProfile(top.victimId).clashesInHall > 50, 'the profile includes qualified retained clashes beyond the top 50');
@@ -160,6 +178,24 @@ async function checkDiscordAccess() {
   const hofPage = await get('/hall-of-fame');
   assert.ok(hofPage.includes('pts') && hofPage.includes(top.victimName));
   assert.ok(!hofPage.includes('3/10'), 'unqualified clash not shown');
+  assert.ok(hofPage.includes('Blagues épinglées') && hofPage.includes(pin.reply));
+  assert.strictEqual(hofPage.split(`href="/hall-of-fame/${top.id}"`).length, 2, 'a scored pin appears once');
+  const pinPath = '/hall-of-fame/' + pin.id;
+  res = await fetch(base + pinPath, { redirect: 'manual' });
+  assert.strictEqual(res.headers.get('location'), '/login?retour=' + encodeURIComponent(pinPath));
+  assert.strictEqual(contextCalls, 0, 'anonymous requests do not read Discord history');
+  const context = await get(pinPath);
+  assert.ok(context.includes('Avant le message') && context.includes('Après le message') && context.includes('Avant 5') && context.includes('Après 5'));
+  assert.ok(context.includes('&lt;script&gt;exemple&lt;/script&gt;') && !context.includes('<script>exemple</script>'));
+  assert.strictEqual(contextCalls, 1);
+  canRead = () => false;
+  assert.strictEqual((await fetch(base + pinPath, { headers: { cookie } })).status, 404);
+  assert.ok(!(await get('/hall-of-fame')).includes(pin.reply));
+  canRead = () => true;
+  usermem.setOptout(pin.authorId, true);
+  assert.strictEqual((await fetch(base + pinPath, { headers: { cookie } })).status, 404);
+  usermem.setOptout(pin.authorId, false);
+  assert.strictEqual(contextCalls, 1, 'hidden entries do not read Discord history');
   const originalReadLog = dataIo.readLog;
   let reads = 0;
   dataIo.readLog = (...args) => { reads++; return originalReadLog(...args); };

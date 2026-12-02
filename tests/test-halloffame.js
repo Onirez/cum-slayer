@@ -52,6 +52,13 @@ assert.strictEqual(hof.addReaction({ messageId: '777', userId: U(2), emoji: '�
 // persistence + bound
 const again = H.readStore(file);
 assert.strictEqual(again.list()[0].id, '900');
+const pin = { id: U(6), authorId: U(7), authorName: 'Alex', content: 'Une blague épinglée', at: 1, pinnedAt: 2, channelName: 'agents' };
+hof.replacePinnedJokes(U(8), [pin, pin, { ...pin, id: U(9), authorId: U(9) }]);
+assert.strictEqual(hof.list()[0].score, 6, 'pins do not change scored clashes');
+assert.deepStrictEqual(H.readStore(file).listPinnedJokes().map((entry) => entry.id), [pin.id]);
+assert.strictEqual(H.readStore(file, { optedOut: (id) => id === pin.authorId }).listPinnedJokes().length, 0);
+hof.replacePinnedJokes(U(8), []);
+assert.strictEqual(H.readStore(file).listPinnedJokes().length, 0, 'unpin removes the Hall entry');
 const big = H.createHallOfFame({ file: file + '2', selfId: BOT, saveDelayMs: 0 });
 for (let i = 0; i < H.MAX_CANDIDATES + 40; i++) big.addReaction({ messageId: String(1000 + i), userId: U(2), emoji: '😂', message: { ch: '50', content: 'x' } });
 assert.ok(big.size <= H.MAX_CANDIDATES, `bounded (${big.size})`);

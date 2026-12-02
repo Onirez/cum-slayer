@@ -354,17 +354,25 @@ function memberPage({ user, p, mem, demo, own = false, filters = new URLSearchPa
   return layout({ title: p.name, active: '/membres', user, demo, body });
 }
 
-function hallOfFame({ user, hof, demo, rules }) {
+function hofQuote(entry) {
+  return `<a class="hof-quote" href="/hall-of-fame/${esc(entry.id)}"><blockquote class="reply">${esc(entry.reply)}</blockquote><span class="more">Voir le contexte ${icon('next')}</span></a>`;
+}
+
+function hofMetadata(entry) {
+  return `<span class="small">${[entry.channelName ? '#' + entry.channelName : '', entry.atLabel].filter(Boolean).map(esc).join(' · ')}</span>`;
+}
+
+function hallOfFame({ user, hof, pinned = [], demo, rules }) {
   const body = `
-${masthead('Hall of Fame', 'Vos réactions, vos « ptdr » et vos partages décident quels clashs entrent ici.', 'crown')}
+${masthead('Hall of Fame', 'Les clashs les plus votés et les blagues repérées dans les épingles d’AGENTS.', 'crown')}
 <div class="hall-tools">
   <p class="small">${fr(hof.length)} clash${hof.length === 1 ? '' : 's'} · Jusqu’aux 50 meilleurs de tes salons</p>
   <details class="score-rules"><summary>Comment ça se classe ?</summary><p>Une réaction vaut 1 pt (2 si ça rigole), une réponse qui rigole 2 pts et une citation ou un partage 1 pt. Une personne compte une fois par type. Les bots et moi-même, on compte pas.</p><p>Il faut au moins <b>${rules.minPeople} personnes</b> et <b>${rules.minScore} pts</b>.</p></details>
 </div>
-<div class="hof">${hof.map((h, i) => `<article class="card clash hall-card">
+${hof.length || !pinned.length ? `<div class="hof">${hof.map((h, i) => `<article class="card clash hall-card">
   <div class="clash-foot"><h2 class="hall-rank">#${i + 1}${i === 0 ? ' <span>Meilleur clash</span>' : ''}</h2><span class="votes">${icon('activity')} ${fr(h.score)} pts</span></div>
   ${h.bait ? `<p class="bait">${h.victimAvatar ? `<img class="vav" src="${esc(h.victimAvatar)}" alt="">` : ''}« ${esc(h.bait)} »<span class="small"> — ${h.victimId ? `<a href="/membres/${esc(h.victimId)}">${esc(h.victimName)}</a>` : esc(h.victimName)}</span></p>` : ''}
-  <blockquote class="reply">${esc(h.reply)}</blockquote>
+  ${hofQuote(h)}
   <div class="why">
     <span class="chip">👥 ${fr(h.people)} personnes</span>
     <span class="chip">🫵 ${fr(h.reactors)} réactions${h.laughReactors ? ` (${fr(h.laughReactors)} mortes de rire)` : ''}</span>
@@ -372,9 +380,49 @@ ${masthead('Hall of Fame', 'Vos réactions, vos « ptdr » et vos partages déci
     ${h.talkers ? `<span class="chip">📎 ${fr(h.talkers)} cité / partagé</span>` : ''}
     <span class="emojis">${h.topEmojis.map((e) => `${esc(e.emoji)}<sub>${e.count}</sub>`).join(' ')}</span>
   </div>
-  <span class="small">${h.channelName ? `#${esc(h.channelName)}` : ''}${h.atLabel ? ` · ${esc(h.atLabel)}` : ''}</span>
-</article>`).join('') || '<div class="card empty"><h2>Aucun clash visible</h2><p>Vide. Vous rigolez jamais ou quoi ?</p></div>'}</div>`;
+  ${hofMetadata(h)}
+</article>`).join('') || '<div class="card empty"><h2>Aucun clash visible</h2><p>Vide. Vous rigolez jamais ou quoi ?</p></div>'}</div>` : ''}
+${pinned.length ? `<section class="hof-pinned" aria-labelledby="hof-pinned-heading">
+  <h2 id="hof-pinned-heading">Blagues épinglées</h2>
+  <div class="hof">${pinned.map((entry) => `<article class="card clash hall-card">
+    <h3 class="hof-pin-author">${esc(entry.authorName || 'Auteur inconnu')}</h3>
+    ${hofQuote(entry)}
+    ${hofMetadata(entry)}
+  </article>`).join('')}</div>
+</section>` : ''}`;
   return layout({ title: 'Hall of Fame', active: '/hall-of-fame', user, demo, body });
+}
+
+const CONTEXT_DATE = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', dateStyle: 'medium', timeStyle: 'short' });
+
+function contextMessage(message) {
+  return `<div class="context-meta"><strong>${esc(message.authorName)}</strong>${message.at ? `<time datetime="${new Date(message.at).toISOString()}">${CONTEXT_DATE.format(message.at)}</time>` : ''}</div>
+  ${message.content ? `<p class="context-text">${esc(message.content)}</p>` : ''}
+  ${message.hasAttachment ? '<p class="small">Pièce jointe sur Discord</p>' : ''}
+  ${!message.content && !message.hasAttachment ? '<p class="small">Texte indisponible</p>' : ''}`;
+}
+
+function contextGroup(title, messages) {
+  return `<section class="context-group">
+    <h2>${title} <span class="small">${messages.length} message${messages.length === 1 ? '' : 's'}</span></h2>
+    ${messages.length ? `<ol>${messages.map((message) => `<li>${contextMessage(message)}</li>`).join('')}</ol>` : '<p class="small">Aucun message à afficher.</p>'}
+  </section>`;
+}
+
+function hallContext({ user, demo, entry, context, guildId }) {
+  const body = `
+${masthead('Contexte du message', entry.channelName ? '#' + entry.channelName : 'Hall of Fame', 'crown')}
+<div class="card hall-context">
+  <div class="section-head">
+    <a class="more" href="/hall-of-fame">${icon('left')} Retour au Hall of Fame</a>
+    ${context && guildId ? `<a class="more" href="https://discord.com/channels/${esc(guildId)}/${esc(entry.channelId)}/${esc(entry.id)}" target="_blank" rel="noopener noreferrer">Ouvrir dans Discord ${icon('arrow')}</a>` : ''}
+  </div>
+  ${context ? `${contextGroup('Avant le message', context.before)}
+    <section class="context-target"><h2>Message du Hall of Fame</h2>${contextMessage(context.center)}</section>
+    ${contextGroup('Après le message', context.after)}`
+    : '<p class="small">Le contexte de ce message est indisponible sur Discord.</p>'}
+</div>`;
+  return layout({ title: 'Contexte · Hall of Fame', active: '/hall-of-fame', user, demo, body });
 }
 
 function guide({ user, demo }) {
@@ -422,4 +470,4 @@ function accessUnavailable({ user, demo, destination }) {
   return layout({ title: 'Vérification indisponible', user, demo, body: `<div class="card empty"><h1>Vérification indisponible</h1><p>Impossible de vérifier ton accès au Royaume pour le moment.</p>${arrowLink(esc(destination), 'Réessayer')}</div>` });
 }
 
-module.exports = { esc, layout, login, home, ranking, memberList, memberPage, hallOfFame, guide, notFound, noProfile, accessUnavailable };
+module.exports = { esc, layout, login, home, ranking, memberList, memberPage, hallOfFame, hallContext, guide, notFound, noProfile, accessUnavailable };

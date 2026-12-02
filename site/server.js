@@ -46,8 +46,8 @@ const STATIC = {
   '/static/fonts/ComicNeue-Regular.ttf': [path.join(__dirname, 'public', 'fonts', 'ComicNeue-Regular.ttf'), 'font/ttf'],
   '/static/fonts/ComicNeue-Bold.ttf': [path.join(__dirname, 'public', 'fonts', 'ComicNeue-Bold.ttf'), 'font/ttf'],
 };
-const PAGES = /^\/(?:|login|logout|moi|classement|membres(?:\/\d{5,30})?|fiches(?:\/\d{5,30})?|hall-of-fame|guide|auth\/(?:login|callback|demo))$/;
-const RETURN_PAGES = /^\/(?:|moi|classement|membres(?:\/\d{5,30})?|fiches(?:\/\d{5,30})?|hall-of-fame|guide)$/;
+const PAGES = /^\/(?:|login|logout|moi|classement|membres(?:\/\d{5,30})?|fiches(?:\/\d{5,30})?|hall-of-fame(?:\/\d{5,30})?|guide|auth\/(?:login|callback|demo))$/;
+const RETURN_PAGES = /^\/(?:|moi|classement|membres(?:\/\d{5,30})?|fiches(?:\/\d{5,30})?|hall-of-fame(?:\/\d{5,30})?|guide)$/;
 const SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
@@ -77,7 +77,8 @@ function loginUrl(destination, error) {
   return q.size ? `/login?${q}` : '/login';
 }
 
-function createSite({ dataDir, health = null, version = null, memberInfo = null, demoMembers = [], viewerAccess = null, historyForGuild = null, log = () => {}, env = process.env } = {}) {
+function createSite({ dataDir, health = null, version = null, memberInfo = null, demoMembers = [], viewerAccess = null,
+  historyForGuild = null, contextFor = null, isPinnedChannel = null, log = () => {}, env = process.env } = {}) {
   const auth = createAuth(env);
   const historyRanking = auth.configured && !auth.demo ? historyForGuild?.(auth.guildId) : null;
   const data = createData({ dataDir, health, version, memberInfo, historyRanking, demo: auth.demo });
@@ -192,8 +193,31 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
       if (q) filters.set('q', q);
       if (['messages', 'clashs', 'nom'].includes(sort)) filters.set('tri', sort);
       send(res, 200, V.memberPage({ user, demo, p: prof, mem, own, filters }));
-    } else if (p === '/hall-of-fame') {
-      send(res, 200, V.hallOfFame({ user, demo, hof: data.hallOfFame(canRead), rules: { minPeople: HOF.MIN_PEOPLE, minScore: HOF.MIN_SCORE } }));
+    } else if (p === '/hall-of-fame' || p.startsWith('/hall-of-fame/')) {
+      const readPin = (channelId) => canRead(channelId) && (demo || isPinnedChannel?.(auth.guildId, channelId));
+      if (p === '/hall-of-fame') {
+        const hof = data.hallOfFame(canRead);
+        const scoredIds = new Set(hof.map(({ id }) => id));
+        const pinned = data.pinnedJokes(readPin).filter(({ id }) => !scoredIds.has(id)).slice(0, 50);
+        send(res, 200, V.hallOfFame({ user, demo, hof, pinned, rules: { minPeople: HOF.MIN_PEOPLE, minScore: HOF.MIN_SCORE } }));
+        return true;
+      }
+
+      const id = p.split('/').at(-1);
+      const entry = data.hallOfFame(canRead, HOF.MAX_CANDIDATES).find((h) => h.id === id)
+        || data.pinnedJokes(readPin).find((h) => h.id === id);
+      if (!entry) {
+        send(res, 404, V.notFound({ user, demo }));
+        return true;
+      }
+      let context = null;
+      try {
+        const optout = require('../src/usermem').loadOptoutFresh();
+        context = await contextFor?.({ guildId: auth.guildId, entry, canRead, optedOut: (authorId) => optout.has(authorId) });
+      } catch {
+        log('site Hall of Fame context unavailable');
+      }
+      send(res, 200, V.hallContext({ user, demo, entry, context, guildId: auth.guildId }));
     } else if (p === '/guide') {
       send(res, 200, V.guide({ user, demo }));
     } else {

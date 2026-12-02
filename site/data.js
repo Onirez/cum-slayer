@@ -202,21 +202,35 @@ function createData({ dataDir, selfId = BOT_APP_ID, health = null, version = nul
     };
   }
 
-  /** Qualified entries from the bot-filled store (src/halloffame.js). Counts only, never who reacted. */
-  function hallOfFame(canRead = defaultCanRead, limit = 50) {
+  function hofEntries() {
     if (!hofCache.v || Date.now() - hofCache.at >= CACHE_MS) {
       const store = hofLib.readStore(process.env.HOF_FILE || path.join(dataDir, 'halloffame.json'));
-      hofCache = { at: Date.now(), v: store.list({ qualifiedOnly: true, limit: hofLib.MAX_CANDIDATES }) };
+      hofCache = { at: Date.now(), v: {
+        scored: store.list({ qualifiedOnly: true, limit: hofLib.MAX_CANDIDATES }),
+        pinned: store.listPinnedJokes(),
+      } };
     }
+    return hofCache.v;
+  }
+
+  /** Qualified entries from the bot-filled store. Counts only, never who reacted. */
+  function hallOfFame(canRead = defaultCanRead, limit = 50) {
     const optout = usermem.loadOptoutFresh();
-    return hofCache.v.filter((h) => canRead(h.channelId) && (!h.victimId || visible(h.victimId, optout))).slice(0, limit).map((h) => ({
+    return hofEntries().scored.filter((h) => canRead(h.channelId) && (!h.victimId || visible(h.victimId, optout))).slice(0, limit).map((h) => ({
       ...h, victimName: h.victimId ? dirName(h.victimId, h.victimName) : h.victimName,
       victimAvatar: h.victimId ? avatarUrl(h.victimId) : null,
       atLabel: h.at ? usermem.fmtTime(h.at) : null,
     }));
   }
 
-  return { status, overview, leaderboard, members, publicProfile, memoryFor, hallOfFame, demo };
+  function pinnedJokes(canRead = defaultCanRead) {
+    const optout = usermem.loadOptoutFresh();
+    return hofEntries().pinned.filter((h) => canRead(h.channelId) && visible(h.authorId, optout)).map((h) => ({
+      ...h, authorName: dirName(h.authorId, h.authorName), atLabel: h.at ? usermem.fmtTime(h.at) : null,
+    }));
+  }
+
+  return { status, overview, leaderboard, members, publicProfile, memoryFor, hallOfFame, pinnedJokes, demo };
 }
 
 /** "deployment-01M8RM0NNCER4QXRRVRQHBSPZT" -> "build 8hspzt"; "v65" stays "v65". */

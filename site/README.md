@@ -12,7 +12,8 @@ En production, le site tourne dans le pont Discord. Le mode démo local utilise 
 | `/membres?q=&tri=activite\|messages\|clashs\|nom` | Trombinoscope avec recherche et tri. L’onglet `?type=bots` affiche les bots qui ont une activité ou des notes enregistrées. |
 | `/membres/<id>` | Fiche d’un membre ou d’un bot avec les notes partagées et les messages des salons accessibles au lecteur (`/fiches/*` redirige ici). Le classement ouvre aussi les fiches des bots. |
 | `/moi` | Sa propre fiche ou un état vide si elle n'existe pas |
-| `/hall-of-fame` | Clashs élus automatiquement par les réactions des membres (`src/halloffame.js`) |
+| `/hall-of-fame` | Clashs élus par les réactions et blagues épinglées dans AGENTS |
+| `/hall-of-fame/<id>` | Message original et jusqu’à cinq messages avant et cinq après, chargés depuis Discord |
 | `/guide` | Commandes (`/stats`, `/fiche`, `/restart`) et règles |
 
 ## Accès aux données
@@ -21,7 +22,7 @@ En production, le site tourne dans le pont Discord. Le mode démo local utilise 
 - Les membres connectés peuvent lire les notes partagées (décision du propriétaire, 2026-12-01). Les notes ne portent pas d'identifiant de salon d'origine.
 - Les extraits et les noms de salons exigent les permissions Discord de voir le salon et de lire son historique. Un salon inconnu du pont est masqué. Pour les fils privés, le site exige la permission de gérer les fils.
 - Les entrées historiques enregistrées sans texte affichent uniquement leur date et leur salon, avec la mention « Texte non conservé ».
-- Le Hall of Fame affiche au plus 50 entrées. Les compteurs des fiches et du trombinoscope incluent tous les clashs qualifiés encore conservés auxquels le lecteur a accès. Les identités des personnes qui ont réagi restent privées.
+- Le Hall of Fame affiche au plus 50 clashs classés et 50 blagues épinglées. Les compteurs des fiches et du trombinoscope incluent tous les clashs qualifiés encore conservés auxquels le lecteur a accès. Les identités des personnes qui ont réagi restent privées.
 - Les membres en opt-out (`users/_optout.json`) n'apparaissent nulle part.
 - Le site est en lecture seule sur les données du bot.
 
@@ -50,6 +51,12 @@ Le pont active la collecte avec `HALL_OF_FAME=on` :
 - `messageReactionAdd/Remove` sur les messages du bot → `addReaction/removeReaction` ;
 - messages du bot → `noteBotMessage` (texte + message auquel il répondait = « victime ») ;
 - messages humains → `handleMessage` (réponses au bot, liens, citations).
+
+Le site authentifié recense aussi les épingles des salons textuels et fils actifs d’AGENTS avec le client Discord déjà connecté. Le premier relevé se fait au démarrage puis environ toutes les dix minutes. Une épingle peut entrer dans « Blagues épinglées » si son texte suit un format explicite de blague ou si le même emoji de rire non ambigu a été utilisé au moins deux fois. Une épingle retirée disparaît après le relevé suivant. Aucun point n’est ajouté au classement des clashs.
+
+Un relevé vérifié manuellement peut aussi fournir `<DATA_DIR>/site/hof-reviewed-pins.json`, un objet associant chaque identifiant de message retenu à sa date de dernière édition Discord (ou à sa date de création pour un message intact). Ce fichier ne contient aucun texte. Le pont vérifie que la version correspond encore à une épingle visible dans AGENTS et applique les mêmes filtres de confidentialité.
+
+Le contexte est lu à la demande dans le salon d’origine, après vérification de la session et des permissions sur Discord. Jusqu’à cinq messages sont demandés de chaque côté. Les auteurs en opt-out sont masqués et ce contexte n’est pas stocké. Les pièces jointes restent consultables sur Discord.
 
 ## Trombinoscope : photos de profil
 Derrière `SITE_MEMBERS_EXPORT=on` : au démarrage, `guild.members.fetch()` puis toutes les 6 h,
