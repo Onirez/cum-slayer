@@ -15,6 +15,7 @@ const path = require('path');
 const { sanitizeMassMentions, allowedMentions } = require('./lib');
 const dataIo = require('./data_io');
 const pgStore = require('./pg_store');
+const fiches = require('./fiches');
 
 let DATA_DIR;
 try { DATA_DIR = require('./config').DATA_DIR; } catch { DATA_DIR = path.join(__dirname, 'data'); }
@@ -112,6 +113,17 @@ function hasFicheLogs(ctx) {
   const recent = (ctx && ctx.recent) || [];
   const logged = ctx && ctx.stats && ctx.stats.logged;
   return Boolean(notes.length || recent.length || logged);
+}
+
+/**
+ * Reply built from the stored fiche (data/fiches/<id>.json), or null when the
+ * member has none (the AI portrait flow then runs as before). Public-safe
+ * content only, and one embed within Discord's limits.
+ */
+function storedFicheReply(targetId, displayName, { dir } = {}) {
+  const fiche = fiches.get(targetId, { dir });
+  const embed = fiche && fiches.embed(fiche, displayName);
+  return embed ? { embeds: [embed], allowedMentions: { parse: [] } } : null;
 }
 
 function decideFiche({ target, selfId, isOptedOut, context } = {}) {
@@ -377,6 +389,7 @@ async function removeGuildCommands({ applicationCommands, guildIds, names, log }
 }
 
 module.exports = {
+  storedFicheReply,
   STATS,
   RETIRED_COMMANDS,
   FICHE,

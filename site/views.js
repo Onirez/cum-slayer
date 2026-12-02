@@ -329,7 +329,7 @@ ${bots ? masthead('Les bots', 'Les fiches et les mémoires des bots du Royaume.'
   return layout({ title: 'Membres', active: '/membres', user, demo, body });
 }
 
-function memberPage({ user, p, mem, demo, own = false, filters = new URLSearchParams(), mentionFor }) {
+function memberPage({ user, p, mem, fiche = null, demo, own = false, filters = new URLSearchParams(), mentionFor }) {
   const who = esc(p.name);
   const privateBlock = mem
     ? `<div class="card private">
@@ -339,6 +339,22 @@ function memberPage({ user, p, mem, demo, own = false, filters = new URLSearchPa
   <ul class="notes">${mem.notes.map((n) => `<li class="message-markdown">${discordText(n.text, mentionFor)}</li>`).join('') || `<li class="small">Rien. ${own ? 'T\'es tellement fade' : 'Tellement fade'} que j'ai rien noté.</li>`}</ul>
   <div class="section-head log-head"><h3>${own ? 'Tes derniers messages' : 'Ses derniers messages'}</h3><span class="tag">${fr(mem.history.total)} visibles</span></div>
   <ul class="log" tabindex="0" aria-label="Historique des messages visibles">${mem.history.items.slice().reverse().map((e) => `<li><span class="small">${esc(e.t)} · ${esc(e.ch)}</span><div class="message-markdown">${p.bot && !e.c ? '<span class="small">Texte non conservé</span>' : discordText(e.c, mentionFor)}</div></li>`).join('') || '<li class="small">Aucun message gardé.</li>'}</ul>
+</div>`
+    : '';
+  const ficheList = (title, items) => (items && items.length
+    ? `<h3>${title}</h3><ul class="notes">${items.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '');
+  const ficheBlock = fiche
+    ? `<div class="card fiche">
+  <h2>${own ? 'Ma fiche sur toi' : `Fiche de ${who}`}</h2>
+  ${fiche.peu ? '<p class="small">Peu de données : fiche courte.</p>' : ''}
+  ${fiche.perso ? `<h3>Personnalité</h3><p>${esc(fiche.perso)}</p>` : ''}
+  ${ficheList('Centres d\'intérêt', fiche.interets)}
+  ${ficheList('Running jokes', fiche.blagues)}
+  ${ficheList('Relations', fiche.relations)}
+  ${fiche.bot ? `<h3>Avec cûm slayer</h3><p>${esc(fiche.bot)}</p>` : ''}
+  ${fiche.anecdotes.length ? `<h3>Anecdotes</h3><ul class="notes">${fiche.anecdotes.map((a) => `<li>${a.date ? `<span class="small">${esc(a.date)}</span><br>` : ''}${esc(a.texte)}</li>`).join('')}</ul>` : ''}
+  ${fiche.roast ? `<h3>Angle de roast</h3><blockquote class="reply">${esc(fiche.roast)}</blockquote>` : ''}
+  <p class="small">Fiche tirée des messages publics du Royaume.</p>
 </div>`
     : '';
   const body = `
@@ -356,7 +372,7 @@ function memberPage({ user, p, mem, demo, own = false, filters = new URLSearchPa
     </dl>
     ${p.bestClash ? `<div class="mini-clash"><span class="small">Sa pire humiliation (${fr(p.bestClash.score)} pts)</span><blockquote class="reply message-markdown">${discordText(p.bestClash.reply, mentionFor)}</blockquote></div>` : ''}
   </div>
-  ${privateBlock}
+  ${ficheBlock || privateBlock ? `<div class="profile-main">${ficheBlock}${privateBlock}</div>` : ''}
 </div>`;
   return layout({ title: p.name, active: '/membres', user, demo, body });
 }

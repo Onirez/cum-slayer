@@ -190,6 +190,24 @@ async function checkDiscordAccess() {
   res = await fetch(base + botPath, { headers: { cookie }, redirect: 'manual' });
   assert.strictEqual(res.status, 404, 'opt-out hides an already cached bot profile');
   usermem.setOptout(EXAMPLE_BOT_ID, false);
+  // Fiches (data/fiches): shown on the member page, public-safe only, never for opted-out members.
+  fs.mkdirSync(path.join(demo.dir, 'fiches'), { recursive: true });
+  const demoFiche = (extra = {}) => JSON.stringify({
+    nom: 'Démo', perso: 'Fiche de démo <b>sûre</b>.', interets: ['Jeux de démo', 'Intérêt réservé (salon privé)'],
+    blagues: ['Blague de démo'], relations: ['Complice de démo'], bot: 'Roast de démo.',
+    anecdotes: [{ date: '~3 mars', texte: 'Anecdote publique de démo.' }, { date: '~4 mars', texte: 'Anecdote réservée de démo (salon privé)' }],
+    roast: 'Angle de roast de démo.', ...extra,
+  });
+  fs.writeFileSync(path.join(demo.dir, 'fiches', '100000000000000001.json'), demoFiche());
+  fs.writeFileSync(path.join(demo.dir, 'fiches', '100000000000000007.json'), demoFiche());
+  const withFiche = await get('/membres/100000000000000001');
+  assert.ok(withFiche.includes('class="card fiche"') && withFiche.includes('Anecdote publique de démo.') && withFiche.includes('Angle de roast de démo.'));
+  assert.ok(withFiche.includes('Jeux de démo') && withFiche.includes('Blague de démo') && withFiche.includes('Complice de démo') && withFiche.includes('Roast de démo.'));
+  assert.ok(withFiche.includes('Fiche de démo &lt;b&gt;sûre&lt;/b&gt;.'), 'fiche text is escaped');
+  assert.ok(!withFiche.includes('réservé') && !withFiche.includes('salon privé'), 'fiche never shows restricted-channel items');
+  assert.ok(!(await get('/membres/100000000000000002')).includes('class="card fiche"'), 'no fiche file, no fiche card');
+  res = await fetch(`${base}/membres/100000000000000007`, { headers: { cookie }, redirect: 'manual' });
+  assert.strictEqual(res.status, 404, 'an opted-out member has no fiche page');
   assert.ok((await get('/membres/100000000000000001')).includes('Valorant'));
   const other = await get('/membres/100000000000000002');
   assert.ok(other.includes('One Piece') && !other.includes('fouineur'), 'member sees another member memory');

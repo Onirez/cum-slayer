@@ -2003,6 +2003,15 @@ async function handleFicheCommand(interaction) {
     context: (id) => userMem.contextFor(id, { limit: USERMEM_AUTHOR_LIMIT, max: 220, role: 'target' }),
   });
   slash.markCooldown(slash.FICHE, userId, now);
+  if (decision.ok) {
+    // A stored fiche (data/fiches, public-safe) answers directly: no AI call, no hourly quota.
+    const stored = slash.storedFicheReply(target.id, target.display_name);
+    if (stored) {
+      log(`slash /fiche stored user=${userId} target=${target.id}`);
+      await interaction.reply(stored).catch((err) => log(`slash /fiche stored reply failed: ${err.message}`));
+      return;
+    }
+  }
   if (!decision.ok) {
     log(`slash /fiche local user=${userId} target=${target && target.id} reason=${decision.reason}`);
     await interaction.reply({ content: decision.reply, allowedMentions: { parse: [] } }).catch(() => {});
