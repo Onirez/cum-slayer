@@ -167,8 +167,12 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
     }
 
     const mentionFor = data.mentionLookup();
+    const readPin = (channelId) => canRead(channelId) && (demo || isPinnedChannel?.(auth.guildId, channelId));
     if (p === '/') {
-      send(res, 200, V.home({ user, demo, status: data.status(), ov: data.overview(canRead), hof: data.hallOfFame(canRead), lb: data.leaderboard('7j', canRead), mentionFor }));
+      const [clash] = data.hallOfFame(canRead, 1);
+      const pin = clash ? null : data.pinnedJokes(readPin)[0];
+      send(res, 200, V.home({ user, demo, status: data.status(), ov: data.overview(canRead), clash, pin,
+        lb: data.leaderboard('7j', canRead), mentionFor }));
     } else if (p === '/classement') {
       const period = ['7j', '30j', 'tout'].includes(url.searchParams.get('periode')) ? url.searchParams.get('periode') : '7j';
       send(res, 200, V.ranking({ user, demo, period, lb: data.leaderboard(period, canRead), ov: data.overview(canRead) }));
@@ -195,7 +199,6 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
       if (['messages', 'clashs', 'nom'].includes(sort)) filters.set('tri', sort);
       send(res, 200, V.memberPage({ user, demo, p: prof, mem, own, filters, mentionFor }));
     } else if (p === '/hall-of-fame' || p.startsWith('/hall-of-fame/')) {
-      const readPin = (channelId) => canRead(channelId) && (demo || isPinnedChannel?.(auth.guildId, channelId));
       if (p === '/hall-of-fame') {
         const hof = data.hallOfFame(canRead);
         const scoredIds = new Set(hof.map(({ id }) => id));

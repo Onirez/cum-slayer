@@ -1,6 +1,6 @@
 'use strict';
 
-const { Routes } = require('discord.js');
+const { MessageType, Routes } = require('discord.js');
 const { TEXT_TYPES } = require('../src/full_count');
 const { canScanGuildHistory } = require('../src/scope');
 const { scrub, sensitiveReason } = require('../src/usermem');
@@ -27,11 +27,22 @@ function toMessage(message, channelId, guildId, optedOut) {
     const name = displayText(mention.member?.nick || mention.global_name || mention.username);
     if (name) mentionNames.set(mention.id, name);
   }
+
+  let pin = null;
+  if (message.type === MessageType.ChannelPinnedMessage) {
+    const ref = message.message_reference;
+    const sameChannel = isId(ref?.message_id) &&
+      (ref.channel_id == null || ref.channel_id === channelId) &&
+      (ref.guild_id == null || ref.guild_id === guildId);
+    pin = { targetId: sameChannel ? ref.message_id : null };
+  }
+
   return {
     id: message.id,
     authorName: displayText(message.member?.nick || message.author.global_name || message.author.username || 'Membre'),
     content: displayText(message.content),
     mentionNames,
+    pin,
     at: Number.isFinite(at) ? at : null,
     hasAttachment: Array.isArray(message.attachments) && message.attachments.length > 0,
   };

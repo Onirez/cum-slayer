@@ -1,7 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const { ChannelType } = require('discord.js');
+const { ChannelType, MessageType } = require('discord.js');
 const { createHofContext } = require('../site/hof-context');
 
 const guildId = '100000000000000001';
@@ -114,6 +114,7 @@ async function run() {
   assert.equal(changingAccess.calls.length, 1);
 
   const syntheticCredential = ['a'.repeat(24), 'b'.repeat(6), 'c'.repeat(30)].join('.');
+  const pin = { type: MessageType.ChannelPinnedMessage, content: '', message_reference: { message_id: centerId, channel_id: channelId } };
   const visible = fixture({
     center: message(0, { author: { id: authorId, global_name: 'Affichage' },
       content: `Une mention <@${authorId}>`,
@@ -124,7 +125,9 @@ async function run() {
       attachments: [{ url: 'https://example.invalid/fixture' }] }),
     before: [message(-1), message(-5), message(-2), message(-3), message(-4), message(-6), message(-2),
       message(7), message(-7, { channel_id: '100000000000000999' })],
-    after: [message(2, { content: syntheticCredential }), message(5), message(1), message(0),
+    after: [message(2, { content: syntheticCredential }),
+      message(5, { ...pin, message_reference: { message_id: centerId, channel_id: '100000000000000999' } }),
+      message(1, pin), message(0),
       message(3, { author: { id: optedOutId } }), message(6, { guild_id: '100000000000000999' }),
       message(4, { id: 'invalid' })],
   });
@@ -136,10 +139,14 @@ async function run() {
     authorName: 'Affichage',
     content: `Une mention <@${authorId}>`,
     mentionNames: new Map([[authorId, 'Pseudo serveur']]),
+    pin: null,
     at: Date.parse(timestamp),
     hasAttachment: true,
   });
+  assert.deepEqual(context.after[0].pin, { targetId: centerId });
+  assert.equal(context.after[0].content, '');
   assert.equal(context.after[1].content, 'Texte masqué');
+  assert.deepEqual(context.after[2].pin, { targetId: null }, 'the notice remains visible without a reference to another channel');
   assert.equal(visible.calls.length, 3);
 
   assert.equal(await fixture({ after: {} }).get(), null);
