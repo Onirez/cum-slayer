@@ -36,6 +36,7 @@ const rafaleMod = require('./rafale');
 const webhookPayload = require('./webhook_payload');
 const rafaleState = new rafaleMod.Rafale();
 const voiceGreet = require('./voice_greet');
+const voiceLeaveDm = require('./voice_leave_dm');
 const autoVoicePolicy = require('./auto_voice_policy');
 const config = require('./config');
 const dataIo = require('./data_io');
@@ -1475,6 +1476,18 @@ client.on('voiceStateUpdate', (oldState, newState) => {
       if (oldChannelId === botVoiceChannelId(guild)) {
         handleUserLeftVoice(guild, 'voiceStateUpdate');
       }
+    }
+  }
+  if (ALLOW_DMS) {
+    try {
+      const leaveDm = voiceLeaveDm.handleVoiceStateUpdate(oldState, newState, {
+        botId: client.user?.id,
+      });
+      Promise.resolve(leaveDm).then((result) => {
+        if (result && result.sent) log(`voice-leave-dm sent user=${result.userId}`);
+      }).catch(() => {});
+    } catch {
+      // Closed DMs and unexpected send errors are swallowed in the module.
     }
   }
 });
