@@ -17,6 +17,7 @@ const fs = require('fs');
 const path = require('path');
 const config = require('./config');
 const { sanitizeMassMentions } = require('./lib');
+const webhookPayload = require('./webhook_payload');
 
 const COMMAND_NAME = 'rafale';
 const OWNER_ID = '965544860528562216';
@@ -147,7 +148,7 @@ class Rafale {
     return { record: rec, reason };
   }
 
-  /** Check time-based limits. Returns the stops that happened (bridge announces them). */
+  /** Check time-based limits. Returns the stops that happened (bridge logs them, no channel post). */
   tick(now = Date.now()) {
     const stopped = [];
     for (const rec of this.list()) {
@@ -248,14 +249,19 @@ class Rafale {
         startedBy: userId, startedByName: input.startedByName, now,
       });
       if (!res.ok) {
-        return { reply: res.reason === 'already' ? 'La rafale tourne déjà ici avec ce bot.' : 'Une rafale tourne déjà dans ce salon. Une à la fois.', ephemeral: true };
+        if (res.reason === 'already') {
+          return { reply: 'La rafale tourne déjà, je relance un sujet.', ephemeral: true, started: res.record, refire: true };
+        }
+        return { reply: 'Une rafale tourne déjà dans ce salon. Une à la fois.', ephemeral: true };
       }
       // The public announcement is the routine's standalone post, not this reply.
       return { reply: 'C\'est lancé. J\'arrive avec un sujet.', ephemeral: true, started: res.record };
     }
     const stopped = this.stop(channelId, 'manual');
     if (!stopped) return { reply: 'Pas de rafale dans ce salon.', ephemeral: true };
-    return { reply: STOP_REASONS.manual, ephemeral: false, announce: { channelId, text: STOP_REASONS.manual }, stopped };
+    // Confirmation is ephemeral only: nothing is posted in the channel,
+    // and no webhook is sent (auto-stops are silent too).
+    return { reply: STOP_REASONS.manual, ephemeral: true, stopped };
   }
 }
 
@@ -300,6 +306,18 @@ function buildStartPayload({ record, inAgents, recent, guild, author, skills, me
 }
 
 /**
+ * Complete rafale_start payload, independent of a Discord Message object.
+ * Always includes memory.mentioned (and the other fields logPayload reads)
+ * so a missing stub cannot crash the opener POST.
+ */
+function assembleRafaleStartPayload(opts = {}) {
+  const payload = buildStartPayload(opts);
+  if (opts.memory && !payload.memory) payload.memory = opts.memory;
+  if (opts.users && !payload.users) payload.users = opts.users;
+  return webhookPayload.ensureShape(payload);
+}
+
+/**
  * Run the opener POST after the ephemeral slash reply. Errors are logged and
  * swallowed: they must never surface as « Erreur pendant la commande. »
  */
@@ -334,4 +352,4 @@ function standalonePings(text, channelId, opts = {}) {
 }
 
 
-module.exports = { Rafale, commandPayload, stopText, activeIn, standalonePings, payloadField, buildStartPayload, postStartSafely, COMMAND_NAME, OWNER_ID, REFUSAL, OWNER_ONLY, STOP_REASONS, defaultLimits };
+module.exports = { Rafale, commandPayload, stopText, activeIn, standalonePings, payloadField, buildStartPayload, assembleRafaleStartPayload, postStartSafely, COMMAND_NAME, OWNER_ID, REFUSAL, OWNER_ONLY, STOP_REASONS, defaultLimits };
