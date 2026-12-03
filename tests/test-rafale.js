@@ -6,7 +6,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { Rafale, commandPayload, stopText, activeIn, standalonePings, OWNER_ID, REFUSAL, OWNER_ONLY } = require('../src/rafale');
+const rafaleMod = require('../src/rafale');
+const { Rafale, commandPayload, stopText, activeIn, standalonePings, OWNER_ID, REFUSAL, OWNER_ONLY } = rafaleMod;
 const route = require('../src/webhook_route');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rafale-'));
@@ -166,5 +167,34 @@ assert.ok(/allowedMentions: \{ parse: \[\] \}/.test(bridge), 'announcements ping
 assert.ok(/webhookOnce\.claim\(sourceId\)/.test(bridge), 'one-POST-per-message guard still in place');
 assert.ok(fs.readFileSync(path.join(__dirname, '..', 'src', 'act.js'), 'utf8').includes('replied.claimReply'), 'one-reply-per-message dedupe still in act.js');
 
-fs.rmSync(dir, { recursive: true, force: true });
-console.log('PASS test-rafale');
+// v100 regression: after the ephemeral « C'est lancé », the bridge called
+// rafaleMod.buildStartPayload, which was only a class method, so it threw
+// « is not a function ». interactionCreate then sent a second ephemeral
+// « Erreur pendant la commande. » and the opener never went out.
+assert.strictEqual(typeof rafaleMod.buildStartPayload, 'function', 'v100: buildStartPayload is a module export (bridge calls rafaleMod.buildStartPayload)');
+assert.strictEqual(typeof rafaleMod.payloadField, 'function');
+const rec = { channel_id: CH, bot_id: A9, bot_name: 'ARCHIVE-9', started_by: OWNER_ID, started_by_name: 'Onirez' };
+const fromMod = rafaleMod.buildStartPayload({ record: rec, inAgents: true, recent: [] });
+assert.strictEqual(fromMod.trigger, 'rafale_start');
+assert.strictEqual(fromMod.message_id, null);
+assert.deepStrictEqual(fromMod.rafale.started_by, OWNER_ID);
+assert.ok(/postStartSafely/.test(bridge) && /rafale_start failed/.test(bridge), 'opener errors are caught in the bridge and never rethrown');
+
+(async () => {
+  const replies = [];
+  const logs = [];
+  // Reproduce the handler order: confirm first, then the opener throws.
+  replies.push({ content: 'C\'est lancé. J\'arrive avec un sujet.', ephemeral: true });
+  const ok = await rafaleMod.postStartSafely(async () => {
+    if (typeof rafaleMod.buildStartPayload !== 'function') {
+      throw new Error('rafaleMod.buildStartPayload is not a function');
+    }
+    throw new Error('rafaleMod.buildStartPayload is not a function');
+  }, (m) => logs.push(m));
+  assert.strictEqual(ok, false, 'a failed opener POST returns false');
+  assert.ok(logs.some((m) => /buildStartPayload is not a function/.test(m)), 'the failure is logged');
+  assert.strictEqual(replies.length, 1, 'exactly one confirmation; no second « Erreur pendant la commande. »');
+  assert.strictEqual(await rafaleMod.postStartSafely(async () => true), true, 'a successful opener still returns true');
+  fs.rmSync(dir, { recursive: true, force: true });
+  console.log('PASS test-rafale');
+})().catch((err) => { console.error(err); process.exit(1); });

@@ -197,44 +197,8 @@ class Rafale {
     return { fire: true, delayMs, record: rec };
   }
 
-  payloadField(rec) {
-    return {
-      active: true,
-      bot_id: rec.bot_id,
-      bot_name: rec.bot_name || '',
-      channel_id: rec.channel_id,
-      started_by: rec.started_by,
-      started_by_name: rec.started_by_name || '',
-    };
-  }
-
-  /** Webhook body for the opener. trigger=rafale_start is routed to the FULL routine. */
-  buildStartPayload({ record, inAgents, recent, guild, author, skills, memory, users, guildId } = {}) {
-    const rec = record;
-    const payload = {
-      guild_id: guildId || guild?.id || null,
-      channel_id: rec.channel_id,
-      message_id: null,
-      is_dm: false,
-      in_agents: Boolean(inAgents),
-      author: author || {
-        id: rec.started_by,
-        username: rec.started_by_name || null,
-        display_name: rec.started_by_name || null,
-        bot: false,
-      },
-      content: '',
-      recent: Array.isArray(recent) ? recent : [],
-      referenced: null,
-      guild: guild || null,
-      skills: Array.isArray(skills) ? skills : [],
-      trigger: 'rafale_start',
-      rafale: this.payloadField(rec),
-    };
-    if (memory) payload.memory = memory;
-    if (users) payload.users = users;
-    return payload;
-  }
+  payloadField(rec) { return payloadField(rec); }
+  buildStartPayload(opts) { return buildStartPayload(opts); }
 
   // ----- /rafale command (pure: returns what the bridge must send) -----
   /**
@@ -295,6 +259,59 @@ class Rafale {
   }
 }
 
+
+function payloadField(rec) {
+  return {
+    active: true,
+    bot_id: rec.bot_id,
+    bot_name: rec.bot_name || '',
+    channel_id: rec.channel_id,
+    started_by: rec.started_by,
+    started_by_name: rec.started_by_name || '',
+  };
+}
+
+/** Webhook body for the opener. trigger=rafale_start is routed to the FULL routine. */
+function buildStartPayload({ record, inAgents, recent, guild, author, skills, memory, users, guildId } = {}) {
+  const rec = record;
+  const payload = {
+    guild_id: guildId || guild?.id || null,
+    channel_id: rec.channel_id,
+    message_id: null,
+    is_dm: false,
+    in_agents: Boolean(inAgents),
+    author: author || {
+      id: rec.started_by,
+      username: rec.started_by_name || null,
+      display_name: rec.started_by_name || null,
+      bot: false,
+    },
+    content: '',
+    recent: Array.isArray(recent) ? recent : [],
+    referenced: null,
+    guild: guild || null,
+    skills: Array.isArray(skills) ? skills : [],
+    trigger: 'rafale_start',
+    rafale: payloadField(rec),
+  };
+  if (memory) payload.memory = memory;
+  if (users) payload.users = users;
+  return payload;
+}
+
+/**
+ * Run the opener POST after the ephemeral slash reply. Errors are logged and
+ * swallowed: they must never surface as « Erreur pendant la commande. »
+ */
+async function postStartSafely(fn, log) {
+  try {
+    return await fn();
+  } catch (err) {
+    if (log) log(`rafale_start failed: ${err && err.message ? err.message : err}`);
+    return false;
+  }
+}
+
 function stopText(reason) { return STOP_REASONS[reason] || STOP_REASONS.manual; }
 
 /** Active rafale in this channel, or null. act.js uses this (its own process). */
@@ -317,4 +334,4 @@ function standalonePings(text, channelId, opts = {}) {
 }
 
 
-module.exports = { Rafale, commandPayload, stopText, activeIn, standalonePings, COMMAND_NAME, OWNER_ID, REFUSAL, OWNER_ONLY, STOP_REASONS, defaultLimits };
+module.exports = { Rafale, commandPayload, stopText, activeIn, standalonePings, payloadField, buildStartPayload, postStartSafely, COMMAND_NAME, OWNER_ID, REFUSAL, OWNER_ONLY, STOP_REASONS, defaultLimits };
