@@ -2029,12 +2029,69 @@ async function rafaleAnnounce(channelId, text) {
   }
 }
 
+async function recentInChannel(channel, limit = RECENT_LIMIT) {
+  if (!channel || typeof channel.messages?.fetch !== "function") return [];
+  try {
+    const fetched = await channel.messages.fetch({ limit });
+    return [...fetched.values()]
+      .sort((a, b) => a.createdTimestamp - b.createdTimestamp)
+      .map(toRecentItem);
+  } catch (err) {
+    log(`warn: failed to fetch recent messages for rafale_start in ${channel.id}: ${err.message}`);
+    return [];
+  }
+}
+
+async function fireRafaleStart({ record, guild, channel, requester, member }) {
+  if (!webhookConfigured()) {
+    log("skip webhook POST rafale_start: webhook not configured");
+    return false;
+  }
+  const startedAt = Date.now();
+  if (channel) startTypingLoop(channel);
+  const inAgents = Boolean(guild && channelInAgents(guild, record.channel_id));
+  const recent = await recentInChannel(channel);
+  const display = member?.displayName || requester?.globalName || requester?.username || record.started_by_name || null;
+  const payload = rafaleMod.buildStartPayload({
+    record,
+    inAgents,
+    recent,
+    guild: compactGuildInfo(guild?.id || [...allowedGuilds][0]),
+    guildId: guild?.id || null,
+    author: requester ? {
+      id: requester.id,
+      username: requester.username,
+      display_name: display,
+      bot: Boolean(requester.bot),
+    } : undefined,
+    skills: loadActiveSkills(),
+  });
+  if (USERMEM_ENABLED && requester?.id) {
+    try {
+      const author = userMem.contextFor(requester.id, { limit: USERMEM_AUTHOR_LIMIT, max: 220, role: "author" });
+      const others = [];
+      if (record.bot_id) {
+        const botCtx = userMem.contextFor(record.bot_id, { limit: USERMEM_OTHER_LIMIT, max: 160, role: "rafale_bot" });
+        if (botCtx.notes.length || botCtx.recent.length) others.push(botCtx);
+      }
+      payload.users = { usage: USERMEM_HINT, author, others };
+    } catch (err) {
+      log(`warn: rafale_start user context failed: ${err.message}`);
+    }
+  }
+  shrinkPayload(payload);
+  mediaPrefetch.applyPayloadFlags(payload);
+  log(`trigger=rafale_start channel=${record.channel_id} bot=${record.bot_id} started_by=${record.started_by} in_agents=${inAgents}`);
+  logPayload(payload, startedAt);
+  return postWebhook(payload);
+}
+
 async function handleRafaleCommand(interaction) {
   const group = interaction.options.getSubcommandGroup(false) || null;
   const sub = interaction.options.getSubcommand(false);
-  const botUser = sub === 'on' ? interaction.options.getUser('bot') : null;
-  const targetUser = group === 'whitelist' ? interaction.options.getUser('membre') : null;
-  const chosen = (sub === 'on' || sub === 'off') ? interaction.options.getChannel('salon') : null;
+  const botUser = sub === "on" ? interaction.options.getUser("bot") : null;
+  const targetUser = group === "whitelist" ? interaction.options.getUser("membre") : null;
+  const chosen = (sub === "on" || sub === "off") ? interaction.options.getChannel("salon") : null;
   const channelId = chosen?.id || interaction.channelId;
   const channelGuild = chosen?.guildId || interaction.guildId;
   const res = rafaleState.handle({
@@ -2042,13 +2099,24 @@ async function handleRafaleCommand(interaction) {
     group,
     sub,
     bot: botUser ? { id: botUser.id, bot: Boolean(botUser.bot), name: botUser.globalName || botUser.username } : null,
+    startedByName: interaction.member?.displayName || interaction.user.globalName || interaction.user.username,
     targetId: targetUser?.id || null,
     targetIsBot: Boolean(targetUser?.bot),
     channelId,
     selfId: client.user?.id,
     guildAllowed: slashAllowed(interaction) && allowedGuilds.has(channelGuild),
   });
-  log(`slash /rafale ${group ? group + ' ' : ''}${sub} user=${interaction.user.id} channel=${channelId} ok=${res.ephemeral ? 'no/info' : 'yes'}`);
+  log(`slash /rafale ${group ? group + " " : ""}${sub} user=${interaction.user.id} channel=${channelId} started=${res.started ? "yes" : "no"}`);
+  if (res.started) {
+    const here = channelId === interaction.channelId;
+    const reply = here ? res.reply : `C'est lancé dans <#${channelId}>. J'arrive avec un sujet.`;
+    await interaction.reply({ content: reply, flags: 64, allowedMentions: { parse: [] } }).catch((err) => log(`slash /rafale reply failed: ${err.message}`));
+    const ch = chosen || interaction.channel;
+    const guild = (ch && ch.guild) || interaction.guild;
+    const ok = await fireRafaleStart({ record: res.started, guild, channel: ch, requester: interaction.user, member: interaction.member });
+    log(`slash /rafale start webhook ${ok ? "posted" : "failed"} channel=${channelId} bot=${res.started.bot_id}`);
+    return;
+  }
   const here = channelId === interaction.channelId;
   if (res.announce && !here) {
     await interaction.reply({ content: `Fait, dans <#${channelId}>.`, flags: 64 }).catch(() => {});

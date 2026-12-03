@@ -28,6 +28,8 @@ check(!route.wantsFastWebhook({ trigger: 'mention', content: 'cc' }), 'missing s
 check(!route.wantsFastWebhook(p({ simple: false, content: 'cc' })), 'simple=false is full');
 check(!route.wantsFastWebhook(p({ trigger: 'daily_roast', content: '' })), 'daily_roast is full');
 check(!route.wantsFastWebhook(p({ trigger: 'slash_fiche', content: '' })), 'slash_fiche is full');
+check(!route.wantsFastWebhook(p({ trigger: 'rafale_start', content: '' })), 'rafale_start is full even if simple');
+check(route.resolveWebhookTarget({ fastConfigured: true, payload: p({ trigger: 'rafale_start' }) }) === 'full', 'rafale_start is routed to the full routine');
 
 check(!route.wantsFastWebhook(p({ content: 'génère une image de chat' })), 'generate image is full');
 check(!route.wantsFastWebhook(p({ content: 'generate an image of a car' })), 'generate an image is full');

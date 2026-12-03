@@ -21,6 +21,7 @@ const { runActions, createPlan, classify } = require('./mod');
 const scope = require('./scope');
 const slash = require('./slash');
 const attachments = require('./attachments');
+const rafaleMod = require('./rafale');
 const replied = require('./replied');
 
 const DIR = __dirname;
@@ -108,8 +109,8 @@ async function sendReply(channelId, messageId, text, dryRun, files = []) {
 
 async function sendStandalone(channelId, text, dryRun, files = []) {
   const clean = sanitizeMassMentions(text || '');
-  // Ping only users explicitly written as <@id> in the text (max 3).
-  const pings = [...new Set([...clean.matchAll(/<@!?(\d{5,25})>/g)].map((m) => m[1]))].slice(0, 3);
+  // Normally ping explicit <@id> (max 3). In a rafale channel: the target bot only, at most once.
+  const pings = rafaleMod.standalonePings(text, channelId);
   const contentChunks = contentChunksForPost(text, files.length > 0);
   const ids = [];
   let first = true;
@@ -269,7 +270,8 @@ async function main() {
       // Discord Agent Rules: no unsolicited messages. The target must be a
       // recorded bridge trigger, or the channel must be in AGENTS / an interacted DM.
       const trig = messageId ? scope.triggerRecord(messageId) : null;
-      if ((reply !== null || react !== null || hasFiles) && !trig) {
+      const rafaleOpen = !messageId && Boolean(rafaleMod.activeIn(channelId));
+      if ((reply !== null || react !== null || hasFiles) && !trig && !rafaleOpen) {
         try { await scope.assertMaySpeakIn(channelId); } catch (e) {
           if (!dryRun && wantsText) replied.releaseReply(messageId);
           console.error(`error: ${e.message}`);

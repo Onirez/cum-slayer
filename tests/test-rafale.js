@@ -5,7 +5,9 @@ const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { Rafale, commandPayload, stopText, OWNER_ID, REFUSAL, OWNER_ONLY } = require('../src/rafale');
+const { spawnSync } = require('child_process');
+const { Rafale, commandPayload, stopText, activeIn, standalonePings, OWNER_ID, REFUSAL, OWNER_ONLY } = require('../src/rafale');
+const route = require('../src/webhook_route');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rafale-'));
 const file = path.join(dir, 'rafale.json');
@@ -19,7 +21,7 @@ const RANDO = '100000000000000009';
 assert.strictEqual(OWNER_ID, '965544860528562216', 'owner is hardcoded');
 const r = new Rafale({ file });
 const on = (userId, extra = {}) => r.handle({
-  userId, sub: 'on', bot: { id: A9, bot: true, name: 'ARCHIVE-9' }, channelId: CH, selfId: SELF, guildAllowed: true, now: T0, ...extra,
+  userId, sub: 'on', bot: { id: A9, bot: true, name: 'ARCHIVE-9' }, startedByName: 'Léo', channelId: CH, selfId: SELF, guildAllowed: true, now: T0, ...extra,
 });
 
 // ---- permissions ----
@@ -44,12 +46,16 @@ assert.ok(/<@161097653214511104>/.test(r.handle({ userId: OWNER_ID, group: 'whit
 assert.ok(/avec un bot/.test(on(LEO, { bot: { id: RANDO, bot: false, name: 'x' } }).reply), 'human target refused');
 assert.ok(/moi-même/.test(on(LEO, { bot: { id: SELF, bot: true, name: 'cûm' } }).reply), 'cannot target itself');
 res = on(LEO);
-assert.strictEqual(res.ephemeral, false, 'start is announced publicly');
-assert.ok(/Rafale lancée/.test(res.reply) && res.announce.channelId === CH);
-assert.strictEqual(r.get(CH).started_by, LEO);
+assert.strictEqual(res.ephemeral, true, 'slash confirmation is ephemeral so the channel has one announcement: the opener');
+assert.ok(/C.est lancé/.test(res.reply), 'short confirmation');
+assert.ok(!res.announce, 'the bridge does not post its own public announcement');
+assert.ok(res.started && res.started.bot_id === A9 && res.started.started_by === LEO);
+assert.strictEqual(r.get(CH).started_by_name, 'Léo');
 assert.ok(/déjà/.test(on(OWNER_ID).reply), 'same bot again: already running');
 assert.ok(/Une à la fois/.test(on(OWNER_ID, { bot: { id: '100000000000000777', bot: true, name: 'Autre' } }).reply), 'one rafale per channel');
-assert.ok(!/@everyone|@here/.test(on(OWNER_ID, { channelId: '100000000000000555', bot: { id: A9, bot: true, name: '@everyone @here' } }).reply), 'no mass mention in the announcement');
+const dirty = on(OWNER_ID, { channelId: '100000000000000555', bot: { id: A9, bot: true, name: '@everyone @here' } });
+assert.ok(dirty.started);
+assert.ok(!/@everyone|@here/.test(JSON.stringify(r.payloadField(dirty.started))), 'stored bot_name strips mass mentions');
 r.stop('100000000000000555');
 assert.ok(new Rafale({ file }).get(CH), 'active rafale persisted');
 
@@ -58,7 +64,26 @@ assert.strictEqual(r.onBotMessage(CH, RANDO, T0 + 1000).inactive, true, 'other a
 assert.strictEqual(r.onBotMessage('100000000000000001', A9, T0 + 1000).inactive, true, 'other channels never trigger');
 let m = r.onBotMessage(CH, A9, T0 + 1000);
 assert.ok(m.fire && m.delayMs === 0, 'first bot message fires right away, no mention needed');
-assert.deepStrictEqual(r.payloadField(m.record), { active: true, bot_id: A9, channel_id: CH, started_by: LEO }, 'exact payload field shape');
+assert.deepStrictEqual(r.payloadField(m.record), {
+  active: true, bot_id: A9, bot_name: 'ARCHIVE-9', channel_id: CH, started_by: LEO, started_by_name: 'Léo',
+}, 'exact rafale field shape, including names');
+const startPl = r.buildStartPayload({
+  record: m.record, inAgents: true,
+  recent: [{ author: 'Léo', author_id: LEO, message_id: '1', content: 'go' }],
+  guild: { id: '1095123126746099834' },
+  author: { id: LEO, username: 'leo.bidot', display_name: 'Léo', bot: false },
+  skills: [],
+});
+assert.strictEqual(startPl.trigger, 'rafale_start');
+assert.strictEqual(startPl.message_id, null);
+assert.strictEqual(startPl.channel_id, CH);
+assert.strictEqual(startPl.in_agents, true);
+assert.strictEqual(startPl.is_dm, false);
+assert.deepStrictEqual(startPl.rafale, r.payloadField(m.record));
+assert.strictEqual(startPl.recent.length, 1);
+assert.strictEqual(startPl.author.id, LEO);
+assert.ok(route.FULL_TRIGGERS.has('rafale_start'));
+assert.strictEqual(route.resolveWebhookTarget({ fastConfigured: true, payload: { ...startPl, simple: true } }), 'full', 'opener goes to the FULL routine');
 m = r.onBotMessage(CH, A9, T0 + 2500);
 assert.ok(m.fire && m.delayMs === 2500, 'second message waits so triggers are 4 s apart');
 m = r.onBotMessage(CH, A9, T0 + 3000);
@@ -100,6 +125,26 @@ assert.strictEqual(res.ephemeral, false); assert.ok(/Rafale terminée/.test(res.
 assert.ok(/Pas de rafale/.test(r.handle({ userId: LEO, sub: 'off', channelId: CH, guildAllowed: true }).reply));
 assert.ok(/Aucune rafale/.test(r.handle({ userId: RANDO, sub: 'status', guildAllowed: true }).reply));
 
+// ---- standalone act post (message_id null) in a rafale channel ----
+assert.ok(on(LEO).started, "re-open a rafale for the act.js tests");
+assert.ok(activeIn(CH, { file }));
+assert.deepStrictEqual(standalonePings(`coucou <@${A9}> et <@${LEO}> et <@${RANDO}>`, CH, { file }), [A9], 'standalone pings: target bot only');
+assert.deepStrictEqual(standalonePings(`<@${LEO}>`, CH, { file }), [], 'a ping that is not the target bot is dropped');
+assert.deepStrictEqual(standalonePings(`<@${LEO}> <@${A9}> <@${RANDO}>`, '999', { file }), [LEO, A9, RANDO].slice(0, 3), 'outside a rafale, up to 3 explicit pings');
+const runAct = (body, extraEnv = {}) => spawnSync(process.execPath, [path.join(__dirname, '..', 'src', 'act.js'), '--dry-run'], {
+  input: JSON.stringify(body),
+  encoding: 'utf8',
+  env: { PATH: process.env.PATH, RAFALE_FILE: file, DATA_DIR: dir, ...extraEnv },
+});
+const opener = runAct({ channel_id: CH, message_id: null, reply: `[rafale] sujet\n\n<@${A9}> on y va. <@${LEO}> reste dehors.` });
+assert.strictEqual(opener.status, 0, `rafale standalone outside AGENTS is allowed (stderr=${opener.stderr.slice(0, 200)})`);
+const bodyLine = opener.stdout.split('\n').find((l) => l.trim().startsWith('{') && l.includes('allowed_mentions'));
+assert.ok(bodyLine, 'dry-run printed the Discord body');
+const posted = JSON.parse(bodyLine);
+assert.deepStrictEqual(posted.allowed_mentions.users, [A9], 'opener may ping the target bot only');
+assert.deepStrictEqual(posted.allowed_mentions.parse, []);
+assert.ok(!/assertMaySpeakIn|refused: outside/.test(opener.stderr + opener.stdout), 'the AGENTS guard is skipped for an active rafale');
+
 // ---- command payload + registration + bridge wiring ----
 const p = commandPayload();
 assert.strictEqual(p.name, 'rafale');
@@ -113,6 +158,8 @@ const bridge = fs.readFileSync(path.join(__dirname, '..', 'src', 'bridge.js'), '
 assert.ok(/rafaleMod\.commandPayload\(\)\]/.test(bridge), '/rafale registered with the other guild commands');
 assert.ok(/name === rafaleMod\.COMMAND_NAME/.test(bridge), '/rafale dispatched');
 assert.ok(/payload\.rafale = rafaleState\.payloadField\(rafaleRec\)/.test(bridge), 'payload carries rafale');
+assert.ok(/trigger=rafale_start/.test(bridge) && /fireRafaleStart/.test(bridge) && /postWebhook\(payload\)/.test(bridge), 'successful /rafale on POSTs rafale_start to the routines');
+assert.ok(/flags: 64, allowedMentions/.test(bridge), 'the slash confirmation on start is ephemeral');
 assert.ok(/trigger: 'rafale'/.test(bridge));
 assert.ok(/!rafaleRec && botLoopGuard\.isCapped/.test(bridge), 'bot-loop cap bypassed only in rafale');
 assert.ok(/allowedMentions: \{ parse: \[\] \}/.test(bridge), 'announcements ping nobody');
