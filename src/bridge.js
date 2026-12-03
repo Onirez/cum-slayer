@@ -2043,6 +2043,15 @@ async function recentInChannel(channel, limit = RECENT_LIMIT) {
 }
 
 async function fireRafaleStart({ record, guild, channel, requester, member }) {
+  try {
+    return await fireRafaleStartOnce({ record, guild, channel, requester, member });
+  } catch (err) {
+    log(`rafale_start failed: ${err.message}`);
+    return false;
+  }
+}
+
+async function fireRafaleStartOnce({ record, guild, channel, requester, member }) {
   if (!webhookConfigured()) {
     log("skip webhook POST rafale_start: webhook not configured");
     return false;
@@ -2113,7 +2122,10 @@ async function handleRafaleCommand(interaction) {
     await interaction.reply({ content: reply, flags: 64, allowedMentions: { parse: [] } }).catch((err) => log(`slash /rafale reply failed: ${err.message}`));
     const ch = chosen || interaction.channel;
     const guild = (ch && ch.guild) || interaction.guild;
-    const ok = await fireRafaleStart({ record: res.started, guild, channel: ch, requester: interaction.user, member: interaction.member });
+    const ok = await rafaleMod.postStartSafely(
+      () => fireRafaleStart({ record: res.started, guild, channel: ch, requester: interaction.user, member: interaction.member }),
+      log,
+    );
     log(`slash /rafale start webhook ${ok ? "posted" : "failed"} channel=${channelId} bot=${res.started.bot_id}`);
     return;
   }
