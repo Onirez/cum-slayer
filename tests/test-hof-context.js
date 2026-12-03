@@ -175,7 +175,7 @@ async function run() {
   const clip = {
     id: '300000000000000003', filename: 'clip.mp4', content_type: 'video/mp4', width: 1280, height: 720,
     url: `https://cdn.discordapp.com/attachments/${channelId}/300000000000000003/clip.mp4?ex=fake&is=fake&hm=fake`,
-    size: 40 * 1024 * 1024,
+    size: 40 * 1024 * 1024, duration_secs: 84.4,
   };
   const clipProxy = clip.url.replace('cdn.discordapp.com', 'media.discordapp.net');
   const clipPreview = clipProxy + '&format=webp&width=960&height=540';
@@ -204,7 +204,9 @@ async function run() {
   assert.equal(motion.center.hasOtherAttachments, false);
   assert.equal(motion.center.media[0].url, clip.url, 'playback keeps the original signed file');
   assert.equal(motion.center.media[0].preview, clipPreview, 'a Discord upload gets a resized image with the same signature');
+  assert.equal(motion.center.media[0].duration, 84.4, 'video attachments retain their duration in seconds');
   assert.equal(motion.before[0].media[0].preview, clipPreview, 'a proxied video without a thumbnail gets a still frame');
+  assert.equal(motion.before[0].media[0].duration, null, 'duration can be absent on a video embed');
   assert.equal(motion.before[1].content, '', 'the GIF replaces a message consisting of its URL');
   assert.deepEqual(motion.before[1].media[0], {
     kind: 'gif', video: true, url: gifEmbed.video.proxy_url, preview: gifEmbed.thumbnail.url,
@@ -217,6 +219,7 @@ async function run() {
   assert.equal(motion.after[3].media[0].kind, 'gif', 'a direct GIF embed remains an image');
   assert.equal(motion.after[3].media[0].video, false);
   assert.equal(motion.after[4].media[0].preview, null, 'video spoilers do not preload their thumbnail');
+  assert.equal(motion.after[4].media[0].duration, undefined, 'masked videos omit their duration');
 
   assert.equal(await fixture({ after: {} }).get(), null);
   console.log('test-hof-context: ok');
