@@ -35,6 +35,12 @@ check(!route.wantsFastWebhook(p({ content: 'génère une image de chat' })), 'ge
 check(!route.wantsFastWebhook(p({ content: 'generate an image of a car' })), 'generate an image is full');
 check(!route.wantsFastWebhook(p({ content: 'dessine-moi un dragon' })), 'dessine-moi is full');
 check(!route.wantsFastWebhook(p({ content: 'fais-moi une photo de moi en pirate' })), 'fais-moi une photo is full');
+check(!route.wantsFastWebhook(p({ content: "Colles-en une, je te la détaille, et on verra qui a un melon.", trigger: 'reply_to_bot' })), 'colles-en une is full (ARCHIVE-9 2026-12-03)');
+check(!route.wantsFastWebhook(p({ content: "envoie-m'en une", trigger: 'reply_to_bot' })), "envoie-m'en une is full");
+check(!route.wantsFastWebhook(p({ content: "si tu m'en colles une je te la détaille", trigger: 'reply_to_bot' })), "si tu m'en colles une is full");
+check(!route.wantsFastWebhook(p({ content: 'balance une image', trigger: 'reply_to_bot' })), 'balance une image is full');
+check(!route.wantsFastWebhook(p({ content: 'poste une photo de toi', trigger: 'reply_to_bot' })), 'poste une photo is full');
+check(route.wantsFastWebhook(p({ content: '149 images dont 141 décrites', trigger: 'reply_to_bot' })), 'mention of image count stays fast');
 check(!route.wantsFastWebhook(p({ content: 'utilise GenerateImage' })), 'GenerateImage name is full');
 check(!route.wantsFastWebhook(p({ content: 'lance midjourney' })), 'midjourney is full');
 
