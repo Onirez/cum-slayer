@@ -125,12 +125,13 @@ class Rafale {
   get(channelId) { return this.state.active[String(channelId)] || null; }
   list() { return Object.values(this.state.active); }
 
-  start({ channelId, botId, startedBy, now = Date.now() }) {
+  start({ channelId, botId, botName, startedBy, startedByName, now = Date.now() }) {
     channelId = String(channelId); botId = String(botId);
     const cur = this.get(channelId);
     if (cur) return { ok: false, reason: cur.bot_id === botId ? 'already' : 'busy', record: cur };
     const rec = {
-      channel_id: channelId, bot_id: botId, started_by: String(startedBy),
+      channel_id: channelId, bot_id: botId, bot_name: cleanName(botName) || '',
+      started_by: String(startedBy), started_by_name: cleanName(startedByName) || '',
       started_at: now, last_bot_at: now, bot_messages: 0, last_trigger_at: 0,
     };
     this.state.active[channelId] = rec;
@@ -197,7 +198,42 @@ class Rafale {
   }
 
   payloadField(rec) {
-    return { active: true, bot_id: rec.bot_id, channel_id: rec.channel_id, started_by: rec.started_by };
+    return {
+      active: true,
+      bot_id: rec.bot_id,
+      bot_name: rec.bot_name || '',
+      channel_id: rec.channel_id,
+      started_by: rec.started_by,
+      started_by_name: rec.started_by_name || '',
+    };
+  }
+
+  /** Webhook body for the opener. trigger=rafale_start is routed to the FULL routine. */
+  buildStartPayload({ record, inAgents, recent, guild, author, skills, memory, users, guildId } = {}) {
+    const rec = record;
+    const payload = {
+      guild_id: guildId || guild?.id || null,
+      channel_id: rec.channel_id,
+      message_id: null,
+      is_dm: false,
+      in_agents: Boolean(inAgents),
+      author: author || {
+        id: rec.started_by,
+        username: rec.started_by_name || null,
+        display_name: rec.started_by_name || null,
+        bot: false,
+      },
+      content: '',
+      recent: Array.isArray(recent) ? recent : [],
+      referenced: null,
+      guild: guild || null,
+      skills: Array.isArray(skills) ? skills : [],
+      trigger: 'rafale_start',
+      rafale: this.payloadField(rec),
+    };
+    if (memory) payload.memory = memory;
+    if (users) payload.users = users;
+    return payload;
   }
 
   // ----- /rafale command (pure: returns what the bridge must send) -----
@@ -243,12 +279,15 @@ class Rafale {
       const bot = input.bot;
       if (!bot || !bot.id || !bot.bot) return { reply: 'Une rafale, ça se fait avec un bot. Les humains, je les rôtis autrement.', ephemeral: true };
       if (input.selfId && String(bot.id) === String(input.selfId)) return { reply: 'Je vais pas me parler à moi-même. Pas encore.', ephemeral: true };
-      const res = this.start({ channelId, botId: bot.id, startedBy: userId, now });
+      const res = this.start({
+        channelId, botId: bot.id, botName: bot.name,
+        startedBy: userId, startedByName: input.startedByName, now,
+      });
       if (!res.ok) {
         return { reply: res.reason === 'already' ? 'La rafale tourne déjà ici avec ce bot.' : 'Une rafale tourne déjà dans ce salon. Une à la fois.', ephemeral: true };
       }
-      const text = `Rafale lancée avec ${cleanName(bot.name)}. On parle jusqu'à ce que l'un de nous craque.`;
-      return { reply: text, ephemeral: false, announce: { channelId, text }, started: res.record };
+      // The public announcement is the routine's standalone post, not this reply.
+      return { reply: 'C\'est lancé. J\'arrive avec un sujet.', ephemeral: true, started: res.record };
     }
     const stopped = this.stop(channelId, 'manual');
     if (!stopped) return { reply: 'Pas de rafale dans ce salon.', ephemeral: true };
@@ -258,4 +297,24 @@ class Rafale {
 
 function stopText(reason) { return STOP_REASONS[reason] || STOP_REASONS.manual; }
 
-module.exports = { Rafale, commandPayload, stopText, COMMAND_NAME, OWNER_ID, REFUSAL, OWNER_ONLY, STOP_REASONS, defaultLimits };
+/** Active rafale in this channel, or null. act.js uses this (its own process). */
+function activeIn(channelId, opts = {}) {
+  if (!channelId) return null;
+  return new Rafale(opts).get(channelId);
+}
+
+/**
+ * Mentions allowed on a standalone post. In a rafale channel: at most the
+ * target bot (one ping). Everywhere else: up to 3 explicit <@id> mentions
+ * (daily_roast etc.).
+ */
+function standalonePings(text, channelId, opts = {}) {
+  const clean = sanitizeMassMentions(text || '');
+  const found = [...new Set([...clean.matchAll(/<@!?(\d{5,25})>/g)].map((m) => m[1]))];
+  const rec = activeIn(channelId, opts);
+  if (rec) return found.filter((id) => id === rec.bot_id).slice(0, 1);
+  return found.slice(0, 3);
+}
+
+
+module.exports = { Rafale, commandPayload, stopText, activeIn, standalonePings, COMMAND_NAME, OWNER_ID, REFUSAL, OWNER_ONLY, STOP_REASONS, defaultLimits };

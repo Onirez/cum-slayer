@@ -6,7 +6,7 @@
  * fall back to the existing full webhook so the bot keeps answering.
  */
 
-const FULL_TRIGGERS = new Set(['daily_roast', 'slash_fiche']);
+const FULL_TRIGGERS = new Set(['daily_roast', 'slash_fiche', 'rafale_start']);
 
 // Conservative: a hit routes to the full routine. Casual chat like "cc"
 // or "tu vas bien" must not match. False positives only cost the usual
