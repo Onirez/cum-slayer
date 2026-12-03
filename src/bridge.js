@@ -33,6 +33,7 @@ const statsRender = require('./stats_render');
 const followMod = require('./follow');
 const repliedMod = require('./replied');
 const rafaleMod = require('./rafale');
+const webhookPayload = require('./webhook_payload');
 const rafaleState = new rafaleMod.Rafale();
 const voiceGreet = require('./voice_greet');
 const autoVoicePolicy = require('./auto_voice_policy');
@@ -250,30 +251,7 @@ function loadUserContext(message, botId, referenced, trigger) {
 }
 
 function shrinkPayload(payload) {
-  let json = JSON.stringify(payload);
-  if (json.length <= PAYLOAD_MAX_CHARS) return payload;
-  if (payload.users) {
-    payload.users.others = (payload.users.others || []).slice(0, 1);
-    if (payload.users.author?.recent) payload.users.author.recent = payload.users.author.recent.slice(-8);
-  }
-  if (Array.isArray(payload.recent)) {
-    for (const item of payload.recent) {
-      if (item && item.content) item.content = truncate(item.content, 400);
-    }
-  }
-  if (payload.content) payload.content = truncate(payload.content, 800);
-  if (payload.referenced && payload.referenced.content) {
-    payload.referenced.content = truncate(payload.referenced.content, 400);
-  }
-  json = JSON.stringify(payload);
-  if (json.length > PAYLOAD_MAX_CHARS && payload.memory && Array.isArray(payload.memory.mentioned)) {
-    payload.memory.mentioned = payload.memory.mentioned.slice(0, 3);
-  }
-  json = JSON.stringify(payload);
-  if (json.length > PAYLOAD_MAX_CHARS && Array.isArray(payload.recent) && payload.recent.length > 6) {
-    payload.recent = payload.recent.slice(-6);
-  }
-  return payload;
+  return webhookPayload.shrinkPayload(payload);
 }
 
 // ---- compact guild info for targeting (cached) ----
@@ -378,13 +356,9 @@ function log(message) {
 }
 
 function logPayload(payload, startedAt) {
-  const buildMs = Date.now() - startedAt;
   const created = snowflakeMs(payload && payload.message_id);
   const lag = created != null ? Math.max(0, startedAt - created) : null;
-  const lagBit = lag != null ? ` bridge_lag_ms=${lag}` : '';
-  log(
-    `payload bytes=${JSON.stringify(payload).length} recent=${payload.recent.length} skills=${payload.skills.length} mentioned_memories=${payload.memory.mentioned.length} user_ctx=${payload.users ? `${payload.users.author.recent.length}+${payload.users.others.length}` : 'off'} images=${(payload.images || []).length}+${(payload.referenced && payload.referenced.images || []).length} videos=${(payload.videos || []).length}+${(payload.referenced && payload.referenced.videos || []).length} files=${(payload.files || []).length}+${(payload.referenced && payload.referenced.files || []).length} links=${(payload.links || []).length}+${(payload.referenced && payload.referenced.links || []).length} attachments_summary=${(payload.attachments_summary || []).length} guild_roles=${payload.guild?.roles?.length ?? 0} guild_channels=${payload.guild?.channels?.length ?? 0} simple=${payload.simple ? 'yes' : 'no'} prefetch=${payload.media_prefetch ? 'queued' : 'no'} build_ms=${buildMs}${lagBit}`,
-  );
+  log(webhookPayload.summarizePayload(payload, { startedAt, lagMs: lag }));
 }
 
 
@@ -1741,13 +1715,13 @@ client.on('messageCreate', async (message) => {
     // Rafale: while active for (channel, this bot), every message from that bot
     // triggers the routine (no mention needed, bot-loop cap bypassed), with a
     // minimum gap between triggers. Limits (2 h / 300 msgs / 10 min silence)
-    // end it and are announced in the channel.
+    // end it silently (log only: no channel message, no stop webhook).
     let rafaleRec = null;
     if (authorIsBot && !isDm) {
       const rf = rafaleState.onBotMessage(message.channelId, message.author.id);
       if (rf.stopped) {
         log(`rafale auto-stop channel=${message.channelId} bot=${message.author.id} reason=${rf.stopped.reason} messages=${rf.stopped.record.bot_messages}`);
-        rafaleAnnounce(message.channelId, rafaleMod.stopText(rf.stopped.reason));
+        return;
       } else if (rf.skip) {
         log(`skip rafale trigger channel=${message.channelId} bot=${message.author.id} message=${message.id} reason=${rf.skip} (one already scheduled within ${rafaleState.limits.minGapMs}ms)`);
         return;
@@ -1875,9 +1849,10 @@ client.on('messageCreate', async (message) => {
     images.withMedia(payload, message, includeImages);
     shrinkPayload(payload);
     mediaPrefetch.applyPayloadFlags(payload);
-    logPayload(payload, startedAt);
+    const outgoing = rafaleRec ? webhookPayload.finalizeRafaleOutgoing(payload) : payload;
+    logPayload(outgoing, startedAt);
 
-    await postWebhook(payload);
+    await postWebhook(outgoing);
   } catch (err) {
     log(`messageCreate handler error: ${err.message}`);
   }
@@ -2061,7 +2036,21 @@ async function fireRafaleStartOnce({ record, guild, channel, requester, member }
   const inAgents = Boolean(guild && channelInAgents(guild, record.channel_id));
   const recent = await recentInChannel(channel);
   const display = member?.displayName || requester?.globalName || requester?.username || record.started_by_name || null;
-  const payload = rafaleMod.buildStartPayload({
+  let users;
+  if (USERMEM_ENABLED && requester?.id) {
+    try {
+      const author = userMem.contextFor(requester.id, { limit: USERMEM_AUTHOR_LIMIT, max: 220, role: "author" });
+      const others = [];
+      if (record.bot_id) {
+        const botCtx = userMem.contextFor(record.bot_id, { limit: USERMEM_OTHER_LIMIT, max: 160, role: "rafale_bot" });
+        if (botCtx.notes.length || botCtx.recent.length) others.push(botCtx);
+      }
+      users = { usage: USERMEM_HINT, author, others };
+    } catch (err) {
+      log(`warn: rafale_start user context failed: ${err.message}`);
+    }
+  }
+  const payload = rafaleMod.assembleRafaleStartPayload({
     record,
     inAgents,
     recent,
@@ -2074,25 +2063,14 @@ async function fireRafaleStartOnce({ record, guild, channel, requester, member }
       bot: Boolean(requester.bot),
     } : undefined,
     skills: loadActiveSkills(),
+    users,
   });
-  if (USERMEM_ENABLED && requester?.id) {
-    try {
-      const author = userMem.contextFor(requester.id, { limit: USERMEM_AUTHOR_LIMIT, max: 220, role: "author" });
-      const others = [];
-      if (record.bot_id) {
-        const botCtx = userMem.contextFor(record.bot_id, { limit: USERMEM_OTHER_LIMIT, max: 160, role: "rafale_bot" });
-        if (botCtx.notes.length || botCtx.recent.length) others.push(botCtx);
-      }
-      payload.users = { usage: USERMEM_HINT, author, others };
-    } catch (err) {
-      log(`warn: rafale_start user context failed: ${err.message}`);
-    }
-  }
-  shrinkPayload(payload);
-  mediaPrefetch.applyPayloadFlags(payload);
+  const outgoing = webhookPayload.prepareOutgoing(payload, {
+    applyFlags: (p) => mediaPrefetch.applyPayloadFlags(p),
+  });
   log(`trigger=rafale_start channel=${record.channel_id} bot=${record.bot_id} started_by=${record.started_by} in_agents=${inAgents}`);
-  logPayload(payload, startedAt);
-  return postWebhook(payload);
+  logPayload(outgoing, startedAt);
+  return postWebhook(outgoing);
 }
 
 async function handleRafaleCommand(interaction) {
@@ -2146,7 +2124,6 @@ async function rafaleTick() {
   try {
     for (const st of rafaleState.tick()) {
       log(`rafale auto-stop channel=${st.record.channel_id} bot=${st.record.bot_id} reason=${st.reason} messages=${st.record.bot_messages}`);
-      await rafaleAnnounce(st.record.channel_id, rafaleMod.stopText(st.reason));
     }
   } catch (err) {
     log(`rafale tick error: ${err.message}`);

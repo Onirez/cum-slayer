@@ -9,6 +9,8 @@ const { spawnSync } = require('child_process');
 const rafaleMod = require('../src/rafale');
 const { Rafale, commandPayload, stopText, activeIn, standalonePings, OWNER_ID, REFUSAL, OWNER_ONLY } = rafaleMod;
 const route = require('../src/webhook_route');
+const webhookPayload = require('../src/webhook_payload');
+const mediaPrefetch = require('../src/media_prefetch');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rafale-'));
 const file = path.join(dir, 'rafale.json');
@@ -52,7 +54,8 @@ assert.ok(/C.est lancé/.test(res.reply), 'short confirmation');
 assert.ok(!res.announce, 'the bridge does not post its own public announcement');
 assert.ok(res.started && res.started.bot_id === A9 && res.started.started_by === LEO);
 assert.strictEqual(r.get(CH).started_by_name, 'Léo');
-assert.ok(/déjà/.test(on(OWNER_ID).reply), 'same bot again: already running');
+const again = on(OWNER_ID);
+assert.ok(/relance un sujet/.test(again.reply) && again.ephemeral && again.started && again.refire, 'same bot again: owner can re-fire the opener, still ephemeral');
 assert.ok(/Une à la fois/.test(on(OWNER_ID, { bot: { id: '100000000000000777', bot: true, name: 'Autre' } }).reply), 'one rafale per channel');
 const dirty = on(OWNER_ID, { channelId: '100000000000000555', bot: { id: A9, bot: true, name: '@everyone @here' } });
 assert.ok(dirty.started);
@@ -122,7 +125,7 @@ for (const k of ['RAFALE_MAX_MESSAGES', 'RAFALE_MAX_MS', 'RAFALE_SILENCE_MS', 'R
 
 // ---- off + status ----
 res = r.handle({ userId: LEO, sub: 'off', channelId: CH, guildAllowed: true });
-assert.strictEqual(res.ephemeral, false); assert.ok(/Rafale terminée/.test(res.reply)); assert.strictEqual(r.get(CH), null);
+assert.strictEqual(res.ephemeral, true, '/rafale off is ephemeral only'); assert.ok(/Rafale terminée/.test(res.reply)); assert.ok(!res.announce, '/rafale off posts nothing in the channel'); assert.strictEqual(r.get(CH), null);
 assert.ok(/Pas de rafale/.test(r.handle({ userId: LEO, sub: 'off', channelId: CH, guildAllowed: true }).reply));
 assert.ok(/Aucune rafale/.test(r.handle({ userId: RANDO, sub: 'status', guildAllowed: true }).reply));
 
@@ -163,9 +166,71 @@ assert.ok(/trigger=rafale_start/.test(bridge) && /fireRafaleStart/.test(bridge) 
 assert.ok(/flags: 64, allowedMentions/.test(bridge), 'the slash confirmation on start is ephemeral');
 assert.ok(/trigger: 'rafale'/.test(bridge));
 assert.ok(/!rafaleRec && botLoopGuard\.isCapped/.test(bridge), 'bot-loop cap bypassed only in rafale');
-assert.ok(/allowedMentions: \{ parse: \[\] \}/.test(bridge), 'announcements ping nobody');
+assert.ok(/allowedMentions: \{ parse: \[\] \}/.test(bridge), 'slash replies ping nobody');
+assert.ok(!/rafaleAnnounce\(st\.record/.test(bridge) && !/rafaleAnnounce\(message\.channelId/.test(bridge), 'auto-stop does not post in the channel');
+assert.ok(/rafale auto-stop/.test(bridge) && /return;/.test(bridge), 'auto-stop does not send a webhook');
 assert.ok(/webhookOnce\.claim\(sourceId\)/.test(bridge), 'one-POST-per-message guard still in place');
 assert.ok(fs.readFileSync(path.join(__dirname, '..', 'src', 'act.js'), 'utf8').includes('replied.claimReply'), 'one-reply-per-message dedupe still in act.js');
+
+// ---- real outgoing path (the one fireRafaleStartOnce uses) ----
+// v101: buildStartPayload had no memory, then logPayload read
+// payload.memory.mentioned and threw, so the webhook never went out.
+const bulkyGuild = {
+  id: '1095123126746099834',
+  owner_id: OWNER_ID,
+  roles: Array.from({ length: 40 }, (_, i) => ({ id: String(1000 + i), name: 'r' + i })),
+  channels: Array.from({ length: 46 }, (_, i) => ({ id: String(2000 + i), name: 'c' + i, t: 'text' })),
+  members: Array.from({ length: 150 }, (_, i) => ({ id: String(3000 + i), name: 'm' + i })),
+  voice: Array.from({ length: 20 }, (_, i) => ({ user_id: String(4000 + i), channel_id: '2000' })),
+};
+const longRecent = Array.from({ length: 10 }, (_, i) => ({
+  author: 'ARCHIVE-9', author_id: A9, message_id: String(5000 + i), content: 'x'.repeat(50),
+}));
+const rawStart = rafaleMod.buildStartPayload({
+  record: rec0(),
+  inAgents: true,
+  recent: longRecent,
+  guild: bulkyGuild,
+  author: { id: OWNER_ID, username: 'onirez', display_name: 'Onirez', bot: false },
+  skills: [{ id: 's1', trigger: 'hi', rule: 'hey' }],
+});
+assert.strictEqual(rawStart.memory, undefined, 'the raw builder still has no memory (the v101 hole)');
+assert.doesNotThrow(() => webhookPayload.summarizePayload(rawStart), 'summarizePayload must not throw when memory is missing (v101)');
+
+const assembled = rafaleMod.assembleRafaleStartPayload({
+  record: rec0(),
+  inAgents: true,
+  recent: longRecent,
+  guild: bulkyGuild,
+  author: { id: OWNER_ID, username: 'onirez', display_name: 'Onirez', bot: false },
+  skills: [{ id: 's1', trigger: 'hi', rule: 'hey' }],
+  users: { usage: 'hint', author: { recent: Array.from({ length: 20 }, (_, i) => 'old ' + i) }, others: [{ id: A9, recent: Array.from({ length: 12 }, (_, i) => 'bot ' + i) }, { id: '9', recent: ['x'] }] },
+});
+assert.ok(Array.isArray(assembled.memory.mentioned), 'assemble always provides memory.mentioned');
+const outgoing = webhookPayload.prepareOutgoing(assembled, { applyFlags: (p) => mediaPrefetch.applyPayloadFlags(p) });
+assert.doesNotThrow(() => webhookPayload.summarizePayload(outgoing, { startedAt: Date.now() - 12 }), 'the real logPayload summary must not throw');
+assert.deepStrictEqual(Object.keys(outgoing).slice(0, 2), ['trigger', 'rafale'], 'trigger and rafale are the first JSON keys');
+const parsed = JSON.parse(JSON.stringify(outgoing));
+assert.deepStrictEqual(Object.keys(parsed).slice(0, 2), ['trigger', 'rafale']);
+assert.strictEqual(outgoing.trigger, 'rafale_start');
+assert.strictEqual(outgoing.rafale.bot_id, A9);
+assert.strictEqual(outgoing.guild.members.length, 0, 'guild members list is dropped on rafale payloads');
+assert.ok(outgoing.guild.channels.length <= 20 && outgoing.guild.roles.length <= 15);
+assert.ok(outgoing.users.author.recent.length <= 6 && outgoing.users.others.length <= 1);
+assert.ok(/assembleRafaleStartPayload/.test(bridge) && /prepareOutgoing/.test(bridge) && /finalizeRafaleOutgoing/.test(bridge), 'the bridge uses this same outgoing path');
+
+// A live-style rafale message payload also gets keys-first + trim.
+const live = webhookPayload.finalizeRafaleOutgoing({
+  guild: bulkyGuild, recent: longRecent, skills: [], content: 'hey',
+  author: { id: A9 }, trigger: 'rafale', rafale: rafaleMod.payloadField(rec0()),
+  memory: { author: null, mentioned: [] }, channel_id: CH, message_id: '1577840000000000000',
+});
+assert.deepStrictEqual(Object.keys(live).slice(0, 2), ['trigger', 'rafale']);
+assert.strictEqual(live.guild.members.length, 0);
+
+function rec0() {
+  return { channel_id: CH, bot_id: A9, bot_name: 'ARCHIVE-9', started_by: OWNER_ID, started_by_name: 'Onirez' };
+}
 
 // v100 regression: after the ephemeral « C'est lancé », the bridge called
 // rafaleMod.buildStartPayload, which was only a class method, so it threw
