@@ -105,7 +105,8 @@ async function checkDiscordAccess() {
       before[0].media = [
         { kind: 'photo', url: 'https://cdn.discordapp.com' + photoPath, preview: photoPreview, width: 1200, height: 800, description: 'Photo <démo>' },
         { kind: 'photo', url: spoilerUrl, preview: null, spoiler: true },
-        { kind: 'video', video: true, url: clipUrl, preview: clipPreview },
+        { kind: 'video', video: true, url: clipUrl, preview: clipPreview, duration: 84.4 },
+        { kind: 'video', video: true, url: clipUrl, preview: null, spoiler: true, duration: 42.8 },
       ];
       before[1].content = [
         '# Journal', '-# Sous-texte', '', '***Important***, __souligné__, ~~barré~~ et `**code brut**`.',
@@ -117,6 +118,7 @@ async function checkDiscordAccess() {
       before[2].content = '>>> Première ligne\nDeuxième **ligne**\n\n- Élément cité';
       before[4].id = '400000000000000090';
       const after = Array.from({ length: 5 }, (_, i) => sample('Après', i));
+      after[0].media = [{ kind: 'video', video: true, url: clipUrl, preview: clipPreview }];
       after[4].hasOtherAttachments = true;
       after[4].media = [{ kind: 'gif', video: true, url: gifUrl, preview: 'https://media.tenor.com/exemple/tenor.gif' }];
       const pinNotice = (targetId) => ({ authorName: 'Démo', at: 1, content: '', pin: { targetId } });
@@ -283,8 +285,11 @@ async function checkDiscordAccess() {
     && context.includes('data-media-video data-media-loop') && context.includes('<video controls playsinline'),
     'video files and GIF previews open the same native player with appropriate controls');
   assert.ok(context.includes(`<img src="${clipPreview}" alt="Vidéo" loading="lazy"`), 'the video thumbnail is visible before playback');
+  assert.ok(context.includes('<span class="context-media-duration" data-seconds="84.4" aria-hidden="true" hidden>')
+    && context.includes('<span class="context-media-duration" aria-hidden="true" hidden>')
+    && context.split('class="context-media-duration"').length === 3, 'only visible videos get a duration label, with or without metadata');
   assert.ok(!context.includes(`src="${clipUrl}"`) && !context.includes(`src="${gifUrl}"`),
-    'video requests start only after clicking a gallery tile');
+    'the initial markup leaves the player source empty');
   assert.ok(context.includes('&lt;script&gt;exemple&lt;/script&gt;') && !context.includes('<script>exemple</script>'));
   assert.ok(context.includes('<h1>Journal</h1>') && context.includes('<p class="md-subtext">Sous-texte</p>'));
   assert.ok(context.includes('<em><strong>Important</strong></em>, <u>souligné</u>, <s>barré</s> et <code>**code brut**</code>'));
