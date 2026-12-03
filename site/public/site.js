@@ -12,9 +12,88 @@ function plainClick(event) {
   return !event.defaultPrevented && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
 }
 
+function showVideoDuration(badge, duration) {
+  if (!badge?.hidden || !Number.isFinite(duration) || duration <= 0) return false;
+  const total = Math.max(1, Math.round(duration));
+  if (!Number.isSafeInteger(total)) return false;
+  const pad = (value) => String(value).padStart(2, '0');
+  const minutes = Math.floor(total / 60);
+  const hours = Math.floor(minutes / 60);
+  badge.textContent = hours ? `${hours}:${pad(minutes % 60)}:${pad(total % 60)}` : `${minutes}:${pad(total % 60)}`;
+  badge.hidden = false;
+  const link = badge.parentElement;
+  link.setAttribute('aria-label', `${link.getAttribute('aria-label')} · Durée ${badge.textContent}`);
+  return true;
+}
+
+function initializeVideoDurations(thread, viewer) {
+  const badges = [...thread.querySelectorAll('.context-media-duration')];
+  const missing = badges.filter((badge) => !showVideoDuration(badge, Number(badge.dataset.seconds)));
+  if (!missing.length || typeof IntersectionObserver !== 'function' || navigator.connection?.saveData) return;
+
+  const probe = document.createElement('video');
+  probe.preload = 'metadata';
+  const visible = new Set();
+  let reading = null;
+  let timer;
+
+  function stopReading() {
+    if (!reading) return;
+    reading = null;
+    clearTimeout(timer);
+    probe.removeAttribute('src');
+    probe.load();
+  }
+
+  function readNext() {
+    if (reading || viewer.open) return;
+    for (const link of visible) {
+      visible.delete(link);
+      observer.unobserve(link);
+      const badge = link.querySelector('.context-media-duration');
+      if (!badge.hidden) continue;
+      reading = badge;
+      probe.src = link.href;
+      timer = setTimeout(finish, 5000);
+      break;
+    }
+  }
+
+  function finish(duration) {
+    if (!reading) return;
+    showVideoDuration(reading, duration);
+    stopReading();
+    readNext();
+  }
+
+  const observer = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (entry.isIntersecting) visible.add(entry.target);
+      else visible.delete(entry.target);
+    }
+    readNext();
+  });
+  probe.addEventListener('loadedmetadata', () => finish(probe.duration));
+  probe.addEventListener('error', () => finish());
+  viewer.addEventListener('close', readNext);
+  for (const badge of missing) observer.observe(badge.parentElement);
+
+  return () => {
+    observer.disconnect();
+    observer.takeRecords();
+    viewer.removeEventListener('close', readNext);
+    visible.clear();
+    stopReading();
+  };
+}
+
+let cleanupVideoDurations;
+
 function initializeContextMedia(root) {
+  cleanupVideoDurations?.();
   const thread = root.querySelector('.context-thread');
   const viewer = root.querySelector('.context-media-viewer');
+  cleanupVideoDurations = thread && viewer ? initializeVideoDurations(thread, viewer) : undefined;
   if (!thread || !viewer) return;
 
   function previewFailed(image) {
@@ -75,6 +154,9 @@ function initializeContextMedia(root) {
   }
   photo.addEventListener('error', mediaFailed);
   video.addEventListener('error', mediaFailed);
+  video.addEventListener('loadedmetadata', () => {
+    if (viewer.open && active === video) showVideoDuration(opener.querySelector('.context-media-duration'), video.duration);
+  });
   viewer.addEventListener('click', (event) => { if (event.target === viewer) viewer.close(); });
   viewer.addEventListener('close', () => {
     if (active) {

@@ -530,6 +530,9 @@ function contextMedia(media) {
     const position = media.length > 1 ? ` ${index + 1} sur ${media.length}` : '';
     const label = (item.spoiler ? copy.reveal : copy.open) + position + (!item.spoiler && item.description ? ` · ${item.description}` : '');
     const sized = item.width && item.height;
+    const duration = item.kind === 'video' && !item.spoiler
+      ? `<span class="context-media-duration"${item.duration == null ? '' : ` data-seconds="${esc(item.duration)}"`} aria-hidden="true" hidden></span>`
+      : '';
     const placeholder = item.spoiler ? `<strong>${copy.masked}</strong><span>Afficher</span>`
       : item.video ? `<span class="context-media-play">${icon('play')}</span><strong>${copy.title}</strong>`
         : 'Aperçu indisponible';
@@ -540,6 +543,7 @@ function contextMedia(media) {
         ${item.kind === 'photo' ? '' : `<span class="context-media-badge" aria-hidden="true">${copy.title}</span>`}
         <span class="context-media-expand">${icon(item.video ? 'play' : 'expand')}</span>` : ''}
       <span class="context-media-label"${item.preview ? ' hidden' : ''}>${placeholder}</span>
+      ${duration}
     </a>`;
   }).join('')}</div>`;
 }

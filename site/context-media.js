@@ -37,6 +37,11 @@ function contentType(value) {
   return String(value ?? '').split(';', 1)[0].trim().toLowerCase();
 }
 
+function durationSeconds(file) {
+  const seconds = file.duration_secs ?? file.duration;
+  return Number.isFinite(seconds) && seconds > 0 ? seconds : null;
+}
+
 function discordPreview(source, { width, height }, video) {
   const preview = new URL(source);
   if (video && preview.hostname === UPLOAD_HOST) preview.hostname = PROXY_HOST;
@@ -78,6 +83,7 @@ function attachedMedia(attachment, channelId) {
     video,
     url: original.href,
     preview: spoiler ? null : discordPreview(proxy || original, size, video),
+    ...(video && !spoiler ? { duration: durationSeconds(attachment) } : {}),
     ...size,
     description: attachment.description,
     spoiler,
@@ -119,6 +125,7 @@ function embeddedMedia(embed, channelId, spoilerLink) {
     video: Boolean(video),
     url: source.href,
     preview,
+    ...(kind === 'video' && !spoiler ? { duration: durationSeconds(embed.video) } : {}),
     ...size,
     description: (video ? embed.video.description : image.description) || embed.title,
     spoiler,

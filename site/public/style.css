@@ -1061,9 +1061,8 @@ select { padding: 7px 12px; font-size: .85rem; }
 .context-media:hover, .context-media:focus-visible { border-color: #c97fa9; }
 .context-media[data-media-video] { background: radial-gradient(ellipse at 38% 25%, #422642, transparent 75%), #130d17; }
 .context-media > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
-.context-media-badge {
+.context-media-badge, .context-media-duration {
   position: absolute;
-  inset: 7px auto auto 7px;
   padding: 3px 7px;
   border: 1px solid #78607a;
   border-radius: 6px;
@@ -1072,6 +1071,8 @@ select { padding: 7px 12px; font-size: .85rem; }
   font-weight: 750;
   line-height: 1.3;
 }
+.context-media-badge { inset: 7px auto auto 7px; }
+.context-media-duration { inset: auto 7px 7px auto; font-variant-numeric: tabular-nums; }
 .context-media-expand {
   position: absolute;
   inset: auto 7px 7px auto;
