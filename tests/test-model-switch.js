@@ -10,7 +10,7 @@ const GUILD = 'guild';
 const NEMO = 'mistralai/mistral-nemo';
 const SOLAR = 'upstage/solar-mini-4-5';
 const LING = 'inclusionai/ling-3.0-flash';
-const DEEPSEEK = 'deepseek/deepseek-v4.1-flash';
+const DEEPSEEK = 'deepseek/deepseek-v4.1-flash-1017';
 const payload = {
   guild_id: GUILD,
   channel_id: 'channel',
@@ -165,13 +165,14 @@ async function main() {
   assert.equal(requests.at(-1).model, LING);
   assert.deepEqual(requests.at(-1).reasoning, { enabled: false });
   assert.deepEqual(requests.at(-1).provider, requests[0].provider);
-  assert.match(await command(modelSwitch, DEEPSEEK), /DeepSeek V4\.1 Flash/);
+  assert.match(await command(modelSwitch, DEEPSEEK), /DeepSeek V4\.1 Flash 1017 \(Sail\)/);
   assert.equal(await modelSwitch.tryReply(dm), true);
   assert.equal(requests.at(-1).model, DEEPSEEK);
   assert.deepEqual(requests.at(-1).reasoning, { enabled: false });
   assert.deepEqual(requests.at(-1).provider, {
     require_parameters: true,
-    max_price: { prompt: 0.06, completion: 0.25, request: 0 },
+    only: ['sail-research'],
+    max_price: { prompt: 0.02, completion: 0.20, request: 0 },
   });
   assert.equal(actions.length, 2);
 

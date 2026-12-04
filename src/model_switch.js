@@ -11,17 +11,21 @@ const COMMAND_NAME = 'switch';
 const NEEDS_TOOLS = 'needs_tools';
 const GROK = 'grok';
 const LING_FLASH = 'inclusionai/ling-3.0-flash';
-const DEEPSEEK_FLASH = 'deepseek/deepseek-v4.1-flash';
+const DEEPSEEK_FLASH = 'deepseek/deepseek-v4.1-flash-1017';
 const MODELS = new Map([
   [GROK, 'Grok · Routine'],
   ['mistralai/mistral-nemo', 'OpenRouter · Mistral Nemo'],
   ['upstage/solar-mini-4-5', 'OpenRouter · Solar Mini 4.5'],
   [LING_FLASH, 'OpenRouter · Ling 3.0 Flash'],
-  [DEEPSEEK_FLASH, 'OpenRouter · DeepSeek V4.1 Flash'],
+  [DEEPSEEK_FLASH, 'OpenRouter · DeepSeek V4.1 Flash 1017 (Sail)'],
 ]);
 // OpenRouter expects token price limits in USD per million tokens.
 const PROVIDER = { require_parameters: true, max_price: { prompt: 0.04, completion: 0.10, request: 0 } };
-const DEEPSEEK_PROVIDER = { ...PROVIDER, max_price: { prompt: 0.06, completion: 0.25, request: 0 } };
+const DEEPSEEK_PROVIDER = {
+  ...PROVIDER,
+  only: ['sail-research'],
+  max_price: { prompt: 0.02, completion: 0.20, request: 0 },
+};
 const ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions';
 const PROMPT_PATH = path.join(__dirname, '..', 'prompts', 'ROUTINE_PROMPT.fast.fr.md');
 const TIMEOUT_MS = 15_000;
