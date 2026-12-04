@@ -11,6 +11,7 @@ const { snowflakeMs } = require('./lib');
 const mediaPrefetch = require('./media_prefetch');
 const webhookRoute = require('./webhook_route');
 const shadowOpenRouter = require('./shadow_openrouter');
+const modelSwitchMod = require('./model_switch');
 // Voice presence used to be raw gateway op 4 only (no @discordjs/voice),
 // because a TLS hang on the dev box plus the library's retry loop were
 // suspected in a past freeze. Greetings now use @discordjs/voice, with a
@@ -533,15 +534,21 @@ async function getReferenced(message) {
 }
 
 const webhookOnce = new repliedMod.WebhookOnce();
+const modelSwitch = modelSwitchMod.createModelSwitch({
+  apiKey: process.env.OPENROUTER_API_KEY?.trim(),
+  creatorId: CREATOR_USER_ID,
+  sendAct: (action) => require('./act_http').runQueuedTool('act', [], JSON.stringify(action), { ACT_REMOTE_URL: '' }),
+  log,
+});
 
 async function postWebhook(payload) {
-  // One webhook POST per source message (normal OR fast route, never both).
+  // Claim the source before choosing OpenRouter or a Grok webhook.
   const sourceId = payload && payload.message_id && !payload.interaction_id ? String(payload.message_id) : '';
   if (sourceId && !webhookOnce.claim(sourceId)) {
     log(`skip webhook POST: message=${sourceId} already sent to a routine`);
     return true;
   }
-  const ok = await postWebhookOnce(payload);
+  const ok = await modelSwitch.tryReply(payload) || await postWebhookOnce(payload);
   if (sourceId && !ok) webhookOnce.release(sourceId);
   return ok;
 }
@@ -1333,7 +1340,7 @@ async function registerSlashCommands(c) {
     await slash.registerGuildCommands({
       applicationCommands: c.application.commands,
       guildIds: [...allowedGuilds],
-      commands: [restart.commandPayload(), slash.statsPayload(), slash.fichePayload(), rafaleMod.commandPayload()],
+      commands: [restart.commandPayload(), slash.statsPayload(), slash.fichePayload(), rafaleMod.commandPayload(), modelSwitchMod.commandPayload()],
       log,
     });
   } catch (err) {
@@ -2323,6 +2330,10 @@ client.on('interactionCreate', async (interaction) => {
       }
       if (name === rafaleMod.COMMAND_NAME) {
         await handleRafaleCommand(interaction);
+        return;
+      }
+      if (name === modelSwitchMod.COMMAND_NAME) {
+        await modelSwitch.handleCommand(interaction, slashAllowed(interaction));
         return;
       }
     }

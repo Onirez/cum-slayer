@@ -57,7 +57,7 @@ Un seul processus gateway à la fois : Discord déconnecte le second s’il y en
 | **Vocal automatique** | Rejoint le salon vocal le plus rempli (micro ouvert, casque coupé), part quand il n’y a plus personne. |
 | **Présence** | Statuts rotatifs (`data/statuses.json`) dans le fuseau Europe/Paris. |
 | **Anti-boucle bots** | Au plus 5 réponses consécutives à des bots par salon, puis silence (pas d’appel à l’IA) jusqu’à ce qu’un humain écrive ou 20 s d’inactivité. |
-| **Commandes slash** | `/stats` : infographie calculée en direct sans IA (stock, messages lus depuis toujours, et total historique du serveur si un scan `full_count.json` est présent). `/fiche` : portrait via la routine. `/restart` : réservé au créateur. |
+| **Commandes slash** | `/stats` : infographie calculée en direct sans IA (stock, messages lus depuis toujours, et total historique du serveur si un scan `full_count.json` est présent). `/fiche` : portrait via la routine. `/restart` et `/switch` sont réservés au créateur. |
 | **Watchdog** | En local : superviseur + chien de garde + gardien qui se relancent entre eux. Sur Fly : healthcheck `/health`. |
 
 ## Démarrage rapide
@@ -76,6 +76,12 @@ npm start              # pont seul
 ```
 
 Le déploiement 24 h/24 sur Fly.io est décrit dans [docs/deploiement-fly.md](docs/deploiement-fly.md).
+
+## Choisir le modèle de réponse
+
+Dans Discord, `/switch` affiche le modèle actif et `/switch modele` propose Grok Routine, DeepSeek V4.1 Flash, GPT-6 Luna, Gemini 4 Neon et Claude Sonnet 5.5. Le choix s’applique aux nouveaux messages et revient à Grok au redémarrage du pont.
+
+Les choix OpenRouter nécessitent `OPENROUTER_API_KEY` dans l’environnement du pont. Pour un message texte simple, OpenRouter reçoit le texte et un contexte limité au salon. La routine Grok traite les DM, les médias, les commandes et les demandes d’outils. Elle prend aussi le relais si OpenRouter échoue avant l’envoi de la réponse.
 
 ## Structure du projet
 
