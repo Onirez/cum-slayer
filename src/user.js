@@ -6,8 +6,15 @@
  *   user.sh history <user_id> [n] [--channel <id>] [--search <text>]
  *   user.sh note <user_id> <author_id> <text>    add a short factual note (<=200 chars)
  *   user.sh unnote <user_id> <note_id>           remove one note
- *   user.sh forget <user_id> [all|notes|history] delete stored data
- *   user.sh optout <user_id> | optin <user_id>   stop / resume logging this user
+ *   user.sh forget <user_id> [all|notes|history] [--channel <id>] [--by <author_id>] [--message <id>] [--reply <text>]
+ *   user.sh optout <user_id> [--channel <id>] [--by <author_id>] [--message <id>] [--reply <text>]
+ *       NEVER erase / opt out directly: they only post a confirmation embed that
+ *       mentions the creator (Onirez), as a Discord reply to the asking message
+ *       when --message (or a recent trigger) is known. --reply puts the spoken
+ *       line in the same message as the embed. Nothing happens unless he clicks
+ *       Valider (src/data_delete.js). Without a guild channel: refused,
+ *       {ok:false, reason:'needs_creator_confirm'}, exit 3.
+ *   user.sh optin <user_id>                      resume logging this user (free)
  *   user.sh list [n]                             most recently active users
  *   user.sh throwback <user_id> [--force]       preview the 'vieux message' pick (with --dry-run: no state write)
  * --dry-run anywhere: write commands only report what they would do.
@@ -40,6 +47,7 @@ async function main() {
   const channelId = opt('--channel');
   const by = opt('--by');
   const srcMsg = opt('--message');
+  const reply = opt('--reply');
   const search = opt('--search');
   const force = argv.includes('--force');
   argv = argv.filter((a) => a !== '--force');
@@ -75,7 +83,7 @@ async function main() {
         if (!['all', 'notes', 'history'].includes(what)) usage('forget <user_id> [all|notes|history]');
         um.assertId(rest[0]);
         // Never deletes here: pending request + embed for the creator.
-        const r = await require('./data_delete').requestDeletion({ kind: 'forget', userId: rest[0], what, channelId, requestedBy: by, sourceMessageId: srcMsg, source: 'user.sh', dryRun });
+        const r = await require('./data_delete').requestDeletion({ kind: 'forget', userId: rest[0], what, channelId, requestedBy: by, sourceMessageId: srcMsg, reply, source: 'user.sh', dryRun });
         if (dryRun) Object.assign(r, await um.forget(rest[0], what, { dryRun: true, legacyMemoryDir }));
         out(r);
         if (!r.pending && !dryRun) process.exitCode = 3;
@@ -84,7 +92,7 @@ async function main() {
       case 'optout': {
         if (!rest[0]) usage('missing user_id');
         um.assertId(rest[0]);
-        const r = await require('./data_delete').requestDeletion({ kind: 'optout', userId: rest[0], channelId, requestedBy: by, sourceMessageId: srcMsg, source: 'user.sh', dryRun });
+        const r = await require('./data_delete').requestDeletion({ kind: 'optout', userId: rest[0], channelId, requestedBy: by, sourceMessageId: srcMsg, reply, source: 'user.sh', dryRun });
         out(r);
         if (!r.pending && !dryRun) process.exitCode = 3;
         return;

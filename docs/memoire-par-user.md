@@ -51,8 +51,10 @@ user.sh get <user_id> [n]                      # notes + n derniers messages
 user.sh history <user_id> [n] [--channel ID] [--search mot]   # plus d'historique (n ≤ 400)
 user.sh note <user_id> <author_id> <texte>     # ajoute une note (≤ 200 car.)
 user.sh unnote <user_id> <note_id>             # retire une note
-user.sh forget <user_id> [all|notes|history] [--channel ID] [--by ID_DEMANDEUR]   # DEMANDE de suppression : embed pour Onirez, rien n'est effacé sans son clic
-user.sh optout <user_id> [--channel ID] [--by ID_DEMANDEUR]   # idem : n'enregistre plus ce membre seulement après validation d'Onirez
+user.sh forget <user_id> [all|notes|history] [--channel ID] [--by ID] [--message ID] [--reply TEXTE]
+                                       # DEMANDE : une réponse Discord (référence au message) avec la phrase + l'embed pour Onirez ; rien n'est effacé sans son clic
+user.sh optout <user_id> [--channel ID] [--by ID] [--message ID] [--reply TEXTE]
+                                       # idem : n'enregistre plus ce membre seulement après validation d'Onirez
 user.sh optin <user_id>                        # reprend l'enregistrement (libre, sans confirmation)
 user.sh list [n]                               # personnes actives récemment
 user.sh throwback <user_id> [--force]          # aperçu du tirage « vieux message » (avec --dry-run : n'écrit rien)
@@ -97,11 +99,11 @@ De temps en temps, le pont glisse dans `users.author.throwback` **un ancien mess
 
 Serveur de potes : une demande d'effacement, même sérieuse en apparence, n'est qu'une *demande*. `src/data_delete.js` applique ceci dans le code, même si la routine appelle encore `user forget` / `user optout` :
 
-1. `forget` / `optout` créent une demande en attente et postent dans le salon un embed **🔒 Approbation requise** : le message mentionne `<@965544860528562216>` (seul ping autorisé), l'embed dit qui demande, qui est concerné, ce qui serait effacé (historique des messages enregistrés, notes, fiche héritée, ou « ne plus enregistrer ses messages »), que rien n'est supprimé tant qu'Onirez n'a pas validé, et que la demande expire dans 10 min. Boutons **Valider** / **Refuser**.
+1. `forget` / `optout` créent une demande en attente et postent **en réponse** au message qui fait la demande (`message_reference`, via `--message` ou, à défaut, le déclencheur récent du demandeur puis de la cible, dans ce salon s'il est connu) un seul message : le texte parlé (`--reply`, optionnel) suivi de `<@965544860528562216> approbation requise`, plus un embed **🔒 Approbation requise** et les boutons **Valider** / **Refuser**. Seul ping autorisé : le créateur (`allowed_mentions.users` = lui seul, jamais @everyone/@here/@rôles). L'embed dit qui demande, qui est concerné, ce qui serait effacé (historique des messages enregistrés, notes, fiche héritée, ou « ne plus enregistrer ses messages »), que rien n'est supprimé tant qu'Onirez n'a pas validé, et que la demande expire dans 10 min. Les mises à jour (Valider / Refuser / expiration) ne retravaillent que l'embed et les boutons, pas le texte, pour ne pas re-ping.
 2. Seul le créateur peut cliquer. Le demandeur ou un autre membre reçoit un refus éphémère (« Seul Onirez peut valider ou refuser cette demande. ») et rien ne change. Le créateur qui demande pour lui-même passe aussi par l'embed.
 3. **Valider** exécute une seule fois la demande exacte (`forget` ou `optout`) ; **Refuser** ou l'expiration n'effacent rien ; le pied de page passe à « Validée et exécutée », « Refusée », ou « Expirée » et les boutons sont désactivés.
 4. Sans salon du serveur (SSH, `/run` sans `--channel` et sans déclencheur récent du demandeur dans les 15 dernières minutes) : refus `{ "ok": false, "reason": "needs_creator_confirm" }` (code de sortie 3), aucun DM, journalisé. Si l'embed est posté, la réponse est la même avec `"pending": true` et `request_id`.
-5. La routine passe `--channel <channel_id>` (et `--by <author_id>`) pour que l'embed tombe dans le bon salon. `optin`, `get`, `history`, `note`, `unnote` ne changent pas.
+5. La routine passe `--channel <channel_id> --by <author_id> --message <message_id> --reply "<phrase>"` pour que ce soit **une seule réponse** (phrase + embed) sous le message de demande, et met `reply` à `null` dans `act.sh` (une réaction reste possible). Sans `--message`, le pont reprend l'id du déclencheur récent s'il le connaît. `optin`, `get`, `history`, `note`, `unnote` ne changent pas.
 
 Les demandes sont dans `data/data_delete_requests.json` (aucun contenu de message) ; le journal `mod.log` garde les lignes `data-delete …` (jamais de jeton). Il n'y a pas de verrou qui rendrait la suppression impossible : le clic du créateur est le seul chemin.
 

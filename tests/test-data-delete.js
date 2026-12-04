@@ -90,6 +90,7 @@ const patches = () => calls.filter((c) => c.method === 'PATCH');
   ok(has(U), 'request alone erases nothing');
   const post = posts()[0].body;
   ok(post.content.includes(`<@${CREATOR}>`) && !/@everyone|@here/.test(JSON.stringify(post)), 'message content mentions the creator, never @everyone/@here');
+  ok(!post.message_reference, 'no message_reference when the asking message is unknown');
   ok(post.allowed_mentions.parse.length === 0 && post.allowed_mentions.users.length === 1 && post.allowed_mentions.users[0] === CREATOR, 'allowed_mentions: users = [creator] only, parse empty');
   const emb = post.embeds[0];
   ok(emb.title === '🔒 Approbation requise' && emb.description.includes(`<@${CREATOR}>`) && /Rien n'est supprimé/.test(emb.description), 'embed title + creator mention + nothing-deleted line');
@@ -126,7 +127,7 @@ const patches = () => calls.filter((c) => c.method === 'PATCH');
   const no = await dd.handleButton({ requestId: q2.request_id, decision: 'no', clickerId: CREATOR, messageId: q2.message_id, now: t0 + 3000 });
   ok(no.ok && no.request.status === 'refused' && has(V), 'Refuser: nothing erased');
   const lastPatch = patches()[patches().length - 1].body;
-  ok(/Refusée/.test(lastPatch.embeds[0].footer.text) && lastPatch.components[0].components.every((b) => b.disabled) && lastPatch.allowed_mentions.parse.length === 0, 'Refuser: footer updated, buttons disabled, no ping');
+  ok(/Refusée/.test(lastPatch.embeds[0].footer.text) && lastPatch.components[0].components.every((b) => b.disabled) && lastPatch.allowed_mentions.parse.length === 0 && !('content' in lastPatch), 'Refuser: footer updated, buttons disabled, no ping, content unchanged');
   const again = await dd.handleButton({ requestId: q2.request_id, decision: 'ok', clickerId: CREATOR, messageId: q2.message_id, now: t0 + 4000 });
   ok(!again.ok && has(V), 'a refused request cannot be validated later');
 
@@ -170,16 +171,53 @@ const patches = () => calls.filter((c) => c.method === 'PATCH');
   const swept = await dd.sweepExpired({ now: t0 + dd.TTL_MS + 1 });
   ok(swept >= 1 && has(U) && dd.get(e2.request_id).status === 'expired', 'sweep expires overdue requests without erasing');
   const sp = patches()[patches().length - 1].body;
-  ok(patches().length > nPatch && /Expirée/.test(sp.embeds[0].footer.text) && sp.components[0].components.every((b) => b.disabled), 'expiry: footer "Expirée", buttons disabled');
+  ok(patches().length > nPatch && /Expirée/.test(sp.embeds[0].footer.text) && sp.components[0].components.every((b) => b.disabled) && !('content' in sp), 'expiry: footer "Expirée", buttons disabled, content unchanged');
   ok(await dd.sweepExpired({ now: t0 + dd.TTL_MS * 5 }) === 0, 'sweep is idempotent');
 
   // ---- fallback channel from a recent trigger by the target ----
-  fs.writeFileSync(config.TRIGGERS_FILE, JSON.stringify({ triggers: [{ message_id: '1', channel_id: CH, guild_id: GUILD, author_id: REQ, trigger: 'mention', at: Date.now() }] }));
+  const ASK = '1578383586464370860';
+  fs.writeFileSync(config.TRIGGERS_FILE, JSON.stringify({ triggers: [{ message_id: ASK, channel_id: CH, guild_id: GUILD, author_id: REQ, trigger: 'mention', at: Date.now() }] }));
   const nPosts2 = posts().length;
   const fb = await dd.requestDeletion({ kind: 'optout', userId: V, requestedBy: REQ });
   ok(fb.pending && fb.channel_id === CH && posts().length === nPosts2 + 1, 'no channel but a recent trigger by the asker: embed lands in that channel');
+  const fbBody = posts()[posts().length - 1].body;
+  ok(fbBody.message_reference && fbBody.message_reference.message_id === ASK && fbBody.message_reference.channel_id === CH && fbBody.message_reference.fail_if_not_exists === false, 'reference set from the recent trigger when --message is missing');
+  const qSame = await dd.requestDeletion({ kind: 'forget', userId: '899999999999999998', what: 'notes', channelId: CH, requestedBy: REQ, now: Date.now() });
+  const pSame = posts()[posts().length - 1].body;
+  ok(qSame.pending && pSame.message_reference && pSame.message_reference.message_id === ASK, 'reference set from the trigger in the known channel when --message is missing');
   const nofb = await dd.requestDeletion({ kind: 'optout', userId: '555555555555555555', requestedBy: '666666666666666666' });
   ok(!nofb.pending && nofb.reason === 'needs_creator_confirm', 'no channel and no recent trigger: refused');
+
+  // trigger in another channel must not be used as the reference for this salon
+  const OTHER_CH = '1455708291731820627';
+  const ASK2 = '1578383586464370861';
+  fs.writeFileSync(config.TRIGGERS_FILE, JSON.stringify({ triggers: [{ message_id: ASK2, channel_id: OTHER_CH, guild_id: GUILD, author_id: REQ, trigger: 'mention', at: Date.now() }] }));
+  const qMis = await dd.requestDeletion({ kind: 'forget', userId: '899999999999999999', what: 'notes', channelId: CH, requestedBy: REQ, now: Date.now() });
+  const pMis = posts()[posts().length - 1].body;
+  ok(qMis.pending && !pMis.message_reference, 'no reference when the only recent trigger is in another channel');
+
+  // ---- reply + explicit --message; still nothing erased ----
+  const W = '888888888888888888';
+  seed(W);
+  const phrase = "C'est transmis, patron : rien n'est supprimé tant que tu valides pas.";
+  const qMsg = await dd.requestDeletion({ kind: 'forget', userId: W, what: 'notes', channelId: CH, requestedBy: REQ, sourceMessageId: ASK, reply: phrase, now: t0 });
+  ok(qMsg.pending && has(W), 'request with --message/--reply still erases nothing');
+  const pMsg = posts()[posts().length - 1].body;
+  ok(pMsg.message_reference && pMsg.message_reference.message_id === ASK && pMsg.message_reference.channel_id === CH && pMsg.message_reference.fail_if_not_exists === false, 'reference set from --message / sourceMessageId');
+  ok(pMsg.content.includes(phrase) && pMsg.content.includes(`<@${CREATOR}> approbation requise`) && pMsg.content.length <= 2000, '--reply appears in content together with the creator mention, length <= 2000');
+  ok(pMsg.content.endsWith(`<@${CREATOR}> approbation requise`) && pMsg.allowed_mentions.parse.length === 0 && pMsg.allowed_mentions.users[0] === CREATOR, 'content ends with the ping line; allowed_mentions still only the creator');
+  ok(pMsg.embeds[0].title === '🔒 Approbation requise' && pMsg.components[0].components.length === 2, 'same embed + buttons travel with the spoken reply');
+
+  const qBad = await dd.requestDeletion({ kind: 'optout', userId: W, channelId: CH, requestedBy: REQ, sourceMessageId: ASK, reply: 'hey @everyone @here <@&123456789012345678> ok', now: t0 });
+  const pBad = posts()[posts().length - 1].body;
+  ok(qBad.pending && !/@everyone/.test(pBad.content) && !/@here/.test(pBad.content) && !/<@&\d+>/.test(pBad.content) && /hey/.test(pBad.content), 'reply text cannot ping @everyone/@here/@roles');
+
+  const long = 'x'.repeat(3000);
+  const qLong = await dd.requestDeletion({ kind: 'forget', userId: W, what: 'history', channelId: CH, requestedBy: REQ, sourceMessageId: ASK, reply: long, now: t0 });
+  const pLong = posts()[posts().length - 1].body;
+  ok(qLong.pending && pLong.content.length <= 2000 && pLong.content.endsWith(`<@${CREATOR}> approbation requise`) && pLong.content.includes('…'), 'long --reply is capped so total content stays <= 2000');
+
+
 
   // ---- limits ----
   const many = [];
@@ -191,6 +229,7 @@ const patches = () => calls.filter((c) => c.method === 'PATCH');
   ok(/BUTTON_RE\.exec/.test(bridgeSrc) && /handleDataDeleteButton/.test(bridgeSrc) && /sweepExpired/.test(bridgeSrc), 'bridge handles the buttons and the expiry sweep');
   const userSrc = fs.readFileSync(path.join(root, 'src', 'user.js'), 'utf8');
   ok(!/um\.forget\(rest\[0\], what, \{ dryRun, legacyMemoryDir \}\)/.test(userSrc) && !/setOptout\(rest\[0\], cmd/.test(userSrc) && /setOptout\(rest\[0\], false\)/.test(userSrc), 'user.js never erases / opts out directly; optin only resumes');
+  ok(/opt\('--message'\)/.test(userSrc) && /opt\('--reply'\)/.test(userSrc) && /sourceMessageId: srcMsg/.test(userSrc) && /reply(?:,| )/.test(userSrc), 'user.js forwards --message and --reply');
   ok(!/forget|setOptout\(.*true/.test(fs.readFileSync(path.join(root, 'src', 'act.js'), 'utf8')), 'act.js has no forget / opt-out path');
 
   fs.rmSync(tmp, { recursive: true, force: true });

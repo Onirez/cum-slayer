@@ -4,7 +4,7 @@
 #   remote-tool.sh act [--dry-run] < json
 #   remote-tool.sh memory get <user_id>
 #   remote-tool.sh site [<chemin>]   (vue admin lecture seule du site ; /aide liste les chemins)
-#   remote-tool.sh user <get|history|note|unnote|forget|optout|optin|list> ...   (forget/optout = demande à valider par Onirez ; ajouter --channel <id> --by <id>)
+#   remote-tool.sh user <get|history|note|unnote|forget|optout|optin|list> ...   (forget/optout = demande à valider par Onirez ; --channel --by --message --reply)
 # Secrets : ACT_SHARED_SECRET et ACT_REMOTE_URL dans l'environnement uniquement.
 # Jamais passés en argv de curl, jamais journalisés.
 set -euo pipefail
