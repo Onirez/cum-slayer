@@ -21,6 +21,7 @@ let DATA_DIR;
 try { DATA_DIR = require('./config').DATA_DIR; } catch { DATA_DIR = path.join(__dirname, 'data'); }
 const dataIo = require('./data_io');
 const pgStore = require('./pg_store');
+const images = require('./images');
 
 const KEEP = Math.max(20, Number(process.env.USERMEM_KEEP || 400));
 const SELF_BOT_ID = process.env.BOT_APP_ID || '1574150367325855856';
@@ -197,13 +198,15 @@ function recordMessage(message, { selfId } = {}) {
     return append(message.author.id, entry);
   }
   const content = typeof message.cleanContent === 'string' ? message.cleanContent : (message.content || '');
+  // Embed-only message: keep a short title/description instead of a bare "[embed]".
+  const embedText = content ? '' : images.describeEmbeds(message);
   const hasEmbedsOnly = !content && message.embeds?.length;
   const entry = makeEntry({
     messageId: message.id,
     channelId: message.channelId,
     channelName: message.channel?.name || null,
     timestamp: message.createdTimestamp,
-    content: hasEmbedsOnly ? '[embed]' : content,
+    content: hasEmbedsOnly ? (embedText || '[embed]') : content,
     attachments: message.attachments?.size || 0,
     replyTo: message.reference?.messageId || null,
     replyToUser: message.mentions?.repliedUser?.id || null,
@@ -461,7 +464,7 @@ function substantive(text) {
   const t = String(text || '')
     .replace(/https?:\/\/\S+/g, ' ')
     .replace(/<a?:\w+:\d+>/g, ' ')
-    .replace(/\[\d+ pièce\(s\) jointe\(s\)\]|\[embed\]|\[token masqué\]/g, ' ')
+    .replace(/\[\d+ pièce\(s\) jointe\(s\)\]|\[embed(?::[^\]]*)?\]|\[token masqué\]/g, ' ')
     .replace(/@\S+/g, ' ')
     .replace(/[\p{Extended_Pictographic}\p{Emoji_Component}\uFE0F]/gu, ' ')
     .replace(/\s+/g, ' ')

@@ -44,10 +44,17 @@ function hasAny(list) {
   return Array.isArray(list) && list.length > 0;
 }
 
+/** An embed that carries a picture/video is not "text only", even if its URL list was capped. */
+function embedsHaveMedia(list) {
+  return Array.isArray(list) && list.some((e) => e && (e.image || e.thumbnail || e.video));
+}
+
 function isSimple(payload) {
   if (!payload || typeof payload !== 'object') return true;
   const ref = payload.referenced || {};
-  return !hasAny(payload.images)
+  return !embedsHaveMedia(payload.embeds)
+    && !embedsHaveMedia(ref.embeds)
+    && !hasAny(payload.images)
     && !hasAny(payload.videos)
     && !hasAny(payload.files)
     && !hasAny(payload.links)

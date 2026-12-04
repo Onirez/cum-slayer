@@ -98,11 +98,26 @@ function toImage(raw) {
   };
 }
 
+/** discord.js Embed → plain API shape (snake_case); plain objects pass through. */
+function rawEmbed(embed) {
+  if (!embed || typeof embed !== 'object') return null;
+  if (typeof embed.toJSON === 'function') {
+    try { return embed.toJSON(); } catch { return null; }
+  }
+  return embed;
+}
+
+/** A rich embed is bot/webhook-authored (link previews are article/video/image/gifv/link). */
+function isRichEmbed(embed) {
+  const typ = String(embed && embed.type || 'rich').toLowerCase();
+  return typ === 'rich';
+}
+
 /**
  * Attachments need a recognized image type (header or inferred from the name).
  * Embed image/thumbnail fields are already images; we still skip known-bad types.
  */
-function collectImages(message) {
+function collectImages(message, { richEmbedsOnly = false } = {}) {
   if (!message) return [];
   const out = [];
   const seen = new Set();
@@ -116,10 +131,12 @@ function collectImages(message) {
     out.push(img);
   };
 
-  for (const attachment of asList(message.attachments)) add(attachment, true);
+  if (!richEmbedsOnly) for (const attachment of asList(message.attachments)) add(attachment, true);
 
-  for (const embed of asList(message.embeds)) {
-    if (!embed || typeof embed !== 'object') continue;
+  for (const raw of asList(message.embeds)) {
+    const embed = rawEmbed(raw);
+    if (!embed) continue;
+    if (richEmbedsOnly && !isRichEmbed(embed)) continue;
     if (embed.image) add(embed.image, false);
     if (embed.thumbnail) add(embed.thumbnail, false);
   }
@@ -138,11 +155,14 @@ function shouldAttachImages({ authorIsBot, mentioned, named, replyToBot, isDm, f
   return Boolean(mentioned || named || replyToBot || isDm || follow);
 }
 
-function withImages(target, message, include) {
-  if (!include || !target) return target;
-  const list = collectImages(message);
+function withImages(target, message, include, { richEmbedImages = false } = {}) {
+  if (!target) return target;
+  if (!include && !richEmbedImages) return target;
+  // Not aimed at the bot: only the images of a rich embed (Max & co) are
+  // forwarded, never a plain photo attachment or a link-preview picture.
+  const list = collectImages(message, { richEmbedsOnly: !include });
   if (list.length) target.images = list;
-  else delete target.images;
+  else if (include) delete target.images;
   return target;
 }
 
@@ -413,11 +433,147 @@ function describeSummary(summary) {
   return `[${parts.join(' ; ')}]`;
 }
 
-/** If the text is empty, replace it with a short media annotation so the payload is not "blank". */
+/** If the text is empty, replace it with a short media/embed annotation so the payload is not "blank". */
 function annotateEmptyContent(content, message) {
   const text = String(content || '');
   if (text.trim()) return text;
-  return describeSummary(attachmentsSummary(message)) || text;
+  const parts = [describeEmbeds(message), describeSummary(attachmentsSummary(message))].filter(Boolean);
+  if (parts.length) return parts.join(' ');
+  return asList(message && message.embeds).length ? '[embed]' : text;
+}
+
+
+const EMBED_MAX_COUNT = 4;
+const EMBED_FIELD_MAX_COUNT = 8;
+const EMBED_TITLE_MAX = 256;
+const EMBED_DESC_MAX = 1200;
+const EMBED_LINK_DESC_MAX = 400; // link previews (article, video…) are long and third-party
+const EMBED_FIELD_NAME_MAX = 100;
+const EMBED_FIELD_VALUE_MAX = 300;
+const EMBED_SHORT_MAX = 150;
+const EMBED_URL_MAX = 1000;
+
+function clip(value, max) {
+  const s = String(value ?? '').replace(/@(everyone|here)/giu, '@{$1}').trim();
+  if (!s) return '';
+  return s.length <= max ? s : `${s.slice(0, Math.max(0, max - 1))}…`;
+}
+
+function embedUrl(value) {
+  if (typeof value !== 'string') return null;
+  const s = value.trim();
+  return s && s.length <= EMBED_URL_MAX ? s : null;
+}
+
+function embedMedia(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const url = embedUrl(raw.url || raw.proxyURL || raw.proxy_url);
+  if (!url) return null;
+  const out = { url };
+  const proxy = embedUrl(raw.proxy_url || raw.proxyURL);
+  if (proxy && proxy !== url) out.proxy_url = proxy;
+  const w = numOrNull(raw.width);
+  const h = numOrNull(raw.height);
+  if (w) out.width = w;
+  if (h) out.height = h;
+  return out;
+}
+
+/**
+ * Compact, text-first view of one embed (API or discord.js shape).
+ * Null when nothing is left. Text is sanitized (@everyone/@here) and clipped.
+ */
+function toEmbed(raw) {
+  const e = rawEmbed(raw);
+  if (!e) return null;
+  const type = String(e.type || 'rich').toLowerCase();
+  const out = { type };
+  const descMax = type === 'rich' ? EMBED_DESC_MAX : EMBED_LINK_DESC_MAX;
+  const title = clip(e.title, EMBED_TITLE_MAX);
+  const description = clip(e.description, descMax);
+  if (title) out.title = title;
+  if (description) out.description = description;
+  const url = embedUrl(e.url);
+  if (url) out.url = url;
+  const provider = clip(e.provider && e.provider.name, EMBED_SHORT_MAX);
+  if (provider) out.provider = provider;
+  const authorName = clip(e.author && e.author.name, EMBED_SHORT_MAX);
+  if (authorName) out.author = { name: authorName };
+  const footerText = clip(e.footer && e.footer.text, EMBED_SHORT_MAX);
+  if (footerText) out.footer = { text: footerText };
+  const fields = [];
+  for (const f of asList(e.fields)) {
+    if (fields.length >= EMBED_FIELD_MAX_COUNT) break;
+    const name = clip(f.name, EMBED_FIELD_NAME_MAX);
+    const value = clip(f.value, EMBED_FIELD_VALUE_MAX);
+    if (!name && !value) continue;
+    fields.push({ name, value, inline: Boolean(f.inline) });
+  }
+  if (fields.length) out.fields = fields;
+  if (e.timestamp) {
+    const t = typeof e.timestamp === 'number' ? new Date(e.timestamp) : new Date(String(e.timestamp));
+    if (!Number.isNaN(t.getTime())) out.timestamp = t.toISOString();
+  }
+  const color = numOrNull(e.color);
+  if (color !== null) out.color = color;
+  const image = embedMedia(e.image);
+  if (image) out.image = image;
+  const thumbnail = embedMedia(e.thumbnail);
+  if (thumbnail) out.thumbnail = thumbnail;
+  const video = e.video && embedUrl(e.video.url || e.video.proxyURL || e.video.proxy_url);
+  if (video) out.video = { url: video };
+  return Object.keys(out).length > 1 ? out : null;
+}
+
+/** Compact `embeds` array (max EMBED_MAX_COUNT) for a message; shared by bridge and context.js. */
+function collectEmbeds(message) {
+  if (!message) return [];
+  const out = [];
+  for (const raw of asList(message.embeds)) {
+    if (out.length >= EMBED_MAX_COUNT) break;
+    const e = toEmbed(raw);
+    if (e) out.push(e);
+  }
+  return out;
+}
+
+function withEmbeds(target, message) {
+  if (!target) return target;
+  const list = collectEmbeds(message);
+  if (list.length) target.embeds = list;
+  else delete target.embeds;
+  return target;
+}
+
+function embedHasText(e) {
+  return Boolean(e && (e.title || e.description || e.author || e.footer || (e.fields && e.fields.length)));
+}
+
+function embedHasMedia(e) {
+  return Boolean(e && (e.image || e.thumbnail || e.video));
+}
+
+/** One-line readable label for a compact embed: "Title — description…". */
+function embedLabel(e) {
+  const flat = (v, max) => clip(String(v || '').replace(/\s+/g, ' '), max);
+  const bits = [];
+  if (e.title) bits.push(flat(e.title, 120));
+  if (e.description) bits.push(flat(e.description, 200));
+  else if (e.fields && e.fields.length) {
+    bits.push(e.fields.slice(0, 2).map((f) => flat(`${f.name}: ${f.value}`, 100)).join(' ; '));
+  }
+  if (!bits.length && e.author) bits.push(flat(e.author.name, 120));
+  if (e.footer) bits.push(flat(e.footer.text, 80)); // often carries the state ("expirée", "approuvée")
+  return bits.join(' — ');
+}
+
+/** "[embed: Title — description]" for the first text embeds, or '' when no embed carries text. */
+function describeEmbeds(message) {
+  const texts = collectEmbeds(message).filter(embedHasText);
+  if (!texts.length) return '';
+  const shown = texts.slice(0, 2).map((e) => `[embed: ${embedLabel(e)}]`);
+  if (texts.length > 2) shown.push(`[+${texts.length - 2} embed(s)]`);
+  return shown.join(' ');
 }
 
 const FILE_MAX_COUNT = 8;
@@ -556,10 +712,10 @@ function withMedia(target, message, include) {
   if (!target) return target;
   withFiles(target, message);
   withLinks(target, message);
-  if (include) {
-    withImages(target, message, true);
-    withVideos(target, message, true);
-  }
+  // embeds (text + image URLs) are always forwarded, for humans and bots.
+  withEmbeds(target, message);
+  withImages(target, message, include, { richEmbedImages: true });
+  if (include) withVideos(target, message, true);
   return target;
 }
 
@@ -577,6 +733,13 @@ module.exports = {
   collectVideos,
   collectFiles,
   collectLinks,
+  collectEmbeds,
+  toEmbed,
+  withEmbeds,
+  embedHasText,
+  embedHasMedia,
+  describeEmbeds,
+  EMBED_MAX_COUNT,
   normalizeLink,
   shouldAttachImages,
   shouldAttachMedia: shouldAttachImages,
