@@ -22,7 +22,8 @@ data/daily_roast.json
 data/pending_plans.json
 tests
 docs
-prompts
+prompts/*
+!prompts/ROUTINE_PROMPT.fast.fr.md
 assets/*
 !assets/avatar.jpg
 !assets/banner_v2.png
