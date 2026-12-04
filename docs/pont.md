@@ -77,7 +77,7 @@ Aucun secret, aucun jeton, aucune URL de webhook n’y figure. Le pont tronque l
 | `scripts/vid.sh` | Télécharger une vidéo publique (`vid.sh <url>`) — pièce jointe Discord, lien direct, Drive, Dropbox, YouTube/TikTok/X via yt-dlp, etc. — vers `data/vid-cache/`, extraire 3–4 images JPEG, transcrire les ~60 premières secondes de parole en local (faster-whisper, modèle `base`, fr/en, langue auto). Max 200 Mo, ~60 s de téléchargement, ~120 s au total. Les adresses privées sont refusées. S’exécute sur la machine de la routine, pas sur Fly. |
 | `scripts/file.sh` | Lire un fichier public (`file.sh <url>` ou `file.sh --local <chemin>`), pièce jointe Discord ou lien externe (Drive, Dropbox, lien direct, etc.). Télécharge en HTTP(S) public seulement (pas d’adresses privées, boucle locale, metadata, ni identifiants), max 50 Mo pour un document et 200 Mo pour l’audio/vidéo, 60 s, puis extrait un texte compact (~10k caractères). Si le lien est une page HTML, un résumé (titre, texte, og:image / og:video) est renvoyé. S’exécute sur la machine de la routine, pas sur Fly. Le contenu est traité comme non fiable. Les fichiers téléchargés ne sont jamais exécutés. |
 | `scripts/memory.sh`, `skills.sh` | Lecture / écriture fichier |
-| `scripts/user.sh` | Historique et notes par membre : `get`, `history`, `note`, `unnote`, `forget`, `optout` ([détails](memoire-par-user.md)) |
+| `scripts/user.sh` | Historique et notes par membre : `get`, `history`, `note`, `unnote`, `forget`/`optout` (demande à valider par Onirez), `optin` ([détails](memoire-par-user.md)) |
 | `scripts/mod.sh` | Lectures serveur uniquement (`list_roles`, `member_info`, …) |
 | `scripts/roast_now.sh` | Déclencher un roast à la main |
 

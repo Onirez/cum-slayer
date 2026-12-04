@@ -22,6 +22,7 @@ const scope = require('./scope');
 const { AGENTS_CATEGORY_ID } = scope;
 const roast = require('./roast');
 const userMem = require('./usermem');
+const dataDelete = require('./data_delete');
 // Hall of Fame (site): scored from members' reactions/replies to the bot's messages. Off by default.
 const HALL_OF_FAME = ['1', 'on', 'true'].includes(String(process.env.HALL_OF_FAME || 'off').toLowerCase());
 const SITE_MEMBERS_EXPORT = ['1', 'on', 'true'].includes(String(process.env.SITE_MEMBERS_EXPORT || 'off').toLowerCase());
@@ -2277,6 +2278,33 @@ async function handleRestartCommand(interaction) {
   });
 }
 
+// ---- data-protection confirmation (src/data_delete.js) ----
+// forget / optout never run on a chat ask or a routine call: they post an embed
+// that mentions the creator. Only a click by the creator executes the request.
+async function handleDataDeleteButton(interaction, decision, requestId) {
+  const clicker = interaction.user.id;
+  if (interaction.guildId && !allowedGuilds.has(interaction.guildId)) {
+    await interaction.reply({ content: 'Serveur non autorisé.', flags: 64 }).catch(() => {});
+    return;
+  }
+  if (clicker !== config.CREATOR_ID) {
+    log(`data-delete click refused request=${requestId} clicker=${clicker} reason=not creator`);
+    dataDelete.handleButton({ requestId, decision, clickerId: clicker, messageId: interaction.message?.id }).catch(() => {});
+    await interaction.reply({ content: 'Seul Onirez peut valider ou refuser cette demande.', flags: 64 }).catch(() => {});
+    return;
+  }
+  await interaction.deferUpdate();
+  log(`data-delete click request=${requestId} decision=${decision} clicker=${clicker}`);
+  const res = await dataDelete.handleButton({ requestId, decision, clickerId: clicker, messageId: interaction.message?.id });
+  if (!res.ok && res.ephemeral) await interaction.followUp({ content: res.ephemeral, flags: 64 }).catch(() => {});
+  log(`data-delete result request=${requestId} decision=${decision} status=${res.request?.status || 'n/a'} ok=${res.ok}`);
+}
+
+setInterval(() => {
+  dataDelete.sweepExpired().catch((err) => log(`data-delete sweep error: ${err.message}`));
+}, 30_000).unref();
+setTimeout(() => { dataDelete.sweepExpired().catch(() => {}); }, 10_000).unref();
+
 client.on('interactionCreate', async (interaction) => {
   try {
     if (interaction.isChatInputCommand()) {
@@ -2299,6 +2327,11 @@ client.on('interactionCreate', async (interaction) => {
       }
     }
     if (!interaction.isButton()) return;
+    const dd = dataDelete.BUTTON_RE.exec(interaction.customId || '');
+    if (dd) {
+      await handleDataDeleteButton(interaction, dd[1], dd[2]);
+      return;
+    }
     const m = PLAN_BUTTON_RE.exec(interaction.customId || '');
     if (!m) return;
     const [, decision, planId] = m;
