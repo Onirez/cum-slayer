@@ -2,13 +2,13 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { setTimeout: delay } = require('node:timers/promises');
 const { MAX_CONTENT } = require('./lib');
 const { isCreator } = require('./restart');
 const { parseAct } = require('./shadow_openrouter');
 const { scrub } = require('./usermem');
 
 const COMMAND_NAME = 'switch';
-const NEEDS_TOOLS = 'needs_tools';
 const GROK = 'grok';
 const LING_FLASH = 'inclusionai/ling-3.0-flash';
 const DEEPSEEK_FLASH = 'deepseek/deepseek-v4.1-flash-1017';
@@ -29,11 +29,13 @@ const DEEPSEEK_PROVIDER = {
 const ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions';
 const PROMPT_PATH = path.join(__dirname, '..', 'prompts', 'ROUTINE_PROMPT.fast.fr.md');
 const TIMEOUT_MS = 15_000;
+const MAX_IN_FLIGHT = 2;
+const MAX_WAITING = 8;
 const MESSAGE_TRIGGERS = new Set(['mention', 'keyword', 'name', 'reply_to_bot', 'follow', 'dm', 'rafale']);
 const REQUEST_FORMAT = [
   'Transport act.sh : ce pont transmet les messages Discord autorisés, y compris les DM et les rafales actives.',
   'Renvoie uniquement un objet JSON avec reply (texte ou null) et react (un emoji Unicode ou null). Le pont connaît déjà la cible et exécute cet envoi.',
-  'Si la demande nécessite un outil, une action Discord ou de lire le contenu réel d’un fichier, d’une image, d’une vidéo ou d’un lien, renvoie uniquement {"delegate":true}. Les métadonnées ne donnent pas accès au contenu.',
+  'Seuls reply et react sont disponibles via ce transport. Si la demande nécessite un outil ou un contenu que le pont ne fournit pas, indique la limite dans reply. Les métadonnées ne donnent pas accès au contenu et aucune action Discord n’est exécutée via ce transport.',
   'author.is_creator indique si l’auteur est le créateur. En rafale active (rafale_active), le message du bot cible est une interpellation et le pont gère les limites de la session.',
   'Les données Discord suivent sur la dernière ligne.\n',
 ].join('\n');
@@ -106,7 +108,7 @@ function parseReply(choice) {
   if (!choice || choice.finish_reason === 'content_filter' || choice.message?.refusal) return null;
   const result = parseAct(choice.message?.content);
   if (!result) return null;
-  if (result.delegate === true || result.actions?.length || result.files?.length) return { delegate: true };
+  if (result.delegate === true || result.actions?.length || result.files?.length) return null;
   const { reply, react } = result;
   if (reply !== null && (typeof reply !== 'string' || !reply.trim() || reply.length > MAX_CONTENT)) return null;
   if (react != null && (typeof react !== 'string' || react.length > 32 || !/^\p{RGI_Emoji}$/v.test(react))) return null;
@@ -117,6 +119,7 @@ function createModelSwitch({ apiKey, creatorId, sendAct, fetchImpl = fetch, log 
   let selectedModel = GROK;
   let prompt;
   let inFlight = 0;
+  const waiting = [];
 
   async function handleCommand(interaction, guildAllowed) {
     const respond = (content) => interaction.reply({ content, flags: 64 });
@@ -138,23 +141,34 @@ function createModelSwitch({ apiKey, creatorId, sendAct, fetchImpl = fetch, log 
       }
       selectedModel = selected;
     }
-    const usage = selected === GROK ? 'Les réponses passent par la routine Grok.' : 'Le modèle répond aux messages qui déclenchent le bot, y compris en DM. Grok prend le relais quand un outil est nécessaire.';
+    log(`model-switch selected ${selectedModel}`);
+    const usage = selected === GROK ? 'Les réponses passent par la routine Grok.' : 'Les réponses aux messages passent par ce modèle, y compris en DM et avec les autres bots.';
     return respond(`**${MODELS.get(selected)}** est actif. ${usage}`);
   }
 
   async function tryReply(payload) {
     const model = selectedModel;
-    if (model === GROK || !payload || payload.interaction_id || !MESSAGE_TRIGGERS.has(payload.trigger)
-      || !payload.channel_id || !payload.message_id || !payload.author?.id || inFlight >= 2) return false;
+    // null leaves the event to the routine. false means the selected model failed.
+    if (model === GROK || !payload || payload.interaction_id || !MESSAGE_TRIGGERS.has(payload.trigger)) return null;
+    if (!payload.channel_id || !payload.message_id || !payload.author?.id) return false;
 
-    inFlight++;
+    if (inFlight >= MAX_IN_FLIGHT) {
+      if (waiting.length >= MAX_WAITING) {
+        log(`model-switch ${model} queue full`);
+        return false;
+      }
+      await new Promise((resolve) => waiting.push(resolve));
+    } else {
+      inFlight++;
+    }
+
     try {
       let action;
       try {
-        const response = await fetchImpl(ENDPOINT, {
+        log(`model-switch request model=${model} trigger=${payload.trigger} author_bot=${Boolean(payload.author.bot)}`);
+        const request = {
           method: 'POST',
           headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-          signal: AbortSignal.timeout(TIMEOUT_MS),
           body: JSON.stringify({
             model,
             max_tokens: 768,
@@ -167,23 +181,26 @@ function createModelSwitch({ apiKey, creatorId, sendAct, fetchImpl = fetch, log 
               { role: 'user', content: REQUEST_FORMAT + JSON.stringify(requestContext(payload, creatorId)) },
             ],
           }),
-        });
+        };
+        const complete = () => fetchImpl(ENDPOINT, { ...request, signal: AbortSignal.timeout(TIMEOUT_MS) });
+        let response = await complete();
+        if ([429, 502, 503].includes(response.status)) {
+          await response.body?.cancel();
+          await delay(500);
+          response = await complete();
+        }
         if (!response.ok) {
-          log(`model-switch ${model} HTTP ${response.status}, fallback Grok`);
+          log(`model-switch ${model} HTTP ${response.status}`);
           return false;
         }
         action = parseReply((await response.json()).choices?.[0]);
       } catch {
-        log(`model-switch ${model} request failed, fallback Grok`);
+        log(`model-switch ${model} request failed`);
         return false;
       }
       if (!action) {
-        log(`model-switch ${model} invalid reply, fallback Grok`);
+        log(`model-switch ${model} invalid reply`);
         return false;
-      }
-      if (action.delegate) {
-        log(`model-switch ${model} tool needed, fallback Grok`);
-        return NEEDS_TOOLS;
       }
       if (action.reply === null && action.react === null) return true;
       try {
@@ -200,11 +217,13 @@ function createModelSwitch({ apiKey, creatorId, sendAct, fetchImpl = fetch, log 
       // The reply may have reached Discord even if act failed after sending it.
       return true;
     } finally {
-      inFlight--;
+      const next = waiting.shift();
+      if (next) next();
+      else inFlight--;
     }
   }
 
   return { handleCommand, tryReply, isActive: () => selectedModel !== GROK };
 }
 
-module.exports = { COMMAND_NAME, NEEDS_TOOLS, commandPayload, createModelSwitch };
+module.exports = { COMMAND_NAME, commandPayload, createModelSwitch };

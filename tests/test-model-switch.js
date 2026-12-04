@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { commandPayload, createModelSwitch, NEEDS_TOOLS } = require('../src/model_switch');
+const { commandPayload, createModelSwitch } = require('../src/model_switch');
 
 const CREATOR = 'creator';
 const GUILD = 'guild';
@@ -81,7 +81,7 @@ async function main() {
 
   assert.match(await command(modelSwitch, null), /Grok/);
   assert.equal(modelSwitch.isActive(), false);
-  assert.equal(await modelSwitch.tryReply(payload), false);
+  assert.equal(await modelSwitch.tryReply(payload), null);
   assert.match(await command(modelSwitch, NEMO, { id: 'admin' }), /Seul le créateur/);
   assert.match(await command(modelSwitch, NEMO, { allowed: false }), /Seul le créateur/);
   assert.match(await command(modelSwitch, 'model/inconnu'), /liste/);
@@ -92,10 +92,11 @@ async function main() {
   assert.match(await command(modelSwitch, null, { guildId: 'other' }), /Nemo/);
 
   const excluded = [
-    { interaction_id: 'ix' }, { message_id: null }, { trigger: 'daily_roast' },
+    { interaction_id: 'ix' }, { trigger: 'daily_roast' },
     { trigger: 'slash_fiche' }, { trigger: 'rafale_start' }, { trigger: 'unrecognised' },
   ];
-  for (const change of excluded) assert.equal(await modelSwitch.tryReply({ ...payload, ...change }), false);
+  for (const change of excluded) assert.equal(await modelSwitch.tryReply({ ...payload, ...change }), null);
+  assert.equal(await modelSwitch.tryReply({ ...payload, message_id: null }), false);
   assert.equal(requests.length, 0);
 
   assert.equal(await modelSwitch.tryReply(payload), true);
@@ -127,8 +128,19 @@ async function main() {
   assert.equal(context(requests.at(-1)).is_dm, true);
   assert.equal(actions.at(-1).channel_id, 'dm-channel');
 
+  const botMention = {
+    ...payload, message_id: 'other-bot-message', content: '@cûm slayer, t’en penses quoi ?',
+    author: { id: 'other-bot', display_name: 'Autre bot', bot: true },
+  };
+  assert.equal(await modelSwitch.tryReply(botMention), true);
+  assert.equal(requests.at(-1).model, NEMO);
+  assert.deepEqual(context(requests.at(-1)).author, { display_name: 'Autre bot', bot: true, is_creator: false });
+  assert.equal(actions.at(-1).message_id, botMention.message_id);
+  assert.equal(actions.at(-1).author_id, botMention.author.id);
+
   answer = () => completion({ reply: null, react: null });
-  assert.equal(await modelSwitch.tryReply({ ...payload, trigger: 'rafale', rafale: { internal: 'not sent' } }), true);
+  assert.equal(await modelSwitch.tryReply({ ...botMention, trigger: 'rafale', rafale: { internal: 'not sent' } }), true);
+  assert.equal(requests.at(-1).model, NEMO);
   assert.equal(context(requests.at(-1)).rafale_active, true);
   assert.equal(context(requests.at(-1)).rafale, undefined);
 
@@ -151,8 +163,8 @@ async function main() {
     { reply: 'Fichier fictif', files: [{ path: 'local.txt' }] },
   ]) {
     answer = () => completion(output);
-    assert.equal(await modelSwitch.tryReply(attached), NEEDS_TOOLS);
-    assert.equal(actions.length, 2);
+    assert.equal(await modelSwitch.tryReply(attached), false);
+    assert.equal(actions.length, 3);
   }
 
   answer = () => completion({ reply: null, react: null });
@@ -174,7 +186,7 @@ async function main() {
     only: ['sail-research'],
     max_price: { prompt: 0.02, completion: 0.20, request: 0 },
   });
-  assert.equal(actions.length, 2);
+  assert.equal(actions.length, 3);
 
   for (const badAnswer of [
     () => ({ ok: false, status: 404 }),
@@ -188,28 +200,38 @@ async function main() {
     answer = badAnswer;
     assert.equal(await modelSwitch.tryReply(payload), false);
   }
-  assert.equal(actions.length, 2);
+  assert.equal(actions.length, 3);
   assert.ok(logs.every((line) => !line.includes('test-key') && !line.includes('private context')));
+
+  const beforeRetry = requests.length;
+  answer = () => requests.length === beforeRetry + 1
+    ? { ok: false, status: 503 }
+    : completion({ reply: null, react: null });
+  assert.equal(await modelSwitch.tryReply(botMention), true);
+  assert.deepEqual(requests.slice(beforeRetry).map((request) => request.model), [DEEPSEEK, DEEPSEEK]);
 
   answer = () => completion({ reply: 'Envoyé', react: '💀' });
   sendResult = () => { throw new Error('send result unknown'); };
   assert.equal(await modelSwitch.tryReply(payload), true);
-  assert.equal(actions.length, 3);
+  assert.equal(actions.length, 4);
   assert.match(logs.at(-1), /Discord send failed/);
 
   const { promise, resolve } = Promise.withResolvers();
   answer = () => promise;
-  const first = modelSwitch.tryReply(payload);
-  const second = modelSwitch.tryReply(payload);
-  assert.equal(await modelSwitch.tryReply(payload), false);
+  const beforeBurst = requests.length;
+  const queue = Array.from({ length: 10 }, (_, i) => modelSwitch.tryReply({ ...botMention, message_id: `burst-${i}` }));
+  assert.equal(requests.length, beforeBurst + 2);
+  assert.equal(await modelSwitch.tryReply(botMention), false);
+  assert.match(logs.at(-1), /queue full/);
   resolve(completion({ reply: null, react: null }));
-  assert.deepEqual(await Promise.all([first, second]), [true, true]);
+  assert.deepEqual(await Promise.all(queue), Array(10).fill(true));
+  assert.deepEqual(requests.slice(beforeBurst).map((request) => request.model), Array(10).fill(DEEPSEEK));
   assert.equal(await modelSwitch.tryReply(payload), true);
 
   assert.match(await command(modelSwitch, 'grok'), /Grok/);
   assert.equal(modelSwitch.isActive(), false);
-  assert.equal(await modelSwitch.tryReply(payload), false);
-  assert.equal(await modelSwitch.tryReply(dm), false);
+  assert.equal(await modelSwitch.tryReply(payload), null);
+  assert.equal(await modelSwitch.tryReply(dm), null);
   console.log('model switch tests passed');
 }
 

@@ -548,19 +548,17 @@ async function postWebhook(payload) {
     log(`skip webhook POST: message=${sourceId} already sent to a routine`);
     return true;
   }
-  const result = await modelSwitch.tryReply(payload);
-  const needsTools = result === modelSwitchMod.NEEDS_TOOLS;
-  const ok = result === true || await postWebhookOnce(payload, { needsTools });
+  const ok = (await modelSwitch.tryReply(payload)) ?? await postWebhookOnce(payload);
   if (sourceId && !ok) webhookOnce.release(sourceId);
   return ok;
 }
 
-async function postWebhookOnce(payload, { needsTools = false } = {}) {
+async function postWebhookOnce(payload) {
   const fullUrl = config.ROUTINE_WEBHOOK_URL;
   const fullKey = config.ROUTINE_WEBHOOK_KEY;
   const fastUrl = config.ROUTINE_WEBHOOK_FAST_URL;
   const fastKey = config.ROUTINE_WEBHOOK_FAST_KEY;
-  const fastConfigured = !needsTools && config.routineWebhookFastConfigured();
+  const fastConfigured = config.routineWebhookFastConfigured();
   const route = webhookRoute.resolveWebhookTarget({ fastConfigured, payload });
   const url = route === 'fast' ? fastUrl : fullUrl;
   const key = route === 'fast' ? fastKey : fullKey;
