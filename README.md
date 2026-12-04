@@ -79,13 +79,15 @@ Le déploiement 24 h/24 sur Fly.io est décrit dans [docs/deploiement-fly.md](do
 
 ## Choisir le modèle de réponse
 
-Dans Discord, `/switch` affiche le modèle actif et `/switch modele` propose Grok Routine, Mistral Nemo, Solar Mini 4.5, Ling 3.0 Flash et DeepSeek V4.1 Flash 1017 (Sail). Le choix s’applique aux nouveaux messages et revient à Grok au redémarrage du pont.
+Dans Discord, `/switch` est réservé au créateur. `/switch` affiche le modèle actif et `/switch modele` propose Grok Routine, Mistral Nemo, Solar Mini 4.5, Ling 3.0 Flash et DeepSeek V4.1 Flash 1017 (Sail). Le choix s’applique aux nouveaux messages et revient à Grok au redémarrage du pont.
 
 Les choix OpenRouter nécessitent `OPENROUTER_API_KEY` dans l’environnement du pont. Les messages qui déclenchent le bot passent par le modèle sélectionné, y compris ceux des autres bots, en salon, en DM, en suivi de conversation et en rafale. Les gardes anti-boucle s’appliquent en amont. OpenRouter reçoit le texte, du contexte et les informations descriptives des pièces jointes. Les outils de la routine complète sont disponibles en sélectionnant Grok. Les commandes sans message source et le roast planifié suivent leurs parcours dédiés. Les modèles OpenRouter lisent le prompt rapide (`prompts/ROUTINE_PROMPT.fast.fr.md`, même ton trash) et un message qui parle de se faire du mal reste sans réponse, comme avec Grok (règle « sans mode crise » appliquée par le code).
 
 Chaque appel OpenRouter est limité à 768 tokens de sortie. Le plafond par million de tokens est de 0,04 $ en entrée et 0,10 $ en sortie. DeepSeek V4.1 Flash 1017 passe par Sail Research, avec des plafonds de 0,02 $ en entrée et 0,20 $ en sortie par million de tokens. Les frais fixes maximum sont de 0 $ par requête. Le pont met les demandes en attente pendant les pics. Une erreur persistante du modèle sélectionné ou une file pleine laisse le message sans réponse.
 
-Le créateur peut vérifier un message avec `/modele-message message:<lien ou ID>`. Un ID vise le salon courant. Un lien peut viser un autre salon lisible du même serveur ou son DM avec le bot. La réponse éphémère indique le modèle et le fournisseur communiqués par OpenRouter, ainsi que l’usage en tokens quand il est disponible. Les envois rattachés à la routine sont étiquetés **Grok** avec leur parcours rapide ou complet. Les autres envois observés portent la source Discord ou l’outil d’envoi. Le journal SQLite sur le volume du pont conserve uniquement les identifiants des messages du bot et leurs métadonnées techniques après redémarrage. La collecte démarre à l’installation.
+Le créateur et les membres de la liste blanche peuvent vérifier un message avec `/modele-message message:<lien ou ID>` et utiliser `/rafale on` et `/rafale off`. Le créateur gère ces accès avec `/rafale whitelist add`, `/rafale whitelist remove` et `/rafale whitelist list`.
+
+Un ID vise le salon courant. Un lien peut viser un autre salon lisible du même serveur ou le DM de la personne avec le bot. La réponse éphémère indique le modèle et le fournisseur communiqués par OpenRouter, ainsi que l’usage en tokens quand il est disponible. Les envois rattachés à la routine sont étiquetés **Grok** avec leur parcours rapide ou complet. Les autres envois observés portent la source Discord ou l’outil d’envoi. Le journal SQLite sur le volume du pont conserve uniquement les identifiants des messages du bot et leurs métadonnées techniques après redémarrage. La collecte démarre à l’installation.
 
 ## Structure du projet
 

@@ -536,7 +536,10 @@ async function getReferenced(message) {
 
 const webhookOnce = new repliedMod.WebhookOnce();
 const modelProvenance = modelProvenanceMod.createModelProvenance({
-  creatorId: CREATOR_USER_ID, file: path.join(DATA_DIR, 'model-provenance.sqlite'), log,
+  creatorId: CREATOR_USER_ID,
+  isWhitelisted: (userId) => rafaleState.isWhitelisted(userId),
+  file: path.join(DATA_DIR, 'model-provenance.sqlite'),
+  log,
 });
 const modelSwitch = modelSwitchMod.createModelSwitch({
   apiKey: process.env.OPENROUTER_API_KEY?.trim(),
