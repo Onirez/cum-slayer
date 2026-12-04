@@ -211,7 +211,7 @@ function requireActAuth(req, res) {
   return true;
 }
 
-function start({ log = console.log, getReady = () => true, getHealth = null, onVoiceTest = null, prefetchQueue = null, site = null } = {}) {
+function start({ log = console.log, getReady = () => true, getHealth = null, onVoiceTest = null, onToolResult = null, prefetchQueue = null, site = null } = {}) {
   const prefetchQ = prefetchQueue || mediaPrefetch.getQueue();
   if (!flagOn('ACT_HTTP')) return null;
   const siteTool = require('../site/bot_view').createSiteTool({ site });
@@ -323,6 +323,10 @@ function start({ log = console.log, getReady = () => true, getHealth = null, onV
         }
         log(`act-http ${isAct ? '/act' : '/run'} tool=${tool} dry=${dryRun ? 1 : 0} args=${args.length}`);
         const result = await runQueuedTool(tool, args, stdin, extraEnv);
+        if (onToolResult && !dryRun) {
+          try { onToolResult({ tool, args, result }); }
+          catch { log('act-http message provenance callback failed'); }
+        }
         const payload = {
           ok: result.status === 0 && !result.timedOut,
           status: result.status,

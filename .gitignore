@@ -29,6 +29,7 @@ data/agents_contacts.json
 data/daily_roast.json
 data/pending_plans.json
 data/status_override.json
+data/model-provenance.sqlite*
 data/.swapfile
 
 # Test artifacts
