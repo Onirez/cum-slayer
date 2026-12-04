@@ -79,11 +79,11 @@ Le déploiement 24 h/24 sur Fly.io est décrit dans [docs/deploiement-fly.md](do
 
 ## Choisir le modèle de réponse
 
-Dans Discord, `/switch` affiche le modèle actif et `/switch modele` propose Grok Routine, Mistral Nemo, Solar Mini 4.5 et Ling 3.0 Flash. Le choix s’applique aux nouveaux messages et revient à Grok au redémarrage du pont.
+Dans Discord, `/switch` affiche le modèle actif et `/switch modele` propose Grok Routine, Mistral Nemo, Solar Mini 4.5, Ling 3.0 Flash et DeepSeek V4.1 Flash. Le choix s’applique aux nouveaux messages et revient à Grok au redémarrage du pont.
 
 Les choix OpenRouter nécessitent `OPENROUTER_API_KEY` dans l’environnement du pont. Le modèle sélectionné reçoit les messages qui déclenchent déjà le bot, en salon, en DM, en suivi de conversation et en rafale. Il reçoit le texte, du contexte dans la conversation et les informations descriptives des pièces jointes. Si la demande exige d’ouvrir un média, de lire un lien ou d’utiliser un outil, OpenRouter peut demander à la routine Grok complète de prendre le relais avant l’envoi. Les commandes sans message source et le roast planifié suivent leurs parcours dédiés.
 
-Chaque appel OpenRouter est limité à 768 tokens de sortie. Le routage accepte jusqu’à 0,04 $ par million de tokens en entrée et 0,10 $ en sortie, avec des frais fixes maximum de 0 $ par requête. Si aucun fournisseur compatible ne respecte ces tarifs, Grok prend le relais.
+Chaque appel OpenRouter est limité à 768 tokens de sortie. Le plafond par million de tokens est de 0,04 $ en entrée et 0,10 $ en sortie, ou 0,06 $ et 0,25 $ pour DeepSeek V4.1 Flash. Les frais fixes maximum sont de 0 $ par requête. Si aucun fournisseur compatible ne respecte ces tarifs, Grok prend le relais.
 
 ## Structure du projet
 

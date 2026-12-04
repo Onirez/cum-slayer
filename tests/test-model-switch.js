@@ -10,6 +10,7 @@ const GUILD = 'guild';
 const NEMO = 'mistralai/mistral-nemo';
 const SOLAR = 'upstage/solar-mini-4-5';
 const LING = 'inclusionai/ling-3.0-flash';
+const DEEPSEEK = 'deepseek/deepseek-v4.1-flash';
 const payload = {
   guild_id: GUILD,
   channel_id: 'channel',
@@ -52,7 +53,7 @@ async function main() {
   assert.ok(cmd.description.length <= 100 && cmd.options[0].description.length <= 100);
   assert.equal(cmd.options[0].required, false);
   assert.deepEqual(cmd.options[0].choices.map(({ value }) => value), [
-    'grok', NEMO, SOLAR, LING,
+    'grok', NEMO, SOLAR, LING, DEEPSEEK,
   ]);
 
   const requests = [];
@@ -163,6 +164,15 @@ async function main() {
   assert.equal(await modelSwitch.tryReply({ ...payload, trigger: 'follow' }), true);
   assert.equal(requests.at(-1).model, LING);
   assert.deepEqual(requests.at(-1).reasoning, { enabled: false });
+  assert.deepEqual(requests.at(-1).provider, requests[0].provider);
+  assert.match(await command(modelSwitch, DEEPSEEK), /DeepSeek V4\.1 Flash/);
+  assert.equal(await modelSwitch.tryReply(dm), true);
+  assert.equal(requests.at(-1).model, DEEPSEEK);
+  assert.deepEqual(requests.at(-1).reasoning, { enabled: false });
+  assert.deepEqual(requests.at(-1).provider, {
+    require_parameters: true,
+    max_price: { prompt: 0.06, completion: 0.25, request: 0 },
+  });
   assert.equal(actions.length, 2);
 
   for (const badAnswer of [
