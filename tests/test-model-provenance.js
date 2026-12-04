@@ -1,27 +1,33 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const { ChannelType, MessageFlags, PermissionFlagsBits } = require('discord.js');
 const { createModelSwitch } = require('../src/model_switch');
 const { commandPayload, createModelProvenance } = require('../src/model_provenance');
 
-const [GUILD, CHANNEL, OTHER_CHANNEL, ORIGINAL, REPLY, SECOND_REPLY] = ['1', '2', '3', '4', '5', '6'].map((digit) => digit.repeat(18));
+const [GUILD, CHANNEL, OTHER_CHANNEL, ORIGINAL, REPLY, SECOND_REPLY, GROK_REPLY, TOOL_REPLY, DISCORD_REPLY, DM_REPLY]
+  = Array.from({ length: 10 }, (_, index) => String(index + 1).padStart(18, '1'));
 const CREATOR = 'creator';
 const BOT = 'bot';
 const DEEPSEEK = 'deepseek/deepseek-v4.1-flash-1017';
 
-function receipt(ids, { status = 0, dryRun = false } = {}) {
-  return { status, stdout: `posted reply\n${JSON.stringify({ ok: true, dryRun, results: { reply: ids } })}\n` };
+function receipt(ids, { status = 0, dryRun = false, delivery = { channelId: CHANNEL, sourceId: ORIGINAL } } = {}) {
+  return { status, stdout: `posted reply\n${JSON.stringify({ ok: true, dryRun, results: { reply: ids }, delivery })}\n` };
 }
 
 function lookup(provenance, value, {
   allowed = true, userId = CREATOR, expectedChannel = CHANNEL, messageId = REPLY, authorId = BOT,
   canRead = true, channelType = ChannelType.GuildText, canManage = true, threadMember = true, editedTimestamp = null,
+  recipientId = CREATOR,
 } = {}) {
   const calls = [];
   const channel = {
     guildId: GUILD,
     type: channelType,
+    recipient: { id: recipientId },
     permissionsFor: (id) => {
       assert.equal(id, userId);
       return { has: (flags) => {
@@ -50,7 +56,11 @@ function lookup(provenance, value, {
     } } },
     guildId: GUILD,
     channelId: CHANNEL,
-    client: { user: { id: BOT } },
+    client: { user: { id: BOT }, channels: { fetch: async (id) => {
+      assert.equal(id, expectedChannel);
+      calls.push('dm');
+      return channel;
+    } } },
     user: { id: userId },
     options: { getString: () => value },
     reply: async (response) => {
@@ -82,6 +92,7 @@ async function main() {
     apiKey: 'fixture-key', creatorId: CREATOR, recordReply: provenance.record,
     fetchImpl: async () => ({ ok: true, json: async () => ({
       model: `${DEEPSEEK}:test`, provider: 'Sail Research',
+      usage: { prompt_tokens: 123, completion_tokens: 12 },
       choices: [{ message: { content: '{"reply":"Réponse de test","model":"fake/model","provider":"fake"}' } }],
     }) }),
     sendAct: async (action) => {
@@ -99,15 +110,16 @@ async function main() {
   assert.deepEqual(report.calls, ['defer', 'channel', 'message', 'edit']);
   assert.match(report.content, /DeepSeek|deepseek/);
   assert.ok(report.content.includes(`${DEEPSEEK}:test`) && report.content.includes('Sail Research'));
+  assert.match(report.content, /123 en entrée · 12 en sortie/);
   assert.match(report.content, /version envoyée à l’origine/);
   assert.doesNotMatch(report.content, /fake|fixture-key/);
 
   const secondLink = `https://discord.com/channels/${GUILD}/${CHANNEL}/${SECOND_REPLY}`;
   assert.match((await lookup(provenance, secondLink, { messageId: SECOND_REPLY })).content, /Sail Research/);
-  assert.match((await lookup(provenance, ORIGINAL, { messageId: ORIGINAL })).content, /Provenance inconnue/);
+  assert.match((await lookup(provenance, ORIGINAL, { messageId: ORIGINAL })).content, /antérieur à la collecte/);
   assert.match((await lookup(provenance, REPLY, { authorId: 'other-author' })).content, /autre auteur/);
   const checkLink = `https://discord.com/channels/${GUILD}/${OTHER_CHANNEL}/${REPLY}`;
-  assert.match((await lookup(provenance, checkLink, { expectedChannel: OTHER_CHANNEL })).content, /Provenance inconnue/);
+  assert.match((await lookup(provenance, checkLink, { expectedChannel: OTHER_CHANNEL })).content, /antérieur à la collecte/);
 
   for (const [value, options] of [
     [REPLY, { userId: 'other' }], [REPLY, { allowed: false }],
@@ -118,14 +130,50 @@ async function main() {
     expectedChannel: OTHER_CHANNEL, channelType: ChannelType.PrivateThread, canManage: false, threadMember: false,
   })).calls, ['defer', 'channel', 'threadMember', 'edit']);
 
-  const small = createModelProvenance({ creatorId: CREATOR, maxEntries: 1 });
+  const empty = createModelProvenance({ creatorId: CREATOR });
   for (const result of [receipt([REPLY], { dryRun: true }), receipt([REPLY], { status: 1 }), receipt(null)]) {
-    small.record({ channelId: CHANNEL, model: DEEPSEEK, result });
-    assert.match((await lookup(small, REPLY)).content, /Provenance inconnue/);
+    empty.record({ channelId: CHANNEL, model: DEEPSEEK, result });
+    assert.match((await lookup(empty, REPLY)).content, /antérieur à la collecte/);
   }
-  small.record({ channelId: CHANNEL, model: DEEPSEEK, result: receipt([REPLY, SECOND_REPLY]) });
-  assert.match((await lookup(small, REPLY)).content, /Provenance inconnue/);
-  assert.match((await lookup(small, SECOND_REPLY, { messageId: SECOND_REPLY })).content, /deepseek/);
+
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'model-provenance-'));
+  const file = path.join(folder, 'provenance.sqlite');
+  let durable = createModelProvenance({ creatorId: CREATOR, file });
+  try {
+    durable.observe(DM_REPLY, ORIGINAL);
+    durable.observe(DISCORD_REPLY, CHANNEL);
+    durable.observe(REPLY, CHANNEL);
+    durable.record({ channelId: CHANNEL, model: DEEPSEEK, provider: 'Sail Research', result: receipt([REPLY]) });
+    durable.observe(REPLY, CHANNEL);
+    durable.observe(GROK_REPLY, CHANNEL);
+    durable.noteRoutine({ channel_id: CHANNEL, message_id: ORIGINAL }, 'fast');
+    durable.recordTool({ tool: 'act', result: receipt([GROK_REPLY]) });
+    durable.noteRoutine({ channel_id: CHANNEL, interaction_id: ORIGINAL }, 'full');
+    durable.recordTool({ tool: 'act', result: receipt({ messageId: SECOND_REPLY, channelId: CHANNEL }, {
+      delivery: { channelId: CHANNEL, interactionId: ORIGINAL },
+    }) });
+    durable.recordTool({ tool: 'send', args: [CHANNEL, 'texte'], result: {
+      status: 0, stdout: `posted message ids=${TOOL_REPLY} channel=${CHANNEL}\n`,
+    } });
+    durable.close();
+    durable = createModelProvenance({ creatorId: CREATOR, file });
+    assert.match((await lookup(durable, REPLY)).content, /Sail Research/);
+    assert.match((await lookup(durable, GROK_REPLY, { messageId: GROK_REPLY })).content, /Routine Grok rapide/);
+    assert.match((await lookup(durable, SECOND_REPLY, { messageId: SECOND_REPLY })).content, /Routine Grok complète/);
+    assert.match((await lookup(durable, TOOL_REPLY, { messageId: TOOL_REPLY })).content, /Outil Discord/);
+    assert.match((await lookup(durable, DISCORD_REPLY, { messageId: DISCORD_REPLY })).content, /observé sur Discord/);
+    const dmLink = `https://discord.com/channels/@me/${ORIGINAL}/${DM_REPLY}`;
+    assert.match((await lookup(durable, dmLink, {
+      expectedChannel: ORIGINAL, messageId: DM_REPLY, channelType: ChannelType.DM,
+    })).content, /observé sur Discord/);
+    assert.deepEqual((await lookup(durable, dmLink, {
+      expectedChannel: ORIGINAL, messageId: DM_REPLY, channelType: ChannelType.DM, recipientId: 'other',
+    })).calls, ['defer', 'dm', 'edit']);
+  } finally {
+    durable.close();
+    fs.rmSync(file, { force: true });
+    fs.rmdirSync(folder);
+  }
   console.log('model provenance tests passed');
 }
 

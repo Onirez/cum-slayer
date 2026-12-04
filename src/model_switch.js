@@ -237,7 +237,7 @@ function createModelSwitch({ apiKey, creatorId, sendAct, recordReply = () => {},
         else if (action.reply !== null) {
           recordReply({
             channelId: payload.channel_id, requestedModel: model,
-            model: completion.model, provider: completion.provider, result,
+            model: completion.model, provider: completion.provider, usage: completion.usage, result,
           });
         }
       } catch {

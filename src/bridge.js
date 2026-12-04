@@ -535,7 +535,9 @@ async function getReferenced(message) {
 }
 
 const webhookOnce = new repliedMod.WebhookOnce();
-const modelProvenance = modelProvenanceMod.createModelProvenance({ creatorId: CREATOR_USER_ID });
+const modelProvenance = modelProvenanceMod.createModelProvenance({
+  creatorId: CREATOR_USER_ID, file: path.join(DATA_DIR, 'model-provenance.sqlite'), log,
+});
 const modelSwitch = modelSwitchMod.createModelSwitch({
   apiKey: process.env.OPENROUTER_API_KEY?.trim(),
   creatorId: CREATOR_USER_ID,
@@ -579,6 +581,7 @@ async function postWebhookOnce(payload) {
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), WEBHOOK_TIMEOUT_MS);
   const started = Date.now();
+  modelProvenance.noteRoutine(payload, route);
   try {
     const res = await fetch(url, {
       method: 'POST',
@@ -1640,6 +1643,7 @@ function maybeScheduleFollow(message, { authorIsBot, isDm }) {
 client.on('messageCreate', async (message) => {
   try {
     if (client.user && message.author.id === client.user.id) {
+      if (!message.guildId || allowedGuilds.has(message.guildId)) modelProvenance.observe(message.id, message.channelId);
       stopTypingLoop(message.channelId);
       // Daily roast pool: humans the bot replied to in an AGENTS channel.
       const ru = message.mentions?.repliedUser;
@@ -2642,6 +2646,7 @@ function startActHttp() {
         postgres: pgStore.isEnabled() ? 'on' : 'off',
       }),
       onVoiceTest: () => voiceGreeter.debugSpeak('Test audio. Un, deux, trois.'),
+      onToolResult: modelProvenance.recordTool,
       site: createSiteSafe(),
     });
   } catch (err) {
@@ -2657,6 +2662,7 @@ async function shutdown(signal) {
   try { voiceGreeter.shutdown(); } catch { /* ignore */ }
   stopPresenceRotation();
   try { client.destroy(); } catch { /* ignore */ }
+  try { modelProvenance.close(); } catch { /* ignore */ }
   process.exit(0);
 }
 
