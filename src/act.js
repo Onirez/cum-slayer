@@ -364,7 +364,8 @@ async function main() {
     results.skill_create = { author, trigger, rule };
   }
 
-  console.log(JSON.stringify({ ok: true, dryRun, results }));
+  const delivery = { channelId, sourceId: messageId || null, interactionId: interactionId || null };
+  console.log(JSON.stringify({ ok: true, dryRun, results, delivery }));
 }
 
 main().catch((err) => {

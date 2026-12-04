@@ -458,7 +458,8 @@ async function followUpFiche({ applicationId, token, content, embeds, components
     err.snippet = snippet;
     throw err;
   }
-  return { ok: true, dryRun: false };
+  const message = await res.json().catch(() => null);
+  return { ok: true, dryRun: false, messageId: message?.id || null, channelId: message?.channel_id || null };
 }
 
 async function registerGuildCommands({ applicationCommands, guildIds, commands, log } = {}) {

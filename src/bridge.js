@@ -12,6 +12,7 @@ const mediaPrefetch = require('./media_prefetch');
 const webhookRoute = require('./webhook_route');
 const shadowOpenRouter = require('./shadow_openrouter');
 const modelSwitchMod = require('./model_switch');
+const modelProvenanceMod = require('./model_provenance');
 // Voice presence used to be raw gateway op 4 only (no @discordjs/voice),
 // because a TLS hang on the dev box plus the library's retry loop were
 // suspected in a past freeze. Greetings now use @discordjs/voice, with a
@@ -534,10 +535,14 @@ async function getReferenced(message) {
 }
 
 const webhookOnce = new repliedMod.WebhookOnce();
+const modelProvenance = modelProvenanceMod.createModelProvenance({
+  creatorId: CREATOR_USER_ID, file: path.join(DATA_DIR, 'model-provenance.sqlite'), log,
+});
 const modelSwitch = modelSwitchMod.createModelSwitch({
   apiKey: process.env.OPENROUTER_API_KEY?.trim(),
   creatorId: CREATOR_USER_ID,
   sendAct: (action) => require('./act_http').runQueuedTool('act', [], JSON.stringify(action), { ACT_REMOTE_URL: '' }),
+  recordReply: modelProvenance.record,
   log,
 });
 
@@ -576,6 +581,7 @@ async function postWebhookOnce(payload) {
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), WEBHOOK_TIMEOUT_MS);
   const started = Date.now();
+  modelProvenance.noteRoutine(payload, route);
   try {
     const res = await fetch(url, {
       method: 'POST',
@@ -1347,6 +1353,7 @@ async function registerSlashCommands(c) {
       commands: [
         restart.commandPayload(), slash.statsPayload(), slash.fichePayload(),
         rafaleMod.commandPayload(), modelSwitchMod.commandPayload(),
+        modelProvenanceMod.commandPayload(),
       ],
       log,
     });
@@ -1636,6 +1643,7 @@ function maybeScheduleFollow(message, { authorIsBot, isDm }) {
 client.on('messageCreate', async (message) => {
   try {
     if (client.user && message.author.id === client.user.id) {
+      if (!message.guildId || allowedGuilds.has(message.guildId)) modelProvenance.observe(message.id, message.channelId);
       stopTypingLoop(message.channelId);
       // Daily roast pool: humans the bot replied to in an AGENTS channel.
       const ru = message.mentions?.repliedUser;
@@ -2343,6 +2351,10 @@ client.on('interactionCreate', async (interaction) => {
         await modelSwitch.handleCommand(interaction, slashAllowed(interaction));
         return;
       }
+      if (name === modelProvenanceMod.COMMAND_NAME) {
+        await modelProvenance.handleCommand(interaction, slashAllowed(interaction));
+        return;
+      }
     }
     if (!interaction.isButton()) return;
     const dd = dataDelete.BUTTON_RE.exec(interaction.customId || '');
@@ -2634,6 +2646,7 @@ function startActHttp() {
         postgres: pgStore.isEnabled() ? 'on' : 'off',
       }),
       onVoiceTest: () => voiceGreeter.debugSpeak('Test audio. Un, deux, trois.'),
+      onToolResult: modelProvenance.recordTool,
       site: createSiteSafe(),
     });
   } catch (err) {
@@ -2649,6 +2662,7 @@ async function shutdown(signal) {
   try { voiceGreeter.shutdown(); } catch { /* ignore */ }
   stopPresenceRotation();
   try { client.destroy(); } catch { /* ignore */ }
+  try { modelProvenance.close(); } catch { /* ignore */ }
   process.exit(0);
 }
 
