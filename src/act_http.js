@@ -107,6 +107,10 @@ function enqueue(fn) {
   return run;
 }
 
+function runQueuedTool(tool, args, stdin, extraEnv) {
+  return enqueue(() => runTool(tool, args, stdin, extraEnv));
+}
+
 function runTool(tool, args, stdin, extraEnv) {
   const script = ALLOWED_TOOLS[tool];
   if (!script) {
@@ -318,7 +322,7 @@ function start({ log = console.log, getReady = () => true, getHealth = null, onV
           else args = ['--dry-run', ...args];
         }
         log(`act-http ${isAct ? '/act' : '/run'} tool=${tool} dry=${dryRun ? 1 : 0} args=${args.length}`);
-        const result = await enqueue(() => runTool(tool, args, stdin, extraEnv));
+        const result = await runQueuedTool(tool, args, stdin, extraEnv);
         const payload = {
           ok: result.status === 0 && !result.timedOut,
           status: result.status,
@@ -413,4 +417,4 @@ function start({ log = console.log, getReady = () => true, getHealth = null, onV
   return server;
 }
 
-module.exports = { start, flagOn, authorize, runTool, ALLOWED_TOOLS, timingSafeEqualStr, MAX_BODY };
+module.exports = { start, flagOn, authorize, runTool, runQueuedTool, ALLOWED_TOOLS, timingSafeEqualStr, MAX_BODY };
