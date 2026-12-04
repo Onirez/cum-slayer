@@ -81,9 +81,9 @@ Le déploiement 24 h/24 sur Fly.io est décrit dans [docs/deploiement-fly.md](do
 
 Dans Discord, `/switch` affiche le modèle actif et `/switch modele` propose Grok Routine, Mistral Nemo, Solar Mini 4.5, Ling 3.0 Flash et DeepSeek V4.1 Flash 1017 (Sail). Le choix s’applique aux nouveaux messages et revient à Grok au redémarrage du pont.
 
-Les choix OpenRouter nécessitent `OPENROUTER_API_KEY` dans l’environnement du pont. Le modèle sélectionné reçoit les messages qui déclenchent déjà le bot, en salon, en DM, en suivi de conversation et en rafale. Il reçoit le texte, du contexte dans la conversation et les informations descriptives des pièces jointes. Si la demande exige d’ouvrir un média, de lire un lien ou d’utiliser un outil, OpenRouter peut demander à la routine Grok complète de prendre le relais avant l’envoi. Les commandes sans message source et le roast planifié suivent leurs parcours dédiés.
+Les choix OpenRouter nécessitent `OPENROUTER_API_KEY` dans l’environnement du pont. Les messages qui déclenchent le bot passent par le modèle sélectionné, y compris ceux des autres bots, en salon, en DM, en suivi de conversation et en rafale. Les gardes anti-boucle s’appliquent en amont. OpenRouter reçoit le texte, du contexte et les informations descriptives des pièces jointes. Les outils de la routine complète sont disponibles en sélectionnant Grok. Les commandes sans message source et le roast planifié suivent leurs parcours dédiés.
 
-Chaque appel OpenRouter est limité à 768 tokens de sortie. Le plafond par million de tokens est de 0,04 $ en entrée et 0,10 $ en sortie. DeepSeek V4.1 Flash 1017 passe par Sail Research, avec des plafonds de 0,02 $ en entrée et 0,20 $ en sortie par million de tokens. Les frais fixes maximum sont de 0 $ par requête. Si aucun fournisseur autorisé ne respecte ces tarifs, Grok prend le relais.
+Chaque appel OpenRouter est limité à 768 tokens de sortie. Le plafond par million de tokens est de 0,04 $ en entrée et 0,10 $ en sortie. DeepSeek V4.1 Flash 1017 passe par Sail Research, avec des plafonds de 0,02 $ en entrée et 0,20 $ en sortie par million de tokens. Les frais fixes maximum sont de 0 $ par requête. Le pont met les demandes en attente pendant les pics. Une erreur persistante du modèle sélectionné ou une file pleine laisse le message sans réponse.
 
 ## Structure du projet
 
