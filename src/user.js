@@ -38,6 +38,8 @@ async function main() {
     return v ?? null;
   };
   const channelId = opt('--channel');
+  const by = opt('--by');
+  const srcMsg = opt('--message');
   const search = opt('--search');
   const force = argv.includes('--force');
   argv = argv.filter((a) => a !== '--force');
@@ -71,15 +73,27 @@ async function main() {
         if (!rest[0]) usage('missing user_id');
         const what = rest[1] || 'all';
         if (!['all', 'notes', 'history'].includes(what)) usage('forget <user_id> [all|notes|history]');
-        out(await um.forget(rest[0], what, { dryRun, legacyMemoryDir }));
+        um.assertId(rest[0]);
+        // Never deletes here: pending request + embed for the creator.
+        const r = await require('./data_delete').requestDeletion({ kind: 'forget', userId: rest[0], what, channelId, requestedBy: by, sourceMessageId: srcMsg, source: 'user.sh', dryRun });
+        if (dryRun) Object.assign(r, await um.forget(rest[0], what, { dryRun: true, legacyMemoryDir }));
+        out(r);
+        if (!r.pending && !dryRun) process.exitCode = 3;
         return;
       }
-      case 'optout':
+      case 'optout': {
+        if (!rest[0]) usage('missing user_id');
+        um.assertId(rest[0]);
+        const r = await require('./data_delete').requestDeletion({ kind: 'optout', userId: rest[0], channelId, requestedBy: by, sourceMessageId: srcMsg, source: 'user.sh', dryRun });
+        out(r);
+        if (!r.pending && !dryRun) process.exitCode = 3;
+        return;
+      }
       case 'optin': {
         if (!rest[0]) usage('missing user_id');
         um.assertId(rest[0]);
-        if (!dryRun) um.setOptout(rest[0], cmd === 'optout');
-        out({ userId: rest[0], optedOut: cmd === 'optout', dryRun: dryRun || undefined });
+        if (!dryRun) um.setOptout(rest[0], false);
+        out({ userId: rest[0], optedOut: false, dryRun: dryRun || undefined });
         return;
       }
       case 'throwback': {

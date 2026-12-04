@@ -113,14 +113,16 @@ function fakeMessage(i, { author = U, guild = '1095123126746099834', content = `
   ok(um.readLog(V).length === 1, 'merge creates new user log');
 
   // opt-out + forget
-  r = cli('optout', V);
+  um.setOptout(V, true);
   um.loadOptoutFresh();
   ok(!(await um.recordMessage(fakeMessage(700, { author: V }))), 'opted-out user not logged');
   cli('optin', V);
   r = cli('forget', U, 'all', '--dry-run');
   ok(r.json.dryRun && fs.existsSync(um.logPath(U)), 'forget dry-run keeps files');
   r = cli('forget', U);
-  ok(r.code === 0 && !fs.existsSync(um.logPath(U)) && !fs.existsSync(um.notesPath(U)), 'forget deletes history + notes');
+  ok(r.code === 3 && r.json.reason === 'needs_creator_confirm' && fs.existsSync(um.logPath(U)), 'forget via CLI never deletes without the creator confirmation (see test-data-delete)');
+  await um.forget(U);
+  ok(!fs.existsSync(um.logPath(U)) && !fs.existsSync(um.notesPath(U)), 'forget (confirmed path, library) deletes history + notes');
   r = cli('get', 'abc');
   ok(r.code === 2, 'invalid id rejected');
 

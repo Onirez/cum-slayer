@@ -5,8 +5,8 @@
 #   user.sh history <user_id> [n] [--channel <id>] [--search <text>]
 #   user.sh note <user_id> <author_id> <text>
 #   user.sh unnote <user_id> <note_id>
-#   user.sh forget <user_id> [all|notes|history]
-#   user.sh optout|optin <user_id>
+#   user.sh forget <user_id> [all|notes|history] [--channel ID] [--by ID]   (demande : embed pour Onirez)
+#   user.sh optout <user_id> [--channel ID] [--by ID]   (demande, idem)  |  optin <user_id>
 #   user.sh list [n]
 #   user.sh throwback <user_id> [--force] [--dry-run]
 set -euo pipefail
