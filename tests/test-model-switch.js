@@ -7,8 +7,9 @@ const { commandPayload, createModelSwitch } = require('../src/model_switch');
 
 const CREATOR = 'creator';
 const GUILD = 'guild';
-const DEEPSEEK = 'deepseek/deepseek-v4.1-flash';
-const LUNA = 'openai/gpt-6-luna';
+const NEMO = 'mistralai/mistral-nemo';
+const SOLAR = 'upstage/solar-mini-4-5';
+const LING = 'inclusionai/ling-3.0-flash';
 const payload = {
   guild_id: GUILD,
   channel_id: 'channel',
@@ -51,7 +52,7 @@ async function main() {
   assert.ok(cmd.description.length <= 100 && cmd.options[0].description.length <= 100);
   assert.equal(cmd.options[0].required, false);
   assert.deepEqual(cmd.options[0].choices.map(({ value }) => value), [
-    'grok', DEEPSEEK, LUNA, 'google/gemini-4-neon', 'anthropic/claude-sonnet-5.5',
+    'grok', NEMO, SOLAR, LING,
   ]);
 
   const requests = [];
@@ -79,12 +80,12 @@ async function main() {
 
   assert.match(await command(modelSwitch, null), /Grok/);
   assert.equal(await modelSwitch.tryReply(payload), false);
-  assert.match(await command(modelSwitch, DEEPSEEK, { id: 'admin' }), /Seul le créateur/);
-  assert.match(await command(modelSwitch, DEEPSEEK, { allowed: false }), /Seul le créateur/);
+  assert.match(await command(modelSwitch, NEMO, { id: 'admin' }), /Seul le créateur/);
+  assert.match(await command(modelSwitch, NEMO, { allowed: false }), /Seul le créateur/);
   assert.match(await command(modelSwitch, 'model/inconnu'), /liste/);
-  assert.match(await command(createModelSwitch({ creatorId: CREATOR }), DEEPSEEK), /clé API/);
-  assert.match(await command(modelSwitch, DEEPSEEK), /DeepSeek/);
-  assert.match(await command(modelSwitch, null), /DeepSeek/);
+  assert.match(await command(createModelSwitch({ creatorId: CREATOR }), NEMO), /clé API/);
+  assert.match(await command(modelSwitch, NEMO), /Nemo/);
+  assert.match(await command(modelSwitch, null), /Nemo/);
   assert.match(await command(modelSwitch, null, { guildId: 'other' }), /Grok/);
 
   const excluded = [
@@ -96,7 +97,13 @@ async function main() {
   assert.equal(requests.length, 0);
 
   assert.equal(await modelSwitch.tryReply(payload), true);
-  assert.equal(requests[0].model, DEEPSEEK);
+  assert.equal(requests[0].model, NEMO);
+  assert.equal(requests[0].reasoning, undefined);
+  assert.equal(requests[0].max_tokens, 768);
+  assert.deepEqual(requests[0].provider, {
+    require_parameters: true,
+    max_price: { prompt: 0.04, completion: 0.10, request: 0 },
+  });
   assert.equal(requests[0].messages[0].content, fs.readFileSync(path.join(__dirname, '../prompts/ROUTINE_PROMPT.fast.fr.md'), 'utf8'));
   const userMessage = requests[0].messages[1].content;
   assert.deepEqual(JSON.parse(userMessage.slice(userMessage.indexOf('\n') + 1)), {
@@ -110,13 +117,19 @@ async function main() {
     reply: 'Salut **Onirez**', react: '💀',
   }]);
 
-  assert.match(await command(modelSwitch, LUNA), /Luna/);
   answer = () => completion({ reply: null, react: null });
+  assert.match(await command(modelSwitch, SOLAR), /Solar/);
+  assert.equal(await modelSwitch.tryReply(payload), true);
+  assert.equal(requests.at(-1).model, SOLAR);
+  assert.equal(requests.at(-1).reasoning, undefined);
+  assert.match(await command(modelSwitch, LING), /Ling/);
   assert.equal(await modelSwitch.tryReply({ ...payload, trigger: 'follow' }), true);
-  assert.equal(requests.at(-1).model, LUNA);
+  assert.equal(requests.at(-1).model, LING);
+  assert.deepEqual(requests.at(-1).reasoning, { enabled: false });
   assert.equal(actions.length, 1);
 
   for (const badAnswer of [
+    () => ({ ok: false, status: 404 }),
     () => ({ ok: false, status: 429 }),
     () => { throw new Error('test-key and private context'); },
     () => completion({ reply: 42, react: null }),

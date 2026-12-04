@@ -10,13 +10,15 @@ const { wantsFastWebhook } = require('./webhook_route');
 
 const COMMAND_NAME = 'switch';
 const GROK = 'grok';
+const LING_FLASH = 'inclusionai/ling-3.0-flash';
 const MODELS = new Map([
   [GROK, 'Grok · Routine'],
-  ['deepseek/deepseek-v4.1-flash', 'OpenRouter · DeepSeek V4.1 Flash'],
-  ['openai/gpt-6-luna', 'OpenRouter · GPT-6 Luna'],
-  ['google/gemini-4-neon', 'OpenRouter · Gemini 4 Neon'],
-  ['anthropic/claude-sonnet-5.5', 'OpenRouter · Claude Sonnet 5.5'],
+  ['mistralai/mistral-nemo', 'OpenRouter · Mistral Nemo'],
+  ['upstage/solar-mini-4-5', 'OpenRouter · Solar Mini 4.5'],
+  [LING_FLASH, 'OpenRouter · Ling 3.0 Flash'],
 ]);
+// OpenRouter expects token price limits in USD per million tokens.
+const PROVIDER = { require_parameters: true, max_price: { prompt: 0.04, completion: 0.10, request: 0 } };
 const ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions';
 const PROMPT_PATH = path.join(__dirname, '..', 'prompts', 'ROUTINE_PROMPT.fast.fr.md');
 const TIMEOUT_MS = 15_000;
@@ -116,9 +118,11 @@ function createModelSwitch({ apiKey, creatorId, sendAct, fetchImpl = fetch, log 
           signal: AbortSignal.timeout(TIMEOUT_MS),
           body: JSON.stringify({
             model,
-            max_tokens: 1500,
-            reasoning: { effort: 'low', exclude: true },
+            max_tokens: 768,
+            // Ling enables optional reasoning by default.
+            ...(model === LING_FLASH ? { reasoning: { enabled: false } } : {}),
             response_format: { type: 'json_object' },
+            provider: PROVIDER,
             messages: [
               { role: 'system', content: prompt },
               { role: 'user', content: REQUEST_FORMAT + JSON.stringify(requestContext(payload, creatorId)) },
