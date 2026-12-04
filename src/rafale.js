@@ -64,7 +64,7 @@ function commandPayload() {
       },
       { type: 1, name: 'status', description: 'Montre les rafales en cours.' },
       {
-        type: 2, name: 'whitelist', description: 'Liste blanche (Onirez uniquement).',
+        type: 2, name: 'whitelist', description: 'Gère l’accès aux rafales et à /modele-message (Onirez uniquement).',
         options: [
           { type: 1, name: 'add', description: 'Autorise un membre.', options: [{ type: 6, name: 'membre', description: 'Le membre.', required: true }] },
           { type: 1, name: 'remove', description: 'Retire un membre.', options: [{ type: 6, name: 'membre', description: 'Le membre.', required: true }] },
