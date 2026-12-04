@@ -159,7 +159,7 @@ assert.deepStrictEqual(subs, ['on:1', 'off:1', 'status:1', 'whitelist:2']);
 assert.deepStrictEqual(p.options[3].options.map((o) => o.name), ['add', 'remove', 'list']);
 assert.deepStrictEqual(p.options[0].options.map((o) => `${o.name}:${o.type}:${o.required}`), ['bot:6:true', 'salon:7:false']);
 const bridge = fs.readFileSync(path.join(__dirname, '..', 'src', 'bridge.js'), 'utf8');
-assert.ok(/rafaleMod\.commandPayload\(\)\]/.test(bridge), '/rafale registered with the other guild commands');
+assert.match(bridge, /commands:\s*\[[^\]]*\brafaleMod\.commandPayload\(\)/, '/rafale registered with the other guild commands');
 assert.ok(/name === rafaleMod\.COMMAND_NAME/.test(bridge), '/rafale dispatched');
 assert.ok(/payload\.rafale = rafaleState\.payloadField\(rafaleRec\)/.test(bridge), 'payload carries rafale');
 assert.ok(/trigger=rafale_start/.test(bridge) && /fireRafaleStart/.test(bridge) && /postWebhook\(payload\)/.test(bridge), 'successful /rafale on POSTs rafale_start to the routines');

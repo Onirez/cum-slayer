@@ -1340,7 +1340,10 @@ async function registerSlashCommands(c) {
     await slash.registerGuildCommands({
       applicationCommands: c.application.commands,
       guildIds: [...allowedGuilds],
-      commands: [restart.commandPayload(), slash.statsPayload(), slash.fichePayload(), rafaleMod.commandPayload(), modelSwitchMod.commandPayload()],
+      commands: [
+        restart.commandPayload(), slash.statsPayload(), slash.fichePayload(),
+        rafaleMod.commandPayload(), modelSwitchMod.commandPayload(),
+      ],
       log,
     });
   } catch (err) {
