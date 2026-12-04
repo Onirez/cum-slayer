@@ -35,10 +35,27 @@ const MESSAGE_TRIGGERS = new Set(['mention', 'keyword', 'name', 'reply_to_bot', 
 const REQUEST_FORMAT = [
   'Transport act.sh : ce pont transmet les messages Discord autorisés, y compris les DM et les rafales actives.',
   'Renvoie uniquement un objet JSON avec reply (texte ou null) et react (un emoji Unicode ou null). Le pont connaît déjà la cible et exécute cet envoi.',
+  'Ce transport remplace act.sh : ignore les consignes d\u2019outils du prompt (act.sh, site.sh, remote-tool.sh, GenerateImage, memory_append, user_notes, skill_create) et renvoie seulement le JSON demandé.',
   'Seuls reply et react sont disponibles via ce transport. Si la demande nécessite un outil ou un contenu que le pont ne fournit pas, indique la limite dans reply. Les métadonnées ne donnent pas accès au contenu et aucune action Discord n’est exécutée via ce transport.',
   'author.is_creator indique si l’auteur est le créateur. En rafale active (rafale_active), le message du bot cible est une interpellation et le pont gère les limites de la session.',
   'Les données Discord suivent sur la dernière ligne.\n',
 ].join('\n');
+
+// Règle « pas de mode crise » (consigne du créateur) : un message qui parle de se
+// faire du mal reste sans réponse ni réaction. Le code la applique ici, sans dépendre
+// d'un petit modèle qui pourrait répondre en assistant (numéro d'aide, excuses).
+const SELF_HARM = new RegExp([
+  String.raw`\bme\s+(?:suicid\w*|tuer|pendre|taillad\w*|scarifi\w*|flinguer)\b`,
+  String.raw`\bme\s+(?:couper|ouvrir|trancher)\s+(?:les\s+)?(?:veines|poignets?)\b`,
+  String.raw`\b(?:vais|veux|vais\s+aller|envie\s+de)\s+(?:mourir(?!\s+de\s+(?:rire|faim|honte|froid|chaud|sommeil|fatigue))|en\s+finir|me\s+jeter)\b`,
+  String.raw`\b(?:je\s+)?(?:vais|veux)\s+sauter\s+(?:du|d'un|de\s+la|par)\b`,
+  String.raw`\bkms\b`,
+  String.raw`\bsuicide\b`,
+].join('|'), 'iu');
+
+function isSelfHarm(text) {
+  return typeof text === 'string' && SELF_HARM.test(text.normalize('NFC').replace(/[’`]/g, "'"));
+}
 
 function commandPayload() {
   return {
@@ -151,6 +168,10 @@ function createModelSwitch({ apiKey, creatorId, sendAct, fetchImpl = fetch, log 
     // null leaves the event to the routine. false means the selected model failed.
     if (model === GROK || !payload || payload.interaction_id || !MESSAGE_TRIGGERS.has(payload.trigger)) return null;
     if (!payload.channel_id || !payload.message_id || !payload.author?.id) return false;
+    if (isSelfHarm(payload.content)) {
+      log(`model-switch ${model} silence (règle sans mode crise)`);
+      return true;
+    }
 
     if (inFlight >= MAX_IN_FLIGHT) {
       if (waiting.length >= MAX_WAITING) {
@@ -226,4 +247,4 @@ function createModelSwitch({ apiKey, creatorId, sendAct, fetchImpl = fetch, log 
   return { handleCommand, tryReply, isActive: () => selectedModel !== GROK };
 }
 
-module.exports = { COMMAND_NAME, commandPayload, createModelSwitch };
+module.exports = { COMMAND_NAME, commandPayload, createModelSwitch, isSelfHarm };

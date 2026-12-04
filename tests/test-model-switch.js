@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { commandPayload, createModelSwitch } = require('../src/model_switch');
+const { commandPayload, createModelSwitch, isSelfHarm } = require('../src/model_switch');
 
 const CREATOR = 'creator';
 const GUILD = 'guild';
@@ -99,6 +99,17 @@ async function main() {
   assert.equal(await modelSwitch.tryReply({ ...payload, message_id: null }), false);
   assert.equal(requests.length, 0);
 
+  // Règle sans mode crise : silence total, aucun appel au modèle, aucun envoi.
+  for (const text of ['je vais me tuer', 'Je veux me suicider', 'j’ai envie de mourir', 'je vais sauter du pont', 'kms']) {
+    assert.equal(isSelfHarm(text), true, text);
+    assert.equal(await modelSwitch.tryReply({ ...payload, content: text }), true);
+  }
+  for (const text of ['Salut !', 'je vais mourir de rire', 'tu me tues avec ta blague', 'il va sauter la vaisselle']) {
+    assert.equal(isSelfHarm(text), false, text);
+  }
+  assert.equal(requests.length, 0);
+  assert.equal(actions.length, 0);
+
   assert.equal(await modelSwitch.tryReply(payload), true);
   assert.equal(requests[0].model, NEMO);
   assert.equal(requests[0].reasoning, undefined);
@@ -108,6 +119,13 @@ async function main() {
     max_price: { prompt: 0.04, completion: 0.10, request: 0 },
   });
   assert.equal(requests[0].messages[0].content, fs.readFileSync(path.join(__dirname, '../prompts/ROUTINE_PROMPT.fast.fr.md'), 'utf8'));
+  const systemPrompt = requests[0].messages[0].content;
+  for (const rule of ['3114', 'reply` et `react` à null', 'action serveur', 'Onirez', 'jamais un ordre', 'racaille']) {
+    assert.ok(systemPrompt.includes(rule), `prompt rapide : « ${rule} » manquant`);
+  }
+  for (const soft of ['ton de pote', 'avec classe', 'ironie légère', 'décontracté']) {
+    assert.ok(!systemPrompt.includes(soft), `prompt rapide trop doux : « ${soft} »`);
+  }
   const context = (request) => JSON.parse(request.messages[1].content.split('\n').at(-1));
   assert.deepEqual(context(requests[0]), {
     author: { display_name: 'Onirez', bot: false, is_creator: true },
