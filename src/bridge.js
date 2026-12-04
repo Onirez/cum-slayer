@@ -12,6 +12,7 @@ const mediaPrefetch = require('./media_prefetch');
 const webhookRoute = require('./webhook_route');
 const shadowOpenRouter = require('./shadow_openrouter');
 const modelSwitchMod = require('./model_switch');
+const modelProvenanceMod = require('./model_provenance');
 // Voice presence used to be raw gateway op 4 only (no @discordjs/voice),
 // because a TLS hang on the dev box plus the library's retry loop were
 // suspected in a past freeze. Greetings now use @discordjs/voice, with a
@@ -534,10 +535,12 @@ async function getReferenced(message) {
 }
 
 const webhookOnce = new repliedMod.WebhookOnce();
+const modelProvenance = modelProvenanceMod.createModelProvenance({ creatorId: CREATOR_USER_ID });
 const modelSwitch = modelSwitchMod.createModelSwitch({
   apiKey: process.env.OPENROUTER_API_KEY?.trim(),
   creatorId: CREATOR_USER_ID,
   sendAct: (action) => require('./act_http').runQueuedTool('act', [], JSON.stringify(action), { ACT_REMOTE_URL: '' }),
+  recordReply: modelProvenance.record,
   log,
 });
 
@@ -1347,6 +1350,7 @@ async function registerSlashCommands(c) {
       commands: [
         restart.commandPayload(), slash.statsPayload(), slash.fichePayload(),
         rafaleMod.commandPayload(), modelSwitchMod.commandPayload(),
+        modelProvenanceMod.commandPayload(),
       ],
       log,
     });
@@ -2341,6 +2345,10 @@ client.on('interactionCreate', async (interaction) => {
       }
       if (name === modelSwitchMod.COMMAND_NAME) {
         await modelSwitch.handleCommand(interaction, slashAllowed(interaction));
+        return;
+      }
+      if (name === modelProvenanceMod.COMMAND_NAME) {
+        await modelProvenance.handleCommand(interaction, slashAllowed(interaction));
         return;
       }
     }

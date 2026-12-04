@@ -85,6 +85,8 @@ Les choix OpenRouter nécessitent `OPENROUTER_API_KEY` dans l’environnement du
 
 Chaque appel OpenRouter est limité à 768 tokens de sortie. Le plafond par million de tokens est de 0,04 $ en entrée et 0,10 $ en sortie. DeepSeek V4.1 Flash 1017 passe par Sail Research, avec des plafonds de 0,02 $ en entrée et 0,20 $ en sortie par million de tokens. Les frais fixes maximum sont de 0 $ par requête. Le pont met les demandes en attente pendant les pics. Une erreur persistante du modèle sélectionné ou une file pleine laisse le message sans réponse.
 
+Le créateur peut vérifier un message avec `/modele-message message:<lien ou ID>`. Un ID vise le salon courant. Un lien peut viser un autre salon lisible du même serveur. Le résultat éphémère affiche le modèle et le fournisseur communiqués par OpenRouter à l’envoi. Le pont garde les 1 000 derniers IDs de réponses OpenRouter en mémoire jusqu’au redémarrage. Les messages sans trace, dont ceux de la routine Grok, affichent « Provenance inconnue ».
+
 ## Structure du projet
 
 ```

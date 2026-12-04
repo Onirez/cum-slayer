@@ -132,7 +132,7 @@ function parseReply(choice) {
   return { reply, react: react ?? null };
 }
 
-function createModelSwitch({ apiKey, creatorId, sendAct, fetchImpl = fetch, log = () => {} }) {
+function createModelSwitch({ apiKey, creatorId, sendAct, recordReply = () => {}, fetchImpl = fetch, log = () => {} }) {
   let selectedModel = GROK;
   let prompt;
   let inFlight = 0;
@@ -185,6 +185,7 @@ function createModelSwitch({ apiKey, creatorId, sendAct, fetchImpl = fetch, log 
 
     try {
       let action;
+      let completion;
       try {
         log(`model-switch request model=${model} trigger=${payload.trigger} author_bot=${Boolean(payload.author.bot)}`);
         const request = {
@@ -214,7 +215,8 @@ function createModelSwitch({ apiKey, creatorId, sendAct, fetchImpl = fetch, log 
           log(`model-switch ${model} HTTP ${response.status}`);
           return false;
         }
-        action = parseReply((await response.json()).choices?.[0]);
+        completion = await response.json();
+        action = parseReply(completion.choices?.[0]);
       } catch {
         log(`model-switch ${model} request failed`);
         return false;
@@ -232,6 +234,12 @@ function createModelSwitch({ apiKey, creatorId, sendAct, fetchImpl = fetch, log 
           ...action,
         });
         if (result.status !== 0 || result.timedOut) log(`model-switch ${model} Discord send failed`);
+        else if (action.reply !== null) {
+          recordReply({
+            channelId: payload.channel_id, requestedModel: model,
+            model: completion.model, provider: completion.provider, result,
+          });
+        }
       } catch {
         log(`model-switch ${model} Discord send failed`);
       }
