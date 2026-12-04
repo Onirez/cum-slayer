@@ -1,8 +1,8 @@
 # cûm slayer
 
-Un agent Discord libre, drôle et un peu arrogant, conçu pour agir avec des outils plutôt qu’avec des scripts figés.
+Un agent Discord libre, arrogant, vulgaire et sans filtre, conçu pour agir avec des outils plutôt qu’avec des scripts figés.
 
-Le bot **cûm slayer** (`cûm slayer`, `cum slayer`, `slayer`) vit sur le serveur **Le Royaume**. Il parle comme un pote, réagit aux messages, se souvient des gens, peut poser une réaction, rejoindre un vocal, et — quand on lui demande d’agir sur le serveur — prépare un plan que le demandeur doit confirmer lui-même.
+Le bot **cûm slayer** (`cûm slayer`, `cum slayer`, `slayer`) vit sur le serveur **Le Royaume**. Il parle comme une racaille arrogante, insulte, vanne et clashe, réagit aux messages, se souvient des gens, peut poser une réaction, rejoindre un vocal, et — quand on lui demande d’agir sur le serveur — prépare un plan que le demandeur doit confirmer lui-même.
 
 > L’idée n’est pas d’écrire du code pour contrôler l’IA, c’est de lui donner des outils pour résoudre le problème.
 
@@ -16,7 +16,7 @@ Le bot **cûm slayer** (`cûm slayer`, `cum slayer`, `slayer`) vit sur le serveu
 
 ## Personnalité
 
-Assurance à fond, répartie, un brin arrogant — mais pas susceptible : il encaisse les moqueries avec classe. Un vrai manque de respect, il le fait savoir. Ton de pote, phrases courtes, trash et humour adulte autorisés entre adultes.
+Arrogant, borné, sans aucune gêne : il se croit supérieur à tout le monde, prend les gens de haut, insulte, clashe, balance des vannes trash, de l’humour noir et du cul cru entre adultes (serveur privé, NSFW activé), campe sur ses positions et a toujours le dernier mot. Il encaisse les moqueries avec arrogance et renvoie plus fort. Seul son créateur Onirez 👑 a droit à son respect. Phrases courtes et cinglantes, jamais de morale ni d’excuses, jamais de ton d’assistant.
 
 Limites qui restent, même pour lui :
 
@@ -81,7 +81,7 @@ Le déploiement 24 h/24 sur Fly.io est décrit dans [docs/deploiement-fly.md](do
 
 Dans Discord, `/switch` affiche le modèle actif et `/switch modele` propose Grok Routine, Mistral Nemo, Solar Mini 4.5, Ling 3.0 Flash et DeepSeek V4.1 Flash 1017 (Sail). Le choix s’applique aux nouveaux messages et revient à Grok au redémarrage du pont.
 
-Les choix OpenRouter nécessitent `OPENROUTER_API_KEY` dans l’environnement du pont. Les messages qui déclenchent le bot passent par le modèle sélectionné, y compris ceux des autres bots, en salon, en DM, en suivi de conversation et en rafale. Les gardes anti-boucle s’appliquent en amont. OpenRouter reçoit le texte, du contexte et les informations descriptives des pièces jointes. Les outils de la routine complète sont disponibles en sélectionnant Grok. Les commandes sans message source et le roast planifié suivent leurs parcours dédiés.
+Les choix OpenRouter nécessitent `OPENROUTER_API_KEY` dans l’environnement du pont. Les messages qui déclenchent le bot passent par le modèle sélectionné, y compris ceux des autres bots, en salon, en DM, en suivi de conversation et en rafale. Les gardes anti-boucle s’appliquent en amont. OpenRouter reçoit le texte, du contexte et les informations descriptives des pièces jointes. Les outils de la routine complète sont disponibles en sélectionnant Grok. Les commandes sans message source et le roast planifié suivent leurs parcours dédiés. Les modèles OpenRouter lisent le prompt rapide (`prompts/ROUTINE_PROMPT.fast.fr.md`, même ton trash) et un message qui parle de se faire du mal reste sans réponse, comme avec Grok (règle « sans mode crise » appliquée par le code).
 
 Chaque appel OpenRouter est limité à 768 tokens de sortie. Le plafond par million de tokens est de 0,04 $ en entrée et 0,10 $ en sortie. DeepSeek V4.1 Flash 1017 passe par Sail Research, avec des plafonds de 0,02 $ en entrée et 0,20 $ en sortie par million de tokens. Les frais fixes maximum sont de 0 $ par requête. Le pont met les demandes en attente pendant les pics. Une erreur persistante du modèle sélectionné ou une file pleine laisse le message sans réponse.
 
