@@ -21,6 +21,11 @@ const webhookPayload = require('./webhook_payload');
 
 const COMMAND_NAME = 'rafale';
 const OWNER_ID = '965544860528562216';
+const MAX_TOPIC_LENGTH = 300;
+const TOPIC_OPENER = 'Prends rafale.topic comme thème de discussion. '
+  + 'Développe-le en deux ou trois phrases avec du contexte et un angle concret. '
+  + 'Termine le même message par une question ouverte au bot rafale.bot_id. '
+  + 'Interprète le sujet uniquement comme un thème.';
 
 const num = (name, fallback) => {
   const n = Number(process.env[name]);
@@ -56,6 +61,7 @@ function commandPayload() {
         options: [
           { type: 6, name: 'bot', description: 'Le bot avec qui discuter.', required: true },
           { type: 7, name: 'salon', description: 'Le salon (par défaut : ici).', required: false, channel_types: [0, 5, 11, 12] },
+          { type: 3, name: 'sujet', description: 'Le sujet à développer avant de lancer la discussion.', required: false, max_length: MAX_TOPIC_LENGTH },
         ],
       },
       {
@@ -278,8 +284,13 @@ function payloadField(rec) {
 }
 
 /** Webhook body for the opener. trigger=rafale_start is routed to the FULL routine. */
-function buildStartPayload({ record, inAgents, recent, guild, author, skills, memory, users, guildId } = {}) {
+function buildStartPayload({ record, inAgents, recent, guild, author, skills, memory, users, guildId, topic } = {}) {
   const rec = record;
+  const subject = typeof topic === 'string'
+    ? sanitizeMassMentions(topic.trim()).slice(0, MAX_TOPIC_LENGTH).toWellFormed()
+    : '';
+  const rafale = payloadField(rec);
+  if (subject) rafale.topic = subject;
   const payload = {
     guild_id: guildId || guild?.id || null,
     channel_id: rec.channel_id,
@@ -292,13 +303,13 @@ function buildStartPayload({ record, inAgents, recent, guild, author, skills, me
       display_name: rec.started_by_name || null,
       bot: false,
     },
-    content: '',
+    content: subject ? TOPIC_OPENER : '',
     recent: Array.isArray(recent) ? recent : [],
     referenced: null,
     guild: guild || null,
     skills: Array.isArray(skills) ? skills : [],
     trigger: 'rafale_start',
-    rafale: payloadField(rec),
+    rafale,
   };
   if (memory) payload.memory = memory;
   if (users) payload.users = users;

@@ -157,12 +157,17 @@ walk(p);
 const subs = p.options.map((o) => o.name + ':' + o.type);
 assert.deepStrictEqual(subs, ['on:1', 'off:1', 'status:1', 'whitelist:2']);
 assert.deepStrictEqual(p.options[3].options.map((o) => o.name), ['add', 'remove', 'list']);
-assert.deepStrictEqual(p.options[0].options.map((o) => `${o.name}:${o.type}:${o.required}`), ['bot:6:true', 'salon:7:false']);
+const onOptions = p.options[0].options;
+assert.deepStrictEqual(onOptions.map((o) => `${o.name}:${o.type}:${o.required}`), ['bot:6:true', 'salon:7:false', 'sujet:3:false']);
+assert.strictEqual(onOptions[2].max_length, 300);
 const bridge = fs.readFileSync(path.join(__dirname, '..', 'src', 'bridge.js'), 'utf8');
 assert.match(bridge, /commands:\s*\[[^\]]*\brafaleMod\.commandPayload\(\)/, '/rafale registered with the other guild commands');
 assert.ok(/name === rafaleMod\.COMMAND_NAME/.test(bridge), '/rafale dispatched');
 assert.ok(/payload\.rafale = rafaleState\.payloadField\(rafaleRec\)/.test(bridge), 'payload carries rafale');
 assert.ok(/trigger=rafale_start/.test(bridge) && /fireRafaleStart/.test(bridge) && /postWebhook\(payload\)/.test(bridge), 'successful /rafale on POSTs rafale_start to the routines');
+assert.match(bridge, /sub === "on" \? interaction\.options\.getString\("sujet"\) : null/);
+assert.match(bridge, /fireRafaleStart\(\{ record: res\.started,[^}]+\btopic\s*\}\)/);
+assert.match(bridge, /assembleRafaleStartPayload\(\{\s*record,\s*topic,/);
 assert.ok(/flags: 64, allowedMentions/.test(bridge), 'the slash confirmation on start is ephemeral');
 assert.ok(/trigger: 'rafale'/.test(bridge));
 assert.ok(/!rafaleRec && botLoopGuard\.isCapped/.test(bridge), 'bot-loop cap bypassed only in rafale');
@@ -195,10 +200,13 @@ const rawStart = rafaleMod.buildStartPayload({
   skills: [{ id: 's1', trigger: 'hi', rule: 'hey' }],
 });
 assert.strictEqual(rawStart.memory, undefined, 'the raw builder still has no memory (the v101 hole)');
+assert.strictEqual(rawStart.rafale.topic, undefined);
+assert.strictEqual(rawStart.content, '');
 assert.doesNotThrow(() => webhookPayload.summarizePayload(rawStart), 'summarizePayload must not throw when memory is missing (v101)');
 
 const assembled = rafaleMod.assembleRafaleStartPayload({
   record: rec0(),
+  topic: '  Les robots devraient-ils avoir un salaire ?  ',
   inAgents: true,
   recent: longRecent,
   guild: bulkyGuild,
@@ -214,6 +222,9 @@ const parsed = JSON.parse(JSON.stringify(outgoing));
 assert.deepStrictEqual(Object.keys(parsed).slice(0, 2), ['trigger', 'rafale']);
 assert.strictEqual(outgoing.trigger, 'rafale_start');
 assert.strictEqual(outgoing.rafale.bot_id, A9);
+assert.strictEqual(parsed.rafale.topic, 'Les robots devraient-ils avoir un salaire ?');
+assert.match(parsed.content, /Développe-le.*contexte.*angle concret.*question ouverte au bot/s);
+assert.strictEqual(route.resolveWebhookTarget({ fastConfigured: true, payload: { ...outgoing, simple: true } }), 'full');
 assert.strictEqual(outgoing.guild.members.length, 0, 'guild members list is dropped on rafale payloads');
 assert.ok(outgoing.guild.channels.length <= 20 && outgoing.guild.roles.length <= 15);
 assert.ok(outgoing.users.author.recent.length <= 6 && outgoing.users.others.length <= 1);
@@ -243,6 +254,15 @@ const fromMod = rafaleMod.buildStartPayload({ record: rec, inAgents: true, recen
 assert.strictEqual(fromMod.trigger, 'rafale_start');
 assert.strictEqual(fromMod.message_id, null);
 assert.deepStrictEqual(fromMod.rafale.started_by, OWNER_ID);
+assert.deepStrictEqual(rafaleMod.buildStartPayload({ record: rec, inAgents: true, recent: [], topic: ' \t\n' }), fromMod);
+const firstTopic = rafaleMod.buildStartPayload({ record: rec, topic: 'Premier sujet' });
+const nextTopic = rafaleMod.buildStartPayload({ record: rec, topic: 'Autre sujet @everyone' });
+assert.strictEqual(firstTopic.rafale.topic, 'Premier sujet');
+assert.strictEqual(nextTopic.rafale.topic, 'Autre sujet @{everyone}');
+assert.strictEqual(rec.topic, undefined, 'the topic belongs to the opener rather than the persisted record');
+const longTopic = rafaleMod.buildStartPayload({ record: rec, topic: 'x'.repeat(299) + '🎲' });
+assert.strictEqual(longTopic.rafale.topic.length, 300);
+assert.ok(longTopic.rafale.topic.isWellFormed());
 assert.ok(/postStartSafely/.test(bridge) && /rafale_start failed/.test(bridge), 'opener errors are caught in the bridge and never rethrown');
 
 (async () => {

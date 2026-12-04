@@ -2056,16 +2056,16 @@ async function recentInChannel(channel, limit = RECENT_LIMIT) {
   }
 }
 
-async function fireRafaleStart({ record, guild, channel, requester, member }) {
+async function fireRafaleStart(options) {
   try {
-    return await fireRafaleStartOnce({ record, guild, channel, requester, member });
+    return await fireRafaleStartOnce(options);
   } catch (err) {
     log(`rafale_start failed: ${err.message}`);
     return false;
   }
 }
 
-async function fireRafaleStartOnce({ record, guild, channel, requester, member }) {
+async function fireRafaleStartOnce({ record, guild, channel, requester, member, topic }) {
   if (!webhookConfigured()) {
     log("skip webhook POST rafale_start: webhook not configured");
     return false;
@@ -2091,6 +2091,7 @@ async function fireRafaleStartOnce({ record, guild, channel, requester, member }
   }
   const payload = rafaleMod.assembleRafaleStartPayload({
     record,
+    topic,
     inAgents,
     recent,
     guild: compactGuildInfo(guild?.id || [...allowedGuilds][0]),
@@ -2116,6 +2117,7 @@ async function handleRafaleCommand(interaction) {
   const group = interaction.options.getSubcommandGroup(false) || null;
   const sub = interaction.options.getSubcommand(false);
   const botUser = sub === "on" ? interaction.options.getUser("bot") : null;
+  const topic = sub === "on" ? interaction.options.getString("sujet") : null;
   const targetUser = group === "whitelist" ? interaction.options.getUser("membre") : null;
   const chosen = (sub === "on" || sub === "off") ? interaction.options.getChannel("salon") : null;
   const channelId = chosen?.id || interaction.channelId;
@@ -2140,7 +2142,7 @@ async function handleRafaleCommand(interaction) {
     const ch = chosen || interaction.channel;
     const guild = (ch && ch.guild) || interaction.guild;
     const ok = await rafaleMod.postStartSafely(
-      () => fireRafaleStart({ record: res.started, guild, channel: ch, requester: interaction.user, member: interaction.member }),
+      () => fireRafaleStart({ record: res.started, guild, channel: ch, requester: interaction.user, member: interaction.member, topic }),
       log,
     );
     log(`slash /rafale start webhook ${ok ? "posted" : "failed"} channel=${channelId} bot=${res.started.bot_id}`);

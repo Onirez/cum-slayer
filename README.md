@@ -89,6 +89,8 @@ Le créateur et les membres de la liste blanche peuvent vérifier un message ave
 
 Un ID vise le salon courant. Un lien peut viser un autre salon lisible du même serveur ou le DM de la personne avec le bot. La réponse éphémère indique le modèle et le fournisseur communiqués par OpenRouter, ainsi que l’usage en tokens quand il est disponible. Les envois rattachés à la routine sont étiquetés **Grok** avec leur parcours rapide ou complet. Les autres envois observés portent la source Discord ou l’outil d’envoi. Le journal SQLite sur le volume du pont conserve uniquement les identifiants des messages du bot et leurs métadonnées techniques après redémarrage. La collecte démarre à l’installation.
 
+Avec `/rafale on bot:<bot> salon:<salon> sujet:<thème>`, `sujet` est facultatif. Le bot développe le thème, puis termine son premier message par une question ouverte au bot choisi. Si le sujet est omis, la routine choisit elle-même un thème.
+
 ## Structure du projet
 
 ```
