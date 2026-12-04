@@ -548,20 +548,26 @@ async function postWebhook(payload) {
     log(`skip webhook POST: message=${sourceId} already sent to a routine`);
     return true;
   }
-  const ok = await modelSwitch.tryReply(payload) || await postWebhookOnce(payload);
+  const result = await modelSwitch.tryReply(payload);
+  const needsTools = result === modelSwitchMod.NEEDS_TOOLS;
+  const ok = result === true || await postWebhookOnce(payload, { needsTools });
   if (sourceId && !ok) webhookOnce.release(sourceId);
   return ok;
 }
 
-async function postWebhookOnce(payload) {
+async function postWebhookOnce(payload, { needsTools = false } = {}) {
   const fullUrl = config.ROUTINE_WEBHOOK_URL;
   const fullKey = config.ROUTINE_WEBHOOK_KEY;
   const fastUrl = config.ROUTINE_WEBHOOK_FAST_URL;
   const fastKey = config.ROUTINE_WEBHOOK_FAST_KEY;
-  const fastConfigured = config.routineWebhookFastConfigured();
+  const fastConfigured = !needsTools && config.routineWebhookFastConfigured();
   const route = webhookRoute.resolveWebhookTarget({ fastConfigured, payload });
   const url = route === 'fast' ? fastUrl : fullUrl;
   const key = route === 'fast' ? fastKey : fullKey;
+  if (!url || !key) {
+    log(`skip webhook POST: route=${route} not configured`);
+    return false;
+  }
   // Shadow test (SHADOW_OPENROUTER=on): parallel OpenRouter call, logged to
   // data/shadow-openrouter.jsonl only. Fire-and-forget, never posts.
   try {
@@ -604,7 +610,7 @@ if (GATEWAY_OFF) {
 }
 
 if (!webhookConfigured()) {
-  log('warn: ROUTINE_WEBHOOK_URL and/or ROUTINE_WEBHOOK_KEY are not set; triggers will be logged but not posted. Restart after setting them in the environment.');
+  log('warn: Grok routine is not configured; OpenRouter can be selected with /switch.');
 }
 
 const client = new Client({
@@ -1544,7 +1550,7 @@ function isSlashResponse(message) {
 
 async function fireFollow(message) {
   try {
-    if (!webhookConfigured()) {
+    if (!webhookConfigured() && !modelSwitch.isActive()) {
       log('skip webhook POST: ROUTINE_WEBHOOK_URL and/or ROUTINE_WEBHOOK_KEY missing');
       return;
     }
@@ -1816,7 +1822,7 @@ client.on('messageCreate', async (message) => {
       `trigger=${trigger} user=${message.author.id} username=${message.author.username} channel=${message.channelId} message=${message.id} guild=${message.guildId || 'dm'} is_dm=${isDm} in_agents=${inAgents} author_bot=${authorIsBot}`,
     );
 
-    if (!webhookConfigured()) {
+    if (!webhookConfigured() && !modelSwitch.isActive()) {
       recordTrigger(message, trigger);
       if (inAgents && !authorIsBot && message.author.id !== CREATOR_USER_ID) {
         try { roast.recordContact(message.author.id, message.channelId); } catch (err) { log(`warn: recordContact failed: ${err.message}`); }
