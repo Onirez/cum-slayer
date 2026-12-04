@@ -7,10 +7,12 @@ const path = require('node:path');
 const { ChannelType, MessageFlags, PermissionFlagsBits } = require('discord.js');
 const { createModelSwitch } = require('../src/model_switch');
 const { commandPayload, createModelProvenance } = require('../src/model_provenance');
+const { Rafale } = require('../src/rafale');
 
 const [GUILD, CHANNEL, OTHER_CHANNEL, ORIGINAL, REPLY, SECOND_REPLY, GROK_REPLY, TOOL_REPLY, DISCORD_REPLY, DM_REPLY]
   = Array.from({ length: 10 }, (_, index) => String(index + 1).padStart(18, '1'));
 const CREATOR = 'creator';
+const WHITELISTED_MEMBER = '111111111111111123';
 const BOT = 'bot';
 const DEEPSEEK = 'deepseek/deepseek-v4.1-flash-1017';
 
@@ -156,7 +158,10 @@ async function main() {
       status: 0, stdout: `posted message ids=${TOOL_REPLY} channel=${CHANNEL}\n`,
     } });
     durable.close();
-    durable = createModelProvenance({ creatorId: CREATOR, file });
+    const whitelist = new Rafale({ file: path.join(folder, 'rafale.json') });
+    durable = createModelProvenance({
+      creatorId: CREATOR, file, isWhitelisted: (id) => whitelist.isWhitelisted(id),
+    });
     assert.match((await lookup(durable, REPLY)).content, /Sail Research/);
     assert.match((await lookup(durable, GROK_REPLY, { messageId: GROK_REPLY })).content, /Routine Grok rapide/);
     assert.match((await lookup(durable, SECOND_REPLY, { messageId: SECOND_REPLY })).content, /Routine Grok complète/);
@@ -169,10 +174,35 @@ async function main() {
     assert.deepEqual((await lookup(durable, dmLink, {
       expectedChannel: ORIGINAL, messageId: DM_REPLY, channelType: ChannelType.DM, recipientId: 'other',
     })).calls, ['defer', 'dm', 'edit']);
+
+    const member = { userId: WHITELISTED_MEMBER };
+    assert.deepEqual((await lookup(durable, REPLY, member)).calls, ['reply']);
+    assert.ok(whitelist.whitelistAdd(WHITELISTED_MEMBER));
+    assert.ok(whitelist.canToggle(WHITELISTED_MEMBER));
+    assert.match((await lookup(durable, REPLY, member)).content, /Sail Research/);
+    assert.deepEqual((await lookup(durable, REPLY, { ...member, allowed: false })).calls, ['reply']);
+    assert.match((await lookup(durable, REPLY, { ...member, canRead: false })).content, /inaccessible/);
+
+    const memberDm = { ...member, expectedChannel: ORIGINAL, messageId: DM_REPLY, channelType: ChannelType.DM };
+    assert.match((await lookup(durable, dmLink, { ...memberDm, recipientId: WHITELISTED_MEMBER })).content, /observé sur Discord/);
+    assert.match((await lookup(durable, dmLink, memberDm)).content, /inaccessible/);
+
+    const switchRefusal = await modelSwitch.handleCommand({
+      user: { id: WHITELISTED_MEMBER },
+      reply: async (response) => {
+        assert.equal(response.flags, MessageFlags.Ephemeral);
+        return response.content;
+      },
+    }, true);
+    assert.match(switchRefusal, /Seul le créateur/);
+    assert.equal(modelSwitch.isActive(), false);
+
+    assert.ok(whitelist.whitelistRemove(WHITELISTED_MEMBER));
+    assert.ok(!whitelist.canToggle(WHITELISTED_MEMBER));
+    assert.deepEqual((await lookup(durable, REPLY, member)).calls, ['reply']);
   } finally {
     durable.close();
-    fs.rmSync(file, { force: true });
-    fs.rmdirSync(folder);
+    fs.rmSync(folder, { recursive: true, force: true });
   }
   console.log('model provenance tests passed');
 }

@@ -43,7 +43,7 @@ function routineKey(channelId, sourceId, interactionId) {
   return `standalone:${channelId}`;
 }
 
-function createModelProvenance({ creatorId, file, log = () => {} }) {
+function createModelProvenance({ creatorId, isWhitelisted = () => false, file, log = () => {} }) {
   const pendingRoutine = new Map();
   let store;
   const getStore = () => (store ??= createModelProvenanceStore({ file }));
@@ -95,8 +95,10 @@ function createModelProvenance({ creatorId, file, log = () => {} }) {
 
   async function handleCommand(interaction, guildAllowed) {
     const respond = (content) => interaction.reply({ content, flags: MessageFlags.Ephemeral });
-    if (!guildAllowed || !interaction.guild || !isCreator(interaction.user?.id, creatorId)) {
-      return respond('Seul le créateur peut vérifier la provenance des messages sur ce serveur.');
+    if (!guildAllowed || !interaction.guild) return respond('Serveur non autorisé.');
+    const userId = interaction.user?.id;
+    if (!isCreator(userId, creatorId) && !isWhitelisted(userId)) {
+      return respond('Cette commande est réservée au créateur et aux membres de la liste blanche.');
     }
     const target = messageTarget(interaction.options.getString('message', true), interaction.guildId, interaction.channelId);
     if (!target) return respond('Colle un lien Discord de ce serveur ou de ton DM avec le bot, ou utilise un ID du salon actuel.');
