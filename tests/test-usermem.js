@@ -61,6 +61,14 @@ function fakeMessage(i, { author = U, guild = '1095123126746099834', content = `
   ok(last.c.length <= um.CONTENT_MAX, 'content truncated to 500 chars');
   ok(!last.c.includes(fakeToken) && last.c.includes('[token masqué]'), 'token-like strings scrubbed');
 
+  // embed-only messages: short title/description for NEW entries, [embed] as last resort
+  await um.recordMessage({ ...fakeMessage(122, { content: '' }), embeds: [{ type: 'rich', title: 'Approbation requise', description: 'Supprimer le salon X.' }] });
+  await um.recordMessage({ ...fakeMessage(123, { content: '' }), embeds: [{ type: 'rich' }] });
+  await um.flush();
+  const embedLog = um.readLog(U).slice(-2);
+  ok(embedLog[0].c === '[embed: Approbation requise — Supprimer le salon X.]', 'embed-only message stores title/description');
+  ok(embedLog[1].c === '[embed]', 'textless embed still stores [embed]');
+
   // context block
   const ctx = um.contextFor(U, { limit: 15, excludeId: last.m });
   ok(ctx.recent.length === 15 && !ctx.recent.some((r) => r.c.includes('token')), 'context: 15 recent, current message excluded');

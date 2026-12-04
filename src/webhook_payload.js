@@ -107,7 +107,7 @@ function summarizePayload(payload, { startedAt, now = Date.now(), lagMs = null }
   }
   const buildMs = startedAt != null ? Math.max(0, now - startedAt) : 0;
   const lagBit = lagMs != null ? ` bridge_lag_ms=${lagMs}` : '';
-  return `payload bytes=${bytes} recent=${recent} skills=${skills} mentioned_memories=${mentioned} user_ctx=${userCtx} images=${(p.images || []).length}+${(p.referenced && p.referenced.images || []).length} videos=${(p.videos || []).length}+${(p.referenced && p.referenced.videos || []).length} files=${(p.files || []).length}+${(p.referenced && p.referenced.files || []).length} links=${(p.links || []).length}+${(p.referenced && p.referenced.links || []).length} attachments_summary=${(p.attachments_summary || []).length} guild_roles=${p.guild?.roles?.length ?? 0} guild_channels=${p.guild?.channels?.length ?? 0} simple=${p.simple ? 'yes' : 'no'} prefetch=${p.media_prefetch ? 'queued' : 'no'} build_ms=${buildMs}${lagBit}`;
+  return `payload bytes=${bytes} recent=${recent} skills=${skills} mentioned_memories=${mentioned} user_ctx=${userCtx} images=${(p.images || []).length}+${(p.referenced && p.referenced.images || []).length} videos=${(p.videos || []).length}+${(p.referenced && p.referenced.videos || []).length} files=${(p.files || []).length}+${(p.referenced && p.referenced.files || []).length} links=${(p.links || []).length}+${(p.referenced && p.referenced.links || []).length} attachments_summary=${(p.attachments_summary || []).length} embeds=${(p.embeds || []).length}+${(p.referenced && p.referenced.embeds || []).length} guild_roles=${p.guild?.roles?.length ?? 0} guild_channels=${p.guild?.channels?.length ?? 0} simple=${p.simple ? 'yes' : 'no'} prefetch=${p.media_prefetch ? 'queued' : 'no'} build_ms=${buildMs}${lagBit}`;
 }
 
 function shrinkPayload(payload, maxChars = PAYLOAD_MAX_CHARS) {
@@ -123,6 +123,20 @@ function shrinkPayload(payload, maxChars = PAYLOAD_MAX_CHARS) {
       if (item && item.content) item.content = truncate(item.content, 400);
     }
   }
+  // Embeds: first shorten descriptions/fields, then drop them from the oldest recent entries.
+  const shrinkEmbeds = (item, descMax) => {
+    if (!item || !Array.isArray(item.embeds)) return;
+    for (const e of item.embeds) {
+      if (!e) continue;
+      if (e.description) e.description = truncate(e.description, descMax);
+      if (Array.isArray(e.fields)) {
+        e.fields = e.fields.slice(0, 4).map((f) => ({ ...f, value: truncate(f.value, 120) }));
+      }
+    }
+  };
+  for (const item of payload.recent || []) shrinkEmbeds(item, 300);
+  shrinkEmbeds(payload.referenced, 400);
+  shrinkEmbeds(payload, 600);
   if (payload.content) payload.content = truncate(payload.content, 800);
   if (payload.referenced && payload.referenced.content) {
     payload.referenced.content = truncate(payload.referenced.content, 400);
@@ -134,6 +148,13 @@ function shrinkPayload(payload, maxChars = PAYLOAD_MAX_CHARS) {
   json = JSON.stringify(payload);
   if (json.length > maxChars && Array.isArray(payload.recent) && payload.recent.length > 6) {
     payload.recent = payload.recent.slice(-6);
+  }
+  json = JSON.stringify(payload);
+  if (json.length > maxChars && Array.isArray(payload.recent)) {
+    // Last resort: older recent entries keep their (annotated) content but lose embeds.
+    for (const item of payload.recent.slice(0, -2)) {
+      if (item) delete item.embeds;
+    }
   }
   return payload;
 }
