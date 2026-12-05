@@ -10,14 +10,21 @@ const { scrub } = require('./usermem');
 
 const COMMAND_NAME = 'switch';
 const GROK = 'grok';
+const GLM_FLASH = 'z-ai/glm-5.3-flash';
 const LING_FLASH = 'inclusionai/ling-3.0-flash';
 const DEEPSEEK_FLASH = 'deepseek/deepseek-v4.1-flash-1017';
 const MODELS = new Map([
   [GROK, 'Grok · Routine'],
-  ['mistralai/mistral-nemo', 'OpenRouter · Mistral Nemo'],
+  ['sao10k/l3-lunaris-8b', 'OpenRouter · Llama 3 8B Lunaris'],
+  [GLM_FLASH, 'OpenRouter · GLM 5.3 Flash'],
   ['upstage/solar-mini-4-5', 'OpenRouter · Solar Mini 4.5'],
   [LING_FLASH, 'OpenRouter · Ling 3.0 Flash'],
   [DEEPSEEK_FLASH, 'OpenRouter · DeepSeek V4.1 Flash 1017 (Sail)'],
+]);
+const MODEL_REASONING = new Map([
+  [GLM_FLASH, { effort: 'low' }],
+  [LING_FLASH, { enabled: false }],
+  [DEEPSEEK_FLASH, { enabled: false }],
 ]);
 // OpenRouter expects token price limits in USD per million tokens.
 const PROVIDER = { require_parameters: true, max_price: { prompt: 0.04, completion: 0.10, request: 0 } };
@@ -215,8 +222,7 @@ function createModelSwitch({ apiKey, creatorId, sendAct, recordReply = () => {},
           body: JSON.stringify({
             model: candidate,
             max_tokens: 768,
-            // Ling and DeepSeek enable optional reasoning by default.
-            reasoning: candidate === LING_FLASH || candidate === DEEPSEEK_FLASH ? { enabled: false } : undefined,
+            reasoning: MODEL_REASONING.get(candidate),
             response_format: { type: 'json_object' },
             provider: candidate === DEEPSEEK_FLASH ? DEEPSEEK_PROVIDER : PROVIDER,
             messages: [
@@ -253,6 +259,7 @@ function createModelSwitch({ apiKey, creatorId, sendAct, recordReply = () => {},
           log(`model-switch ${candidate} request failed`);
           continue;
         }
+        if (signal?.aborted) return true;
         if (!action) {
           log(`model-switch ${candidate} invalid reply`);
           continue;

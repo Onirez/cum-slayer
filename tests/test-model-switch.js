@@ -7,7 +7,9 @@ const { commandPayload, createModelSwitch, isSelfHarm, fallbackOrder, OPENROUTER
 
 const CREATOR = 'creator';
 const GUILD = 'guild';
-const NEMO = 'mistralai/mistral-nemo';
+const REMOVED_NEMO = 'mistralai/mistral-nemo';
+const LUNARIS = 'sao10k/l3-lunaris-8b';
+const GLM = 'z-ai/glm-5.3-flash';
 const SOLAR = 'upstage/solar-mini-4-5';
 const LING = 'inclusionai/ling-3.0-flash';
 const DEEPSEEK = 'deepseek/deepseek-v4.1-flash-1017';
@@ -42,8 +44,8 @@ async function command(modelSwitch, value, { id = CREATOR, guildId = GUILD, allo
   return response.content;
 }
 
-function completion(obj, extras = {}) {
-  return { ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify(obj) }, ...extras }] }) };
+function completion(obj, extras = {}, metadata = {}) {
+  return { ok: true, json: async () => ({ ...metadata, choices: [{ message: { content: JSON.stringify(obj) }, ...extras }] }) };
 }
 
 async function main() {
@@ -53,12 +55,13 @@ async function main() {
   assert.ok(cmd.description.length <= 100 && cmd.options[0].description.length <= 100);
   assert.equal(cmd.options[0].required, false);
   assert.deepEqual(cmd.options[0].choices.map(({ value }) => value), [
-    'grok', NEMO, SOLAR, LING, DEEPSEEK,
+    'grok', LUNARIS, GLM, SOLAR, LING, DEEPSEEK,
   ]);
 
   const requests = [];
   const actions = [];
   const logs = [];
+  const traces = [];
   let providerSignal;
   let answer = () => completion({
     reply: 'Salut **Onirez**', react: '💀', channel_id: 'fake', author_id: 'fake',
@@ -70,6 +73,7 @@ async function main() {
     creatorId: CREATOR,
     apiKey: 'test-key',
     log: (line) => logs.push(line),
+    recordReply: (trace) => traces.push(trace),
     fetchImpl: (url, opts) => {
       assert.equal(url, 'https://openrouter.ai/api/v1/chat/completions');
       assert.equal(opts.headers.Authorization, 'Bearer test-key');
@@ -84,14 +88,15 @@ async function main() {
   assert.match(await command(modelSwitch, null), /Grok/);
   assert.equal(modelSwitch.isActive(), false);
   assert.equal(await modelSwitch.tryReply(payload), null);
-  assert.match(await command(modelSwitch, NEMO, { id: 'admin' }), /Seul le créateur/);
-  assert.match(await command(modelSwitch, NEMO, { allowed: false }), /Seul le créateur/);
+  assert.match(await command(modelSwitch, LUNARIS, { id: 'admin' }), /Seul le créateur/);
+  assert.match(await command(modelSwitch, LUNARIS, { allowed: false }), /Seul le créateur/);
   assert.match(await command(modelSwitch, 'model/inconnu'), /liste/);
-  assert.match(await command(createModelSwitch({ creatorId: CREATOR }), NEMO), /clé API/);
-  assert.match(await command(modelSwitch, NEMO), /Nemo/);
+  assert.match(await command(modelSwitch, REMOVED_NEMO), /liste/);
+  assert.match(await command(createModelSwitch({ creatorId: CREATOR }), LUNARIS), /clé API/);
+  assert.match(await command(modelSwitch, LUNARIS), /Lunaris/);
   assert.equal(modelSwitch.isActive(), true);
-  assert.match(await command(modelSwitch, null), /Nemo/);
-  assert.match(await command(modelSwitch, null, { guildId: 'other' }), /Nemo/);
+  assert.match(await command(modelSwitch, null), /Lunaris/);
+  assert.match(await command(modelSwitch, null, { guildId: 'other' }), /Lunaris/);
 
   const excluded = [
     { interaction_id: 'ix' }, { trigger: 'daily_roast' },
@@ -113,7 +118,7 @@ async function main() {
   assert.equal(actions.length, 0);
 
   assert.equal(await modelSwitch.tryReply(payload), true);
-  assert.equal(requests[0].model, NEMO);
+  assert.equal(requests[0].model, LUNARIS);
   assert.equal(requests[0].reasoning, undefined);
   assert.equal(requests[0].max_tokens, 768);
   assert.deepEqual(requests[0].provider, {
@@ -153,14 +158,14 @@ async function main() {
     author: { id: 'other-bot', display_name: 'Autre bot', bot: true },
   };
   assert.equal(await modelSwitch.tryReply(botMention), true);
-  assert.equal(requests.at(-1).model, NEMO);
+  assert.equal(requests.at(-1).model, LUNARIS);
   assert.deepEqual(context(requests.at(-1)).author, { display_name: 'Autre bot', bot: true, is_creator: false });
   assert.equal(actions.at(-1).message_id, botMention.message_id);
   assert.equal(actions.at(-1).author_id, botMention.author.id);
 
   answer = () => completion({ reply: null, react: null });
   assert.equal(await modelSwitch.tryReply({ ...botMention, trigger: 'rafale', rafale: { internal: 'not sent' } }), true);
-  assert.equal(requests.at(-1).model, NEMO);
+  assert.equal(requests.at(-1).model, LUNARIS);
   assert.equal(context(requests.at(-1)).rafale_active, true);
   assert.equal(context(requests.at(-1)).rafale, undefined);
 
@@ -238,26 +243,41 @@ async function main() {
   assert.equal(requests.length, beforeSendFail + 1);
   assert.match(logs.at(-1), /Discord send failed/);
 
-  assert.deepEqual(OPENROUTER_MODELS, [NEMO, SOLAR, LING, DEEPSEEK]);
-  assert.deepEqual(fallbackOrder(DEEPSEEK), [DEEPSEEK, NEMO, SOLAR, LING]);
-  assert.deepEqual(fallbackOrder(SOLAR), [SOLAR, LING, DEEPSEEK, NEMO]);
-  assert.deepEqual(fallbackOrder('model/inconnu'), ['model/inconnu', NEMO, SOLAR, LING, DEEPSEEK]);
+  assert.deepEqual(OPENROUTER_MODELS, [LUNARIS, GLM, SOLAR, LING, DEEPSEEK]);
+  assert.deepEqual(fallbackOrder(DEEPSEEK), [DEEPSEEK, LUNARIS, GLM, SOLAR, LING]);
+  assert.deepEqual(fallbackOrder(SOLAR), [SOLAR, LING, DEEPSEEK, LUNARIS, GLM]);
+  assert.deepEqual(fallbackOrder('model/inconnu'), ['model/inconnu', LUNARIS, GLM, SOLAR, LING, DEEPSEEK]);
 
   sendResult = () => ({ status: 0 });
   const beforeFallback = requests.length;
   const beforeFallbackActions = actions.length;
   answer = () => requests.length === beforeFallback + 1
     ? { ok: false, status: 504 }
-    : completion({ reply: 'Secours Nemo', react: '💀' });
+    : completion({ reply: 'Secours Lunaris', react: '💀' });
   assert.equal(await modelSwitch.tryReply(payload), true);
-  assert.deepEqual(requests.slice(beforeFallback).map((request) => request.model), [DEEPSEEK, NEMO]);
+  assert.deepEqual(requests.slice(beforeFallback).map((request) => request.model), [DEEPSEEK, LUNARIS]);
   assert.equal(requests.at(-1).reasoning, undefined);
   assert.deepEqual(requests.at(-1).provider, requests[0].provider);
   assert.equal(actions.length, beforeFallbackActions + 1);
-  assert.equal(actions.at(-1).reply, 'Secours Nemo');
-  assert.ok(logs.some((line) => line === `model-switch fallback from=${DEEPSEEK} to=${NEMO}`));
+  assert.equal(actions.at(-1).reply, 'Secours Lunaris');
+  assert.ok(logs.some((line) => line === `model-switch fallback from=${DEEPSEEK} to=${LUNARIS}`));
   assert.match(await command(modelSwitch, null), /DeepSeek/);
   assert.equal(modelSwitch.isActive(), true);
+
+  assert.match(await command(modelSwitch, LUNARIS), /Lunaris/);
+  const beforeGlm = requests.length;
+  answer = () => requests.length === beforeGlm + 1
+    ? completion({ reply: null, react: null }, { finish_reason: 'content_filter' })
+    : completion({ reply: 'Secours GLM', react: null }, {}, { model: GLM, provider: 'Relace' });
+  assert.equal(await modelSwitch.tryReply(dm), true);
+  assert.deepEqual(requests.slice(beforeGlm).map((request) => request.model), [LUNARIS, GLM]);
+  assert.deepEqual(requests.at(-1).reasoning, { effort: 'low' });
+  assert.deepEqual(requests.at(-1).provider, requests[0].provider);
+  assert.deepEqual(requests.at(-1).response_format, { type: 'json_object' });
+  assert.deepEqual([traces.at(-1).requestedModel, traces.at(-1).model, traces.at(-1).provider], [LUNARIS, GLM, 'Relace']);
+  assert.match(await command(modelSwitch, null), /Lunaris/);
+  assert.match(await command(modelSwitch, GLM), /GLM 5\.3 Flash/);
+  assert.match(await command(modelSwitch, DEEPSEEK), /DeepSeek V4\.1 Flash 1017 \(Sail\)/);
 
   const beforeTimeout = requests.length;
   let timeoutCalls = 0;
@@ -267,7 +287,7 @@ async function main() {
     return completion({ reply: 'Après timeout', react: '💀' });
   };
   assert.equal(await modelSwitch.tryReply(payload), true);
-  assert.deepEqual(requests.slice(beforeTimeout).map((request) => request.model), [DEEPSEEK, NEMO]);
+  assert.deepEqual(requests.slice(beforeTimeout).map((request) => request.model), [DEEPSEEK, LUNARIS]);
   assert.equal(actions.at(-1).reply, 'Après timeout');
   assert.match(await command(modelSwitch, null), /DeepSeek/);
 
@@ -280,10 +300,10 @@ async function main() {
   const beforeAllActions = actions.length;
   answer = () => ({ ok: false, status: 500 });
   assert.equal(await modelSwitch.tryReply(payload), false);
-  assert.deepEqual(requests.slice(beforeAllFailed).map((request) => request.model), [DEEPSEEK, NEMO, SOLAR, LING]);
+  assert.deepEqual(requests.slice(beforeAllFailed).map((request) => request.model), [DEEPSEEK, LUNARIS, GLM, SOLAR, LING]);
   assert.equal(actions.length, beforeAllActions);
   assert.match(logs.at(-1), /all OpenRouter models failed/);
-  assert.ok(logs.some((line) => line === `model-switch fallback from=${NEMO} to=${SOLAR}`));
+  assert.ok(logs.some((line) => line === `model-switch fallback from=${GLM} to=${SOLAR}`));
   assert.ok(logs.some((line) => line === `model-switch fallback from=${SOLAR} to=${LING}`));
   assert.match(await command(modelSwitch, null), /DeepSeek/);
 
@@ -344,6 +364,19 @@ async function main() {
   assert.equal(requests.length, beforeStop.requests + 2);
   assert.equal(actions.length, beforeStop.actions + 1);
   assert.equal(actions.at(-1).message_id, botMention.message_id);
+
+  const bodyStarted = Promise.withResolvers();
+  const body = Promise.withResolvers();
+  answer = () => ({ ok: true, json: () => { bodyStarted.resolve(); return body.promise; } });
+  const readStop = new AbortController();
+  const beforeBodyStop = { requests: requests.length, actions: actions.length };
+  const canceledDuringRead = modelSwitch.tryReply(payload, readStop.signal);
+  await bodyStarted.promise;
+  readStop.abort();
+  body.resolve(await completion({ reply: 'Retour tardif', react: null }).json());
+  assert.equal(await canceledDuringRead, true);
+  assert.equal(requests.length, beforeBodyStop.requests + 1);
+  assert.equal(actions.length, beforeBodyStop.actions);
 
   assert.match(await command(modelSwitch, 'grok'), /Grok/);
   assert.equal(modelSwitch.isActive(), false);
