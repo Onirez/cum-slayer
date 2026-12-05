@@ -163,7 +163,8 @@ function createModelSwitch({ apiKey, creatorId, sendAct, recordReply = () => {},
     return respond(`**${MODELS.get(selected)}** est actif. ${usage}`);
   }
 
-  async function tryReply(payload) {
+  async function tryReply(payload, signal) {
+    if (signal?.aborted) return true;
     const model = selectedModel;
     // null leaves the event to the routine. false means the selected model failed.
     if (model === GROK || !payload || payload.interaction_id || !MESSAGE_TRIGGERS.has(payload.trigger)) return null;
@@ -184,6 +185,7 @@ function createModelSwitch({ apiKey, creatorId, sendAct, recordReply = () => {},
     }
 
     try {
+      if (signal?.aborted) return true;
       let action;
       let completion;
       try {
@@ -204,13 +206,19 @@ function createModelSwitch({ apiKey, creatorId, sendAct, recordReply = () => {},
             ],
           }),
         };
-        const complete = () => fetchImpl(ENDPOINT, { ...request, signal: AbortSignal.timeout(TIMEOUT_MS) });
+        const complete = () => {
+          const timeout = AbortSignal.timeout(TIMEOUT_MS);
+          return fetchImpl(ENDPOINT, { ...request, signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+        };
         let response = await complete();
+        if (signal?.aborted) return true;
         if ([429, 502, 503].includes(response.status)) {
           await response.body?.cancel();
           await delay(500);
+          if (signal?.aborted) return true;
           response = await complete();
         }
+        if (signal?.aborted) return true;
         if (!response.ok) {
           log(`model-switch ${model} HTTP ${response.status}`);
           return false;
@@ -218,9 +226,11 @@ function createModelSwitch({ apiKey, creatorId, sendAct, recordReply = () => {},
         completion = await response.json();
         action = parseReply(completion.choices?.[0]);
       } catch {
+        if (signal?.aborted) return true;
         log(`model-switch ${model} request failed`);
         return false;
       }
+      if (signal?.aborted) return true;
       if (!action) {
         log(`model-switch ${model} invalid reply`);
         return false;
@@ -233,6 +243,7 @@ function createModelSwitch({ apiKey, creatorId, sendAct, recordReply = () => {},
           author_id: payload.author.id,
           ...action,
         });
+        if (result.skipped) return true;
         if (result.status !== 0 || result.timedOut) log(`model-switch ${model} Discord send failed`);
         else if (action.reply !== null) {
           recordReply({

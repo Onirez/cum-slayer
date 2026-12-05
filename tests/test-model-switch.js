@@ -59,6 +59,7 @@ async function main() {
   const requests = [];
   const actions = [];
   const logs = [];
+  let providerSignal;
   let answer = () => completion({
     reply: 'Salut **Onirez**', react: '💀', channel_id: 'fake', author_id: 'fake',
     memory_append: ['fake'],
@@ -73,6 +74,7 @@ async function main() {
       assert.equal(url, 'https://openrouter.ai/api/v1/chat/completions');
       assert.equal(opts.headers.Authorization, 'Bearer test-key');
       assert.equal(opts.method, 'POST');
+      providerSignal = opts.signal;
       requests.push(JSON.parse(opts.body));
       return answer();
     },
@@ -245,6 +247,25 @@ async function main() {
   assert.deepEqual(await Promise.all(queue), Array(10).fill(true));
   assert.deepEqual(requests.slice(beforeBurst).map((request) => request.model), Array(10).fill(DEEPSEEK));
   assert.equal(await modelSwitch.tryReply(payload), true);
+
+  const delayed = Promise.withResolvers();
+  answer = () => delayed.promise;
+  sendResult = () => ({ status: 0 });
+  const stopped = new AbortController();
+  const queuedStop = new AbortController();
+  const beforeStop = { requests: requests.length, actions: actions.length };
+  const canceledReply = modelSwitch.tryReply(payload, stopped.signal);
+  const stoppedRequestSignal = providerSignal;
+  const otherReply = modelSwitch.tryReply(botMention);
+  const canceledBeforeFetch = modelSwitch.tryReply(payload, queuedStop.signal);
+  stopped.abort();
+  queuedStop.abort();
+  assert.equal(stoppedRequestSignal.aborted, true);
+  delayed.resolve(completion({ reply: 'Encore une réponse', react: '💀' }));
+  assert.deepEqual(await Promise.all([canceledReply, otherReply, canceledBeforeFetch]), [true, true, true]);
+  assert.equal(requests.length, beforeStop.requests + 2);
+  assert.equal(actions.length, beforeStop.actions + 1);
+  assert.equal(actions.at(-1).message_id, botMention.message_id);
 
   assert.match(await command(modelSwitch, 'grok'), /Grok/);
   assert.equal(modelSwitch.isActive(), false);
