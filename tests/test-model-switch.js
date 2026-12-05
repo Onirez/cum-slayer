@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { commandPayload, createModelSwitch, isSelfHarm } = require('../src/model_switch');
+const { commandPayload, createModelSwitch, isSelfHarm, fallbackOrder, OPENROUTER_MODELS } = require('../src/model_switch');
 
 const CREATOR = 'creator';
 const GUILD = 'guild';
@@ -232,9 +232,87 @@ async function main() {
 
   answer = () => completion({ reply: 'Envoyé', react: '💀' });
   sendResult = () => { throw new Error('send result unknown'); };
+  const beforeSendFail = requests.length;
   assert.equal(await modelSwitch.tryReply(payload), true);
   assert.equal(actions.length, 4);
+  assert.equal(requests.length, beforeSendFail + 1);
   assert.match(logs.at(-1), /Discord send failed/);
+
+  assert.deepEqual(OPENROUTER_MODELS, [NEMO, SOLAR, LING, DEEPSEEK]);
+  assert.deepEqual(fallbackOrder(DEEPSEEK), [DEEPSEEK, NEMO, SOLAR, LING]);
+  assert.deepEqual(fallbackOrder(SOLAR), [SOLAR, LING, DEEPSEEK, NEMO]);
+  assert.deepEqual(fallbackOrder('model/inconnu'), ['model/inconnu', NEMO, SOLAR, LING, DEEPSEEK]);
+
+  sendResult = () => ({ status: 0 });
+  const beforeFallback = requests.length;
+  const beforeFallbackActions = actions.length;
+  answer = () => requests.length === beforeFallback + 1
+    ? { ok: false, status: 504 }
+    : completion({ reply: 'Secours Nemo', react: '💀' });
+  assert.equal(await modelSwitch.tryReply(payload), true);
+  assert.deepEqual(requests.slice(beforeFallback).map((request) => request.model), [DEEPSEEK, NEMO]);
+  assert.equal(requests.at(-1).reasoning, undefined);
+  assert.deepEqual(requests.at(-1).provider, requests[0].provider);
+  assert.equal(actions.length, beforeFallbackActions + 1);
+  assert.equal(actions.at(-1).reply, 'Secours Nemo');
+  assert.ok(logs.some((line) => line === `model-switch fallback from=${DEEPSEEK} to=${NEMO}`));
+  assert.match(await command(modelSwitch, null), /DeepSeek/);
+  assert.equal(modelSwitch.isActive(), true);
+
+  const beforeTimeout = requests.length;
+  let timeoutCalls = 0;
+  answer = () => {
+    timeoutCalls++;
+    if (timeoutCalls === 1) throw new Error('request failed');
+    return completion({ reply: 'Après timeout', react: '💀' });
+  };
+  assert.equal(await modelSwitch.tryReply(payload), true);
+  assert.deepEqual(requests.slice(beforeTimeout).map((request) => request.model), [DEEPSEEK, NEMO]);
+  assert.equal(actions.at(-1).reply, 'Après timeout');
+  assert.match(await command(modelSwitch, null), /DeepSeek/);
+
+  answer = () => completion({ reply: null, react: null });
+  const beforeSilence = requests.length;
+  assert.equal(await modelSwitch.tryReply(payload), true);
+  assert.equal(requests.length, beforeSilence + 1);
+
+  const beforeAllFailed = requests.length;
+  const beforeAllActions = actions.length;
+  answer = () => ({ ok: false, status: 500 });
+  assert.equal(await modelSwitch.tryReply(payload), false);
+  assert.deepEqual(requests.slice(beforeAllFailed).map((request) => request.model), [DEEPSEEK, NEMO, SOLAR, LING]);
+  assert.equal(actions.length, beforeAllActions);
+  assert.match(logs.at(-1), /all OpenRouter models failed/);
+  assert.ok(logs.some((line) => line === `model-switch fallback from=${NEMO} to=${SOLAR}`));
+  assert.ok(logs.some((line) => line === `model-switch fallback from=${SOLAR} to=${LING}`));
+  assert.match(await command(modelSwitch, null), /DeepSeek/);
+
+  assert.match(await command(modelSwitch, SOLAR), /Solar/);
+  const beforeSolar = requests.length;
+  let solarCalls = 0;
+  answer = () => {
+    solarCalls++;
+    if (solarCalls < 3) return { ok: false, status: 500 };
+    return completion({ reply: 'Secours DeepSeek', react: null });
+  };
+  assert.equal(await modelSwitch.tryReply(payload), true);
+  assert.deepEqual(requests.slice(beforeSolar).map((request) => request.model), [SOLAR, LING, DEEPSEEK]);
+  assert.deepEqual(requests.at(-2).reasoning, { enabled: false });
+  assert.deepEqual(requests.at(-1).reasoning, { enabled: false });
+  assert.deepEqual(requests.at(-1).provider, {
+    require_parameters: true,
+    only: ['sail-research'],
+    max_price: { prompt: 0.02, completion: 0.20, request: 0 },
+  });
+  assert.ok(logs.some((line) => line === `model-switch fallback from=${SOLAR} to=${LING}`));
+  assert.ok(logs.some((line) => line === `model-switch fallback from=${LING} to=${DEEPSEEK}`));
+  assert.equal(actions.at(-1).reply, 'Secours DeepSeek');
+  assert.match(await command(modelSwitch, null), /Solar/);
+  assert.match(await command(modelSwitch, DEEPSEEK), /DeepSeek V4\.1 Flash 1017 \(Sail\)/);
+
+  const bridge = fs.readFileSync(path.join(__dirname, '..', 'src', 'bridge.js'), 'utf8');
+  assert.ok(/tryReply\(payload, job\?\.signal\)\) \?\? await postWebhookOnce/.test(bridge), 'inactive /switch still uses the Grok routine');
+  assert.ok(!bridge.includes('model-switch fallback to routine'), 'a failed OpenRouter model does not fall back to Grok');
 
   const { promise, resolve } = Promise.withResolvers();
   answer = () => promise;
