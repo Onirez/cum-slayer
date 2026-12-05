@@ -19,7 +19,7 @@ const MODELS = new Map([
   [GLM_FLASH, 'OpenRouter · GLM 5.3 Flash'],
   ['upstage/solar-mini-4-5', 'OpenRouter · Solar Mini 4.5'],
   [LING_FLASH, 'OpenRouter · Ling 3.0 Flash'],
-  [DEEPSEEK_FLASH, 'OpenRouter · DeepSeek V4.1 Flash 1017 (Sail)'],
+  [DEEPSEEK_FLASH, 'OpenRouter · DeepSeek V4.1 Flash 1017 (Sail → Ambient)'],
 ]);
 const MODEL_REASONING = new Map([
   [GLM_FLASH, { effort: 'low' }],
@@ -28,11 +28,10 @@ const MODEL_REASONING = new Map([
 ]);
 // OpenRouter expects token price limits in USD per million tokens.
 const PROVIDER = { require_parameters: true, max_price: { prompt: 0.04, completion: 0.10, request: 0 } };
-const DEEPSEEK_PROVIDER = {
-  ...PROVIDER,
-  only: ['sail-research'],
-  max_price: { prompt: 0.02, completion: 0.20, request: 0 },
-};
+const DEEPSEEK_PROVIDERS = [
+  { ...PROVIDER, only: ['sail-research'], max_price: { prompt: 0.02, completion: 0.20, request: 0 } },
+  { ...PROVIDER, only: ['ambient'], max_price: { prompt: 0.045, completion: 0.25, request: 0 } },
+];
 const ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions';
 const PROMPT_PATH = path.join(__dirname, '..', 'prompts', 'ROUTINE_PROMPT.fast.fr.md');
 const OPENROUTER_MODELS = [...MODELS.keys()].filter((id) => id !== GROK);
@@ -203,18 +202,27 @@ function createModelSwitch({ apiKey, creatorId, sendAct, recordReply = () => {},
 
     try {
       if (signal?.aborted) return true;
-      const order = fallbackOrder(model);
+      const attempts = fallbackOrder(model).flatMap((candidate) => {
+        const providers = candidate === DEEPSEEK_FLASH ? DEEPSEEK_PROVIDERS : [PROVIDER];
+        return providers.map((provider) => ({ model: candidate, provider }));
+      });
       const started = Date.now();
-      for (let i = 0; i < order.length; i++) {
+      for (const [i, { model: candidate, provider }] of attempts.entries()) {
         if (signal?.aborted) return true;
-        const candidate = order[i];
         const remaining = SWITCH_BUDGET_MS - (Date.now() - started);
         const timeoutMs = Math.min(i === 0 ? TIMEOUT_MS : FALLBACK_TIMEOUT_MS, remaining);
         if (timeoutMs < MIN_ATTEMPT_MS) {
           log('model-switch budget exhausted');
           break;
         }
-        if (i > 0) log(`model-switch fallback from=${order[i - 1]} to=${candidate}`);
+        if (i > 0) {
+          const previous = attempts[i - 1];
+          if (previous.model === candidate) {
+            log(`model-switch provider fallback model=${candidate} from=${previous.provider.only[0]} to=${provider.only[0]}`);
+          } else {
+            log(`model-switch fallback from=${previous.model} to=${candidate}`);
+          }
+        }
         log(`model-switch request model=${candidate} trigger=${payload.trigger} author_bot=${Boolean(payload.author.bot)}`);
         const request = {
           method: 'POST',
@@ -224,7 +232,7 @@ function createModelSwitch({ apiKey, creatorId, sendAct, recordReply = () => {},
             max_tokens: 768,
             reasoning: MODEL_REASONING.get(candidate),
             response_format: { type: 'json_object' },
-            provider: candidate === DEEPSEEK_FLASH ? DEEPSEEK_PROVIDER : PROVIDER,
+            provider,
             messages: [
               { role: 'system', content: prompt },
               { role: 'user', content: REQUEST_FORMAT + JSON.stringify(requestContext(payload, creatorId)) },
@@ -240,8 +248,8 @@ function createModelSwitch({ apiKey, creatorId, sendAct, recordReply = () => {},
           };
           let response = await complete();
           if (signal?.aborted) return true;
-          // Retry transients only on the selected model so fallbacks stay inside the budget.
-          if (i === 0 && [429, 502, 503].includes(response.status)) {
+          // DeepSeek tries its second provider immediately on a transient error.
+          if (i === 0 && candidate !== DEEPSEEK_FLASH && [429, 502, 503].includes(response.status)) {
             await response.body?.cancel();
             await delay(500);
             if (signal?.aborted) return true;
@@ -250,6 +258,7 @@ function createModelSwitch({ apiKey, creatorId, sendAct, recordReply = () => {},
           if (signal?.aborted) return true;
           if (!response.ok) {
             log(`model-switch ${candidate} HTTP ${response.status}`);
+            await response.body?.cancel();
             continue;
           }
           completion = await response.json();
