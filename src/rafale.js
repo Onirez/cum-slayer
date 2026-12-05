@@ -260,7 +260,7 @@ class Rafale {
         }
         return { reply: 'Une rafale tourne déjà dans ce salon. Une à la fois.', ephemeral: true };
       }
-      // The public announcement is the routine's standalone post, not this reply.
+      // The public announcement is a separate standalone post.
       return { reply: 'C\'est lancé. J\'arrive avec un sujet.', ephemeral: true, started: res.record };
     }
     const stopped = this.stop(channelId, 'manual');
@@ -283,13 +283,13 @@ function payloadField(rec) {
   };
 }
 
-/** Webhook body for the opener. trigger=rafale_start is routed to the FULL routine. */
+/** Payload for the standalone opener, routed to the selected model. */
 function buildStartPayload({ record, inAgents, recent, guild, author, skills, memory, users, guildId, topic } = {}) {
   const rec = record;
   const subject = typeof topic === 'string'
     ? sanitizeMassMentions(topic.trim()).slice(0, MAX_TOPIC_LENGTH).toWellFormed()
     : '';
-  const rafale = payloadField(rec);
+  const rafale = { ...payloadField(rec), started_at: rec.started_at };
   if (subject) rafale.topic = subject;
   const payload = {
     guild_id: guildId || guild?.id || null,

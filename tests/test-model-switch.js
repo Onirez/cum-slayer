@@ -5,6 +5,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { commandPayload, createModelSwitch, isSelfHarm, fallbackOrder, OPENROUTER_MODELS } = require('../src/model_switch');
 const { loadSwitchConversation } = require('../src/switch_context');
+const { assembleRafaleStartPayload } = require('../src/rafale');
+const { prepareOutgoing } = require('../src/webhook_payload');
 
 const CREATOR = 'creator';
 const GUILD = 'guild';
@@ -106,8 +108,91 @@ async function checkHistory() {
   assert.deepEqual(unavailable.recent.map(({ id }) => id), ['7', '80']);
 }
 
+async function checkRafaleStart() {
+  const record = {
+    channel_id: '100000000000000001', bot_id: '100000000000000002', bot_name: 'Bot cible',
+    started_by: CREATOR, started_by_name: 'Créateur', started_at: 1_800_000_000_000,
+  };
+  const opener = (topic) => prepareOutgoing(assembleRafaleStartPayload({
+    record, topic,
+    recent: [{ author: 'Membre', message_id: '100000000000000003', content: 'On discutait du club de robotique.' }],
+  }));
+  const requests = [];
+  const actions = [];
+  const traces = [];
+  let answer = () => completion({ reply: 'Le sujet mérite un débat. Tu commencerais par quoi ?', react: '💀' });
+  const sendResult = { status: 0 };
+  const modelSwitch = createModelSwitch({
+    creatorId: CREATOR, apiKey: 'test-key',
+    fetchImpl: (_url, { body }) => {
+      const request = JSON.parse(body);
+      requests.push(request);
+      return answer(request);
+    },
+    sendAct: async (action) => { actions.push(action); return sendResult; },
+    recordReply: (trace) => traces.push(trace),
+  });
+  const topic = opener('Les robots devraient-ils avoir un salaire ? https://example.test/?secret=fixture');
+  assert.equal(await modelSwitch.tryReply(topic), null, 'Grok still handles the opener when active');
+  assert.match(await command(modelSwitch, HY4), /Hy4/);
+  for (const invalid of [
+    { ...topic, message_id: 'source' },
+    { ...topic, rafale: { ...topic.rafale, active: false } },
+    { ...topic, rafale: { ...topic.rafale, bot_id: 'invalid' } },
+    { ...topic, rafale: { ...topic.rafale, channel_id: 'other' } },
+    { ...topic, rafale: { ...topic.rafale, started_at: null } },
+  ]) assert.equal(await modelSwitch.tryReply(invalid), false);
+  assert.equal(requests.length, 0);
+
+  const otherId = '100000000000000004';
+  const reply = 'Un salaire changerait la façon de répartir les tâches. Tu fixerais quel critère ?';
+  answer = ({ model }) => model === HY4
+    ? completion({ reply: `<@${otherId}>`, react: '💀' })
+    : completion({ reply: `<@!${record.bot_id}> ${reply} <@${otherId}>`, react: '💀' }, {}, { model, provider: 'Test' });
+  assert.equal(await modelSwitch.tryReply(topic), true);
+  assert.deepEqual(requests.map(({ model }) => model), [HY4, SOLAR]);
+  const readContext = (request) => JSON.parse(request.messages[1].content.split('\n').at(-1));
+  for (const request of requests) {
+    assert.match(request.messages[1].content, /question ouverte/i);
+    assert.equal(request.messages[0].content, fs.readFileSync(path.join(__dirname, '../prompts/ROUTINE_PROMPT.fast.fr.md'), 'utf8'));
+    const view = readContext(request);
+    assert.equal(view.trigger, 'rafale_start');
+    assert.equal(view.rafale_active, true);
+    assert.equal(view.content, '');
+    assert.deepEqual(view.rafale, { bot_name: 'Bot cible', topic: 'Les robots devraient-ils avoir un salaire ? [lien]' });
+    assert.deepEqual(view.recent, [{ author: 'Membre', content: 'On discutait du club de robotique.' }]);
+    assert.doesNotMatch(JSON.stringify(view), /10000000000000000[12]|example\.test/);
+  }
+  assert.deepEqual(actions, [{
+    channel_id: record.channel_id,
+    message_id: null,
+    author_id: CREATOR,
+    reply: `<@${record.bot_id}> ${reply}`,
+    react: null,
+    rafale_start: { bot_id: record.bot_id, started_at: record.started_at },
+  }]);
+  assert.deepEqual(traces, [{ channelId: record.channel_id, requestedModel: HY4, model: SOLAR, provider: 'Test', usage: undefined, result: sendResult }]);
+
+  answer = () => completion({ reply: 'Les compétitions de robotique dopent les progrès. Quel défi choisirais-tu ?', react: null });
+  assert.equal(await modelSwitch.tryReply(opener()), true);
+  assert.equal(requests.at(-1).model, HY4);
+  assert.equal(readContext(requests.at(-1)).rafale.topic, null);
+  assert.equal(actions.length, 2);
+
+  const controller = new AbortController();
+  const pending = Promise.withResolvers();
+  answer = () => pending.promise;
+  const opening = modelSwitch.tryReply(topic, controller.signal);
+  controller.abort();
+  pending.resolve(completion({ reply: 'Ce message arrive trop tard.', react: null }));
+  assert.equal(await opening, true);
+  assert.equal(actions.length, 2);
+  assert.equal(traces.length, 2);
+}
+
 async function main() {
   await checkHistory();
+  await checkRafaleStart();
   const cmd = commandPayload();
   assert.equal(cmd.name, 'switch');
   assert.equal(cmd.dm_permission, false);
@@ -159,7 +244,7 @@ async function main() {
 
   const excluded = [
     { interaction_id: 'ix' }, { trigger: 'daily_roast' },
-    { trigger: 'slash_fiche' }, { trigger: 'rafale_start' }, { trigger: 'unrecognised' },
+    { trigger: 'slash_fiche' }, { trigger: 'unrecognised' },
   ];
   for (const change of excluded) assert.equal(await modelSwitch.tryReply({ ...payload, ...change }), null);
   assert.equal(await modelSwitch.tryReply({ ...payload, message_id: null }), false);

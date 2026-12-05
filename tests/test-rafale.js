@@ -83,11 +83,11 @@ assert.strictEqual(startPl.message_id, null);
 assert.strictEqual(startPl.channel_id, CH);
 assert.strictEqual(startPl.in_agents, true);
 assert.strictEqual(startPl.is_dm, false);
-assert.deepStrictEqual(startPl.rafale, r.payloadField(m.record));
+assert.deepStrictEqual(startPl.rafale, { ...r.payloadField(m.record), started_at: T0 });
 assert.strictEqual(startPl.recent.length, 1);
 assert.strictEqual(startPl.author.id, LEO);
 assert.ok(route.FULL_TRIGGERS.has('rafale_start'));
-assert.strictEqual(route.resolveWebhookTarget({ fastConfigured: true, payload: { ...startPl, simple: true } }), 'full', 'opener goes to the FULL routine');
+assert.strictEqual(route.resolveWebhookTarget({ fastConfigured: true, payload: { ...startPl, simple: true } }), 'full', 'Grok openers use the full routine');
 m = r.onBotMessage(CH, A9, T0 + 2500);
 assert.ok(m.fire && m.delayMs === 2500, 'second message waits so triggers are 4 s apart');
 m = r.onBotMessage(CH, A9, T0 + 3000);
@@ -149,6 +149,31 @@ assert.deepStrictEqual(posted.allowed_mentions.users, [A9], 'opener may ping the
 assert.deepStrictEqual(posted.allowed_mentions.parse, []);
 assert.ok(!/assertMaySpeakIn|refused: outside/.test(opener.stderr + opener.stdout), 'the AGENTS guard is skipped for an active rafale');
 
+const switchOpener = {
+  channel_id: CH, message_id: null, reply: `<@${A9}> Tu choisis quel sujet ? <@${LEO}>`, react: null,
+  rafale_start: { bot_id: A9, started_at: T0 },
+};
+const accepted = runAct(switchOpener);
+assert.strictEqual(accepted.status, 0, accepted.stderr);
+const acceptedBody = accepted.stdout.split('\n').find((l) => l.trim().startsWith('{') && l.includes('allowed_mentions'));
+assert.ok(acceptedBody, 'the current rafale opener reaches Discord delivery');
+assert.deepStrictEqual(JSON.parse(acceptedBody).allowed_mentions.users, [A9]);
+
+for (const stale of [
+  { ...switchOpener.rafale_start, started_at: T0 - 1 },
+  { ...switchOpener.rafale_start, bot_id: LEO },
+]) {
+  const skipped = runAct({ ...switchOpener, rafale_start: stale });
+  assert.strictEqual(skipped.status, 0, skipped.stderr);
+  assert.ok(!skipped.stdout.includes('allowed_mentions'), 'a stale opener never reaches Discord delivery');
+  assert.strictEqual(JSON.parse(skipped.stdout.trim().split('\n').at(-1)).results.skipped, 'stale_rafale_start');
+}
+r.stop(CH);
+const stopped = runAct(switchOpener);
+assert.strictEqual(stopped.status, 0, stopped.stderr);
+assert.ok(!stopped.stdout.includes('allowed_mentions'), '/rafale off prevents a late opener');
+assert.strictEqual(JSON.parse(stopped.stdout.trim().split('\n').at(-1)).results.skipped, 'stale_rafale_start');
+
 // ---- command payload + registration + bridge wiring ----
 const p = commandPayload();
 assert.strictEqual(p.name, 'rafale');
@@ -164,7 +189,8 @@ const bridge = fs.readFileSync(path.join(__dirname, '..', 'src', 'bridge.js'), '
 assert.match(bridge, /commands:\s*\[[^\]]*\brafaleMod\.commandPayload\(\)/, '/rafale registered with the other guild commands');
 assert.ok(/name === rafaleMod\.COMMAND_NAME/.test(bridge), '/rafale dispatched');
 assert.ok(/payload\.rafale = rafaleState\.payloadField\(rafaleRec\)/.test(bridge), 'payload carries rafale');
-assert.match(bridge, /async function fireRafaleStartOnce\([\s\S]*?trigger=rafale_start[\s\S]*?return postWebhook\(outgoing\);/, 'successful /rafale on POSTs rafale_start to the routines');
+assert.match(bridge, /async function fireRafaleStartOnce\([\s\S]*?trigger=rafale_start[\s\S]*?return postWebhook\(outgoing\);/, 'successful /rafale on uses the shared model dispatcher');
+assert.match(bridge, /async function fireRafaleStartOnce\([\s\S]*?if \(!modelSwitch\.isActive\(\) && !webhookConfigured\(\)\)/, 'the Grok webhook is only required when the routine is active');
 assert.match(bridge, /sub === "on" \? interaction\.options\.getString\("sujet"\) : null/);
 assert.match(bridge, /fireRafaleStart\(\{ record: res\.started,[^}]+\btopic\s*\}\)/);
 assert.match(bridge, /assembleRafaleStartPayload\(\{\s*record,\s*topic,/);
@@ -240,7 +266,7 @@ assert.deepStrictEqual(Object.keys(live).slice(0, 2), ['trigger', 'rafale']);
 assert.strictEqual(live.guild.members.length, 0);
 
 function rec0() {
-  return { channel_id: CH, bot_id: A9, bot_name: 'ARCHIVE-9', started_by: OWNER_ID, started_by_name: 'Onirez' };
+  return { channel_id: CH, bot_id: A9, bot_name: 'ARCHIVE-9', started_by: OWNER_ID, started_by_name: 'Onirez', started_at: T0 };
 }
 
 // v100 regression: after the ephemeral « C'est lancé », the bridge called
@@ -249,7 +275,7 @@ function rec0() {
 // « Erreur pendant la commande. » and the opener never went out.
 assert.strictEqual(typeof rafaleMod.buildStartPayload, 'function', 'v100: buildStartPayload is a module export (bridge calls rafaleMod.buildStartPayload)');
 assert.strictEqual(typeof rafaleMod.payloadField, 'function');
-const rec = { channel_id: CH, bot_id: A9, bot_name: 'ARCHIVE-9', started_by: OWNER_ID, started_by_name: 'Onirez' };
+const rec = rec0();
 const fromMod = rafaleMod.buildStartPayload({ record: rec, inAgents: true, recent: [] });
 assert.strictEqual(fromMod.trigger, 'rafale_start');
 assert.strictEqual(fromMod.message_id, null);
