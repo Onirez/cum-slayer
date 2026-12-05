@@ -28,7 +28,11 @@ const DEEPSEEK_PROVIDER = {
 };
 const ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions';
 const PROMPT_PATH = path.join(__dirname, '..', 'prompts', 'ROUTINE_PROMPT.fast.fr.md');
+const OPENROUTER_MODELS = [...MODELS.keys()].filter((id) => id !== GROK);
 const TIMEOUT_MS = 15_000;
+const FALLBACK_TIMEOUT_MS = 10_000;
+const SWITCH_BUDGET_MS = 45_000;
+const MIN_ATTEMPT_MS = 2_000;
 const MAX_IN_FLIGHT = 2;
 const MAX_WAITING = 8;
 const MESSAGE_TRIGGERS = new Set(['mention', 'keyword', 'name', 'reply_to_bot', 'follow', 'dm', 'rafale']);
@@ -132,6 +136,12 @@ function parseReply(choice) {
   return { reply, react: react ?? null };
 }
 
+function fallbackOrder(selected) {
+  const index = OPENROUTER_MODELS.indexOf(selected);
+  if (index < 0) return [selected, ...OPENROUTER_MODELS];
+  return [...OPENROUTER_MODELS.slice(index), ...OPENROUTER_MODELS.slice(0, index)];
+}
+
 function createModelSwitch({ apiKey, creatorId, sendAct, recordReply = () => {}, fetchImpl = fetch, log = () => {} }) {
   let selectedModel = GROK;
   let prompt;
@@ -166,7 +176,7 @@ function createModelSwitch({ apiKey, creatorId, sendAct, recordReply = () => {},
   async function tryReply(payload, signal) {
     if (signal?.aborted) return true;
     const model = selectedModel;
-    // null leaves the event to the routine. false means the selected model failed.
+    // null leaves the event to the Grok routine. false means every OpenRouter model failed.
     if (model === GROK || !payload || payload.interaction_id || !MESSAGE_TRIGGERS.has(payload.trigger)) return null;
     if (!payload.channel_id || !payload.message_id || !payload.author?.id) return false;
     if (isSelfHarm(payload.content)) {
@@ -186,76 +196,91 @@ function createModelSwitch({ apiKey, creatorId, sendAct, recordReply = () => {},
 
     try {
       if (signal?.aborted) return true;
-      let action;
-      let completion;
-      try {
-        log(`model-switch request model=${model} trigger=${payload.trigger} author_bot=${Boolean(payload.author.bot)}`);
+      const order = fallbackOrder(model);
+      const started = Date.now();
+      for (let i = 0; i < order.length; i++) {
+        if (signal?.aborted) return true;
+        const candidate = order[i];
+        const remaining = SWITCH_BUDGET_MS - (Date.now() - started);
+        const timeoutMs = Math.min(i === 0 ? TIMEOUT_MS : FALLBACK_TIMEOUT_MS, remaining);
+        if (timeoutMs < MIN_ATTEMPT_MS) {
+          log('model-switch budget exhausted');
+          break;
+        }
+        if (i > 0) log(`model-switch fallback from=${order[i - 1]} to=${candidate}`);
+        log(`model-switch request model=${candidate} trigger=${payload.trigger} author_bot=${Boolean(payload.author.bot)}`);
         const request = {
           method: 'POST',
           headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            model,
+            model: candidate,
             max_tokens: 768,
             // Ling and DeepSeek enable optional reasoning by default.
-            reasoning: model === LING_FLASH || model === DEEPSEEK_FLASH ? { enabled: false } : undefined,
+            reasoning: candidate === LING_FLASH || candidate === DEEPSEEK_FLASH ? { enabled: false } : undefined,
             response_format: { type: 'json_object' },
-            provider: model === DEEPSEEK_FLASH ? DEEPSEEK_PROVIDER : PROVIDER,
+            provider: candidate === DEEPSEEK_FLASH ? DEEPSEEK_PROVIDER : PROVIDER,
             messages: [
               { role: 'system', content: prompt },
               { role: 'user', content: REQUEST_FORMAT + JSON.stringify(requestContext(payload, creatorId)) },
             ],
           }),
         };
-        const complete = () => {
-          const timeout = AbortSignal.timeout(TIMEOUT_MS);
-          return fetchImpl(ENDPOINT, { ...request, signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
-        };
-        let response = await complete();
-        if (signal?.aborted) return true;
-        if ([429, 502, 503].includes(response.status)) {
-          await response.body?.cancel();
-          await delay(500);
+        let action;
+        let completion;
+        try {
+          const complete = () => {
+            const timeout = AbortSignal.timeout(timeoutMs);
+            return fetchImpl(ENDPOINT, { ...request, signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+          };
+          let response = await complete();
           if (signal?.aborted) return true;
-          response = await complete();
+          // Retry transients only on the selected model so fallbacks stay inside the budget.
+          if (i === 0 && [429, 502, 503].includes(response.status)) {
+            await response.body?.cancel();
+            await delay(500);
+            if (signal?.aborted) return true;
+            response = await complete();
+          }
+          if (signal?.aborted) return true;
+          if (!response.ok) {
+            log(`model-switch ${candidate} HTTP ${response.status}`);
+            continue;
+          }
+          completion = await response.json();
+          action = parseReply(completion.choices?.[0]);
+        } catch {
+          if (signal?.aborted) return true;
+          log(`model-switch ${candidate} request failed`);
+          continue;
         }
-        if (signal?.aborted) return true;
-        if (!response.ok) {
-          log(`model-switch ${model} HTTP ${response.status}`);
-          return false;
+        if (!action) {
+          log(`model-switch ${candidate} invalid reply`);
+          continue;
         }
-        completion = await response.json();
-        action = parseReply(completion.choices?.[0]);
-      } catch {
-        if (signal?.aborted) return true;
-        log(`model-switch ${model} request failed`);
-        return false;
-      }
-      if (signal?.aborted) return true;
-      if (!action) {
-        log(`model-switch ${model} invalid reply`);
-        return false;
-      }
-      if (action.reply === null && action.react === null) return true;
-      try {
-        const result = await sendAct({
-          channel_id: payload.channel_id,
-          message_id: payload.message_id,
-          author_id: payload.author.id,
-          ...action,
-        });
-        if (result.skipped) return true;
-        if (result.status !== 0 || result.timedOut) log(`model-switch ${model} Discord send failed`);
-        else if (action.reply !== null) {
-          recordReply({
-            channelId: payload.channel_id, requestedModel: model,
-            model: completion.model, provider: completion.provider, usage: completion.usage, result,
+        if (action.reply === null && action.react === null) return true;
+        try {
+          const result = await sendAct({
+            channel_id: payload.channel_id,
+            message_id: payload.message_id,
+            author_id: payload.author.id,
+            ...action,
           });
+          if (result.skipped) return true;
+          if (result.status !== 0 || result.timedOut) log(`model-switch ${candidate} Discord send failed`);
+          else if (action.reply !== null) {
+            recordReply({
+              channelId: payload.channel_id, requestedModel: model,
+              model: completion.model, provider: completion.provider, usage: completion.usage, result,
+            });
+          }
+        } catch {
+          log(`model-switch ${candidate} Discord send failed`);
         }
-      } catch {
-        log(`model-switch ${model} Discord send failed`);
+        // The reply may have reached Discord even if act failed after sending it.
+        return true;
       }
-      // The reply may have reached Discord even if act failed after sending it.
-      return true;
+      log('model-switch all OpenRouter models failed');
+      return false;
     } finally {
       const next = waiting.shift();
       if (next) next();
@@ -266,4 +291,4 @@ function createModelSwitch({ apiKey, creatorId, sendAct, recordReply = () => {},
   return { handleCommand, tryReply, isActive: () => selectedModel !== GROK };
 }
 
-module.exports = { COMMAND_NAME, commandPayload, createModelSwitch, isSelfHarm };
+module.exports = { COMMAND_NAME, commandPayload, createModelSwitch, isSelfHarm, fallbackOrder, OPENROUTER_MODELS };
