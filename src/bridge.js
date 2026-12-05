@@ -30,6 +30,7 @@ const HALL_OF_FAME = ['1', 'on', 'true'].includes(String(process.env.HALL_OF_FAM
 const SITE_MEMBERS_EXPORT = ['1', 'on', 'true'].includes(String(process.env.SITE_MEMBERS_EXPORT || 'off').toLowerCase());
 const images = require('./images');
 const restart = require('./restart');
+const silenceMod = require('./silence');
 const slash = require('./slash');
 const lifetime = require('./lifetime');
 const statsRender = require('./stats_render');
@@ -137,6 +138,7 @@ const botLoopGuard = new scope.BotLoopGuard({
 });
 const globalHits = []; // timestamps of recent triggers
 const typingLoops = new Map(); // channelId -> { interval, timeout }
+const silence = new silenceMod.ConversationSilence();
 
 function truncate(text, max) {
   const s = String(text ?? '');
@@ -169,6 +171,13 @@ function startTypingLoop(channel) {
 
 function stopAllTypingLoops() {
   for (const channelId of [...typingLoops.keys()]) stopTypingLoop(channelId);
+}
+
+function stopConversation(channelId) {
+  silence.stop(channelId);
+  stopTypingLoop(channelId);
+  followSessions.closeChannel(channelId);
+  rafaleState.stop(channelId);
 }
 
 function readMemoryFile(userId) {
@@ -544,7 +553,7 @@ const modelProvenance = modelProvenanceMod.createModelProvenance({
 const modelSwitch = modelSwitchMod.createModelSwitch({
   apiKey: process.env.OPENROUTER_API_KEY?.trim(),
   creatorId: CREATOR_USER_ID,
-  sendAct: (action) => require('./act_http').runQueuedTool('act', [], JSON.stringify(action), { ACT_REMOTE_URL: '' }),
+  sendAct: (action) => require('./act_http').runQueuedTool('act', [], JSON.stringify(action), { ACT_REMOTE_URL: '' }, silence),
   recordReply: modelProvenance.record,
   log,
 });
@@ -552,16 +561,24 @@ const modelSwitch = modelSwitchMod.createModelSwitch({
 async function postWebhook(payload) {
   // Claim the source before choosing OpenRouter or a Grok webhook.
   const sourceId = payload && payload.message_id && !payload.interaction_id ? String(payload.message_id) : '';
+  const channelId = payload?.interaction_id ? null : payload?.channel_id;
+  if (channelId && silence.blocksDelivery(channelId, sourceId)) return false;
   if (sourceId && !webhookOnce.claim(sourceId)) {
     log(`skip webhook POST: message=${sourceId} already sent to a routine`);
     return true;
   }
-  const ok = (await modelSwitch.tryReply(payload)) ?? await postWebhookOnce(payload);
-  if (sourceId && !ok) webhookOnce.release(sourceId);
-  return ok;
+  const job = channelId ? silence.watch(channelId) : null;
+  try {
+    const ok = (await modelSwitch.tryReply(payload, job?.signal)) ?? await postWebhookOnce(payload, job?.signal);
+    if (sourceId && !ok) webhookOnce.release(sourceId);
+    return ok;
+  } finally {
+    job?.finish();
+  }
 }
 
-async function postWebhookOnce(payload) {
+async function postWebhookOnce(payload, signal) {
+  if (signal?.aborted) return false;
   const fullUrl = config.ROUTINE_WEBHOOK_URL;
   const fullKey = config.ROUTINE_WEBHOOK_KEY;
   const fastUrl = config.ROUTINE_WEBHOOK_FAST_URL;
@@ -594,13 +611,14 @@ async function postWebhookOnce(payload) {
         Accept: 'application/json',
       },
       body: JSON.stringify(payload),
-      signal: ac.signal,
+      signal: signal ? AbortSignal.any([signal, ac.signal]) : ac.signal,
     });
     const text = await res.text().catch(() => '');
     const snippet = text.replace(/\s+/g, ' ').slice(0, 200);
     log(`webhook POST route=${route} status=${res.status} duration_ms=${Date.now() - started} body=${snippet || '(empty)'}`);
     return res.ok;
   } catch (err) {
+    if (signal?.aborted) return false;
     log(`webhook POST route=${route} failed: ${err.name}: ${err.message} duration_ms=${Date.now() - started}`);
     return false;
   } finally {
@@ -1356,7 +1374,7 @@ async function registerSlashCommands(c) {
       commands: [
         restart.commandPayload(), slash.statsPayload(), slash.fichePayload(),
         rafaleMod.commandPayload(), modelSwitchMod.commandPayload(),
-        modelProvenanceMod.commandPayload(),
+        modelProvenanceMod.commandPayload(), silenceMod.commandPayload(),
       ],
       log,
     });
@@ -1558,6 +1576,7 @@ function isSlashResponse(message) {
 
 async function fireFollow(message) {
   try {
+    if (silence.isStale(message.channelId, message.id)) return;
     if (!webhookConfigured() && !modelSwitch.isActive()) {
       log('skip webhook POST: ROUTINE_WEBHOOK_URL and/or ROUTINE_WEBHOOK_KEY missing');
       return;
@@ -1678,6 +1697,8 @@ client.on('messageCreate', async (message) => {
         && allowedGuilds.has(message.guildId)
         && !message.system
         && !isSlashResponse(message)
+        && !silence.isPaused(message.channelId)
+        && !silence.isStale(message.channelId, message.reference?.messageId || message.id)
       ) {
         followSessions.noteBotReply(message.channelId);
       }
@@ -1751,6 +1772,8 @@ client.on('messageCreate', async (message) => {
       }
     }
 
+    if (silence.isStale(message.channelId, message.id) || (authorIsBot && silence.isPaused(message.channelId))) return;
+
     // Rafale: while active for (channel, this bot), every message from that bot
     // triggers the routine (no mention needed, bot-loop cap bypassed), with a
     // minimum gap between triggers. Limits (2 h / 300 msgs / 10 min silence)
@@ -1767,7 +1790,7 @@ client.on('messageCreate', async (message) => {
       } else if (rf.fire) {
         if (rf.delayMs > 0) await new Promise((r) => setTimeout(r, rf.delayMs));
         rafaleRec = rafaleState.get(message.channelId);
-        if (!rafaleRec || rafaleRec.bot_id !== message.author.id) return; // stopped while waiting
+        if (rafaleRec !== rf.record) return; // stopped or restarted while waiting
       }
     }
 
@@ -1791,6 +1814,7 @@ client.on('messageCreate', async (message) => {
     const mentioned = isBotMentioned(message, client);
     const named = hasBotAlias(message.content || '');
     const replyToBot = await isReplyToBot(message, client);
+    if (silence.isStale(message.channelId, message.id) || (authorIsBot && silence.isPaused(message.channelId))) return;
     const keyword = hasKeyword(message.content || '');
 
     const decision = rafaleRec
@@ -1841,6 +1865,7 @@ client.on('messageCreate', async (message) => {
     }
 
     // Typing first, then disk I/O and fetches, so the indicator appears immediately.
+    if (!authorIsBot) silence.resume(message.channelId);
     startTypingLoop(message.channel);
     recordTrigger(message, trigger);
     if (inAgents && !authorIsBot && message.author.id !== CREATOR_USER_ID) {
@@ -2066,6 +2091,7 @@ async function fireRafaleStart(options) {
 }
 
 async function fireRafaleStartOnce({ record, guild, channel, requester, member, topic }) {
+  if (rafaleState.get(record.channel_id) !== record) return false;
   if (!webhookConfigured()) {
     log("skip webhook POST rafale_start: webhook not configured");
     return false;
@@ -2074,6 +2100,7 @@ async function fireRafaleStartOnce({ record, guild, channel, requester, member, 
   if (channel) startTypingLoop(channel);
   const inAgents = Boolean(guild && channelInAgents(guild, record.channel_id));
   const recent = await recentInChannel(channel);
+  if (rafaleState.get(record.channel_id) !== record) return false;
   const display = member?.displayName || requester?.globalName || requester?.username || record.started_by_name || null;
   let users;
   if (USERMEM_ENABLED && requester?.id) {
@@ -2136,6 +2163,7 @@ async function handleRafaleCommand(interaction) {
   });
   log(`slash /rafale ${group ? group + " " : ""}${sub} user=${interaction.user.id} channel=${channelId} started=${res.started ? "yes" : "no"}`);
   if (res.started) {
+    silence.resume(channelId);
     const here = channelId === interaction.channelId;
     const reply = here ? res.reply : `C'est lancé dans <#${channelId}>. J'arrive avec un sujet.`;
     await interaction.reply({ content: reply, flags: 64, allowedMentions: { parse: [] } }).catch((err) => log(`slash /rafale reply failed: ${err.message}`));
@@ -2338,6 +2366,10 @@ client.on('interactionCreate', async (interaction) => {
       const name = interaction.commandName;
       if (name === restart.COMMAND_NAME) {
         await handleRestartCommand(interaction);
+        return;
+      }
+      if (name === silenceMod.COMMAND_NAME) {
+        await silenceMod.handleCommand(interaction, { guildAllowed: slashAllowed(interaction), creatorId: CREATOR_USER_ID, stop: stopConversation });
         return;
       }
       if (name === slash.STATS) {
@@ -2652,6 +2684,7 @@ function startActHttp() {
       }),
       onVoiceTest: () => voiceGreeter.debugSpeak('Test audio. Un, deux, trois.'),
       onToolResult: modelProvenance.recordTool,
+      silence,
       site: createSiteSafe(),
     });
   } catch (err) {

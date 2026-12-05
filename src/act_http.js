@@ -43,6 +43,7 @@ const RUN_TIMEOUT_MS = Number(process.env.ACT_HTTP_TIMEOUT_MS || 90_000);
 const config = require('./config');
 const DIR = config.SCRIPTS_DIR;
 const mediaPrefetch = require('./media_prefetch');
+const { toolTarget } = require('./silence');
 
 function flagOn(name, fallback = 'off') {
   return !['0', 'false', 'no', 'off', ''].includes(
@@ -107,11 +108,21 @@ function enqueue(fn) {
   return run;
 }
 
-function runQueuedTool(tool, args, stdin, extraEnv) {
-  return enqueue(() => runTool(tool, args, stdin, extraEnv));
+function silencedResult() {
+  return { status: 0, timedOut: false, stdout: '', stderr: '', skipped: 'conversation_silenced' };
 }
 
-function runTool(tool, args, stdin, extraEnv) {
+function runQueuedTool(tool, args, stdin, extraEnv, silence) {
+  const target = silence && toolTarget(tool, args || [], stdin);
+  if (!target) return enqueue(() => runTool(tool, args, stdin, extraEnv));
+  const { channelId, sourceId } = target;
+  if (silence.blocksDelivery(channelId, sourceId)) return Promise.resolve(silencedResult());
+  const job = silence.watch(channelId);
+  return enqueue(() => job.signal.aborted ? silencedResult() : runTool(tool, args, stdin, extraEnv, job.signal))
+    .finally(job.finish);
+}
+
+function runTool(tool, args, stdin, extraEnv, signal) {
   const script = ALLOWED_TOOLS[tool];
   if (!script) {
     const err = new Error(`unknown tool: ${tool}`);
@@ -127,6 +138,8 @@ function runTool(tool, args, stdin, extraEnv) {
     });
     const out = [];
     const err = [];
+    const cancel = () => child.kill('SIGTERM');
+    signal?.addEventListener('abort', cancel, { once: true });
     child.stdout.on('data', (c) => out.push(c));
     child.stderr.on('data', (c) => err.push(c));
     const timer = setTimeout(() => {
@@ -134,11 +147,13 @@ function runTool(tool, args, stdin, extraEnv) {
       child.kill('SIGTERM');
       setTimeout(() => child.kill('SIGKILL'), 3_000);
     }, RUN_TIMEOUT_MS);
-    child.on('close', (status, signal) => {
+    child.on('close', (status, exitSignal) => {
       clearTimeout(timer);
+      signal?.removeEventListener('abort', cancel);
+      if (signal?.aborted) return resolve(silencedResult());
       resolve({
         status: status == null ? 1 : status,
-        signal: signal || null,
+        signal: exitSignal || null,
         timedOut: Boolean(child.killed && status !== 0),
         stdout: Buffer.concat(out).toString('utf8'),
         stderr: Buffer.concat(err).toString('utf8'),
@@ -146,6 +161,8 @@ function runTool(tool, args, stdin, extraEnv) {
     });
     child.on('error', (e) => {
       clearTimeout(timer);
+      signal?.removeEventListener('abort', cancel);
+      if (signal?.aborted) return resolve(silencedResult());
       resolve({
         status: 1,
         signal: null,
@@ -154,6 +171,7 @@ function runTool(tool, args, stdin, extraEnv) {
         stderr: e.message || String(e),
       });
     });
+    child.stdin.on('error', () => {});
     if (stdin) child.stdin.write(stdin);
     child.stdin.end();
   });
@@ -211,7 +229,7 @@ function requireActAuth(req, res) {
   return true;
 }
 
-function start({ log = console.log, getReady = () => true, getHealth = null, onVoiceTest = null, onToolResult = null, prefetchQueue = null, site = null } = {}) {
+function start({ log = console.log, getReady = () => true, getHealth = null, onVoiceTest = null, onToolResult = null, prefetchQueue = null, site = null, silence = null } = {}) {
   const prefetchQ = prefetchQueue || mediaPrefetch.getQueue();
   if (!flagOn('ACT_HTTP')) return null;
   const siteTool = require('../site/bot_view').createSiteTool({ site });
@@ -322,8 +340,8 @@ function start({ log = console.log, getReady = () => true, getHealth = null, onV
           else args = ['--dry-run', ...args];
         }
         log(`act-http ${isAct ? '/act' : '/run'} tool=${tool} dry=${dryRun ? 1 : 0} args=${args.length}`);
-        const result = await runQueuedTool(tool, args, stdin, extraEnv);
-        if (onToolResult && !dryRun) {
+        const result = await runQueuedTool(tool, args, stdin, extraEnv, silence);
+        if (onToolResult && !dryRun && !result.skipped) {
           try { onToolResult({ tool, args, result }); }
           catch { log('act-http message provenance callback failed'); }
         }
@@ -333,6 +351,7 @@ function start({ log = console.log, getReady = () => true, getHealth = null, onV
           timedOut: result.timedOut,
           stdout: result.stdout,
           stderr: result.stderr,
+          ...(result.skipped ? { skipped: result.skipped } : {}),
         };
         // Preserve CLI stdout for the routine as the main text body too,
         // while keeping a structured trailer the wrappers can parse.
