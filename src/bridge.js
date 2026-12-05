@@ -12,6 +12,7 @@ const mediaPrefetch = require('./media_prefetch');
 const webhookRoute = require('./webhook_route');
 const shadowOpenRouter = require('./shadow_openrouter');
 const modelSwitchMod = require('./model_switch');
+const { loadSwitchConversation } = require('./switch_context');
 const modelProvenanceMod = require('./model_provenance');
 // Voice presence used to be raw gateway op 4 only (no @discordjs/voice),
 // because a TLS hang on the dev box plus the library's retry loop were
@@ -543,6 +544,32 @@ async function getReferenced(message) {
   }
 }
 
+async function getMessageConversation(message) {
+  const content = truncate(resolveContent(message), 2000);
+  if (!modelSwitch.isActive()) {
+    const [referenced, recent] = await Promise.all([getReferenced(message), recentMessages(message)]);
+    return { content, referenced, recent };
+  }
+
+  const history = await loadSwitchConversation(message, log);
+  const toItem = (entry) => ({ ...toRecentItem(entry), author_bot: Boolean(entry.author?.bot) });
+  const conversation = {
+    content,
+    botId: client.user?.id,
+    recent: history.recent.map(toItem),
+    referenced: history.referenced ? toItem(history.referenced) : null,
+    replyChain: history.replyChain.map(toItem),
+  };
+  // The webhook size limiter edits its payload in place. Keep the separately
+  // selected OpenRouter context intact for its first attempt and any fallbacks.
+  return {
+    content,
+    referenced: structuredClone(conversation.referenced),
+    recent: structuredClone(conversation.recent.slice(-RECENT_LIMIT)),
+    conversation,
+  };
+}
+
 const webhookOnce = new repliedMod.WebhookOnce();
 const modelProvenance = modelProvenanceMod.createModelProvenance({
   creatorId: CREATOR_USER_ID,
@@ -558,7 +585,7 @@ const modelSwitch = modelSwitchMod.createModelSwitch({
   log,
 });
 
-async function postWebhook(payload) {
+async function postWebhook(payload, conversation) {
   // Claim the source before choosing OpenRouter or a Grok webhook.
   const sourceId = payload && payload.message_id && !payload.interaction_id ? String(payload.message_id) : '';
   const channelId = payload?.interaction_id ? null : payload?.channel_id;
@@ -569,7 +596,7 @@ async function postWebhook(payload) {
   }
   const job = channelId ? silence.watch(channelId) : null;
   try {
-    const ok = (await modelSwitch.tryReply(payload, job?.signal)) ?? await postWebhookOnce(payload, job?.signal);
+    const ok = (await modelSwitch.tryReply(payload, job?.signal, conversation)) ?? await postWebhookOnce(payload, job?.signal);
     if (sourceId && !ok) webhookOnce.release(sourceId);
     return ok;
   } finally {
@@ -1590,10 +1617,7 @@ async function fireFollow(message) {
       `trigger=${trigger} user=${message.author.id} username=${message.author.username} channel=${message.channelId} message=${message.id} guild=${message.guildId || 'dm'} is_dm=${isDm} in_agents=${inAgents} author_bot=${authorIsBot}`,
     );
     const startedAt = Date.now();
-    const [referenced, recent] = await Promise.all([
-      getReferenced(message),
-      recentMessages(message, RECENT_LIMIT),
-    ]);
+    const { content, referenced, recent, conversation } = await getMessageConversation(message);
     const includeImages = images.shouldAttachImages({ authorIsBot, follow: true });
     // Referenced media (images/videos) stays available so a reply to an
     // earlier video can be analysed even if the current message has no media.
@@ -1610,7 +1634,7 @@ async function fireFollow(message) {
         bot: authorIsBot,
         avatar_url: message.author.displayAvatarURL({ size: 1024, extension: 'png' }) || null,
       },
-      content: truncate(resolveContent(message), 2000),
+      content,
       recent,
       referenced,
       mentions: compactMentions(message, client.user?.id),
@@ -1626,7 +1650,7 @@ async function fireFollow(message) {
     shrinkPayload(payload);
     mediaPrefetch.applyPayloadFlags(payload);
     logPayload(payload, startedAt);
-    await postWebhook(payload);
+    await postWebhook(payload, conversation);
   } catch (err) {
     log(`follow handler error: ${err.message}`);
   }
@@ -1873,10 +1897,7 @@ client.on('messageCreate', async (message) => {
     }
 
     const startedAt = Date.now();
-    const [referenced, recent] = await Promise.all([
-      getReferenced(message),
-      recentMessages(message, RECENT_LIMIT),
-    ]);
+    const { content, referenced, recent, conversation } = await getMessageConversation(message);
     // Photos only when the message is aimed at the bot (mention, alias, reply,
     // or DM). Never for other bots, never for ambient keyword triggers.
     const includeImages = images.shouldAttachImages({
@@ -1897,7 +1918,7 @@ client.on('messageCreate', async (message) => {
         bot: authorIsBot,
         avatar_url: message.author.displayAvatarURL({ size: 1024, extension: 'png' }) || null,
       },
-      content: truncate(resolveContent(message), 2000),
+      content,
       recent,
       referenced,
       mentions: compactMentions(message, client.user?.id),
@@ -1916,7 +1937,7 @@ client.on('messageCreate', async (message) => {
     const outgoing = rafaleRec ? webhookPayload.finalizeRafaleOutgoing(payload) : payload;
     logPayload(outgoing, startedAt);
 
-    await postWebhook(outgoing);
+    await postWebhook(outgoing, conversation);
   } catch (err) {
     log(`messageCreate handler error: ${err.message}`);
   }
