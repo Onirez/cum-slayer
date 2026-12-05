@@ -2,7 +2,6 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { setTimeout: delay } = require('node:timers/promises');
 const { MAX_CONTENT } = require('./lib');
 const { isCreator } = require('./restart');
 const { parseAct } = require('./shadow_openrouter');
@@ -12,31 +11,40 @@ const COMMAND_NAME = 'switch';
 const GROK = 'grok';
 const LUNARIS = 'sao10k/l3-lunaris-8b';
 const GLM_FLASH = 'z-ai/glm-5.3-flash';
+const QWEN_FLASH = 'qwen/qwen3.7-flash';
+const HY4_FLASH = 'tencent/hy4-flash';
 const LING_FLASH = 'inclusionai/ling-3.0-flash';
 const DEEPSEEK_FLASH = 'deepseek/deepseek-v4.1-flash-1017';
 const MODELS = new Map([
   [GROK, 'Grok · Routine'],
   [LUNARIS, 'OpenRouter · Llama 3 8B Lunaris'],
   [GLM_FLASH, 'OpenRouter · GLM 5.3 Flash'],
+  [QWEN_FLASH, 'OpenRouter · Qwen 3.7 Flash'],
+  [HY4_FLASH, 'OpenRouter · Tencent Hy4 Flash'],
   ['upstage/solar-mini-4-5', 'OpenRouter · Solar Mini 4.5'],
   [LING_FLASH, 'OpenRouter · Ling 3.0 Flash'],
   [DEEPSEEK_FLASH, 'OpenRouter · DeepSeek V4.1 Flash 1017 (Sail → Ambient)'],
 ]);
 const MODEL_REASONING = new Map([
   [GLM_FLASH, { effort: 'low', exclude: true }],
+  [QWEN_FLASH, { enabled: false }],
+  [HY4_FLASH, { enabled: false }],
   [LING_FLASH, { enabled: false }],
   [DEEPSEEK_FLASH, { enabled: false }],
 ]);
-const JSON_OBJECT_MODELS = new Set([GLM_FLASH, 'upstage/solar-mini-4-5', LING_FLASH, DEEPSEEK_FLASH]);
+const JSON_OBJECT_MODELS = new Set([GLM_FLASH, QWEN_FLASH, HY4_FLASH, 'upstage/solar-mini-4-5', LING_FLASH, DEEPSEEK_FLASH]);
 // OpenRouter expects token price limits in USD per million tokens.
 const PROVIDER = { require_parameters: true, max_price: { prompt: 0.04, completion: 0.10, request: 0 } };
-// Lunaris's json_object-capable providers often 429 or ignore the schema.
-// A looser route lets Parasail (and others) answer, then we parse the text.
-const LUNARIS_PROVIDER = { max_price: { prompt: 0.04, completion: 0.10, request: 0 } };
-const DEEPSEEK_PROVIDERS = [
-  { ...PROVIDER, only: ['sail-research'], max_price: { prompt: 0.02, completion: 0.20, request: 0 } },
-  { ...PROVIDER, only: ['ambient'], max_price: { prompt: 0.045, completion: 0.25, request: 0 } },
-];
+const MODEL_PROVIDERS = new Map([
+  // Lunaris can return plain text, so its route has no JSON requirement.
+  [LUNARIS, [{ max_price: PROVIDER.max_price }]],
+  [QWEN_FLASH, [{ ...PROVIDER, max_price: { prompt: 0.03, completion: 0.13, request: 0 } }]],
+  [HY4_FLASH, [{ ...PROVIDER, max_price: { prompt: 0.07, completion: 0.281, request: 0 } }]],
+  [DEEPSEEK_FLASH, [
+    { ...PROVIDER, only: ['sail-research'], max_price: { prompt: 0.02, completion: 0.20, request: 0 } },
+    { ...PROVIDER, only: ['ambient'], max_price: { prompt: 0.045, completion: 0.25, request: 0 } },
+  ]],
+]);
 const ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions';
 const PROMPT_PATH = path.join(__dirname, '..', 'prompts', 'ROUTINE_PROMPT.fast.fr.md');
 const OPENROUTER_MODELS = [...MODELS.keys()].filter((id) => id !== GROK);
@@ -273,7 +281,6 @@ function createModelSwitch({ apiKey, creatorId, sendAct, recordReply = () => {},
     }
 
     const isHuman = !payload.author?.bot;
-    let held = false;
     if (inFlight >= MAX_IN_FLIGHT) {
       if (waiting.length >= MAX_WAITING) {
         const evict = isHuman ? waiting.findLastIndex((job) => !job.isHuman) : -1;
@@ -288,14 +295,9 @@ function createModelSwitch({ apiKey, creatorId, sendAct, recordReply = () => {},
       const outcome = await new Promise((resolve) => waiting.push({
         resolve, isHuman, trigger: payload.trigger, signal,
       }));
-      if (outcome === 'dropped' || signal?.aborted) {
-        if (signal?.aborted) log(`model-switch aborted trigger=${payload.trigger} while queued`);
-        return true;
-      }
-      held = true;
+      if (outcome === 'dropped') return true;
     } else {
       inFlight++;
-      held = true;
     }
 
     try {
@@ -304,9 +306,7 @@ function createModelSwitch({ apiKey, creatorId, sendAct, recordReply = () => {},
         return true;
       }
       const attempts = fallbackOrder(model).flatMap((candidate) => {
-        const providers = candidate === DEEPSEEK_FLASH
-          ? DEEPSEEK_PROVIDERS
-          : [candidate === LUNARIS ? LUNARIS_PROVIDER : PROVIDER];
+        const providers = MODEL_PROVIDERS.get(candidate) ?? [PROVIDER];
         return providers.map((provider) => ({ model: candidate, provider }));
       });
       const started = Date.now();
@@ -347,70 +347,34 @@ function createModelSwitch({ apiKey, creatorId, sendAct, recordReply = () => {},
         };
         let action;
         let completion;
-        let timedOut = false;
+        const local = new AbortController();
+        const timer = setTimeout(() => local.abort(), timeoutMs);
+        timer.unref();
+        const combined = signal ? AbortSignal.any([signal, local.signal]) : local.signal;
         try {
-          const complete = async () => {
-            const local = new AbortController();
-            const timer = setTimeout(() => local.abort(), timeoutMs);
-            if (typeof timer.unref === 'function') timer.unref();
-            const combined = signal ? AbortSignal.any([signal, local.signal]) : local.signal;
-            const finalize = () => {
-              clearTimeout(timer);
-              if (local.signal.aborted && !signal?.aborted) timedOut = true;
-            };
-            try {
-              const response = await fetchImpl(ENDPOINT, { ...request, signal: combined });
-              return { response, finalize };
-            } catch (err) {
-              finalize();
-              throw err;
-            }
-          };
-          let { response, finalize } = await complete();
-          try {
-            if (signal?.aborted) {
-              log(`model-switch aborted trigger=${payload.trigger} model=${candidate}`);
-              await response.body?.cancel();
-              return true;
-            }
-            // DeepSeek tries its second provider immediately on a transient error.
-            if (i === 0 && candidate !== DEEPSEEK_FLASH && [429, 502, 503].includes(response.status)) {
-              await response.body?.cancel();
-              finalize();
-              await delay(500);
-              if (signal?.aborted) {
-                log(`model-switch aborted trigger=${payload.trigger} model=${candidate}`);
-                return true;
-              }
-              timedOut = false;
-              ({ response, finalize } = await complete());
-            }
-            if (signal?.aborted) {
-              log(`model-switch aborted trigger=${payload.trigger} model=${candidate}`);
-              await response.body?.cancel();
-              return true;
-            }
-            if (!response.ok) {
-              log(`model-switch ${candidate} HTTP ${response.status}`);
-              await response.body?.cancel();
-              continue;
-            }
-            completion = await response.json();
-            if (signal?.aborted) {
-              log(`model-switch aborted trigger=${payload.trigger} model=${candidate}`);
-              return true;
-            }
-            action = parseReply(completion.choices?.[0]);
-          } finally {
-            finalize();
+          const response = await fetchImpl(ENDPOINT, { ...request, signal: combined });
+          if (signal?.aborted) {
+            log(`model-switch aborted trigger=${payload.trigger} model=${candidate}`);
+            await response.body?.cancel();
+            return true;
           }
+          if (!response.ok) {
+            log(`model-switch ${candidate} HTTP ${response.status}`);
+            await response.body?.cancel();
+            continue;
+          }
+          completion = await response.json();
+          if (local.signal.aborted) throw local.signal.reason;
+          action = parseReply(completion.choices?.[0]);
         } catch {
           if (signal?.aborted) {
             log(`model-switch aborted trigger=${payload.trigger} model=${candidate}`);
             return true;
           }
-          log(`model-switch ${candidate} ${timedOut ? 'timed out' : 'request failed'}`);
+          log(`model-switch ${candidate} ${local.signal.aborted ? 'timed out' : 'request failed'}`);
           continue;
+        } finally {
+          clearTimeout(timer);
         }
         if (signal?.aborted) {
           log(`model-switch aborted trigger=${payload.trigger} model=${candidate}`);
@@ -418,6 +382,10 @@ function createModelSwitch({ apiKey, creatorId, sendAct, recordReply = () => {},
         }
         if (!action) {
           log(`model-switch ${candidate} invalid reply`);
+          continue;
+        }
+        if (payload.trigger === 'rafale' && action.reply === null) {
+          log(`model-switch ${candidate} rafale without text, trying next`);
           continue;
         }
         if (action.reply === null && action.react === null) {
@@ -452,15 +420,13 @@ function createModelSwitch({ apiKey, creatorId, sendAct, recordReply = () => {},
       log('model-switch all OpenRouter models failed');
       return false;
     } finally {
-      if (held) {
-        while (waiting.length && waiting[0].signal?.aborted) {
-          waiting.shift().resolve('go');
-        }
-        const prefer = waiting.findIndex((job) => job.isHuman && !job.signal?.aborted);
-        const next = prefer >= 0 ? waiting.splice(prefer, 1)[0] : waiting.shift();
-        if (next) next.resolve('go');
-        else inFlight--;
+      while (waiting.length && waiting[0].signal?.aborted) {
+        waiting.shift().resolve('dropped');
       }
+      const prefer = waiting.findIndex((job) => job.isHuman && !job.signal?.aborted);
+      const next = prefer >= 0 ? waiting.splice(prefer, 1)[0] : waiting.shift();
+      if (next) next.resolve('go');
+      else inFlight--;
     }
   }
 
