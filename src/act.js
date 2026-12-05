@@ -212,6 +212,15 @@ async function main() {
   }
 
   const results = { reply: null, react: null, actions: [], plan: null, memory_append: [], user_notes: [], skill_create: null };
+  const delivery = { channelId, sourceId: messageId || null, interactionId: interactionId || null };
+  const activeRafale = !messageId && !interactionId && rafaleMod.activeIn(channelId);
+  // An opener that was queued before a stop must still match its original session.
+  const opener = body.rafale_start;
+  if (opener && (!activeRafale || activeRafale.bot_id !== opener.bot_id || activeRafale.started_at !== opener.started_at)) {
+    results.skipped = 'stale_rafale_start';
+    console.log(JSON.stringify({ ok: true, dryRun, results, delivery }));
+    return;
+  }
 
   // /fiche follow-up: edit the deferred interaction. The token stays in the
   // bridge store and is never accepted from the JSON (ignore body.token).
@@ -270,8 +279,7 @@ async function main() {
       // Discord Agent Rules: no unsolicited messages. The target must be a
       // recorded bridge trigger, or the channel must be in AGENTS / an interacted DM.
       const trig = messageId ? scope.triggerRecord(messageId) : null;
-      const rafaleOpen = !messageId && Boolean(rafaleMod.activeIn(channelId));
-      if ((reply !== null || react !== null || hasFiles) && !trig && !rafaleOpen) {
+      if ((reply !== null || react !== null || hasFiles) && !trig && !activeRafale) {
         try { await scope.assertMaySpeakIn(channelId); } catch (e) {
           if (!dryRun && wantsText) replied.releaseReply(messageId);
           console.error(`error: ${e.message}`);
@@ -364,7 +372,6 @@ async function main() {
     results.skill_create = { author, trigger, rule };
   }
 
-  const delivery = { channelId, sourceId: messageId || null, interactionId: interactionId || null };
   console.log(JSON.stringify({ ok: true, dryRun, results, delivery }));
 }
 
