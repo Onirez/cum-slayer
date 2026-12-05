@@ -1006,8 +1006,64 @@ async function executePlan(planId, clickerId, messageId, { dryRun = false } = {}
   return { ok: true, plan: p };
 }
 
+/**
+ * Direct voice disconnect (no plan, no buttons, no slash command): tool called by
+ * the routine when a human member asks in natural language, via
+ * `mod.sh voice_disconnect <user_id> --by <author_id>`.
+ * A bot requester is always refused (bot_requester); a human needs MOVE_MEMBERS /
+ * Administrator / guild ownership himself (requester_lacks_move_members), the creator
+ * keeps it regardless; the bot itself is never a target; the creator/server owner are only targetable by the creator.
+ * Returns { ok, reason?, ... }; logs every attempt to mod.log.
+ */
+async function voiceDisconnect({ userId, by, dryRun = false } = {}) {
+  const done = (res) => {
+    modLog(`voice_disconnect by=${by || '?'} target=${userId || '?'} dry=${dryRun ? 1 : 0} ok=${res.ok}${res.reason ? ` reason=${res.reason}` : ''}`);
+    return res;
+  };
+  if (!isSnowflake(String(by || ''))) return done({ ok: false, reason: 'invalid_requester' });
+  if (!isSnowflake(String(userId || ''))) return done({ ok: false, reason: 'invalid_user_id' });
+  const requester = String(by);
+  const uid = String(userId);
+  if (requester === BOT_ID) return done({ ok: false, reason: 'bot_requester' });
+  let author;
+  try { author = await member(requester); } catch (e) { return done({ ok: false, reason: `api_error_${e.status || 'unknown'}` }); }
+  if (!author) return done({ ok: false, reason: 'requester_not_member' });
+  if (author.user?.bot) return done({ ok: false, reason: 'bot_requester' });
+  if (uid === BOT_ID) return done({ ok: false, reason: 'target_is_bot' });
+  if (requester !== CREATOR_ID) {
+    let who = null;
+    try { who = await isProtected(uid); } catch { /* ignore */ }
+    if (who) return done({ ok: false, reason: 'target_protected', user_id: uid });
+  }
+  let voiceState;
+  try {
+    voiceState = (await api('GET', `/guilds/${GUILD_ID}/voice-states/${uid}`)).data;
+  } catch (e) {
+    if (e.status === 404) return done({ ok: false, reason: 'not_in_voice', user_id: uid });
+    return done({ ok: false, reason: `api_error_${e.status || 'unknown'}` });
+  }
+  // The requester needs MOVE_MEMBERS (or Administrator / guild owner) themself, in the
+  // target's voice channel; the creator keeps the right regardless.
+  if (requester !== CREATOR_ID) {
+    try {
+      const g = await guild();
+      const rs = await roles();
+      const src = voiceState?.channel_id ? await channel(String(voiceState.channel_id)) : null;
+      const perms = src ? channelPermissions(author, g, rs, src) : basePermissions(author, g, rs);
+      if (missing(perms, [[P.MOVE_MEMBERS, P.ADMINISTRATOR]]).length) return done({ ok: false, reason: 'requester_lacks_move_members' });
+    } catch (e) { return done({ ok: false, reason: `api_error_${e.status || 'unknown'}` }); }
+  }
+  try {
+    await api('PATCH', `/guilds/${GUILD_ID}/members/${uid}`, { body: { channel_id: null }, reason: `voice_disconnect demandé par ${requester}`, dryRun });
+  } catch (e) {
+    if (e.status === 403) return done({ ok: false, reason: 'missing_permission_move_members', user_id: uid });
+    return done({ ok: false, reason: `api_error_${e.status || 'unknown'}`, user_id: uid });
+  }
+  return done({ ok: true, disconnected: uid, dry_run: dryRun || undefined });
+}
+
 module.exports = {
-  runActions, handlers, classify, READ_ACTIONS, GUILD_ID, CREATOR_ID,
+  voiceDisconnect, runActions, handlers, classify, READ_ACTIONS, GUILD_ID, CREATOR_ID,
   createPlan, executePlan, cancelPlan, prepare, validateBatch, renderPlan, planComponents, editPlanMessage,
   getPlan, updatePlan, resetCache, verifyRequester, PLANS_FILE,
   _internal: { guild, roles, member, channel, api },
@@ -1017,8 +1073,18 @@ module.exports = {
 if (require.main === module) {
   (async () => {
     const type = process.argv[2];
+    if (type === 'voice_disconnect') {
+      const rest = process.argv.slice(3);
+      const bi = rest.indexOf('--by');
+      const by = bi >= 0 ? rest[bi + 1] : undefined;
+      const dryRun = rest.includes('--dry-run');
+      const userId = rest.find((x, i) => !x.startsWith('--') && (bi < 0 || i !== bi + 1));
+      const res = await voiceDisconnect({ userId, by, dryRun });
+      console.log(JSON.stringify(res));
+      process.exit(res.ok ? 0 : 1);
+    }
     if (!type || !READ_ACTIONS.has(type)) {
-      console.error(`Usage: mod.sh <${[...READ_ACTIONS].join('|')}> ['{json args}']  (mutating actions only via act.sh)`);
+      console.error(`Usage: mod.sh <${[...READ_ACTIONS].join('|')}> ['{json args}']  |  mod.sh voice_disconnect <user_id> --by <author_id>  (other mutating actions only via act.sh)`);
       process.exit(2);
     }
     let args = {};
