@@ -164,7 +164,7 @@ const bridge = fs.readFileSync(path.join(__dirname, '..', 'src', 'bridge.js'), '
 assert.match(bridge, /commands:\s*\[[^\]]*\brafaleMod\.commandPayload\(\)/, '/rafale registered with the other guild commands');
 assert.ok(/name === rafaleMod\.COMMAND_NAME/.test(bridge), '/rafale dispatched');
 assert.ok(/payload\.rafale = rafaleState\.payloadField\(rafaleRec\)/.test(bridge), 'payload carries rafale');
-assert.ok(/trigger=rafale_start/.test(bridge) && /fireRafaleStart/.test(bridge) && /postWebhook\(payload\)/.test(bridge), 'successful /rafale on POSTs rafale_start to the routines');
+assert.match(bridge, /async function fireRafaleStartOnce\([\s\S]*?trigger=rafale_start[\s\S]*?return postWebhook\(outgoing\);/, 'successful /rafale on POSTs rafale_start to the routines');
 assert.match(bridge, /sub === "on" \? interaction\.options\.getString\("sujet"\) : null/);
 assert.match(bridge, /fireRafaleStart\(\{ record: res\.started,[^}]+\btopic\s*\}\)/);
 assert.match(bridge, /assembleRafaleStartPayload\(\{\s*record,\s*topic,/);

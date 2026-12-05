@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { commandPayload, createModelSwitch, isSelfHarm, fallbackOrder, OPENROUTER_MODELS } = require('../src/model_switch');
+const { loadSwitchConversation } = require('../src/switch_context');
 
 const CREATOR = 'creator';
 const GUILD = 'guild';
@@ -59,7 +60,44 @@ function completion(obj, extras = {}, metadata = {}) {
   return { ok: true, json: async () => ({ ...metadata, choices: [{ message: { content: JSON.stringify(obj) }, ...extras }] }) };
 }
 
+async function checkHistory() {
+  const channelId = 'same-channel';
+  const entry = (id, fields = {}) => ({ id, channelId, ...fields });
+  const ref = (id, refChannel = channelId) => ({ messageId: id, channelId: refChannel });
+  const messages = [entry('101'), entry('80'), entry('7', { reference: ref('4') }),
+    entry('90', { channelId: 'other-channel' }), entry('86', { system: true }), entry('100')];
+  const quotes = new Map([
+    ['10', entry('10', { reference: ref('7') })], ['4', entry('4', { reference: ref('3') })],
+  ]);
+  const calls = [];
+  const channel = { messages: { fetch: async (options) => {
+    calls.push(options);
+    if (options.before) return new Map(messages.map((message) => [message.id, message]));
+    if (quotes.has(options.message)) return quotes.get(options.message);
+    throw new Error('inaccessible message');
+  } } };
+  const target = entry('100', { channel, reference: ref('10') });
+  const history = await loadSwitchConversation(target);
+  assert.deepEqual(history.recent.map(({ id }) => id), ['7', '80']);
+  assert.equal(history.referenced.id, '10');
+  assert.deepEqual(history.replyChain.map(({ id }) => id), ['4', '7']);
+  assert.deepEqual(calls, [
+    { limit: 24, before: '100', cache: false }, { message: '10', cache: false }, { message: '4', cache: false },
+  ]);
+
+  calls.length = 0;
+  const crossChannel = await loadSwitchConversation({ ...target, reference: ref('10', 'other-channel') });
+  assert.equal(crossChannel.referenced, null);
+  assert.deepEqual(crossChannel.replyChain, []);
+  assert.deepEqual(calls, [{ limit: 24, before: '100', cache: false }]);
+
+  const unavailable = await loadSwitchConversation({ ...target, reference: ref('9') });
+  assert.equal(unavailable.referenced, null);
+  assert.deepEqual(unavailable.recent.map(({ id }) => id), ['7', '80']);
+}
+
 async function main() {
+  await checkHistory();
   const cmd = commandPayload();
   assert.equal(cmd.name, 'switch');
   assert.equal(cmd.dm_permission, false);
@@ -149,6 +187,7 @@ async function main() {
     author: { display_name: 'Onirez', bot: false, is_creator: true },
     content: 'Salut !', is_dm: false, in_agents: true, trigger: 'mention', rafale_active: false,
     referenced: { author: 'Membre', content: 'Bienvenue' },
+    reply_chain: [],
     recent: [
       { author: 'Membre', content: 'Quelqu’un est là ?' },
       { author: 'Membre', content: 'lien privé [lien]', link_count: 1 },
@@ -364,7 +403,7 @@ async function main() {
   assert.match(await command(modelSwitch, DEEPSEEK), DEEPSEEK_LABEL);
 
   const bridge = fs.readFileSync(path.join(__dirname, '..', 'src', 'bridge.js'), 'utf8');
-  assert.ok(/tryReply\(payload, job\?\.signal\)\) \?\? await postWebhookOnce/.test(bridge), 'inactive /switch still uses the Grok routine');
+  assert.ok(/tryReply\(payload, job\?\.signal, conversation\)\) \?\? await postWebhookOnce/.test(bridge), 'inactive /switch still uses the Grok routine');
   assert.ok(!bridge.includes('model-switch fallback to routine'), 'a failed OpenRouter model does not fall back to Grok');
 
   const { promise, resolve } = Promise.withResolvers();
@@ -410,6 +449,40 @@ async function main() {
   assert.equal(await canceledDuringRead, true);
   assert.equal(requests.length, beforeBodyStop.requests + 1);
   assert.equal(actions.length, beforeBodyStop.actions);
+
+  const self = { message_id: 'our-older-turn', author_id: 'private-bot-id', author_bot: true, author: 'Le bot', content: 'On parlait du match retour.' };
+  const quote = { message_id: 'quoted-turn', author_id: 'quoted-bot-id', author_bot: true, author: 'Autre bot', content: 'citation '.repeat(112).trim() };
+  const ancestor = { message_id: 'parent-turn', author_id: CREATOR, author: 'Onirez', content: 'Le sujet était le match de samedi.' };
+  const prior = { message_id: 'same-author-earlier', author_id: CREATOR, author: 'Onirez', content: 'Le match est reporté. Détails https://example.test/?secret=fixture' };
+  const noisyTurns = Array.from({ length: 19 }, (_, i) => ({ message_id: `noise-${i}`, author: 'Autre', content: `Discussion parallèle ${i}` }));
+  const thread = {
+    content: 'Et la date du match retour ?', botId: 'private-bot-id',
+    referenced: quote, replyChain: [ancestor],
+    recent: [ancestor, self, quote, prior, ...noisyTurns, { message_id: payload.message_id, content: 'duplicate' }],
+  };
+  const cropped = { ...payload, content: 'Et la date…', recent: [], referenced: { ...quote, content: 'citation…' } };
+  assert.match(await command(modelSwitch, LUNARIS), /Lunaris/);
+  const beforeContextFallback = requests.length;
+  answer = () => requests.length === beforeContextFallback + 1
+    ? { ok: false, status: 504 }
+    : completion({ reply: null, react: null });
+  assert.equal(await modelSwitch.tryReply(cropped, undefined, thread), true);
+  const contextRequests = requests.slice(beforeContextFallback);
+  assert.deepEqual(contextRequests.map((request) => request.model), [LUNARIS, GLM]);
+  const conversationViews = contextRequests.map(context);
+  assert.deepEqual(conversationViews.map((view) => view.recent.length), [10, 18]);
+  for (const view of conversationViews) {
+    assert.equal(view.content, thread.content);
+    assert.deepEqual(view.referenced, { content: quote.content, author: quote.author, is_bot: true });
+    assert.deepEqual(view.reply_chain, [{ content: ancestor.content, author: ancestor.author, is_author: true }]);
+    assert.deepEqual(view.recent.slice(0, 2), [
+      { content: self.content, author: self.author, is_self: true, is_bot: true },
+      { content: 'Le match est reporté. Détails [lien]', author: prior.author, is_author: true },
+    ]);
+    assert.deepEqual(view.recent.slice(-4).map(({ content }) => content), noisyTurns.slice(-4).map(({ content }) => content));
+    assert.doesNotMatch(JSON.stringify(view), /private-bot-id|quoted-bot-id|quoted-turn|duplicate|example\.test|private memory/);
+  }
+  assert.match(contextRequests[0].messages[1].content, /Réponds au message cible content.*referenced et reply_chain.*question précise/);
 
   assert.match(await command(modelSwitch, 'grok'), /Grok/);
   assert.equal(modelSwitch.isActive(), false);

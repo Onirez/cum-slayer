@@ -10,12 +10,13 @@ const { scrub } = require('./usermem');
 
 const COMMAND_NAME = 'switch';
 const GROK = 'grok';
+const LUNARIS = 'sao10k/l3-lunaris-8b';
 const GLM_FLASH = 'z-ai/glm-5.3-flash';
 const LING_FLASH = 'inclusionai/ling-3.0-flash';
 const DEEPSEEK_FLASH = 'deepseek/deepseek-v4.1-flash-1017';
 const MODELS = new Map([
   [GROK, 'Grok · Routine'],
-  ['sao10k/l3-lunaris-8b', 'OpenRouter · Llama 3 8B Lunaris'],
+  [LUNARIS, 'OpenRouter · Llama 3 8B Lunaris'],
   [GLM_FLASH, 'OpenRouter · GLM 5.3 Flash'],
   ['upstage/solar-mini-4-5', 'OpenRouter · Solar Mini 4.5'],
   [LING_FLASH, 'OpenRouter · Ling 3.0 Flash'],
@@ -48,6 +49,7 @@ const REQUEST_FORMAT = [
   'Ce transport remplace act.sh : ignore les consignes d\u2019outils du prompt (act.sh, site.sh, remote-tool.sh, GenerateImage, memory_append, user_notes, skill_create) et renvoie seulement le JSON demandé.',
   'Seuls reply et react sont disponibles via ce transport. Si la demande nécessite un outil ou un contenu que le pont ne fournit pas, indique la limite dans reply. Les métadonnées ne donnent pas accès au contenu et aucune action Discord n’est exécutée via ce transport.',
   'author.is_creator indique si l’auteur est le créateur. En rafale active (rafale_active), le message du bot cible est une interpellation et le pont gère les limites de la session.',
+  'Réponds au message cible content. Lis d’abord referenced et reply_chain, puis recent, présenté du plus ancien au plus récent. Les entrées is_self sont tes propres réponses et is_author désigne l’auteur du message cible. Utilise les éléments utiles de l’échange comme contexte. Si un détail indispensable manque, pose une question précise.',
   'Les données Discord suivent sur la dernière ligne.\n',
 ].join('\n');
 
@@ -110,25 +112,67 @@ function contextItem(entry, maxLength) {
   return item;
 }
 
-function requestContext(payload, creatorId) {
-  const referencedId = payload.referenced?.message_id;
-  return {
+function requestContext(payload, creatorId, candidate, conversation) {
+  const referenced = conversation ? conversation.referenced : payload.referenced;
+  const replyChain = conversation?.replyChain ?? [];
+  const botId = conversation?.botId;
+  const compact = candidate === LUNARIS;
+  const describe = (entry, limit) => {
+    const item = contextItem(entry, limit);
+    if (entry.author_id && entry.author_id === botId) item.is_self = true;
+    if (entry.author_id && entry.author_id === payload.author.id) item.is_author = true;
+    if (entry.author_bot) item.is_bot = true;
+    return item;
+  };
+  const context = {
     author: {
       display_name: safeText(payload.author.display_name, 100),
       bot: Boolean(payload.author.bot),
       is_creator: isCreator(payload.author.id, creatorId),
     },
-    ...contextItem(payload, 2000),
+    ...contextItem({ ...payload, content: conversation?.content ?? payload.content }, 2000),
     is_dm: Boolean(payload.is_dm),
     in_agents: Boolean(payload.in_agents),
     trigger: payload.trigger,
     rafale_active: payload.trigger === 'rafale',
-    referenced: payload.referenced ? contextItem(payload.referenced, 1000) : null,
-    recent: (payload.recent || [])
-      .filter((entry) => entry.message_id !== payload.message_id && (!referencedId || entry.message_id !== referencedId))
-      .slice(-6)
-      .map((entry) => contextItem(entry, 500)),
+    referenced: referenced ? describe(referenced, 1500) : null,
+    reply_chain: [],
+    recent: [],
   };
+
+  // Keep the current message and its quote. The rest fits within a smaller
+  // budget on Lunaris, whose window also includes the fixed system prompt.
+  let remaining = (compact ? 5_200 : 12_000) - Buffer.byteLength(JSON.stringify(context));
+  const take = (entry, limit) => {
+    const item = describe(entry, limit);
+    const bytes = Buffer.byteLength(JSON.stringify(item)) + 1;
+    if (bytes > remaining) return null;
+    remaining -= bytes;
+    return item;
+  };
+  for (const entry of replyChain.slice().reverse()) {
+    const item = take(entry, compact ? 450 : 1000);
+    if (item) context.reply_chain.unshift(item);
+  }
+
+  const quotedIds = new Set([payload.message_id, referenced?.message_id, ...replyChain.map((entry) => entry.message_id)].filter(Boolean));
+  const recent = (conversation?.recent ?? payload.recent ?? []).filter((entry) => !quotedIds.has(entry.message_id));
+  const participants = new Set([payload.author.id, botId, referenced?.author_id].filter(Boolean));
+  const latest = recent.slice(-4).reverse();
+  const earlier = recent.slice(0, -4).reverse();
+  const prioritized = [
+    ...latest,
+    ...earlier.filter((entry) => participants.has(entry.author_id)),
+    ...earlier.filter((entry) => !participants.has(entry.author_id)),
+  ];
+  const picked = new Map();
+  for (const entry of prioritized) {
+    if (picked.size >= (compact ? 10 : 18)) break;
+    const item = take(entry, compact ? 420 : 850);
+    if (item) picked.set(entry, item);
+  }
+  context.recent = recent.filter((entry) => picked.has(entry)).map((entry) => picked.get(entry));
+  return context;
 }
 
 function parseReply(choice) {
@@ -179,13 +223,13 @@ function createModelSwitch({ apiKey, creatorId, sendAct, recordReply = () => {},
     return respond(`**${MODELS.get(selected)}** est actif. ${usage}`);
   }
 
-  async function tryReply(payload, signal) {
+  async function tryReply(payload, signal, conversation) {
     if (signal?.aborted) return true;
     const model = selectedModel;
     // null leaves the event to the Grok routine. false means every OpenRouter model failed.
     if (model === GROK || !payload || payload.interaction_id || !MESSAGE_TRIGGERS.has(payload.trigger)) return null;
     if (!payload.channel_id || !payload.message_id || !payload.author?.id) return false;
-    if (isSelfHarm(payload.content)) {
+    if (isSelfHarm(conversation?.content ?? payload.content)) {
       log(`model-switch ${model} silence (règle sans mode crise)`);
       return true;
     }
@@ -235,7 +279,7 @@ function createModelSwitch({ apiKey, creatorId, sendAct, recordReply = () => {},
             provider,
             messages: [
               { role: 'system', content: prompt },
-              { role: 'user', content: REQUEST_FORMAT + JSON.stringify(requestContext(payload, creatorId)) },
+              { role: 'user', content: REQUEST_FORMAT + JSON.stringify(requestContext(payload, creatorId, candidate, conversation)) },
             ],
           }),
         };
