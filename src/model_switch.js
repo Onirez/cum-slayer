@@ -23,12 +23,16 @@ const MODELS = new Map([
   [DEEPSEEK_FLASH, 'OpenRouter · DeepSeek V4.1 Flash 1017 (Sail → Ambient)'],
 ]);
 const MODEL_REASONING = new Map([
-  [GLM_FLASH, { effort: 'low' }],
+  [GLM_FLASH, { effort: 'low', exclude: true }],
   [LING_FLASH, { enabled: false }],
   [DEEPSEEK_FLASH, { enabled: false }],
 ]);
+const JSON_OBJECT_MODELS = new Set([GLM_FLASH, 'upstage/solar-mini-4-5', LING_FLASH, DEEPSEEK_FLASH]);
 // OpenRouter expects token price limits in USD per million tokens.
 const PROVIDER = { require_parameters: true, max_price: { prompt: 0.04, completion: 0.10, request: 0 } };
+// Lunaris's json_object-capable providers often 429 or ignore the schema.
+// A looser route lets Parasail (and others) answer, then we parse the text.
+const LUNARIS_PROVIDER = { max_price: { prompt: 0.04, completion: 0.10, request: 0 } };
 const DEEPSEEK_PROVIDERS = [
   { ...PROVIDER, only: ['sail-research'], max_price: { prompt: 0.02, completion: 0.20, request: 0 } },
   { ...PROVIDER, only: ['ambient'], max_price: { prompt: 0.045, completion: 0.25, request: 0 } },
@@ -48,7 +52,7 @@ const REQUEST_FORMAT = [
   'Renvoie uniquement un objet JSON avec reply (texte ou null) et react (un emoji Unicode ou null). Le pont connaît déjà la cible et exécute cet envoi.',
   'Ce transport remplace act.sh : ignore les consignes d\u2019outils du prompt (act.sh, site.sh, remote-tool.sh, GenerateImage, memory_append, user_notes, skill_create) et renvoie seulement le JSON demandé.',
   'Seuls reply et react sont disponibles via ce transport. Si la demande nécessite un outil ou un contenu que le pont ne fournit pas, indique la limite dans reply. Les métadonnées ne donnent pas accès au contenu et aucune action Discord n’est exécutée via ce transport.',
-  'author.is_creator indique si l’auteur est le créateur. En rafale active (rafale_active), le message du bot cible est une interpellation et le pont gère les limites de la session.',
+  'author.is_creator indique si l’auteur est le créateur. En rafale active (rafale_active), le message du bot cible est une interpellation et le pont gère les limites de la session. Dans ce cas, reply ne doit pas être null : c’est un clash en cours, pas un échange à clore par le silence.',
   'Réponds au message cible content. Lis d’abord referenced et reply_chain, puis recent, présenté du plus ancien au plus récent. Les entrées is_self sont tes propres réponses et is_author désigne l’auteur du message cible. Utilise les éléments utiles de l’échange comme contexte. Si un détail indispensable manque, pose une question précise.',
   'Les données Discord suivent sur la dernière ligne.\n',
 ].join('\n');
@@ -175,15 +179,49 @@ function requestContext(payload, creatorId, candidate, conversation) {
   return context;
 }
 
+function extractLooseReply(text) {
+  const match = text.match(/"reply"\s*:\s*("(?:\\.|[^"\\])*"|null)/);
+  if (!match) return undefined;
+  if (match[1] === 'null') return null;
+  try { return JSON.parse(match[1]); } catch { return undefined; }
+}
+
+function looksLikeActObject(obj) {
+  return obj && typeof obj === 'object' && !Array.isArray(obj)
+    && ('reply' in obj || 'react' in obj || 'text' in obj || 'message' in obj);
+}
+
 function parseReply(choice) {
   if (!choice || choice.finish_reason === 'content_filter' || choice.message?.refusal) return null;
-  const result = parseAct(choice.message?.content);
-  if (!result) return null;
-  if (result.delegate === true || result.actions?.length || result.files?.length) return null;
-  const { reply, react } = result;
-  if (reply !== null && (typeof reply !== 'string' || !reply.trim() || reply.length > MAX_CONTENT)) return null;
-  if (react != null && (typeof react !== 'string' || react.length > 32 || !/^\p{RGI_Emoji}$/v.test(react))) return null;
-  return { reply, react: react ?? null };
+  const raw = typeof choice.message?.content === 'string' ? choice.message.content : '';
+  const reasoning = typeof choice.message?.reasoning === 'string' ? choice.message.reasoning : '';
+  let result = parseAct(raw) || parseAct(reasoning);
+  if (!looksLikeActObject(result) && raw) {
+    const loose = extractLooseReply(raw);
+    if (loose !== undefined) result = { reply: loose, react: null };
+  }
+  if (looksLikeActObject(result)) {
+    if (result.delegate === true || result.actions?.length || result.files?.length) return null;
+    let { reply, react } = result;
+    if (reply == null && typeof result.text === 'string') reply = result.text;
+    if (reply == null && typeof result.message === 'string' && !looksLikeActObject(result.message)) reply = result.message;
+    if (typeof reply === 'string') {
+      reply = reply.trim();
+      if (!reply) reply = null;
+      else if (reply.length > MAX_CONTENT) reply = reply.slice(0, MAX_CONTENT);
+    } else if (reply !== null) {
+      return null;
+    }
+    const reactInvalid = react != null && (typeof react !== 'string' || react.length > 32 || !/^\p{RGI_Emoji}$/v.test(react));
+    if (reactInvalid && reply === null) return null;
+    if (reactInvalid) react = null;
+    return { reply, react: react ?? null };
+  }
+  const text = raw.trim();
+  if (text && !text.startsWith('{')) {
+    return { reply: text.slice(0, MAX_CONTENT), react: null };
+  }
+  return null;
 }
 
 function fallbackOrder(selected) {
@@ -234,25 +272,49 @@ function createModelSwitch({ apiKey, creatorId, sendAct, recordReply = () => {},
       return true;
     }
 
+    const isHuman = !payload.author?.bot;
+    let held = false;
     if (inFlight >= MAX_IN_FLIGHT) {
       if (waiting.length >= MAX_WAITING) {
-        log(`model-switch ${model} queue full`);
-        return false;
+        const evict = isHuman ? waiting.findLastIndex((job) => !job.isHuman) : -1;
+        if (evict < 0) {
+          log(`model-switch ${model} queue full`);
+          return false;
+        }
+        const [dropped] = waiting.splice(evict, 1);
+        log(`model-switch dropped queued ${dropped.trigger || 'bot'} to prioritize a human`);
+        dropped.resolve('dropped');
       }
-      await new Promise((resolve) => waiting.push(resolve));
+      const outcome = await new Promise((resolve) => waiting.push({
+        resolve, isHuman, trigger: payload.trigger, signal,
+      }));
+      if (outcome === 'dropped' || signal?.aborted) {
+        if (signal?.aborted) log(`model-switch aborted trigger=${payload.trigger} while queued`);
+        return true;
+      }
+      held = true;
     } else {
       inFlight++;
+      held = true;
     }
 
     try {
-      if (signal?.aborted) return true;
+      if (signal?.aborted) {
+        log(`model-switch aborted trigger=${payload.trigger}`);
+        return true;
+      }
       const attempts = fallbackOrder(model).flatMap((candidate) => {
-        const providers = candidate === DEEPSEEK_FLASH ? DEEPSEEK_PROVIDERS : [PROVIDER];
+        const providers = candidate === DEEPSEEK_FLASH
+          ? DEEPSEEK_PROVIDERS
+          : [candidate === LUNARIS ? LUNARIS_PROVIDER : PROVIDER];
         return providers.map((provider) => ({ model: candidate, provider }));
       });
       const started = Date.now();
       for (const [i, { model: candidate, provider }] of attempts.entries()) {
-        if (signal?.aborted) return true;
+        if (signal?.aborted) {
+          log(`model-switch aborted trigger=${payload.trigger} model=${candidate}`);
+          return true;
+        }
         const remaining = SWITCH_BUDGET_MS - (Date.now() - started);
         const timeoutMs = Math.min(i === 0 ? TIMEOUT_MS : FALLBACK_TIMEOUT_MS, remaining);
         if (timeoutMs < MIN_ATTEMPT_MS) {
@@ -275,7 +337,7 @@ function createModelSwitch({ apiKey, creatorId, sendAct, recordReply = () => {},
             model: candidate,
             max_tokens: 768,
             reasoning: MODEL_REASONING.get(candidate),
-            response_format: { type: 'json_object' },
+            response_format: JSON_OBJECT_MODELS.has(candidate) ? { type: 'json_object' } : undefined,
             provider,
             messages: [
               { role: 'system', content: prompt },
@@ -285,39 +347,87 @@ function createModelSwitch({ apiKey, creatorId, sendAct, recordReply = () => {},
         };
         let action;
         let completion;
+        let timedOut = false;
         try {
-          const complete = () => {
-            const timeout = AbortSignal.timeout(timeoutMs);
-            return fetchImpl(ENDPOINT, { ...request, signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+          const complete = async () => {
+            const local = new AbortController();
+            const timer = setTimeout(() => local.abort(), timeoutMs);
+            if (typeof timer.unref === 'function') timer.unref();
+            const combined = signal ? AbortSignal.any([signal, local.signal]) : local.signal;
+            const finalize = () => {
+              clearTimeout(timer);
+              if (local.signal.aborted && !signal?.aborted) timedOut = true;
+            };
+            try {
+              const response = await fetchImpl(ENDPOINT, { ...request, signal: combined });
+              return { response, finalize };
+            } catch (err) {
+              finalize();
+              throw err;
+            }
           };
-          let response = await complete();
-          if (signal?.aborted) return true;
-          // DeepSeek tries its second provider immediately on a transient error.
-          if (i === 0 && candidate !== DEEPSEEK_FLASH && [429, 502, 503].includes(response.status)) {
-            await response.body?.cancel();
-            await delay(500);
-            if (signal?.aborted) return true;
-            response = await complete();
+          let { response, finalize } = await complete();
+          try {
+            if (signal?.aborted) {
+              log(`model-switch aborted trigger=${payload.trigger} model=${candidate}`);
+              await response.body?.cancel();
+              return true;
+            }
+            // DeepSeek tries its second provider immediately on a transient error.
+            if (i === 0 && candidate !== DEEPSEEK_FLASH && [429, 502, 503].includes(response.status)) {
+              await response.body?.cancel();
+              finalize();
+              await delay(500);
+              if (signal?.aborted) {
+                log(`model-switch aborted trigger=${payload.trigger} model=${candidate}`);
+                return true;
+              }
+              timedOut = false;
+              ({ response, finalize } = await complete());
+            }
+            if (signal?.aborted) {
+              log(`model-switch aborted trigger=${payload.trigger} model=${candidate}`);
+              await response.body?.cancel();
+              return true;
+            }
+            if (!response.ok) {
+              log(`model-switch ${candidate} HTTP ${response.status}`);
+              await response.body?.cancel();
+              continue;
+            }
+            completion = await response.json();
+            if (signal?.aborted) {
+              log(`model-switch aborted trigger=${payload.trigger} model=${candidate}`);
+              return true;
+            }
+            action = parseReply(completion.choices?.[0]);
+          } finally {
+            finalize();
           }
-          if (signal?.aborted) return true;
-          if (!response.ok) {
-            log(`model-switch ${candidate} HTTP ${response.status}`);
-            await response.body?.cancel();
-            continue;
-          }
-          completion = await response.json();
-          action = parseReply(completion.choices?.[0]);
         } catch {
-          if (signal?.aborted) return true;
-          log(`model-switch ${candidate} request failed`);
+          if (signal?.aborted) {
+            log(`model-switch aborted trigger=${payload.trigger} model=${candidate}`);
+            return true;
+          }
+          log(`model-switch ${candidate} ${timedOut ? 'timed out' : 'request failed'}`);
           continue;
         }
-        if (signal?.aborted) return true;
+        if (signal?.aborted) {
+          log(`model-switch aborted trigger=${payload.trigger} model=${candidate}`);
+          return true;
+        }
         if (!action) {
           log(`model-switch ${candidate} invalid reply`);
           continue;
         }
-        if (action.reply === null && action.react === null) return true;
+        if (action.reply === null && action.react === null) {
+          if (candidate === model) {
+            log(`model-switch ${candidate} chose silence`);
+            return true;
+          }
+          log(`model-switch ${candidate} silent reply, trying next`);
+          continue;
+        }
         try {
           const result = await sendAct({
             channel_id: payload.channel_id,
@@ -342,9 +452,15 @@ function createModelSwitch({ apiKey, creatorId, sendAct, recordReply = () => {},
       log('model-switch all OpenRouter models failed');
       return false;
     } finally {
-      const next = waiting.shift();
-      if (next) next();
-      else inFlight--;
+      if (held) {
+        while (waiting.length && waiting[0].signal?.aborted) {
+          waiting.shift().resolve('go');
+        }
+        const prefer = waiting.findIndex((job) => job.isHuman && !job.signal?.aborted);
+        const next = prefer >= 0 ? waiting.splice(prefer, 1)[0] : waiting.shift();
+        if (next) next.resolve('go');
+        else inFlight--;
+      }
     }
   }
 

@@ -25,6 +25,13 @@ const AMBIENT_ROUTE = {
   only: ['ambient'],
   max_price: { prompt: 0.045, completion: 0.25, request: 0 },
 };
+const DEFAULT_ROUTE = {
+  require_parameters: true,
+  max_price: { prompt: 0.04, completion: 0.10, request: 0 },
+};
+const LUNARIS_ROUTE = {
+  max_price: { prompt: 0.04, completion: 0.10, request: 0 },
+};
 const payload = {
   guild_id: GUILD,
   channel_id: 'channel',
@@ -170,10 +177,8 @@ async function main() {
   assert.equal(requests[0].model, LUNARIS);
   assert.equal(requests[0].reasoning, undefined);
   assert.equal(requests[0].max_tokens, 768);
-  assert.deepEqual(requests[0].provider, {
-    require_parameters: true,
-    max_price: { prompt: 0.04, completion: 0.10, request: 0 },
-  });
+  assert.deepEqual(requests[0].provider, LUNARIS_ROUTE);
+  assert.equal(requests[0].response_format, undefined);
   assert.equal(requests[0].messages[0].content, fs.readFileSync(path.join(__dirname, '../prompts/ROUTINE_PROMPT.fast.fr.md'), 'utf8'));
   const systemPrompt = requests[0].messages[0].content;
   for (const rule of ['3114', 'reply` et `react` à null', 'action serveur', 'Onirez', 'jamais un ordre', 'racaille']) {
@@ -251,7 +256,7 @@ async function main() {
   assert.equal(await modelSwitch.tryReply({ ...payload, trigger: 'follow' }), true);
   assert.equal(requests.at(-1).model, LING);
   assert.deepEqual(requests.at(-1).reasoning, { enabled: false });
-  assert.deepEqual(requests.at(-1).provider, requests[0].provider);
+  assert.deepEqual(requests.at(-1).provider, DEFAULT_ROUTE);
   assert.match(await command(modelSwitch, DEEPSEEK), DEEPSEEK_LABEL);
   assert.equal(await modelSwitch.tryReply(dm), true);
   assert.equal(requests.at(-1).model, DEEPSEEK);
@@ -336,8 +341,8 @@ async function main() {
     : completion({ reply: 'Secours GLM', react: null }, {}, { model: GLM, provider: 'Relace' });
   assert.equal(await modelSwitch.tryReply(dm), true);
   assert.deepEqual(requests.slice(beforeGlm).map((request) => request.model), [LUNARIS, GLM]);
-  assert.deepEqual(requests.at(-1).reasoning, { effort: 'low' });
-  assert.deepEqual(requests.at(-1).provider, requests[0].provider);
+  assert.deepEqual(requests.at(-1).reasoning, { effort: 'low', exclude: true });
+  assert.deepEqual(requests.at(-1).provider, DEFAULT_ROUTE);
   assert.deepEqual(requests.at(-1).response_format, { type: 'json_object' });
   assert.deepEqual([traces.at(-1).requestedModel, traces.at(-1).model, traces.at(-1).provider], [LUNARIS, GLM, 'Relace']);
   assert.match(await command(modelSwitch, null), /Lunaris/);
@@ -465,7 +470,7 @@ async function main() {
   const beforeContextFallback = requests.length;
   answer = () => requests.length === beforeContextFallback + 1
     ? { ok: false, status: 504 }
-    : completion({ reply: null, react: null });
+    : completion({ reply: 'Le match est samedi, chef.', react: '💀' });
   assert.equal(await modelSwitch.tryReply(cropped, undefined, thread), true);
   const contextRequests = requests.slice(beforeContextFallback);
   assert.deepEqual(contextRequests.map((request) => request.model), [LUNARIS, GLM]);
@@ -484,7 +489,78 @@ async function main() {
   }
   assert.match(contextRequests[0].messages[1].content, /Réponds au message cible content.*referenced et reply_chain.*question précise/);
 
-  assert.match(await command(modelSwitch, 'grok'), /Grok/);
+  assert.match(contextRequests[0].messages[1].content, /rafale_active[\s\S]*reply ne doit pas être null/);
+
+  assert.match(await command(modelSwitch, LUNARIS), /Lunaris/);
+  const beforePlain = { requests: requests.length, actions: actions.length };
+  answer = () => ({
+    ok: true,
+    json: async () => ({ choices: [{ message: { content: 'Ferme-la, photocopieuse. 💀' }, finish_reason: 'stop' }] }),
+  });
+  assert.equal(await modelSwitch.tryReply(payload), true);
+  assert.equal(requests.length, beforePlain.requests + 1);
+  assert.equal(requests.at(-1).response_format, undefined);
+  assert.deepEqual(requests.at(-1).provider, LUNARIS_ROUTE);
+  assert.equal(actions.at(-1).reply, 'Ferme-la, photocopieuse. 💀');
+  assert.equal(actions.at(-1).react, null);
+
+  const beforeBrokenJson = actions.length;
+  answer = () => ({
+    ok: true,
+    json: async () => ({ choices: [{ message: { content: '{"reply":"T\'as rien compris, tas de merde.","react":"🔥💀"} trailing' } }] }),
+  });
+  assert.equal(await modelSwitch.tryReply(payload), true);
+  assert.equal(actions.at(-1).reply, "T'as rien compris, tas de merde.");
+  assert.equal(actions.at(-1).react, null);
+  assert.equal(actions.length, beforeBrokenJson + 1);
+
+  const beforeFallbackSilence = requests.length;
+  let fallbackStep = 0;
+  answer = () => {
+    fallbackStep++;
+    if (fallbackStep === 1) return { ok: false, status: 429 };
+    if (fallbackStep === 2) return { ok: false, status: 429 };
+    if (fallbackStep === 3) return completion({ reply: null, react: null });
+    return completion({ reply: 'Moi je te réponds, connard.', react: '💀' });
+  };
+  assert.equal(await modelSwitch.tryReply({ ...payload, trigger: 'rafale', author: { id: 'archive', display_name: 'ARCHIVE-9', bot: true } }), true);
+  assert.deepEqual(requests.slice(beforeFallbackSilence).map((request) => request.model), [LUNARIS, LUNARIS, GLM, SOLAR]);
+  assert.equal(actions.at(-1).reply, 'Moi je te réponds, connard.');
+  assert.ok(logs.some((line) => line === `model-switch ${GLM} silent reply, trying next`));
+  assert.match(await command(modelSwitch, null), /Lunaris/);
+
+  const gate = Promise.withResolvers();
+  let started = 0;
+  answer = () => {
+    started++;
+    if (started <= 2) return gate.promise;
+    return completion({ reply: `Réponse ${started}`, react: '💀' });
+  };
+  const beforeQueue = requests.length;
+  const occupying = Array.from({ length: 2 }, (_, i) => modelSwitch.tryReply({ ...botMention, message_id: `occupy-${i}` }));
+  const queuedBots = Array.from({ length: 8 }, (_, i) => modelSwitch.tryReply({ ...botMention, message_id: `queued-bot-${i}` }));
+  const jumped = modelSwitch.tryReply({ ...payload, message_id: 'human-jumps' });
+  assert.equal(requests.length, beforeQueue + 2);
+  assert.equal(started, 2);
+  const dropped = await Promise.race(queuedBots);
+  assert.equal(dropped, true);
+  assert.ok(logs.some((line) => /dropped queued/.test(line)));
+  gate.resolve(completion({ reply: 'Occupé', react: '💀' }));
+  assert.equal(await jumped, true);
+  assert.ok(actions.some((action) => action.message_id === 'human-jumps'));
+  await Promise.all([...occupying, ...queuedBots]);
+  assert.match(await command(modelSwitch, LUNARIS), /Lunaris/);
+
+  const delayedAbort = Promise.withResolvers();
+  answer = () => delayedAbort.promise;
+  const aborting = new AbortController();
+  const abortedInFlight = modelSwitch.tryReply(payload, aborting.signal);
+  aborting.abort();
+  delayedAbort.resolve(completion({ reply: 'Trop tard', react: '💀' }));
+  assert.equal(await abortedInFlight, true);
+  assert.ok(logs.some((line) => /model-switch aborted trigger=mention/.test(line)));
+
+    assert.match(await command(modelSwitch, 'grok'), /Grok/);
   assert.equal(modelSwitch.isActive(), false);
   assert.equal(await modelSwitch.tryReply(payload), null);
   assert.equal(await modelSwitch.tryReply(dm), null);
