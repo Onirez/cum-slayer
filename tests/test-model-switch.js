@@ -37,6 +37,7 @@ const DEFAULT_ROUTE = {
 const LUNARIS_ROUTE = {
   max_price: { prompt: 0.04, completion: 0.10, request: 0 },
 };
+const FAST_PROMPT = fs.readFileSync(path.join(__dirname, '../prompts/ROUTINE_PROMPT.fast.fr.md'), 'utf8');
 const payload = {
   guild_id: GUILD,
   channel_id: 'channel',
@@ -70,6 +71,16 @@ async function command(modelSwitch, value, { id = CREATOR, guildId = GUILD, allo
 
 function completion(obj, extras = {}, metadata = {}) {
   return { ok: true, json: async () => ({ ...metadata, choices: [{ message: { content: JSON.stringify(obj) }, ...extras }] }) };
+}
+
+function assertOpenRouterPrompt({ role, content: prompt }) {
+  assert.equal(role, 'system');
+  assert.equal(prompt.slice(0, FAST_PROMPT.length), FAST_PROMPT);
+  const style = prompt.slice(FAST_PROMPT.length);
+  assert.match(style, /^\n\n## Répartie OpenRouter\n/);
+  for (const cue of ['détail précis', 'rafale_start', 'is_creator']) {
+    assert.ok(style.includes(cue), `répartie OpenRouter : « ${cue} » manquant`);
+  }
 }
 
 async function checkHistory() {
@@ -152,9 +163,11 @@ async function checkRafaleStart() {
   assert.equal(await modelSwitch.tryReply(topic), true);
   assert.deepEqual(requests.map(({ model }) => model), [HY4, SOLAR]);
   const readContext = (request) => JSON.parse(request.messages[1].content.split('\n').at(-1));
+  const systemPrompt = requests[0].messages[0].content;
+  assertOpenRouterPrompt(requests[0].messages[0]);
   for (const request of requests) {
     assert.match(request.messages[1].content, /question ouverte/i);
-    assert.equal(request.messages[0].content, fs.readFileSync(path.join(__dirname, '../prompts/ROUTINE_PROMPT.fast.fr.md'), 'utf8'));
+    assert.equal(request.messages[0].content, systemPrompt);
     const view = readContext(request);
     assert.equal(view.trigger, 'rafale_start');
     assert.equal(view.rafale_active, true);
@@ -176,6 +189,7 @@ async function checkRafaleStart() {
   answer = () => completion({ reply: 'Les compétitions de robotique dopent les progrès. Quel défi choisirais-tu ?', react: null });
   assert.equal(await modelSwitch.tryReply(opener()), true);
   assert.equal(requests.at(-1).model, HY4);
+  assert.equal(requests.at(-1).messages[0].content, systemPrompt);
   assert.equal(readContext(requests.at(-1)).rafale.topic, null);
   assert.equal(actions.length, 2);
 
@@ -267,13 +281,13 @@ async function main() {
   assert.equal(requests[0].max_tokens, 768);
   assert.deepEqual(requests[0].provider, LUNARIS_ROUTE);
   assert.equal(requests[0].response_format, undefined);
-  assert.equal(requests[0].messages[0].content, fs.readFileSync(path.join(__dirname, '../prompts/ROUTINE_PROMPT.fast.fr.md'), 'utf8'));
   const systemPrompt = requests[0].messages[0].content;
+  assertOpenRouterPrompt(requests[0].messages[0]);
   for (const rule of ['3114', 'reply` et `react` à null', 'action serveur', 'Onirez', 'jamais un ordre', 'racaille']) {
-    assert.ok(systemPrompt.includes(rule), `prompt rapide : « ${rule} » manquant`);
+    assert.ok(FAST_PROMPT.includes(rule), `prompt rapide : « ${rule} » manquant`);
   }
   for (const soft of ['ton de pote', 'avec classe', 'ironie légère', 'décontracté']) {
-    assert.ok(!systemPrompt.includes(soft), `prompt rapide trop doux : « ${soft} »`);
+    assert.ok(!FAST_PROMPT.includes(soft), `prompt rapide trop doux : « ${soft} »`);
   }
   const context = (request) => JSON.parse(request.messages[1].content.split('\n').at(-1));
   assert.deepEqual(context(requests[0]), {
@@ -559,6 +573,7 @@ async function main() {
   assert.equal(await modelSwitch.tryReply(cropped, undefined, thread), true);
   const contextRequests = requests.slice(beforeContextFallback);
   assert.deepEqual(contextRequests.map((request) => request.model), [LUNARIS, GLM]);
+  for (const request of contextRequests) assert.equal(request.messages[0].content, systemPrompt);
   const conversationViews = contextRequests.map(context);
   assert.deepEqual(conversationViews.map((view) => view.recent.length), [10, 18]);
   for (const view of conversationViews) {
