@@ -121,6 +121,11 @@ class FollowSessions {
     }
   }
 
+  closeChannel(channelId) {
+    this.cancelChannel(channelId);
+    this._channels.delete(channelId);
+  }
+
   /**
    * Debounce follow fire per channel+user. Rapid messages from the same
    * person collapse into one call of onFire(latestMessage).

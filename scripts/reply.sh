@@ -39,7 +39,7 @@ export REPLY_MESSAGE_ID="$MESSAGE_ID"
 export REPLY_TEXT="$TEXT"
 export REPLY_DRY_RUN="$DRY_RUN"
 
-node << 'NODE'
+exec node << 'NODE'
 function sanitizeMassMentions(text) {
   return String(text ?? '').replace(/@(everyone|here)/giu, '@{$1}');
 }

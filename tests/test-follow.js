@@ -81,6 +81,19 @@ check(DEFAULTS.hourlyMs === 3_600_000, 'default hourly window is 1 h');
   check(sessions.canFollow('c1').reason === 'no_window', 'follow refused after expiry');
 }
 
+// --- explicit close cancels pending follows only in the chosen channel ---
+{
+  const { sessions, advance } = harness();
+  sessions.noteBotReply('c1');
+  sessions.noteBotReply('c2');
+  let fired = false;
+  sessions.schedule({ channelId: 'c1', userId: 'u1', onFire: () => { fired = true; } });
+  sessions.closeChannel('c1');
+  advance(2_000);
+  check(!fired && !sessions.isOpen('c1'), 'closing a channel drops its pending follow and closes the window');
+  check(sessions.isOpen('c2'), 'closing a channel leaves other follow windows open');
+}
+
 // --- refresh does not reset count ---
 {
   const { sessions, advance } = harness();

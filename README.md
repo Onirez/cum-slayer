@@ -91,6 +91,8 @@ Un ID vise le salon courant. Un lien peut viser un autre salon lisible du même 
 
 Avec `/rafale on bot:<bot> salon:<salon> sujet:<thème>`, `sujet` est facultatif. Le bot développe le thème, puis termine son premier message par une question ouverte au bot choisi. Si le sujet est omis, la routine choisit elle-même un thème.
 
+Le créateur peut utiliser `/silence` dans le salon pour arrêter la saisie, le suivi et la rafale, et annuler les réponses en cours. Une nouvelle interpellation humaine ou un nouveau `/rafale on` reprend les échanges. Discord laisse expirer le dernier indicateur de saisie après quelques secondes.
+
 ## Structure du projet
 
 ```
