@@ -2113,8 +2113,8 @@ async function fireRafaleStart(options) {
 
 async function fireRafaleStartOnce({ record, guild, channel, requester, member, topic }) {
   if (rafaleState.get(record.channel_id) !== record) return false;
-  if (!webhookConfigured()) {
-    log("skip webhook POST rafale_start: webhook not configured");
+  if (!modelSwitch.isActive() && !webhookConfigured()) {
+    log("skip rafale_start: no response provider configured");
     return false;
   }
   const startedAt = Date.now();
@@ -2194,7 +2194,7 @@ async function handleRafaleCommand(interaction) {
       () => fireRafaleStart({ record: res.started, guild, channel: ch, requester: interaction.user, member: interaction.member, topic }),
       log,
     );
-    log(`slash /rafale start webhook ${ok ? "posted" : "failed"} channel=${channelId} bot=${res.started.bot_id}`);
+    log(`slash /rafale start ${ok ? "handled" : "failed"} channel=${channelId} bot=${res.started.bot_id}`);
     return;
   }
   const here = channelId === interaction.channelId;
