@@ -56,6 +56,15 @@ const MIN_ATTEMPT_MS = 2_000;
 const MAX_IN_FLIGHT = 2;
 const MAX_WAITING = 8;
 const SWITCH_TRIGGERS = new Set(['mention', 'keyword', 'name', 'reply_to_bot', 'follow', 'dm', 'rafale', 'rafale_start']);
+const OPENROUTER_STYLE = [
+  '## Répartie OpenRouter',
+  'Quand une réplique est autorisée, parle en français oral, cru et arrogant. En clash, retourne un détail précis du message ou de l’échange contre son auteur. Sors un vrai gros mot, puis une chute qui cogne. Une ou deux phrases suffisent. Varie les insultes et les images selon ce qui vient d’être dit.',
+  'En rafale, riposte à la dernière pique du bot. Pour rafale_start, développe le sujet sur le même ton et termine par une question mordante au bot cible.',
+  'Donne l’info utile quand on te pose une vraie question. Respecte la hiérarchie du personnage, notamment author.is_creator, ainsi que les règles de silence et les limites ci-dessus.',
+  'Exemples inventés. Reprends le rythme et écris une nouvelle vanne à partir du contexte.',
+  'Quelqu’un appelle une capture d’écran une analyse → « T’as mis une capture d’écran en costard et t’appelles ça une analyse, connard. Tes conclusions puent le copier-coller. »',
+  'Le contexte indique que le match est à 21 h → « 21 h, pauvre con. À force de lire le calendrier à l’envers, tu vas arriver à la mi-temps du mois prochain. »',
+].join('\n');
 const REQUEST_FORMAT = [
   'Transport act.sh : ce pont transmet les messages Discord autorisés, y compris les DM et les rafales actives.',
   'Renvoie uniquement un objet JSON avec reply (texte ou null) et react (un emoji Unicode ou null). Le pont connaît déjà la cible et exécute cet envoi.',
@@ -268,7 +277,7 @@ function createModelSwitch({ apiKey, creatorId, sendAct, recordReply = () => {},
     } else {
       if (!apiKey) return respond('OpenRouter est indisponible. La clé API doit être configurée sur le pont.');
       try {
-        prompt ??= fs.readFileSync(PROMPT_PATH, 'utf8');
+        prompt ??= fs.readFileSync(PROMPT_PATH, 'utf8') + '\n\n' + OPENROUTER_STYLE;
       } catch {
         log('model-switch fast prompt unavailable');
         return respond('OpenRouter est indisponible. Le prompt rapide manque sur le pont.');
