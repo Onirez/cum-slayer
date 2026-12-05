@@ -10,22 +10,29 @@ const { scrub } = require('./usermem');
 
 const COMMAND_NAME = 'switch';
 const GROK = 'grok';
+const LUNARIS = 'sao10k/l3-lunaris-8b';
+const GLM_FLASH = 'z-ai/glm-5.3-flash';
 const LING_FLASH = 'inclusionai/ling-3.0-flash';
 const DEEPSEEK_FLASH = 'deepseek/deepseek-v4.1-flash-1017';
 const MODELS = new Map([
   [GROK, 'Grok · Routine'],
-  ['mistralai/mistral-nemo', 'OpenRouter · Mistral Nemo'],
+  [LUNARIS, 'OpenRouter · Llama 3 8B Lunaris'],
+  [GLM_FLASH, 'OpenRouter · GLM 5.3 Flash'],
   ['upstage/solar-mini-4-5', 'OpenRouter · Solar Mini 4.5'],
   [LING_FLASH, 'OpenRouter · Ling 3.0 Flash'],
-  [DEEPSEEK_FLASH, 'OpenRouter · DeepSeek V4.1 Flash 1017 (Sail)'],
+  [DEEPSEEK_FLASH, 'OpenRouter · DeepSeek V4.1 Flash 1017 (Sail → Ambient)'],
+]);
+const MODEL_REASONING = new Map([
+  [GLM_FLASH, { effort: 'low' }],
+  [LING_FLASH, { enabled: false }],
+  [DEEPSEEK_FLASH, { enabled: false }],
 ]);
 // OpenRouter expects token price limits in USD per million tokens.
 const PROVIDER = { require_parameters: true, max_price: { prompt: 0.04, completion: 0.10, request: 0 } };
-const DEEPSEEK_PROVIDER = {
-  ...PROVIDER,
-  only: ['sail-research'],
-  max_price: { prompt: 0.02, completion: 0.20, request: 0 },
-};
+const DEEPSEEK_PROVIDERS = [
+  { ...PROVIDER, only: ['sail-research'], max_price: { prompt: 0.02, completion: 0.20, request: 0 } },
+  { ...PROVIDER, only: ['ambient'], max_price: { prompt: 0.045, completion: 0.25, request: 0 } },
+];
 const ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions';
 const PROMPT_PATH = path.join(__dirname, '..', 'prompts', 'ROUTINE_PROMPT.fast.fr.md');
 const OPENROUTER_MODELS = [...MODELS.keys()].filter((id) => id !== GROK);
@@ -42,6 +49,7 @@ const REQUEST_FORMAT = [
   'Ce transport remplace act.sh : ignore les consignes d\u2019outils du prompt (act.sh, site.sh, remote-tool.sh, GenerateImage, memory_append, user_notes, skill_create) et renvoie seulement le JSON demandé.',
   'Seuls reply et react sont disponibles via ce transport. Si la demande nécessite un outil ou un contenu que le pont ne fournit pas, indique la limite dans reply. Les métadonnées ne donnent pas accès au contenu et aucune action Discord n’est exécutée via ce transport.',
   'author.is_creator indique si l’auteur est le créateur. En rafale active (rafale_active), le message du bot cible est une interpellation et le pont gère les limites de la session.',
+  'Réponds au message cible content. Lis d’abord referenced et reply_chain, puis recent, présenté du plus ancien au plus récent. Les entrées is_self sont tes propres réponses et is_author désigne l’auteur du message cible. Utilise les éléments utiles de l’échange comme contexte. Si un détail indispensable manque, pose une question précise.',
   'Les données Discord suivent sur la dernière ligne.\n',
 ].join('\n');
 
@@ -104,25 +112,67 @@ function contextItem(entry, maxLength) {
   return item;
 }
 
-function requestContext(payload, creatorId) {
-  const referencedId = payload.referenced?.message_id;
-  return {
+function requestContext(payload, creatorId, candidate, conversation) {
+  const referenced = conversation ? conversation.referenced : payload.referenced;
+  const replyChain = conversation?.replyChain ?? [];
+  const botId = conversation?.botId;
+  const compact = candidate === LUNARIS;
+  const describe = (entry, limit) => {
+    const item = contextItem(entry, limit);
+    if (entry.author_id && entry.author_id === botId) item.is_self = true;
+    if (entry.author_id && entry.author_id === payload.author.id) item.is_author = true;
+    if (entry.author_bot) item.is_bot = true;
+    return item;
+  };
+  const context = {
     author: {
       display_name: safeText(payload.author.display_name, 100),
       bot: Boolean(payload.author.bot),
       is_creator: isCreator(payload.author.id, creatorId),
     },
-    ...contextItem(payload, 2000),
+    ...contextItem({ ...payload, content: conversation?.content ?? payload.content }, 2000),
     is_dm: Boolean(payload.is_dm),
     in_agents: Boolean(payload.in_agents),
     trigger: payload.trigger,
     rafale_active: payload.trigger === 'rafale',
-    referenced: payload.referenced ? contextItem(payload.referenced, 1000) : null,
-    recent: (payload.recent || [])
-      .filter((entry) => entry.message_id !== payload.message_id && (!referencedId || entry.message_id !== referencedId))
-      .slice(-6)
-      .map((entry) => contextItem(entry, 500)),
+    referenced: referenced ? describe(referenced, 1500) : null,
+    reply_chain: [],
+    recent: [],
   };
+
+  // Keep the current message and its quote. The rest fits within a smaller
+  // budget on Lunaris, whose window also includes the fixed system prompt.
+  let remaining = (compact ? 5_200 : 12_000) - Buffer.byteLength(JSON.stringify(context));
+  const take = (entry, limit) => {
+    const item = describe(entry, limit);
+    const bytes = Buffer.byteLength(JSON.stringify(item)) + 1;
+    if (bytes > remaining) return null;
+    remaining -= bytes;
+    return item;
+  };
+  for (const entry of replyChain.slice().reverse()) {
+    const item = take(entry, compact ? 450 : 1000);
+    if (item) context.reply_chain.unshift(item);
+  }
+
+  const quotedIds = new Set([payload.message_id, referenced?.message_id, ...replyChain.map((entry) => entry.message_id)].filter(Boolean));
+  const recent = (conversation?.recent ?? payload.recent ?? []).filter((entry) => !quotedIds.has(entry.message_id));
+  const participants = new Set([payload.author.id, botId, referenced?.author_id].filter(Boolean));
+  const latest = recent.slice(-4).reverse();
+  const earlier = recent.slice(0, -4).reverse();
+  const prioritized = [
+    ...latest,
+    ...earlier.filter((entry) => participants.has(entry.author_id)),
+    ...earlier.filter((entry) => !participants.has(entry.author_id)),
+  ];
+  const picked = new Map();
+  for (const entry of prioritized) {
+    if (picked.size >= (compact ? 10 : 18)) break;
+    const item = take(entry, compact ? 420 : 850);
+    if (item) picked.set(entry, item);
+  }
+  context.recent = recent.filter((entry) => picked.has(entry)).map((entry) => picked.get(entry));
+  return context;
 }
 
 function parseReply(choice) {
@@ -173,13 +223,13 @@ function createModelSwitch({ apiKey, creatorId, sendAct, recordReply = () => {},
     return respond(`**${MODELS.get(selected)}** est actif. ${usage}`);
   }
 
-  async function tryReply(payload, signal) {
+  async function tryReply(payload, signal, conversation) {
     if (signal?.aborted) return true;
     const model = selectedModel;
     // null leaves the event to the Grok routine. false means every OpenRouter model failed.
     if (model === GROK || !payload || payload.interaction_id || !MESSAGE_TRIGGERS.has(payload.trigger)) return null;
     if (!payload.channel_id || !payload.message_id || !payload.author?.id) return false;
-    if (isSelfHarm(payload.content)) {
+    if (isSelfHarm(conversation?.content ?? payload.content)) {
       log(`model-switch ${model} silence (règle sans mode crise)`);
       return true;
     }
@@ -196,18 +246,27 @@ function createModelSwitch({ apiKey, creatorId, sendAct, recordReply = () => {},
 
     try {
       if (signal?.aborted) return true;
-      const order = fallbackOrder(model);
+      const attempts = fallbackOrder(model).flatMap((candidate) => {
+        const providers = candidate === DEEPSEEK_FLASH ? DEEPSEEK_PROVIDERS : [PROVIDER];
+        return providers.map((provider) => ({ model: candidate, provider }));
+      });
       const started = Date.now();
-      for (let i = 0; i < order.length; i++) {
+      for (const [i, { model: candidate, provider }] of attempts.entries()) {
         if (signal?.aborted) return true;
-        const candidate = order[i];
         const remaining = SWITCH_BUDGET_MS - (Date.now() - started);
         const timeoutMs = Math.min(i === 0 ? TIMEOUT_MS : FALLBACK_TIMEOUT_MS, remaining);
         if (timeoutMs < MIN_ATTEMPT_MS) {
           log('model-switch budget exhausted');
           break;
         }
-        if (i > 0) log(`model-switch fallback from=${order[i - 1]} to=${candidate}`);
+        if (i > 0) {
+          const previous = attempts[i - 1];
+          if (previous.model === candidate) {
+            log(`model-switch provider fallback model=${candidate} from=${previous.provider.only[0]} to=${provider.only[0]}`);
+          } else {
+            log(`model-switch fallback from=${previous.model} to=${candidate}`);
+          }
+        }
         log(`model-switch request model=${candidate} trigger=${payload.trigger} author_bot=${Boolean(payload.author.bot)}`);
         const request = {
           method: 'POST',
@@ -215,13 +274,12 @@ function createModelSwitch({ apiKey, creatorId, sendAct, recordReply = () => {},
           body: JSON.stringify({
             model: candidate,
             max_tokens: 768,
-            // Ling and DeepSeek enable optional reasoning by default.
-            reasoning: candidate === LING_FLASH || candidate === DEEPSEEK_FLASH ? { enabled: false } : undefined,
+            reasoning: MODEL_REASONING.get(candidate),
             response_format: { type: 'json_object' },
-            provider: candidate === DEEPSEEK_FLASH ? DEEPSEEK_PROVIDER : PROVIDER,
+            provider,
             messages: [
               { role: 'system', content: prompt },
-              { role: 'user', content: REQUEST_FORMAT + JSON.stringify(requestContext(payload, creatorId)) },
+              { role: 'user', content: REQUEST_FORMAT + JSON.stringify(requestContext(payload, creatorId, candidate, conversation)) },
             ],
           }),
         };
@@ -234,8 +292,8 @@ function createModelSwitch({ apiKey, creatorId, sendAct, recordReply = () => {},
           };
           let response = await complete();
           if (signal?.aborted) return true;
-          // Retry transients only on the selected model so fallbacks stay inside the budget.
-          if (i === 0 && [429, 502, 503].includes(response.status)) {
+          // DeepSeek tries its second provider immediately on a transient error.
+          if (i === 0 && candidate !== DEEPSEEK_FLASH && [429, 502, 503].includes(response.status)) {
             await response.body?.cancel();
             await delay(500);
             if (signal?.aborted) return true;
@@ -244,6 +302,7 @@ function createModelSwitch({ apiKey, creatorId, sendAct, recordReply = () => {},
           if (signal?.aborted) return true;
           if (!response.ok) {
             log(`model-switch ${candidate} HTTP ${response.status}`);
+            await response.body?.cancel();
             continue;
           }
           completion = await response.json();
@@ -253,6 +312,7 @@ function createModelSwitch({ apiKey, creatorId, sendAct, recordReply = () => {},
           log(`model-switch ${candidate} request failed`);
           continue;
         }
+        if (signal?.aborted) return true;
         if (!action) {
           log(`model-switch ${candidate} invalid reply`);
           continue;
