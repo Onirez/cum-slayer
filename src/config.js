@@ -89,7 +89,7 @@ const config = {
 
   USER_COOLDOWN_MS: Number(process.env.USER_COOLDOWN_MS || 10_000),
   GLOBAL_WINDOW_MS: Number(process.env.GLOBAL_WINDOW_MS || 10 * 60 * 1000),
-  GLOBAL_MAX: Number(process.env.GLOBAL_MAX || 20),
+  GLOBAL_MAX: Number(process.env.GLOBAL_MAX || 40),
   WEBHOOK_TIMEOUT_MS: Number(process.env.WEBHOOK_TIMEOUT_MS || 15_000),
   BOT_LOOP_MAX: Number(process.env.BOT_LOOP_MAX || 5),
   BOT_LOOP_IDLE_MS: Number(process.env.BOT_LOOP_IDLE_MS || process.env.BOT_LOOP_WINDOW_MS || 20_000),
