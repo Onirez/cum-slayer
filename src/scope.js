@@ -194,8 +194,8 @@ function botAddressedToUs({ mentioned, explicitMention, replyToBot, content } = 
  * Rafale bypasses this (the caller never consults it while rafale is active).
  */
 class BotClashCap {
-  constructor({ max = 3 } = {}) {
-    this.max = Math.max(1, Number(max) || 3);
+  constructor({ max = 5 } = {}) {
+    this.max = Math.max(1, Number(max) || 5);
     this.counts = new Map(); // channelId -> consecutive forwarded bot messages
   }
   noteHuman(channelId) { this.counts.delete(String(channelId)); }

@@ -31,13 +31,13 @@ ok(scope.namesCum('ARCHIVE-9 répond à Léo en citant « cûm slayer »'), 'ARC
 ok(scope.botAddressedToUs({ content: `<@${CUM}> yo` }) === false && scope.botAddressedToUs({ explicitMention: true, content: `<@${CUM}> yo` }), 'raw mention token passes through explicitMention');
 
 // Rule 3: clash cap
-const cap = new scope.BotClashCap({ max: 3 });
-ok(cap.max === 3, 'clash cap defaults to 3');
+const cap = new scope.BotClashCap({ max: 5 });
+ok(cap.max === 5, 'clash cap defaults to 5');
 ok(!cap.isCapped(CH), 'not capped at start');
-cap.record(CH); cap.record(CH);
-ok(!cap.isCapped(CH), 'not capped after 2 forwarded bot messages');
+for (let i = 0; i < 4; i++) cap.record(CH);
+ok(!cap.isCapped(CH), 'not capped after 4 forwarded bot messages');
 cap.record(CH);
-ok(cap.isCapped(CH), 'capped after 3 consecutive forwarded bot messages');
+ok(cap.isCapped(CH), 'capped after 5 consecutive forwarded bot messages');
 ok(!cap.isCapped(CH2), 'cap is per channel');
 cap.noteHuman(CH2);
 ok(cap.isCapped(CH), 'a human in another channel does not reset it');
@@ -45,7 +45,7 @@ cap.noteHuman(CH);
 ok(!cap.isCapped(CH) && cap.count(CH) === 0, 'a human message in the channel resets the streak');
 cap.record(CH);
 ok(cap.count(CH) === 1, 'streak restarts at 1 after a human');
-ok(new scope.BotClashCap().max === 3, 'constructor default is 3');
+ok(new scope.BotClashCap().max === 5, 'constructor default is 5');
 
 // Rule 5: follow messages aimed at someone else
 ok(follow.addressedElsewhere({ content: `<@${A9}> nique les arabes hein ?`, botId: CUM }) === 'mentions_other_user', 'Léo pinging @ARCHIVE-9 is not a follow of cûm');
@@ -66,6 +66,7 @@ ok(/content: message\.content/.test(blk), 'bridge passes the content so names co
 ok(/authorIsBot && !rafaleRec && !isDm/.test(blk), 'filter only touches bot authors, never rafale, never DMs');
 ok(/reason=not_addressed_to_cum/.test(blk) && /reason=clash_cap/.test(blk), 'drops are logged with a short reason');
 ok(/botClashCap\.noteHuman\(message\.channelId\)/.test(bridgeSrc) && /!authorIsBot\) \{ botLoopGuard\.noteHuman/.test(bridgeSrc), 'any human message resets the clash cap');
+ok(/BotClashCap\(\{ max: 5 \}\)/.test(bridgeSrc), 'bridge wires the cap at 5');
 ok(/botClashCap\.record\(message\.channelId\)/.test(bridgeSrc), 'only forwarded bot messages are counted');
 ok(/followMod\.addressedElsewhere/.test(bridgeSrc) && /drop follow reason=/.test(bridgeSrc), 'follow path drops messages aimed at others, with a reason');
 ok(!/react\(/.test(blk), 'dropped bot messages get no reaction');
