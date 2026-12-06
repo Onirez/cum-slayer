@@ -687,7 +687,9 @@ function adminLogs({ user, demo, lines, q = '', limit = 300 }) {
     const cls = /\b(error|fail|failed|refused|exception)\b/i.test(line) ? 'bad' : (/\b(warn|stall)\b/i.test(line) ? 'warn' : '');
     return `<span class="l${cls ? ` ${cls}` : ''}">${esc(line)}</span>`;
   }).join('');
-  const body = `${masthead('Logs', 'Journal du pont, du plus récent au plus ancien. Réservé au créateur ; les secrets sont masqués avant stockage.', 'log')}
+  const count = lines && lines.length ? `${lines.length} ligne${lines.length > 1 ? 's' : ''}, du plus récent au plus ancien` : 'Journal du pont';
+  const body = `<div class="logs-page">
+<div class="logs-head"><h1>Logs</h1><span class="lead">${esc(count)} · secrets masqués · créateur seulement</span></div>
 <div class="admin-tools">
   <nav class="tabs" aria-label="Filtres rapides">${tabs}</nav>
   <form method="get" action="/admin/logs">
@@ -697,8 +699,9 @@ function adminLogs({ user, demo, lines, q = '', limit = 300 }) {
   </form>
 </div>
 ${lines === null ? '<div class="card empty"><p>Les logs ne sont pas conservés sur cette instance.</p></div>'
-    : lines.length ? `<p class="lead">${lines.length} ligne${lines.length > 1 ? 's' : ''}</p><pre class="logbox">${rows}</pre>`
-    : '<div class="card empty"><p>Aucune ligne ne correspond.</p></div>'}`;
+    : lines.length ? `<pre class="logbox">${rows}</pre>`
+    : '<div class="card empty"><p>Aucune ligne ne correspond.</p></div>'}
+</div>`;
   return layout({ title: 'Logs', active: '/admin/logs', user, demo, body });
 }
 
