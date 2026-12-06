@@ -53,9 +53,11 @@ const NAV = [
   ['/hall-of-fame', 'Hall of Fame', 'crown'], ['/guide', 'Mode d\'emploi', 'guide'],
 ];
 
+const ADMIN_NAV = ['/admin/logs', 'Logs', 'log'];
+
 const GLYPHS = {
   home: '⌂', rank: '▥', people: '◎', crown: '♛', guide: '☷', arrow: '↗', next: '→',
-  left: '←', down: '↓', logout: '⇥', activity: 'ϟ', messages: '≋', spark: '✦', search: '⌕', pin: '📌', expand: '⤢', play: '▶',
+  log: '≣', left: '←', down: '↓', logout: '⇥', activity: 'ϟ', messages: '≋', spark: '✦', search: '⌕', pin: '📌', expand: '⤢', play: '▶',
 };
 const DEMO_NOTICE = '<div class="demo">Mode démo <span>·</span> Données fictives</div>';
 
@@ -82,8 +84,9 @@ function masthead(name, description, glyph) {
 function arrowLink(href, label) { return `<a class="more" href="${href}">${label} ${icon('arrow')}</a>`; }
 
 function layout({ title, active = '', user = null, demo = false, body }) {
-  const nav = NAV.map(([href, label, glyph]) => `<a href="${href}"${active === href ? ' aria-current="page"' : ''}>${icon(glyph)}<span>${label}</span></a>`).join('');
-  const section = NAV.find(([href]) => href === active)?.[1] || title;
+  const items = user && user.admin ? NAV.concat([ADMIN_NAV]) : NAV;
+  const nav = items.map(([href, label, glyph]) => `<a href="${href}"${active === href ? ' aria-current="page"' : ''}>${icon(glyph)}<span>${label}</span></a>`).join('');
+  const section = items.find(([href]) => href === active)?.[1] || title;
   return `${head(title)}
 <body class="app">
 <a class="skip" href="#contenu">Aller au contenu</a>
@@ -671,6 +674,34 @@ function notFound({ user, demo }) {
   return layout({ title: '404', user, demo, body: `<div class="card empty"><h1>404</h1><p>Cette page existe pas. Comme ton talent.</p>${arrowLink('/', 'Retour au QG')}</div>` });
 }
 
+const LOG_PRESETS = [
+  ['Tout', ''], ['Routage', 'webhook POST'], ['Mots (match=)', 'match='], ['Blocages', 'event-loop stall'],
+  ['Réponses', 'act-http /act'], ['Erreurs', 'error|warn|fail'],
+];
+const LOG_LIMITS = [100, 300, 1000];
+
+function adminLogs({ user, demo, lines, q = '', limit = 300 }) {
+  const href = (query, n) => `/admin/logs?${new URLSearchParams({ ...(query ? { q: query } : {}), n: String(n) })}`;
+  const tabs = LOG_PRESETS.map(([label, query]) => `<a class="tab${q === query ? ' on' : ''}" href="${esc(href(query, limit))}">${esc(label)}</a>`).join('');
+  const rows = (lines || []).map((line) => {
+    const cls = /\b(error|fail|failed|refused|exception)\b/i.test(line) ? 'bad' : (/\b(warn|stall)\b/i.test(line) ? 'warn' : '');
+    return `<span class="l${cls ? ` ${cls}` : ''}">${esc(line)}</span>`;
+  }).join('');
+  const body = `${masthead('Logs', 'Journal du pont, du plus récent au plus ancien. Réservé au créateur ; les secrets sont masqués avant stockage.', 'log')}
+<div class="admin-tools">
+  <nav class="tabs" aria-label="Filtres rapides">${tabs}</nav>
+  <form method="get" action="/admin/logs">
+    <input type="search" name="q" value="${esc(q)}" maxlength="80" placeholder="Filtre (a|b = ou)" aria-label="Filtre">
+    <select name="n" aria-label="Nombre de lignes">${LOG_LIMITS.map((n) => `<option value="${n}"${n === limit ? ' selected' : ''}>${n} lignes</option>`).join('')}</select>
+    <button class="btn">Filtrer</button>
+  </form>
+</div>
+${lines === null ? '<div class="card empty"><p>Les logs ne sont pas conservés sur cette instance.</p></div>'
+    : lines.length ? `<p class="lead">${lines.length} ligne${lines.length > 1 ? 's' : ''}</p><pre class="logbox">${rows}</pre>`
+    : '<div class="card empty"><p>Aucune ligne ne correspond.</p></div>'}`;
+  return layout({ title: 'Logs', active: '/admin/logs', user, demo, body });
+}
+
 function noProfile({ user, demo }) {
   return layout({ title: 'Ma fiche', user, demo, body: `<div class="card empty"><h1>Aucune fiche disponible</h1><p>Ta fiche apparaît quand j’ai des messages à ton nom et que le suivi est actif.</p>${arrowLink('/membres', 'Tous les membres')}</div>` });
 }
@@ -679,4 +710,4 @@ function accessUnavailable({ user, demo, destination }) {
   return layout({ title: 'Vérification indisponible', user, demo, body: `<div class="card empty"><h1>Vérification indisponible</h1><p>Impossible de vérifier ton accès au Royaume pour le moment.</p>${arrowLink(esc(destination), 'Réessayer')}</div>` });
 }
 
-module.exports = { esc, layout, login, home, ranking, memberList, memberPage, hallOfFame, hallContext, guide, notFound, noProfile, accessUnavailable };
+module.exports = { esc, layout, adminLogs, login, home, ranking, memberList, memberPage, hallOfFame, hallContext, guide, notFound, noProfile, accessUnavailable };
