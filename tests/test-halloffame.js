@@ -58,6 +58,13 @@ assert.strictEqual(hof.addReaction({ messageId: '777', userId: U(2), emoji: '�
 // persistence + bound
 const again = H.readStore(file);
 assert.strictEqual(again.list()[0].id, '900');
+const optedOutVoters = new Set([U(2), U(4), U(5)]);
+const rescored = H.readStore(file, { optedOut: (id) => optedOutVoters.has(id) });
+assert.strictEqual(rescored.list().length, 0, "opt-out removes qualification from past signals");
+const [remaining] = rescored.list({ qualifiedOnly: false });
+assert.deepStrictEqual([remaining.score, remaining.people, remaining.reactors, remaining.laughReplies, remaining.talkers], [1, 1, 0, 0, 1]);
+assert.deepStrictEqual(remaining.topEmojis, []);
+assert.strictEqual(H.readStore(file).list()[0].score, 6, "rescoring leaves stored signals intact");
 const pin = { id: U(6), authorId: U(7), authorName: 'Alex', content: 'Une blague épinglée', at: 1, pinnedAt: 2, channelName: 'agents' };
 hof.replacePinnedJokes(U(8), [pin, pin, { ...pin, id: U(9), authorId: U(9) }]);
 assert.strictEqual(hof.list()[0].score, 6, 'pins do not change scored clashes');

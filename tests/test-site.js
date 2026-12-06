@@ -155,10 +155,24 @@ async function checkDiscordAccess() {
     const id = String(400000000000000000n + BigInt(i));
     hofDoc.candidates[id] = { ...hofDoc.candidates[top.id], m: id, t: 1 };
   }
+  const voteA = '100000000000000081';
+  const voteB = '100000000000000084';
+  const voteClash = '400000000000000051';
+  hofDoc.candidates[voteClash] = { m: voteClash, ch: sharedChannel, c: 'Clash de test des votes', t: 1,
+    reactions: { [voteA]: [{ k: '😂', laugh: true }], [voteB]: [{ k: '🤣', laugh: true }] } };
   const olderPin = { ...pin, id: top.id, reply: 'Ancienne épingle de démo', pinnedAt: 1 };
   hofDoc.pinned = { [olderPin.id]: olderPin, [pin.id]: pin };
   fs.writeFileSync(hofFile, JSON.stringify(hofDoc));
   assert.strictEqual(D.hallOfFame().length, 50, 'the page is capped at 50');
+  {
+    const usermem = require('../src/usermem');
+    const currentClash = () => D.hallOfFame(() => true, hofLib.MAX_CANDIDATES).find((row) => row.id === voteClash);
+    assert.strictEqual(currentClash()?.score, 4);
+    usermem.setOptout(voteA, true);
+    assert.strictEqual(currentClash(), undefined, 'an opt-out invalidates the warm Hall of Fame ranking');
+    usermem.setOptout(voteA, false);
+    assert.strictEqual(currentClash()?.score, 4, 'opt-in restores eligible stored votes');
+  }
   assert.ok(D.publicProfile(top.victimId).clashesInHall > 50, 'the profile includes qualified retained clashes beyond the top 50');
   assert.throws(() => D.memoryFor(null, '100000000000000001'), /forbidden/, 'memory needs a logged-in viewer');
   assert.ok(D.memoryFor('100000000000000002', '100000000000000001').notes.length > 0, 'member can read another member memory');

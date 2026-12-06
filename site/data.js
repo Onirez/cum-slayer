@@ -278,10 +278,12 @@ function createData({ dataDir, selfId = BOT_APP_ID, health = null, version = nul
     return fiches.get(userId, { dir: path.join(dataDir, 'fiches') });
   }
 
-  function hofEntries() {
-    if (!hofCache.v || Date.now() - hofCache.at >= CACHE_MS) {
-      const store = hofLib.readStore(process.env.HOF_FILE || path.join(dataDir, 'halloffame.json'));
-      hofCache = { at: Date.now(), v: {
+  function hofEntries(optout) {
+    const optoutKey = JSON.stringify([...optout].sort());
+    if (!hofCache.v || Date.now() - hofCache.at >= CACHE_MS || hofCache.optoutKey !== optoutKey) {
+      const file = process.env.HOF_FILE || path.join(dataDir, 'halloffame.json');
+      const store = hofLib.readStore(file, { optedOut: (id) => optout.has(id) });
+      hofCache = { at: Date.now(), optoutKey, v: {
         scored: store.list({ qualifiedOnly: true, limit: hofLib.MAX_CANDIDATES }),
         pinned: store.listPinnedJokes(),
       } };
@@ -292,7 +294,7 @@ function createData({ dataDir, selfId = BOT_APP_ID, health = null, version = nul
   /** Qualified entries from the bot-filled store. Counts only, never who reacted. */
   function hallOfFame(canRead = defaultCanRead, limit = 50) {
     const optout = usermem.loadOptoutFresh();
-    return hofEntries().scored.filter((h) => canRead(h.channelId) && (!h.victimId || visible(h.victimId, optout))).slice(0, limit).map((h) => ({
+    return hofEntries(optout).scored.filter((h) => canRead(h.channelId) && (!h.victimId || visible(h.victimId, optout))).slice(0, limit).map((h) => ({
       ...h, victimName: h.victimId ? dirName(h.victimId, h.victimName) : h.victimName,
       victimAvatar: h.victimId ? avatarUrl(h.victimId) : null,
       atLabel: h.at ? usermem.fmtTime(h.at) : null,
@@ -301,7 +303,7 @@ function createData({ dataDir, selfId = BOT_APP_ID, health = null, version = nul
 
   function pinnedJokes(canRead = defaultCanRead) {
     const optout = usermem.loadOptoutFresh();
-    return hofEntries().pinned.filter((h) => canRead(h.channelId) && visible(h.authorId, optout)).map((h) => ({
+    return hofEntries(optout).pinned.filter((h) => canRead(h.channelId) && visible(h.authorId, optout)).map((h) => ({
       ...h, authorName: dirName(h.authorId, h.authorName), atLabel: h.at ? usermem.fmtTime(h.at) : null,
     }));
   }

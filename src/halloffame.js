@@ -51,11 +51,11 @@ function emojiKey(emoji) {
 function cut(s, n) { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; }
 
 /** Pure scoring of one candidate. */
-function scoreCandidate(c) {
-  const reactors = Object.entries(c.reactions || {}).filter(([, list]) => list && list.length);
+function scoreCandidate(c, optedOut = () => false) {
+  const reactors = Object.entries(c.reactions || {}).filter(([u, list]) => !optedOut(u) && list?.length);
   const laughReactors = reactors.filter(([, list]) => list.some((e) => e.laugh)).length;
-  const laughRepliers = Object.keys(c.laughReplies || {});
-  const talkers = Object.keys(c.talks || {}).filter((u) => !(c.laughReplies || {})[u]);
+  const laughRepliers = Object.keys(c.laughReplies || {}).filter((u) => !optedOut(u));
+  const talkers = Object.keys(c.talks || {}).filter((u) => !optedOut(u) && !(c.laughReplies || {})[u]);
   const people = new Set([...reactors.map(([u]) => u), ...laughRepliers, ...talkers]);
   const score = reactors.reduce((s, [, list]) => s + (list.some((e) => e.laugh) ? 2 : 1), 0)
     + 2 * laughRepliers.length + talkers.length;
@@ -228,7 +228,7 @@ function createHallOfFame({ file, selfId, now = () => Date.now(), optedOut = () 
   /** Ranked entries for the site. Never exposes who reacted, only counts. */
   function list({ qualifiedOnly = true, limit = 50 } = {}) {
     return Object.values(doc.candidates)
-      .map((c) => ({ c, s: scoreCandidate(c) }))
+      .map((c) => ({ c, s: scoreCandidate(c, optedOut) }))
       .filter((x) => x.c.c && (!qualifiedOnly || x.s.qualified))
       .filter((x) => !(x.c.bait && x.c.bait.id && optedOut(x.c.bait.id)))
       .sort((a, b) => b.s.score - a.s.score || (b.c.t || 0) - (a.c.t || 0))
