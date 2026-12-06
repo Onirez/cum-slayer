@@ -164,6 +164,23 @@ class FollowSessions {
   }
 }
 
+/**
+ * True when a human message (that already failed every real trigger, so it
+ * neither mentions nor replies to us) is visibly aimed at someone else:
+ * it pings another user, or it replies to another message. Such a message is
+ * not a continuation of our conversation and must not wake the routine.
+ */
+function addressedElsewhere({ content, botId, replyToMessageId } = {}) {
+  if (replyToMessageId) return 'reply_to_other';
+  const re = /<@!?(\d{5,30})>/g;
+  const text = String(content || '');
+  let m;
+  while ((m = re.exec(text))) {
+    if (String(m[1]) !== String(botId)) return 'mentions_other_user';
+  }
+  return null;
+}
+
 function fromEnv(overrides = {}) {
   return new FollowSessions({
     enabled: flagOn('FOLLOW', 'on'),
@@ -176,4 +193,4 @@ function fromEnv(overrides = {}) {
   });
 }
 
-module.exports = { FollowSessions, fromEnv, DEFAULTS };
+module.exports = { FollowSessions, fromEnv, addressedElsewhere, DEFAULTS };

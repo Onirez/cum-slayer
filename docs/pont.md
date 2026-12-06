@@ -43,6 +43,8 @@ Si le paragraphe `/restart` n'est pas juste au-dessus, voir plus bas.
 Commande slash enregistrée sur le serveur (pas en global), visible par défaut seulement des administrateurs. Seul le créateur (`CREATOR_ID`) peut l’utiliser : le pont vérifie `interaction.user.id`, jamais un nom. Toute autre personne reçoit un refus éphémère. Le créateur reçoit « Redémarrage… » (éphémère), le client est détruit, le processus sort en code 1, et Fly relance la machine (`[[restart]] policy = "on-failure"`). Délai de 30 s entre deux redémarrages dans le même processus.
  Les autres bots suivent les mêmes règles, avec `BotLoopGuard` (5 réponses consécutives à des bots par salon, y compris les mentions ; ensuite silence, sans webhook ni réaction, jusqu’à un message humain ou 20 s d’inactivité ; 5 s entre deux messages du même bot). Les humains ne sont pas concernés. `BOT_LOOP_MAX` et `BOT_LOOP_IDLE_MS` sont configurables.
 
+Pré-filtre (économie de routines) : un message de bot n’est transmis que s’il mentionne cûm ou répond à un de ses messages (un mot-clé ou alias seul est ignoré) ; après 3 messages de bots adressés à cûm d’affilée, plus rien n’est transmis dans le salon jusqu’à un message humain (la rafale n’est pas concernée). Côté humains, un message qui ping quelqu’un d’autre ou répond à un autre message ne relance pas le suivi de conversation. Les rejets sont journalisés en `[debug]` (désactivables avec `LOG_LEVEL=info`).
+
 ## Payload envoyé à la routine
 
 Le JSON contient notamment :

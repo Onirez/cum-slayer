@@ -137,6 +137,9 @@ const botLoopGuard = new scope.BotLoopGuard({
   idleMs: config.BOT_LOOP_IDLE_MS,
   authorCooldownMs: config.BOT_AUTHOR_COOLDOWN_MS,
 });
+// Pre-filter: after N forwarded bot messages addressed to us with no human in
+// between, drop further bot messages in that channel until a human speaks.
+const botClashCap = new scope.BotClashCap({ max: 3 });
 const globalHits = []; // timestamps of recent triggers
 const typingLoops = new Map(); // channelId -> { interval, timeout }
 const silence = new silenceMod.ConversationSilence();
@@ -367,6 +370,14 @@ function localTs() {
 function log(message) {
   // Supervisor redirects stdout/stderr to bridge.log; do not also append here.
   console.log(`${localTs()} ${message}`);
+}
+
+// Pre-filter drops: one short line each. Printed unless LOG_LEVEL is
+// info/warn/error, so they can be silenced without a deploy.
+function debug(message) {
+  const lvl = String(process.env.LOG_LEVEL || 'debug').toLowerCase();
+  if (lvl === 'info' || lvl === 'warn' || lvl === 'error') return;
+  console.log(`${localTs()} [debug] ${message}`);
 }
 
 function logPayload(payload, startedAt) {
@@ -1659,6 +1670,17 @@ async function fireFollow(message) {
 function maybeScheduleFollow(message, { authorIsBot, isDm }) {
   if (!followSessions.enabled) return false;
   if (isDm || authorIsBot) return false;
+  // A human talking to someone else (ping of another user, reply to another
+  // message) is not continuing our conversation: do not wake the routine.
+  const elsewhere = followMod.addressedElsewhere({
+    content: message.content,
+    botId: client.user?.id,
+    replyToMessageId: message.reference?.messageId,
+  });
+  if (elsewhere) {
+    debug(`drop follow reason=${elsewhere} user=${message.author.id} channel=${message.channelId} message=${message.id}`);
+    return false;
+  }
   if (USERMEM_ENABLED && typeof userMem.isOptedOut === 'function' && userMem.isOptedOut(message.author.id)) {
     if (followSessions.isOpen(message.channelId)) {
       log(`skip follow user=${message.author.id} channel=${message.channelId} message=${message.id} reason=opt-out`);
@@ -1736,7 +1758,7 @@ client.on('messageCreate', async (message) => {
     // Creator exception (AGENTS.md): other bots trigger with the same rules as
     // humans, capped by the anti-loop guard (consecutive bot replies).
     // A human message in the channel resets the streak.
-    if (!authorIsBot) botLoopGuard.noteHuman(message.channelId);
+    if (!authorIsBot) { botLoopGuard.noteHuman(message.channelId); botClashCap.noteHuman(message.channelId); }
 
     const isDm = !message.guildId;
     if (hallOfFame && !isDm && allowedGuilds.has(message.guildId)) {
@@ -1841,6 +1863,21 @@ client.on('messageCreate', async (message) => {
     if (silence.isStale(message.channelId, message.id) || (authorIsBot && silence.isPaused(message.channelId))) return;
     const keyword = hasKeyword(message.content || '');
 
+    // Pre-filter (before any webhook): a bot message is forwarded only when it
+    // mentions us or replies to us; keyword/alias alone from a bot is dropped.
+    // Then the clash cap: CLASH_MAX forwarded bot messages in a row, no human
+    // in between => drop until a human speaks. Rafale bypasses both.
+    if (authorIsBot && !rafaleRec && !isDm) {
+      if (!scope.botAddressedToUs({ mentioned, explicitMention, replyToBot })) {
+        debug(`drop bot reason=not_addressed_to_cum bot=${message.author.id} username=${message.author.username} channel=${message.channelId} message=${message.id} named=${named} keyword=${keyword}`);
+        return;
+      }
+      if (botClashCap.isCapped(message.channelId)) {
+        debug(`drop bot reason=clash_cap(${botClashCap.max}) bot=${message.author.id} username=${message.author.username} channel=${message.channelId} message=${message.id}`);
+        return;
+      }
+    }
+
     const decision = rafaleRec
       ? { trigger: 'rafale', skipped: null }
       : scope.decideTrigger({
@@ -1874,7 +1911,7 @@ client.on('messageCreate', async (message) => {
     }
 
     markTriggered(message.author.id);
-    if (authorIsBot && !rafaleRec) botLoopGuard.record(message.channelId, message.author.id);
+    if (authorIsBot && !rafaleRec) { botLoopGuard.record(message.channelId, message.author.id); botClashCap.record(message.channelId); }
     log(
       `trigger=${trigger} user=${message.author.id} username=${message.author.username} channel=${message.channelId} message=${message.id} guild=${message.guildId || 'dm'} is_dm=${isDm} in_agents=${inAgents} author_bot=${authorIsBot}`,
     );
