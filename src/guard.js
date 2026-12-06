@@ -4,8 +4,12 @@
 //   guard.js speak <channel_id> [message_id]   -> exit 0 if the bot may post there
 //   guard.js dm <user_id>                      -> exit 0 if the user interacted before
 const scope = require('./scope');
+const { isReplyStopped } = require('./rafale');
 (async () => {
   const [mode, a, b] = process.argv.slice(2);
+  if (mode === 'speak' && a && b && isReplyStopped(a, scope.triggerRecord(b))) {
+    throw new Error('refused: the rafale conversation has ended');
+  }
   if (mode === 'speak' && a) {
     if (b && scope.triggerRecord(b)) return;
     await scope.assertMaySpeakIn(a);

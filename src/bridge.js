@@ -155,9 +155,11 @@ function stopTypingLoop(channelId) {
   clearInterval(loop.interval);
   clearTimeout(loop.timeout);
   typingLoops.delete(channelId);
+  loop.signal?.removeEventListener('abort', loop.cancel);
 }
 
-function startTypingLoop(channel) {
+function startTypingLoop(channel, signal) {
+  if (signal?.aborted) return;
   const channelId = channel.id;
   stopTypingLoop(channelId);
   const ping = () => {
@@ -170,7 +172,9 @@ function startTypingLoop(channel) {
   if (typeof interval.unref === 'function') interval.unref();
   const timeout = setTimeout(() => stopTypingLoop(channelId), TYPING_MAX_MS);
   if (typeof timeout.unref === 'function') timeout.unref();
-  typingLoops.set(channelId, { interval, timeout });
+  const cancel = () => stopTypingLoop(channelId);
+  typingLoops.set(channelId, { interval, timeout, signal, cancel });
+  signal?.addEventListener('abort', cancel, { once: true });
 }
 
 function stopAllTypingLoops() {
@@ -324,7 +328,7 @@ function compactMentions(message, botId) {
   return { users, roles, channels };
 }
 
-function recordTrigger(message, trigger) {
+function recordTrigger(message, trigger, rafaleRec) {
   try {
     let doc = { triggers: [] };
     try { doc = JSON.parse(fs.readFileSync(TRIGGERS_FILE, 'utf8')); } catch { /* new file */ }
@@ -335,6 +339,7 @@ function recordTrigger(message, trigger) {
       guild_id: message.guildId || null,
       author_id: message.author.id,
       trigger,
+      ...(rafaleRec ? { rafale_started_at: rafaleRec.started_at } : {}),
       at: Date.now(),
     });
     fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -591,12 +596,14 @@ const modelProvenance = modelProvenanceMod.createModelProvenance({
 const modelSwitch = modelSwitchMod.createModelSwitch({
   apiKey: process.env.OPENROUTER_API_KEY?.trim(),
   creatorId: CREATOR_USER_ID,
-  sendAct: (action) => require('./act_http').runQueuedTool('act', [], JSON.stringify(action), { ACT_REMOTE_URL: '' }, silence),
+  sendAct: (action, signal) => require('./act_http').runQueuedTool('act', [], JSON.stringify(action), { ACT_REMOTE_URL: '' }, silence, { signal }),
   recordReply: modelProvenance.record,
   log,
 });
 
-async function postWebhook(payload, conversation) {
+async function postWebhook(payload, conversation, rafaleRec) {
+  const rafaleSignal = rafaleRec && rafaleState.signalFor(rafaleRec);
+  if (rafaleSignal?.aborted) return false;
   // Claim the source before choosing OpenRouter or a Grok webhook.
   const sourceId = payload && payload.message_id && !payload.interaction_id ? String(payload.message_id) : '';
   const channelId = payload?.interaction_id ? null : payload?.channel_id;
@@ -606,8 +613,9 @@ async function postWebhook(payload, conversation) {
     return true;
   }
   const job = channelId ? silence.watch(channelId) : null;
+  const signal = rafaleSignal && job ? AbortSignal.any([rafaleSignal, job.signal]) : rafaleSignal || job?.signal;
   try {
-    const ok = (await modelSwitch.tryReply(payload, job?.signal, conversation)) ?? await postWebhookOnce(payload, job?.signal);
+    const ok = (await modelSwitch.tryReply(payload, signal, conversation)) ?? await postWebhookOnce(payload, signal);
     if (sourceId && !ok) webhookOnce.release(sourceId);
     return ok;
   } finally {
@@ -1860,6 +1868,7 @@ client.on('messageCreate', async (message) => {
     const mentioned = isBotMentioned(message, client);
     const named = hasBotAlias(message.content || '');
     const replyToBot = await isReplyToBot(message, client);
+    if (rafaleRec && rafaleState.get(message.channelId) !== rafaleRec) return;
     if (silence.isStale(message.channelId, message.id) || (authorIsBot && silence.isPaused(message.channelId))) return;
     const keyword = hasKeyword(message.content || '');
 
@@ -1917,7 +1926,7 @@ client.on('messageCreate', async (message) => {
     );
 
     if (!webhookConfigured() && !modelSwitch.isActive()) {
-      recordTrigger(message, trigger);
+      recordTrigger(message, trigger, rafaleRec);
       if (inAgents && !authorIsBot && message.author.id !== CREATOR_USER_ID) {
         try { roast.recordContact(message.author.id, message.channelId); } catch (err) { log(`warn: recordContact failed: ${err.message}`); }
       }
@@ -1927,8 +1936,8 @@ client.on('messageCreate', async (message) => {
 
     // Typing first, then disk I/O and fetches, so the indicator appears immediately.
     if (!authorIsBot) silence.resume(message.channelId);
-    startTypingLoop(message.channel);
-    recordTrigger(message, trigger);
+    startTypingLoop(message.channel, rafaleRec && rafaleState.signalFor(rafaleRec));
+    recordTrigger(message, trigger, rafaleRec);
     if (inAgents && !authorIsBot && message.author.id !== CREATOR_USER_ID) {
       try { roast.recordContact(message.author.id, message.channelId); } catch (err) { log(`warn: recordContact failed: ${err.message}`); }
     }
@@ -1974,7 +1983,7 @@ client.on('messageCreate', async (message) => {
     const outgoing = rafaleRec ? webhookPayload.finalizeRafaleOutgoing(payload) : payload;
     logPayload(outgoing, startedAt);
 
-    await postWebhook(outgoing, conversation);
+    await postWebhook(outgoing, conversation, rafaleRec);
   } catch (err) {
     log(`messageCreate handler error: ${err.message}`);
   }
@@ -2195,7 +2204,7 @@ async function fireRafaleStartOnce({ record, guild, channel, requester, member, 
   });
   log(`trigger=rafale_start channel=${record.channel_id} bot=${record.bot_id} started_by=${record.started_by} in_agents=${inAgents}`);
   logPayload(outgoing, startedAt);
-  return postWebhook(outgoing);
+  return postWebhook(outgoing, undefined, record);
 }
 
 async function handleRafaleCommand(interaction) {
@@ -2743,6 +2752,8 @@ function startActHttp() {
       onVoiceTest: () => voiceGreeter.debugSpeak('Test audio. Un, deux, trois.'),
       onToolResult: modelProvenance.recordTool,
       silence,
+      signalForDelivery: ({ channelId, sourceId, rafaleStart }) =>
+        rafaleState.deliverySignal(channelId, sourceId && scope.triggerRecord(sourceId), rafaleStart),
       site: createSiteSafe(),
     });
   } catch (err) {
