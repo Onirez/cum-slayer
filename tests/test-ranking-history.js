@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
+const { DatabaseSync } = require('node:sqlite');
 const { MessageType } = require('discord.js');
 const { createHistoryRanking, discordHistoryApi } = require('../site/history-ranking');
 const { createSite } = require('../site/server');
@@ -46,11 +47,14 @@ post(ARCHIVE, ALICE, now - DAY, 1, MessageType.ThreadStarterMessage);
 post(RESTRICTED, BOB, now - DAY, 4);
 
 let interrupt = true;
+let interruptRefresh = false;
+let interruptDiscovery = false;
 let archivedScans = 0;
 const ok = (data) => ({ ok: true, status: 200, data });
 async function api(resource) {
   const url = new URL(resource, 'https://discord.test');
   if (url.pathname === '/guilds/' + GUILD + '/channels') {
+    if (interruptDiscovery) throw new Error('test discovery interruption');
     return ok([{ id: PUBLIC, type: 0, name: 'public' }, { id: RESTRICTED, type: 0, name: 'restreint' }]);
   }
   if (url.pathname === '/guilds/' + GUILD + '/threads/active') return ok({ threads: [] });
@@ -63,6 +67,7 @@ async function api(resource) {
   if (url.pathname.includes('/archived/')) return ok({ threads: [], has_more: false });
   const channel = /^\/channels\/(\d+)\/messages$/.exec(url.pathname)?.[1];
   assert.ok(messages.has(channel), 'requested an expected channel');
+  if (channel === RESTRICTED && interruptRefresh) throw new Error('test refresh interruption');
   if (channel === ARCHIVE) archivedScans++;
   const before = url.searchParams.get('before');
   if (channel === PUBLIC && before && interrupt) throw new Error('test interruption');
@@ -76,6 +81,9 @@ const canRead = (id, meta) => id === PUBLIC || (meta?.parentId === PUBLIC && met
 const noOptout = new Set();
 const open = () => createHistoryRanking({ file, guildId: GUILD, api, now: () => now });
 const counts = (ranking, period) => ranking.leaderboard(period, canRead, noOptout).rows.map(({ id, count }) => [id, count]);
+const assertUnpublished = (ranking, reason) => {
+  for (const period of ['7j', '30j', 'tout']) assert.equal(ranking.leaderboard(period, canRead, noOptout), null, reason);
+};
 
 (async () => {
   let index = open();
@@ -85,28 +93,44 @@ const counts = (ranking, period) => ranking.leaderboard(period, canRead, noOptou
   index.close();
 
   interrupt = false;
+  post(PUBLIC, ALICE, now - 100);
   index = open();
   const first = index.refresh();
   assert.equal(first, index.refresh(), 'only one scan at a time');
   await first;
-  assert.deepEqual(counts(index, '7j'), [[ALICE, 406]]);
-  assert.deepEqual(counts(index, '30j'), [[ALICE, 407]]);
-  assert.deepEqual(counts(index, 'tout'), [[ALICE, 408], [BOB, 3]]);
+  assert.deepEqual(counts(index, '7j'), [[ALICE, 407]]);
+  assert.deepEqual(counts(index, '30j'), [[ALICE, 408]]);
+  assert.deepEqual(counts(index, 'tout'), [[ALICE, 409], [BOB, 3]], 'a restart also catches messages above the pending head');
   assert.equal(index.leaderboard('tout', canRead, noOptout).rows[1].top_channel, '#archives publiques');
   const bot = index.leaderboard('tout', () => true, noOptout).rows.find((a) => a.id === BOB);
   assert.equal(bot.count, 7);
   assert.ok(bot.bot);
   assert.ok(!index.leaderboard('tout', canRead, new Set([ALICE])).rows.some((a) => a.id === ALICE));
 
+  const previousSnapshot = now;
   now += 11 * DAY;
   post(PUBLIC, ALICE, now - 100, 103);
-  await index.refresh();
-  await index.refresh();
-  assert.deepEqual(counts(index, '7j'), [[ALICE, 103]]);
-  assert.deepEqual(counts(index, '30j'), [[ALICE, 509]]);
-  assert.deepEqual(counts(index, 'tout'), [[ALICE, 511], [BOB, 3]]);
-  assert.equal(archivedScans, 1, 'unchanged archived threads do not need another fetch');
-  assert.equal(index.leaderboard('tout', canRead, noOptout).updatedAt, now);
+  interruptDiscovery = true;
+  await assert.rejects(index.refresh(), /test discovery interruption/);
+  assert.deepEqual(counts(index, 'tout'), [[ALICE, 409], [BOB, 3]], 'a failure before indexing preserves the complete view');
+  interruptDiscovery = false;
+
+  interruptRefresh = true;
+  await assert.rejects(index.refresh(), /test refresh interruption/);
+  assertUnpublished(index, 'a completed channel is not published as a completed refresh');
+  index.close();
+  index = open();
+  assertUnpublished(index, 'reopening SQLite preserves the unpublished state');
+  index.close();
+
+  // Simulate an interrupted refresh under the old code, which kept the
+  // previous date even after changing the totals of completed channels.
+  const legacyDb = new DatabaseSync(file);
+  legacyDb.exec('PRAGMA user_version = 0');
+  legacyDb.prepare('INSERT OR REPLACE INTO sync VALUES (1, ?)').run(previousSnapshot);
+  legacyDb.close();
+  index = open();
+  assertUnpublished(index, 'the legacy date alone does not establish a complete view');
 
   let scheduledGuild;
   const site = createSite({
@@ -122,14 +146,27 @@ const counts = (ranking, period) => ranking.leaderboard(period, canRead, noOptou
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   try {
     const base = 'http://127.0.0.1:' + server.address().port;
+    const fallback = await fetch(base + '/classement?periode=tout', { headers: { cookie } }).then((res) => res.text());
+    assert.match(fallback, /Historique Discord en cours de synchronisation/);
+    assert.doesNotMatch(fallback, /Relevé du/);
+
+    interruptRefresh = false;
+    await index.refresh();
+    await index.refresh();
+    assert.deepEqual(counts(index, '7j'), [[ALICE, 103]]);
+    assert.deepEqual(counts(index, '30j'), [[ALICE, 510]]);
+    assert.deepEqual(counts(index, 'tout'), [[ALICE, 512], [BOB, 3]], 'resuming reuses prior counts without duplicates');
+    assert.equal(archivedScans, 1, 'unchanged archived threads do not need another fetch');
+    assert.equal(index.leaderboard('tout', canRead, noOptout).updatedAt, now);
+
     const monthly = await fetch(base + '/classement?periode=30j', { headers: { cookie } }).then((res) => res.text());
     assert.match(monthly, /Historique Discord/);
     const list = (html) => html.match(/<tbody>[\s\S]*?<\/tbody>/)?.[0];
-    assert.match(list(monthly), /Alice.*[\s\S]*>509<\/b>/);
+    assert.match(list(monthly), /Alice.*[\s\S]*>510<\/b>/);
     assert.doesNotMatch(list(monthly), /Bob|restreint/);
     const allTime = await fetch(base + '/classement?periode=tout', { headers: { cookie } }).then((res) => res.text());
     assert.match(list(allTime), /Bob/);
-    assert.match(list(allTime), />511<\/b>/);
+    assert.match(list(allTime), />512<\/b>/);
     assert.doesNotMatch(list(allTime), new RegExp('/membres/' + BOB), 'historical users without a memory do not have a dead profile link');
   } finally {
     server.close();
