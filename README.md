@@ -150,6 +150,7 @@ Le projet est pensé pour être modifié avec l’aide d’une IA, tout en garda
 npm run check      # syntaxe
 npm test           # tests hors-ligne
 npm run test:live  # tests qui parlent à Discord (jeton requis)
+npm run test:urls:live  # fichiers et vidéos publics (Internet, yt-dlp)
 ```
 
 ## Licence
