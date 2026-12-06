@@ -404,7 +404,7 @@ def http_exchange(url: str, timeout: float, max_redirects: int = MAX_REDIRECTS, 
         if resp.status in {301, 302, 303, 307, 308}:
             location = resp.getheader("Location") or resp.getheader("location") or ""
             try:
-                resp.read()
+                resp.close()
             except Exception:
                 pass
             try:
@@ -664,7 +664,7 @@ def download_with_ytdlp(url: str, dest: Path, max_bytes: int, timeout: float) ->
         src = files[0]
         if src.stat().st_size > max_bytes:
             raise FetchError(f"file too large (max {max_bytes} bytes)")
-        dest.write_bytes(src.read_bytes())
+        src.replace(dest)
         try:
             dest.chmod(0o600)
         except OSError:
@@ -684,6 +684,9 @@ def safe_download(url: str, dest: Path, max_bytes: int = MAX_FILE_BYTES, timeout
     If the response is an HTML share page, try to resolve a direct file.
     If it remains HTML in file mode, the HTML is saved and kind='html'.
     """
+    if max_bytes <= 0:
+        raise FetchError("max bytes must be positive")
+    preview_limit = min(max_bytes, HTML_SNIFF_MAX)
     original = url.strip()
     checked = check_url(original)
     current = rewrite_share_url(original)
@@ -702,10 +705,6 @@ def safe_download(url: str, dest: Path, max_bytes: int = MAX_FILE_BYTES, timeout
         try:
             conn, resp, last_url = http_exchange(current, timeout)
             if resp.status >= 400:
-                try:
-                    resp.read(4096)
-                except Exception:
-                    pass
                 if resp.status in {401, 403}:
                     raise FetchError("access denied")
                 if resp.status == 404:
@@ -714,17 +713,9 @@ def safe_download(url: str, dest: Path, max_bytes: int = MAX_FILE_BYTES, timeout
             ctype = _content_type(resp.headers)
             filename = _filename_from_headers(last_url, resp.headers)
             # Peek a little to sniff HTML vs binary without loading 200MB.
-            head = resp.read(4096)
-            if _looks_html(ctype, head) and len(head) < HTML_SNIFF_MAX:
-                rest = resp.read(HTML_SNIFF_MAX - len(head) + 1)
-                html_body = head + rest
-                if len(html_body) > HTML_SNIFF_MAX:
-                    # Treat oversized HTML as a regular file and stream the rest? Abort and summarize what we have.
-                    html_body = html_body[:HTML_SNIFF_MAX]
-                try:
-                    resp.read()  # discard
-                except Exception:
-                    pass
+            head = resp.read(min(4096, preview_limit))
+            if _looks_html(ctype, head):
+                html_body = head + resp.read(preview_limit - len(head))
                 nxt = _follow_html(last_url, html_body.decode("utf-8", errors="replace"), mode)
                 if nxt and nxt != current:
                     try:
@@ -744,16 +735,13 @@ def safe_download(url: str, dest: Path, max_bytes: int = MAX_FILE_BYTES, timeout
                 return FetchResult(dest, content_type=ctype or "text/html", filename=filename or "page.html", kind="html", bytes_written=len(html_body))
             # Binary: write head then stream the rest.
             tmp = dest.with_suffix(dest.suffix + ".part")
-            written = 0
+            written = len(head)
             try:
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 with open(tmp, "wb") as f:
                     f.write(head)
-                    written += len(head)
-                    if written > max_bytes:
-                        raise FetchError(f"file too large (max {max_bytes} bytes)")
                     while True:
-                        chunk = resp.read(64 * 1024)
+                        chunk = resp.read(min(64 * 1024, max_bytes - written + 1))
                         if not chunk:
                             break
                         written += len(chunk)
