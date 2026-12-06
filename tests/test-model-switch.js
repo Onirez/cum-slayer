@@ -275,6 +275,30 @@ async function checkHungOpenRouterTimeout() {
   assert.match(await command(locker, null), /Hy4 Flash/);
 }
 
+async function checkDurationLog() {
+  const logs = [];
+  const modelSwitch = createModelSwitch({
+    creatorId: CREATOR,
+    apiKey: 'test-key',
+    log: (line) => logs.push(line),
+    fetchImpl: () => completion({ reply: 'Salut', react: null }),
+    sendAct: async () => ({ status: 0, waitMs: 3, runMs: 41 }),
+  });
+  assert.match(await command(modelSwitch, HY4), /Hy4 Flash/);
+
+  // A real message id gives the time from the message to the reply.
+  const messageId = String(BigInt(Date.now() - 2_000 - 1_420_070_400_000) << 22n);
+  assert.equal(await modelSwitch.tryReply({ ...payload, message_id: messageId }), true);
+  const sent = logs.find((line) => line.startsWith('model-switch sent '));
+  assert.match(sent, new RegExp(`^model-switch sent model=${HY4} trigger=mention status=0 model_ms=\\d+ wait_ms=3 run_ms=41 reply_latency_ms=\\d+$`));
+  assert.ok(Number(sent.match(/reply_latency_ms=(\d+)/)[1]) >= 2_000);
+
+  // Without a Discord message id, the field is left out.
+  logs.length = 0;
+  assert.equal(await modelSwitch.tryReply(payload), true);
+  assert.match(logs.find((line) => line.startsWith('model-switch sent ')), /^model-switch sent .* run_ms=41$/);
+}
+
 async function checkSwitchBudget() {
   const logs = [];
   const requests = [];
@@ -878,6 +902,7 @@ async function main() {
   assert.ok(!actions.some(({ message_id }) => message_id === 'canceled-handoff'));
 
   await checkHungOpenRouterTimeout();
+  await checkDurationLog();
   await checkSwitchBudget();
   await checkQueuedBudget();
 

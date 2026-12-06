@@ -32,7 +32,8 @@ function req(port, { method, path, headers, body }) {
 }
 
 (async () => {
-  const server = start({ log: () => {}, getReady: () => true });
+  const logs = [];
+  const server = start({ log: (line) => logs.push(line), getReady: () => true });
   if (!server) {
     console.log('FAIL server did not start');
     process.exit(1);
@@ -68,6 +69,7 @@ function req(port, { method, path, headers, body }) {
   ok(dry.status === 200 && dry.json && dry.json.ok === true, `POST /act dry-run ok (status=${dry.status} ok=${dry.json && dry.json.ok})`);
   ok(dry.json && /"ok":true/.test(dry.json.stdout || ''), 'dry-run stdout contains act.sh success JSON');
   ok(!(dry.raw || '').includes('test-secret-for-act-http-unit'), 'response does not echo the secret');
+  ok(logs.some((line) => /^act-http \/act tool=act done status=\d+ wait_ms=\d+ run_ms=\d+/.test(line)), 'POST /act logs how long the tool waited and ran');
 
   const unknown = await req(port, {
     method: 'POST', path: '/run',

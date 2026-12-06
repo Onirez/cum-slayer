@@ -89,6 +89,7 @@ async function main() {
     for (const result of await Promise.all([otherChannel, freshReply])) {
       assert.equal(result.status, 0);
       assert.equal(result.skipped, undefined);
+      assert.ok(result.waitMs >= 0 && result.runMs >= 0, 'queue wait and run time are measured');
     }
     assert.deepEqual(killed, ['SIGTERM']);
     assert.equal(calls.length, 3);
