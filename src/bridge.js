@@ -58,6 +58,14 @@ const followSessions = new followMod.FollowSessions({
 });
 
 const DATA_DIR = config.DATA_DIR;
+// Admin logs page: keep stdout/stderr lines on the volume, secrets masked (LOG_STORE=off disables).
+const logStore = String(process.env.LOG_STORE || 'on').trim().toLowerCase() === 'off'
+  ? null
+  : require('./log_store').createLogStore({ dir: path.join(DATA_DIR, 'logs') });
+if (logStore) {
+  logStore.start();
+  require('./log_store').teeStdio(logStore);
+}
 const MEMORY_DIR = config.MEMORY_DIR;
 const SKILLS_FILE = config.SKILLS_FILE;
 const TRIGGERS_FILE = config.TRIGGERS_FILE;
@@ -2710,6 +2718,8 @@ function createSiteSafe() {
       viewerAccess: createDiscordAccess(client, allowedGuilds),
       contextFor: createHofContext(client, allowedGuilds),
       isPinnedChannel,
+      adminIds: [config.CREATOR_ID],
+      readLogs: logStore ? (query) => logStore.tail(query) : null,
       historyForGuild: (guildId) => {
         if (GATEWAY_OFF || !scope.canScanGuildHistory(guildId, allowedGuilds)) return null;
         try {
@@ -2787,6 +2797,7 @@ async function shutdown(signal) {
   stopPresenceRotation();
   try { client.destroy(); } catch { /* ignore */ }
   try { modelProvenance.close(); } catch { /* ignore */ }
+  try { if (logStore) logStore.stop(); } catch { /* ignore */ }
   process.exit(0);
 }
 
