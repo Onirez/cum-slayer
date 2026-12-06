@@ -675,6 +675,22 @@ g2._runQueue().then(async () => {
     prismMod.FFmpeg.getInfo = realGetInfo;
   }
   vg.resetOggMemCache();
+
+  // Async cache scan: same answers as the sync check, without stat calls on the event loop.
+  const scanDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-scan-'));
+  const bigText = 'Salut scan.';
+  const tinyText = 'Salut mini.';
+  fs.writeFileSync(vg.cachedOggPath(bigText, { cacheDir: scanDir }), Buffer.alloc(128));
+  fs.writeFileSync(vg.cachedOggPath(tinyText, { cacheDir: scanDir }), Buffer.alloc(10));
+  fs.writeFileSync(path.join(scanDir, 'names.json'), '{}');
+  const scan = await vg.scanCacheDir(scanDir);
+  ok(scan.files === 2 && scan.bytes === 138 && scan.ok.size === 1, 'scanCacheDir counts clips and bytes, ignores other files');
+  ok(vg.hasCachedClip(bigText, { cacheDir: scanDir, scan }) === true, 'hasCachedClip uses the scan for a playable clip');
+  ok(vg.hasCachedClip(tinyText, { cacheDir: scanDir, scan }) === false, 'hasCachedClip with a scan rejects a clip of 64 bytes or less');
+  ok((await vg.scanCacheDir(path.join(scanDir, 'missing'))).files === 0, 'scanCacheDir on a missing dir is empty');
+  const planScan = vg.buildPrefetchPlan([{ userId: 's1', name: 'Scan', isBot: false }], { cacheDir: scanDir, scan });
+  ok(planScan.total === 40 && planScan.missing === 40, 'buildPrefetchPlan accepts a scan');
+  try { fs.rmSync(scanDir, { recursive: true, force: true }); } catch { /* ignore */ }
   try { fs.rmSync(memDir, { recursive: true, force: true }); } catch { /* ignore */ }
 
   console.log(`${passed} passed, ${failed} failed`);
