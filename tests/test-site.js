@@ -21,6 +21,17 @@ fs.writeFileSync(path.join(demo.dir, 'fiches', '100000000000000001.json'), demoF
 fs.writeFileSync(path.join(demo.dir, 'fiches', '100000000000000007.json'), demoFiche());
 
 process.env.USERMEM_DIR = path.join(demo.dir, 'users');
+const sharedChannel = '100000000000000901';
+const restrictedChannel = '100000000000000904';
+const mixedTalker = '100000000000000082';
+const restrictedTalker = '100000000000000083';
+function writeRankingFixture(id, channels) {
+  const entries = channels.map((ch, i) => ({ m: String(i + 1), ch, t: Date.now(), n: id,
+    cn: ch === sharedChannel ? 'partage' : 'restreint' }));
+  fs.writeFileSync(path.join(process.env.USERMEM_DIR, id + '.log.jsonl'), entries.map((entry) => JSON.stringify(entry)).join('\n') + '\n');
+}
+writeRankingFixture(mixedTalker, [restrictedChannel, sharedChannel, restrictedChannel, restrictedChannel]);
+writeRankingFixture(restrictedTalker, [restrictedChannel]);
 const { createSite } = require('../site/server');
 const { createAuth } = require('../site/auth');
 const { createDiscordAccess } = require('../site/access');
@@ -337,13 +348,21 @@ async function checkDiscordAccess() {
   reads = 0;
   await get(destination);
   assert.strictEqual(reads, 0, 'warm leaderboard is cached by period');
+  const mixed = D.leaderboard('30j', (id) => id === sharedChannel);
+  const mixedRow = mixed.rows.find((row) => row.id === mixedTalker);
+  assert.strictEqual(mixedRow?.count, 1, 'inaccessible messages do not contribute to count or rank');
+  assert.strictEqual(mixedRow?.top_channel, '#partage', 'favorite channel is selected from readable messages');
+  assert.ok(!mixed.rows.some((row) => row.id === restrictedTalker), 'authors with no readable messages are absent');
+  const unrestricted = D.leaderboard('30j', () => true);
+  assert.strictEqual(unrestricted.rows.find((row) => row.id === mixedTalker)?.count, 4, 'viewer filtering does not change the cached aggregates');
+  assert.strictEqual(reads, 0, 'viewers with different permissions reuse the same period scan');
   dataIo.readLog = originalReadLog;
   canRead = () => false;
   const deniedProfile = await get('/membres/100000000000000002');
   assert.ok(deniedProfile.includes('One Piece'), 'shared note remains visible');
   assert.ok(deniedProfile.includes('Aucun message gardé.'), 'saved channel messages hidden');
   assert.strictEqual(D.overview(canRead).topChannels.length, 0);
-  assert.ok(D.leaderboard('30j', canRead).rows.every((r) => !r.top_channel));
+  assert.deepStrictEqual(D.leaderboard('30j', canRead).rows, [], 'no readable channels means an empty memory ranking');
   assert.strictEqual(D.hallOfFame(canRead).length, 0, 'cached clash filtered by viewer');
   canRead = () => true;
   membership = false;
