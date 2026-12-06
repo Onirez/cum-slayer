@@ -444,28 +444,34 @@ function cachedOggPath(text, { cacheDir, voiceTag } = {}) {
   return path.join(dir, `${key}.ogg`);
 }
 
+// Async listing of the cache dir: total size plus the set of clip names big
+// enough to play. Keeps the ~3000 stat calls off the event loop at boot.
+async function scanCacheDir(dir) {
+  const out = { bytes: 0, files: 0, ok: new Set() };
+  let names = [];
+  try { names = await fs.promises.readdir(dir); } catch { return out; }
+  const wanted = names.filter((n) => n.endsWith('.ogg') || n.endsWith('.mp3') || n.endsWith('.pcm'));
+  for (let i = 0; i < wanted.length; i += 64) {
+    await Promise.all(wanted.slice(i, i + 64).map(async (name) => {
+      try {
+        const { size } = await fs.promises.stat(path.join(dir, name));
+        out.bytes += size;
+        out.files += 1;
+        if (size > 64) out.ok.add(name);
+      } catch { /* ignore */ }
+    }));
+  }
+  return out;
+}
+
 function hasCachedClip(text, opts = {}) {
   const pth = cachedOggPath(text, opts);
+  if (opts.scan) return opts.scan.ok.has(path.basename(pth));
   try {
     return fs.existsSync(pth) && fs.statSync(pth).size > 64;
   } catch {
     return false;
   }
-}
-
-function cacheDirBytes(dir) {
-  let bytes = 0;
-  let files = 0;
-  try {
-    for (const name of fs.readdirSync(dir)) {
-      if (!name.endsWith('.ogg') && !name.endsWith('.mp3') && !name.endsWith('.pcm')) continue;
-      try {
-        bytes += fs.statSync(path.join(dir, name)).size;
-        files += 1;
-      } catch { /* ignore */ }
-    }
-  } catch { /* ignore */ }
-  return { bytes, files };
 }
 
 function greetingTextsForName(name) {
@@ -481,7 +487,7 @@ function prefetchPriority(member, { voiceIds, recentIds } = {}) {
   return 3;
 }
 
-function buildPrefetchPlan(members, { voiceIds, recentIds, cacheDir, voiceTag } = {}) {
+function buildPrefetchPlan(members, { voiceIds, recentIds, cacheDir, voiceTag, scan } = {}) {
   const list = [...(members || [])].sort((a, b) => {
     const pa = prefetchPriority(a, { voiceIds, recentIds });
     const pb = prefetchPriority(b, { voiceIds, recentIds });
@@ -492,7 +498,7 @@ function buildPrefetchPlan(members, { voiceIds, recentIds, cacheDir, voiceTag } 
   let cached = 0;
   for (const member of list) {
     for (const clip of greetingTextsForName(member.name || member.displayName || '')) {
-      if (hasCachedClip(clip.text, { cacheDir, voiceTag })) cached += 1;
+      if (hasCachedClip(clip.text, { cacheDir, voiceTag, scan })) cached += 1;
       else jobs.push({ userId: member.userId, isBot: Boolean(member.isBot), ...clip });
     }
   }
@@ -1253,24 +1259,26 @@ function createVoiceGreeter(opts = {}) {
     } catch { /* ignore */ }
   }
 
-  function seedPrefetchQueue() {
+  async function seedPrefetchQueue() {
+    const scan = await scanCacheDir(cacheDir);
+    // Everything below is synchronous: the queue is swapped in one go.
     const members = opts.getPrefetchMembers ? (opts.getPrefetchMembers() || []) : [];
     const voiceIds = new Set(members.filter((m) => m.inVoice).map((m) => String(m.userId)));
     const recentIds = new Set((opts.getRecentUserIds ? opts.getRecentUserIds() : []) || []);
-    const plan = buildPrefetchPlan(members, { voiceIds, recentIds, cacheDir });
+    const plan = buildPrefetchPlan(members, { voiceIds, recentIds, cacheDir, scan });
     const existing = prefetchQueue.slice();
     prefetchQueue = [];
     prefetchQueuedKeys.clear();
     for (const job of existing.concat(plan.jobs)) {
       const key = cacheKey(job.text);
-      if (hasCachedClip(job.text, { cacheDir })) continue;
+      if (hasCachedClip(job.text, { cacheDir, scan })) continue;
       if (prefetchQueuedKeys.has(key)) continue;
       prefetchQueuedKeys.add(key);
       prefetchQueue.push(job);
     }
     prefetchStats.members = plan.members;
     prefetchStats.total = plan.total;
-    return { ...plan, queued: prefetchQueue.length };
+    return { ...plan, queued: prefetchQueue.length, disk: { bytes: scan.bytes, files: scan.files } };
   }
 
   function prefetchMember(member, { front = true } = {}) {
@@ -1316,7 +1324,7 @@ function createVoiceGreeter(opts = {}) {
   async function startPrefetch() {
     if (!enabled || !prefetchOn) return { ok: false, reason: 'off' };
     if (prefetchRunning) {
-      const seeded = seedPrefetchQueue();
+      const seeded = await seedPrefetchQueue();
       return { ok: true, reason: 'already', ...seeded };
     }
     prefetchStopped = false;
@@ -1328,7 +1336,7 @@ function createVoiceGreeter(opts = {}) {
     }
     prefetchStats.generated = 0;
     prefetchStats.failed = 0;
-    const plan = seedPrefetchQueue();
+    const plan = await seedPrefetchQueue();
     const index = loadNamesIndex();
     const members = opts.getPrefetchMembers ? (opts.getPrefetchMembers() || []) : [];
     for (const member of members) {
@@ -1336,7 +1344,7 @@ function createVoiceGreeter(opts = {}) {
       if (n) index[String(member.userId)] = n;
     }
     saveNamesIndex(index);
-    const disk = cacheDirBytes(cacheDir);
+    const disk = plan.disk;
     const etaMs = plan.queued > 0 ? Math.round(plan.queued * (1200 + Math.max(0, prefetchGapMs))) : 0;
     log(`voice-greet prefetch start members=${plan.members} clips=${plan.total} cached=${plan.cached} missing=${plan.queued} bytes=${disk.bytes} files=${disk.files} gap_ms=${prefetchGapMs} eta_ms=${etaMs}`);
     const memStart = preloadClipsForMembers(members, { cacheDir });
@@ -1352,10 +1360,10 @@ function createVoiceGreeter(opts = {}) {
           if (!prefetchQueue.length) {
             if (!rescanned) {
               rescanned = true;
-              seedPrefetchQueue();
+              await seedPrefetchQueue();
               if (prefetchQueue.length) continue;
             }
-            const diskDone = cacheDirBytes(cacheDir);
+            const diskDone = await scanCacheDir(cacheDir);
             const elapsed = nowFn() - prefetchStats.startedAt;
             log(`voice-greet prefetch complete members=${prefetchStats.members} clips=${prefetchStats.total} generated=${prefetchStats.generated} cached=${Math.max(0, prefetchStats.total - prefetchStats.generated - prefetchStats.failed)} failed=${prefetchStats.failed} elapsed_ms=${elapsed} bytes=${diskDone.bytes} files=${diskDone.files}`);
             const live = opts.getPrefetchMembers ? (opts.getPrefetchMembers() || []) : members;
@@ -1389,7 +1397,7 @@ function createVoiceGreeter(opts = {}) {
             const left = prefetchQueue.length;
             const elapsed = now - prefetchStats.startedAt;
             const eta = prefetchStats.generated > 0 ? Math.round((elapsed / prefetchStats.generated) * left) : 0;
-            const diskNow = cacheDirBytes(cacheDir);
+            const diskNow = await scanCacheDir(cacheDir);
             log(`voice-greet prefetch progress generated=${prefetchStats.generated} failed=${prefetchStats.failed} left=${left} elapsed_ms=${elapsed} eta_ms=${eta} bytes=${diskNow.bytes}`);
           }
           if (prefetchGapMs > 0) await new Promise((resolve) => setTimeout(resolve, prefetchGapMs));
@@ -1459,7 +1467,7 @@ module.exports = {
   ensureCachedAudio,
   cachedOggPath,
   hasCachedClip,
-  cacheDirBytes,
+  scanCacheDir,
   greetingTextsForName,
   prefetchPriority,
   buildPrefetchPlan,
