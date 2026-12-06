@@ -1416,3 +1416,13 @@ html:has(.context-media-viewer[open]) { overflow: hidden; }
   .logs-page .admin-tools { margin-bottom: 10px; }
   .logs-page .logbox { flex: 1 1 0; min-height: 0; max-height: none; }
 }
+
+/* Admin logs: switching filters must not move anything (one-line head, fixed empty-state area). */
+.logs-head { flex-wrap: nowrap; min-height: 1.9rem; white-space: nowrap; }
+.logs-head h1 { flex: none; }
+.logs-head .lead { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.logs-page .logbox { scrollbar-gutter: stable; }
+.logs-page > .card.empty { display: grid; place-items: center; min-height: 160px; }
+@media (min-width: 851px) {
+  .logs-page > .card.empty { flex: 1 1 0; min-height: 0; }
+}
