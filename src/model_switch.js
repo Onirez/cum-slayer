@@ -49,10 +49,10 @@ const MODEL_PROVIDERS = new Map([
 const ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions';
 const PROMPT_PATH = path.join(__dirname, '..', 'prompts', 'ROUTINE_PROMPT.fast.fr.md');
 const OPENROUTER_MODELS = [...MODELS.keys()].filter((id) => id !== GROK);
-const TIMEOUT_MS = 15_000;
-const FALLBACK_TIMEOUT_MS = 10_000;
-const SWITCH_BUDGET_MS = 45_000;
-const MIN_ATTEMPT_MS = 2_000;
+// Hard cap per OpenRouter attempt. Abort alone is not enough: a hung TCP
+// or a body that never ends may ignore the signal, which is what left the
+// 20:20 Paris Hy4 Flash request (1579215911397752937) stuck with no fallback.
+const TIMEOUT_MS = 25_000;
 const MAX_IN_FLIGHT = 2;
 const MAX_WAITING = 8;
 const SWITCH_TRIGGERS = new Set(['mention', 'keyword', 'name', 'reply_to_bot', 'follow', 'dm', 'rafale', 'rafale_start']);
@@ -252,17 +252,64 @@ function parseReply(choice) {
   return null;
 }
 
+
+/**
+ * Fetch an OpenRouter completion with a hard timeout. Abort is signaled on
+ * the request, but we do not wait for the hung fetch or body to settle:
+ * Promise.race moves on immediately so inFlight and silence.watch are released.
+ * A late resolution is ignored (the raced promise is detached).
+ */
+function fetchCompletion(fetchImpl, request, { timeoutMs, signal, model } = {}) {
+  const local = new AbortController();
+  const combined = signal ? AbortSignal.any([signal, local.signal]) : local.signal;
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    // Keep the timer referenced: unref would let a hung fetch (no socket
+    // handle) exit a test process, and in production we must still fire
+    // even if undici dropped its handle after a stalled body.
+    timer = setTimeout(() => {
+      local.abort();
+      const err = new DOMException(`${model || 'model'} timed out`, 'TimeoutError');
+      err.timedOut = true;
+      reject(err);
+    }, timeoutMs);
+  });
+  const requestPromise = (async () => {
+    const response = await fetchImpl(ENDPOINT, { ...request, signal: combined });
+    if (signal?.aborted) {
+      try { await response.body?.cancel(); } catch { /* ignore */ }
+      throw new DOMException('aborted', 'AbortError');
+    }
+    if (!response.ok) {
+      try { await response.body?.cancel(); } catch { /* ignore */ }
+      const err = new Error(`HTTP ${response.status}`);
+      err.status = response.status;
+      throw err;
+    }
+    const body = await response.json();
+    if (local.signal.aborted) {
+      const err = new DOMException(`${model || 'model'} timed out`, 'TimeoutError');
+      err.timedOut = true;
+      throw err;
+    }
+    return body;
+  })();
+  requestPromise.catch(() => {});
+  return Promise.race([requestPromise, timeout]).finally(() => clearTimeout(timer));
+}
+
 function fallbackOrder(selected) {
   const index = OPENROUTER_MODELS.indexOf(selected);
   if (index < 0) return [selected, ...OPENROUTER_MODELS];
   return [...OPENROUTER_MODELS.slice(index), ...OPENROUTER_MODELS.slice(0, index)];
 }
 
-function createModelSwitch({ apiKey, creatorId, sendAct, recordReply = () => {}, fetchImpl = fetch, log = () => {} }) {
+function createModelSwitch({ apiKey, creatorId, sendAct, recordReply = () => {}, fetchImpl = fetch, log = () => {}, timeoutMs = TIMEOUT_MS } = {}) {
   let selectedModel = GROK;
   let prompt;
   let inFlight = 0;
   const waiting = [];
+  const attemptTimeoutMs = Math.max(1, Number(timeoutMs) || TIMEOUT_MS);
 
   async function handleCommand(interaction, guildAllowed) {
     const respond = (content) => interaction.reply({ content, flags: 64 });
@@ -338,17 +385,10 @@ function createModelSwitch({ apiKey, creatorId, sendAct, recordReply = () => {},
         const providers = MODEL_PROVIDERS.get(candidate) ?? [PROVIDER];
         return providers.map((provider) => ({ model: candidate, provider }));
       });
-      const started = Date.now();
       for (const [i, { model: candidate, provider }] of attempts.entries()) {
         if (signal?.aborted) {
           log(`model-switch aborted trigger=${payload.trigger} model=${candidate}`);
           return true;
-        }
-        const remaining = SWITCH_BUDGET_MS - (Date.now() - started);
-        const timeoutMs = Math.min(i === 0 ? TIMEOUT_MS : FALLBACK_TIMEOUT_MS, remaining);
-        if (timeoutMs < MIN_ATTEMPT_MS) {
-          log('model-switch budget exhausted');
-          break;
         }
         if (i > 0) {
           const previous = attempts[i - 1];
@@ -376,34 +416,27 @@ function createModelSwitch({ apiKey, creatorId, sendAct, recordReply = () => {},
         };
         let action;
         let completion;
-        const local = new AbortController();
-        const timer = setTimeout(() => local.abort(), timeoutMs);
-        timer.unref();
-        const combined = signal ? AbortSignal.any([signal, local.signal]) : local.signal;
         try {
-          const response = await fetchImpl(ENDPOINT, { ...request, signal: combined });
+          completion = await fetchCompletion(fetchImpl, request, {
+            timeoutMs: attemptTimeoutMs, signal, model: candidate,
+          });
           if (signal?.aborted) {
             log(`model-switch aborted trigger=${payload.trigger} model=${candidate}`);
-            await response.body?.cancel();
             return true;
           }
-          if (!response.ok) {
-            log(`model-switch ${candidate} HTTP ${response.status}`);
-            await response.body?.cancel();
-            continue;
-          }
-          completion = await response.json();
-          if (local.signal.aborted) throw local.signal.reason;
           action = parseReply(completion.choices?.[0]);
-        } catch {
+        } catch (err) {
           if (signal?.aborted) {
             log(`model-switch aborted trigger=${payload.trigger} model=${candidate}`);
             return true;
           }
-          log(`model-switch ${candidate} ${local.signal.aborted ? 'timed out' : 'request failed'}`);
+          if (err?.status) log(`model-switch ${candidate} HTTP ${err.status}`);
+          else if (err?.timedOut || err?.name === 'TimeoutError') {
+            log(`model-switch timed out model=${candidate} after=${attemptTimeoutMs}ms`);
+          } else {
+            log(`model-switch ${candidate} request failed`);
+          }
           continue;
-        } finally {
-          clearTimeout(timer);
         }
         if (signal?.aborted) {
           log(`model-switch aborted trigger=${payload.trigger} model=${candidate}`);
@@ -469,4 +502,4 @@ function createModelSwitch({ apiKey, creatorId, sendAct, recordReply = () => {},
   return { handleCommand, tryReply, isActive: () => selectedModel !== GROK };
 }
 
-module.exports = { COMMAND_NAME, commandPayload, createModelSwitch, isSelfHarm, fallbackOrder, OPENROUTER_MODELS };
+module.exports = { COMMAND_NAME, commandPayload, createModelSwitch, isSelfHarm, fallbackOrder, OPENROUTER_MODELS, TIMEOUT_MS, fetchCompletion };

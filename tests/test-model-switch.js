@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { commandPayload, createModelSwitch, isSelfHarm, fallbackOrder, OPENROUTER_MODELS } = require('../src/model_switch');
+const { commandPayload, createModelSwitch, isSelfHarm, fallbackOrder, OPENROUTER_MODELS, TIMEOUT_MS } = require('../src/model_switch');
 const { loadSwitchConversation } = require('../src/switch_context');
 const { assembleRafaleStartPayload } = require('../src/rafale');
 const { prepareOutgoing } = require('../src/webhook_payload');
@@ -203,6 +203,73 @@ async function checkRafaleStart() {
   assert.equal(actions.length, 2);
   assert.equal(traces.length, 2);
 }
+
+async function checkHungOpenRouterTimeout() {
+  const logs = [];
+  const requests = [];
+  const actions = [];
+  const late = Promise.withResolvers();
+  let calls = 0;
+  const modelSwitch = createModelSwitch({
+    creatorId: CREATOR,
+    apiKey: 'test-key',
+    timeoutMs: 40,
+    log: (line) => logs.push(line),
+    fetchImpl: (url, opts) => {
+      assert.equal(url, 'https://openrouter.ai/api/v1/chat/completions');
+      assert.ok(opts.signal, 'AbortController signal is passed to OpenRouter');
+      requests.push(JSON.parse(opts.body));
+      calls++;
+      if (calls === 1) return late.promise; // hung fetch: never settles on abort
+      if (calls === 2) return { ok: true, json: () => new Promise(() => {}) }; // hung body
+      return completion({ reply: 'Secours après timeout', react: '💀' });
+    },
+    sendAct: async (action) => { actions.push(action); return { status: 0 }; },
+  });
+  assert.match(await command(modelSwitch, HY4), /Hy4 Flash/);
+  const started = Date.now();
+  assert.equal(await modelSwitch.tryReply(payload), true);
+  const elapsed = Date.now() - started;
+  assert.ok(elapsed < 400, `hung requests must not stall tryReply (${elapsed}ms)`);
+  assert.deepEqual(requests.map((request) => request.model), [HY4, SOLAR, LING]);
+  assert.equal(actions.length, 1);
+  assert.equal(actions[0].reply, 'Secours après timeout');
+  assert.ok(logs.some((line) => line === `model-switch timed out model=${HY4} after=40ms`));
+  assert.ok(logs.some((line) => line === `model-switch timed out model=${SOLAR} after=40ms`));
+  assert.ok(logs.some((line) => line === `model-switch fallback from=${HY4} to=${SOLAR}`));
+  assert.ok(logs.some((line) => line === `model-switch fallback from=${SOLAR} to=${LING}`));
+  assert.match(await command(modelSwitch, null), /Hy4 Flash/);
+  assert.equal(modelSwitch.isActive(), true);
+
+  // A late response from the hung fetch must not be posted.
+  late.resolve(completion({ reply: 'Trop tard', react: '💀' }));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.ok(!actions.some((action) => action.reply === 'Trop tard'));
+
+  // inFlight is released: a new request can start even if previous hung fetches are still open.
+  const blocked = [];
+  const locker = createModelSwitch({
+    creatorId: CREATOR,
+    apiKey: 'test-key',
+    timeoutMs: 30,
+    log: (line) => logs.push(line),
+    fetchImpl: () => {
+      blocked.push(Date.now());
+      return new Promise(() => {});
+    },
+    sendAct: async () => ({ status: 0 }),
+  });
+  assert.match(await command(locker, HY4), /Hy4 Flash/);
+  const first = locker.tryReply({ ...payload, message_id: 'hang-1' });
+  const second = locker.tryReply({ ...payload, message_id: 'hang-2' });
+  const third = locker.tryReply({ ...payload, message_id: 'hang-3' });
+  const results = await Promise.all([first, second, third]);
+  assert.deepEqual(results, [false, false, false]);
+  assert.match(logs.at(-1), /all OpenRouter models failed/);
+  assert.ok(blocked.length >= 3, 'a hung attempt must not keep later messages queued after its timeout');
+  assert.match(await command(locker, null), /Hy4 Flash/);
+}
+
 
 async function main() {
   await checkHistory();
@@ -411,6 +478,7 @@ async function main() {
   assert.equal(requests.length, beforeSendFail + 1);
   assert.match(logs.at(-1), /Discord send failed/);
 
+  assert.equal(TIMEOUT_MS, 25_000);
   assert.deepEqual(OPENROUTER_MODELS, EXPECTED_MODELS);
   assert.deepEqual(fallbackOrder(DEEPSEEK), [DEEPSEEK, LUNARIS, GLM, QWEN, HY4, SOLAR, LING]);
   assert.deepEqual(fallbackOrder(SOLAR), [SOLAR, LING, DEEPSEEK, LUNARIS, GLM, QWEN, HY4]);
@@ -459,6 +527,7 @@ async function main() {
   assert.deepEqual(requests.slice(beforeTimeout).map((request) => request.model), [DEEPSEEK, DEEPSEEK]);
   assert.deepEqual(requests.slice(beforeTimeout).map((request) => request.provider), [SAIL_ROUTE, AMBIENT_ROUTE]);
   assert.equal(actions.at(-1).reply, 'Après timeout');
+  assert.ok(logs.some((line) => line === `model-switch timed out model=${DEEPSEEK} after=${TIMEOUT_MS}ms`));
   assert.match(await command(modelSwitch, null), /DeepSeek/);
 
   const beforeInvalidSail = requests.length;
@@ -739,6 +808,8 @@ async function main() {
   assert.deepEqual(await Promise.all([newcomer, occupiedReply]), [true, true]);
   assert.equal(requestsWhileOccupied, beforeHandoff + 3);
   assert.ok(!actions.some(({ message_id }) => message_id === 'canceled-handoff'));
+
+  await checkHungOpenRouterTimeout();
 
   assert.match(await command(modelSwitch, 'grok'), /Grok/);
   assert.equal(modelSwitch.isActive(), false);
