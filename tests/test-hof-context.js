@@ -3,6 +3,8 @@
 const assert = require('node:assert/strict');
 const { AttachmentFlags, ChannelType, MessageFlags, MessageType } = require('discord.js');
 const { createHofContext } = require('../site/hof-context');
+const { createDiscordAccess } = require('../site/access');
+const { EventEmitter } = require('node:events');
 
 const guildId = '100000000000000001';
 const channelId = '100000000000000002';
@@ -29,7 +31,7 @@ function fixture({ type = ChannelType.GuildText, cached = true, available = true
   const calls = [];
   const channel = { id: channelId, guildId: channelGuild, type, parentId };
   const guild = { available, channels: { cache: new Map(cached ? [[channelId, channel]] : []) } };
-  const client = {
+  const client = Object.assign(new EventEmitter(), {
     isReady: () => ready,
     guilds: { cache: new Map([[guildId, guild]]) },
     rest: {
@@ -48,10 +50,11 @@ function fixture({ type = ChannelType.GuildText, cached = true, available = true
         return side === 'before' ? before : after;
       },
     },
-  };
+  });
   const load = createHofContext(client, new Set([guildId]));
   return {
     calls,
+    client,
     get: (options = {}) => load({
       guildId, entry, canRead: () => true, optedOut: (id) => id === optedOutId, ...options,
     }),
@@ -112,6 +115,30 @@ async function run() {
     return result;
   } }), null);
   assert.equal(changingAccess.calls.length, 1);
+
+  for (const removeMember of [false, true]) {
+    const revoked = fixture();
+    const client = revoked.client;
+    const guild = client.guilds.cache.get(guildId);
+    const member = { id: authorId, joinedTimestamp: 10, guild: { id: guildId } };
+    guild.members = { cache: new Map([[member.id, member]]), fetch: async () => member };
+    let channelReadable = true;
+    guild.channels.cache.get(channelId).permissionsFor = () => ({ has: () => channelReadable });
+    const canRead = await createDiscordAccess(client, new Set([guildId]))({ id: member.id, iat: 20 }, guildId);
+    const originalGet = client.rest.get;
+    client.rest.get = async (...args) => {
+      const result = await originalGet(...args);
+      if (args[0] === `/channels/${channelId}/messages/${centerId}`) {
+        if (removeMember) {
+          guild.members.cache.delete(member.id);
+          client.emit('guildMemberRemove', member);
+        } else channelReadable = false;
+      }
+      return result;
+    };
+    assert.equal(await revoked.get({ canRead }), null, 'revoked permissions are checked again after Discord fetch');
+    assert.equal(revoked.calls.length, 1, 'neighbors are not fetched after permission or membership loss');
+  }
 
   const syntheticCredential = ['a'.repeat(24), 'b'.repeat(6), 'c'.repeat(30)].join('.');
   const photoId = '300000000000000001';

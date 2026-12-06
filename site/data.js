@@ -102,6 +102,31 @@ function createData({ dataDir, selfId = BOT_APP_ID, health = null, version = nul
     };
   }
 
+  function memoryRanking(period, optout) {
+    const window = usermem.PERIOD_MS[period];
+    const since = window == null ? null : Date.now() - window;
+    const files = safe(() => dataIo.readdir(usermem.usersDir())) || [];
+    const rows = [];
+    for (const file of files) {
+      const id = /^(\d{5,30})\.log\.jsonl$/.exec(file)?.[1];
+      if (!id || optout.has(id)) continue;
+      const all = usermem.readLog(id);
+      const channels = new Map();
+      let name = null;
+      for (const entry of all) {
+        if (!entry?.ch || (since != null && !(Number(entry.t) >= since))) continue;
+        const channel = channels.get(entry.ch);
+        if (channel) channel.count++;
+        else channels.set(entry.ch, { count: 1, label: entry.cn ? '#' + entry.cn : entry.ch });
+        if (entry.n) name = entry.n;
+      }
+      if (!channels.size) continue;
+      rows.push({ id, name: name || all.findLast((e) => e?.n)?.n || null,
+        bot: id === String(selfId) || all.some((entry) => entry?.b), channels });
+    }
+    return { period, since, channel_id: null, rows };
+  }
+
   function leaderboard(period = '7j', canRead = defaultCanRead) {
     const key = Object.hasOwn(usermem.PERIOD_MS, period) ? period : '7j';
     const optout = usermem.loadOptoutFresh();
@@ -119,13 +144,27 @@ function createData({ dataDir, selfId = BOT_APP_ID, health = null, version = nul
     const optoutKey = JSON.stringify([...optout].sort());
     let cached = rankings.get(key);
     if (!cached || Date.now() - cached.at >= CACHE_MS || cached.optoutKey !== optoutKey) {
-      cached = { at: Date.now(), optoutKey, value: usermem.leaderboard({ period: key, limit: 25, selfId, withChannelId: true }) };
+      cached = { at: Date.now(), optoutKey, value: memoryRanking(key, optout) };
       rankings.set(key, cached);
     }
     const { rows, ...meta } = cached.value;
-    return { ...meta, pendingHistory: Boolean(historyRanking), rows: rows.map(({ top_channel_id, ...row }) => ({
-      ...row, bot: Boolean(row.bot || infoFor(row.id).bot), top_channel: canRead(top_channel_id) ? row.top_channel : null,
-    })) };
+    const readable = new Map();
+    const sorted = [];
+    // Cache aggregates rather than results. Permissions vary by viewer and
+    // must apply before counting, finding the top channel, or ranking.
+    for (const { id, name, bot, channels } of rows) {
+      let count = 0;
+      let top = null;
+      for (const [channelId, channel] of channels) {
+        if (!readable.has(channelId)) readable.set(channelId, canRead(channelId));
+        if (!readable.get(channelId)) continue;
+        count += channel.count;
+        if (!top || channel.count > top.count) top = channel;
+      }
+      if (count) sorted.push({ id, name, bot: Boolean(bot || infoFor(id).bot), count, top_channel: top.label });
+    }
+    sorted.sort((a, b) => b.count - a.count || String(a.name || a.id).localeCompare(String(b.name || b.id)));
+    return { ...meta, pendingHistory: Boolean(historyRanking), rows: sorted.slice(0, 25) };
   }
 
   function overview(canRead = defaultCanRead) {
