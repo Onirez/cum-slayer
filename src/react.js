@@ -15,7 +15,7 @@ async function main() {
   // Discord Agent Rules (AGENTS.md): no unsolicited intervention outside AGENTS.
   try {
     const scope = require('./scope');
-    if (!scope.triggerRecord(messageId)) await scope.assertMaySpeakIn(channelId);
+    if (!scope.triggerForChannel(channelId, messageId)) await scope.assertMaySpeakIn(channelId);
   } catch (e) {
     console.error(`error: ${e.message}`);
     process.exit(3);
