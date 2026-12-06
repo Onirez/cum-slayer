@@ -1864,11 +1864,11 @@ client.on('messageCreate', async (message) => {
     const keyword = hasKeyword(message.content || '');
 
     // Pre-filter (before any webhook): a bot message is forwarded only when it
-    // mentions us or replies to us; keyword/alias alone from a bot is dropped.
+    // mentions us, replies to us or names us (cum/cûm/slayer); else it is dropped.
     // Then the clash cap: CLASH_MAX forwarded bot messages in a row, no human
     // in between => drop until a human speaks. Rafale bypasses both.
     if (authorIsBot && !rafaleRec && !isDm) {
-      if (!scope.botAddressedToUs({ mentioned, explicitMention, replyToBot })) {
+      if (!scope.botAddressedToUs({ mentioned, explicitMention, replyToBot, content: message.content })) {
         debug(`drop bot reason=not_addressed_to_cum bot=${message.author.id} username=${message.author.username} channel=${message.channelId} message=${message.id} named=${named} keyword=${keyword}`);
         return;
       }
