@@ -191,8 +191,11 @@ function stopConversation(channelId) {
 function readMemoryFile(userId) {
   const file = path.join(MEMORY_DIR, `${userId}.json`);
   try {
+    if (!dataIo.exists(file)) {
+      return { userId, memoryText: null, updatedAt: null };
+    }
     const mem = dataIo.readJson(file, null);
-    if (!mem) return { userId, memoryText: null, updatedAt: null };
+    if (mem === null) throw new Error('unreadable memory file');
     return {
       userId,
       memoryText: mem.memoryText ? truncate(mem.memoryText, 2000) : null,
