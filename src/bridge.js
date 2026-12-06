@@ -139,7 +139,7 @@ const botLoopGuard = new scope.BotLoopGuard({
 });
 // Pre-filter: after N forwarded bot messages addressed to us with no human in
 // between, drop further bot messages in that channel until a human speaks.
-const botClashCap = new scope.BotClashCap({ max: 3 });
+const botClashCap = new scope.BotClashCap({ max: 5 });
 const globalHits = []; // timestamps of recent triggers
 const typingLoops = new Map(); // channelId -> { interval, timeout }
 const silence = new silenceMod.ConversationSilence();
@@ -1865,7 +1865,7 @@ client.on('messageCreate', async (message) => {
 
     // Pre-filter (before any webhook): a bot message is forwarded only when it
     // mentions us, replies to us or names us (cum/cûm/slayer); else it is dropped.
-    // Then the clash cap: CLASH_MAX forwarded bot messages in a row, no human
+    // Then the clash cap: 5 forwarded bot messages in a row, no human
     // in between => drop until a human speaks. Rafale bypasses both.
     if (authorIsBot && !rafaleRec && !isDm) {
       if (!scope.botAddressedToUs({ mentioned, explicitMention, replyToBot, content: message.content })) {
