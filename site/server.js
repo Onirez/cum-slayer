@@ -9,7 +9,7 @@
  *  - `node site/server.js` runs it standalone (PORT, default 8090).
  *
  * Owned paths: /, /login, /logout, /auth/*, /moi, /classement, /membres[/id] (/fiches redirects),
- * /hall-of-fame, /guide, /static/*. Every page except /login, /auth/*, /static/*
+ * /hall-of-fame, /guide, /admin[/logs] (creator only), /static/*. Every page except /login, /auth/*, /static/*
  * requires a Discord session.
  */
 
@@ -47,8 +47,8 @@ const STATIC = {
   '/static/fonts/ComicNeue-Regular.ttf': [path.join(__dirname, 'public', 'fonts', 'ComicNeue-Regular.ttf'), 'font/ttf'],
   '/static/fonts/ComicNeue-Bold.ttf': [path.join(__dirname, 'public', 'fonts', 'ComicNeue-Bold.ttf'), 'font/ttf'],
 };
-const PAGES = /^\/(?:|login|logout|moi|classement|membres(?:\/\d{5,30})?|fiches(?:\/\d{5,30})?|hall-of-fame(?:\/\d{5,30})?|guide|auth\/(?:login|callback|demo))$/;
-const RETURN_PAGES = /^\/(?:|moi|classement|membres(?:\/\d{5,30})?|fiches(?:\/\d{5,30})?|hall-of-fame(?:\/\d{5,30})?|guide)$/;
+const PAGES = /^\/(?:|login|logout|moi|classement|membres(?:\/\d{5,30})?|fiches(?:\/\d{5,30})?|hall-of-fame(?:\/\d{5,30})?|guide|admin(?:\/logs)?|auth\/(?:login|callback|demo))$/;
+const RETURN_PAGES = /^\/(?:|moi|classement|membres(?:\/\d{5,30})?|fiches(?:\/\d{5,30})?|hall-of-fame(?:\/\d{5,30})?|guide|admin(?:\/logs)?)$/;
 const SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
@@ -79,7 +79,8 @@ function loginUrl(destination, error) {
 }
 
 function createSite({ dataDir, health = null, version = null, memberInfo = null, demoMembers = [], viewerAccess = null,
-  historyForGuild = null, contextFor = null, isPinnedChannel = null, log = () => {}, env = process.env } = {}) {
+  historyForGuild = null, contextFor = null, isPinnedChannel = null, adminIds = [], readLogs = null, log = () => {}, env = process.env } = {}) {
+  const admins = new Set(adminIds.map(String));
   const auth = createAuth(env);
   const historyRanking = auth.configured && !auth.demo ? historyForGuild?.(auth.guildId) : null;
   const data = createData({ dataDir, health, version, memberInfo, historyRanking, demo: auth.demo });
@@ -150,8 +151,10 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
     if (req.method !== 'GET') { send(res, 405, 'method not allowed'); return true; }
     if (!RETURN_PAGES.test(p)) { send(res, 404, 'not found'); return true; }
     const destination = returnTo(p + url.search);
-    const user = auth.current(req);
-    if (!user) return redirect(res, loginUrl(destination)), true;
+    const sessionUser = auth.current(req);
+    if (!sessionUser) return redirect(res, loginUrl(destination)), true;
+    // Admin pages: creator only, checked here (never just hidden in the nav).
+    const user = admins.has(String(sessionUser.id)) && !auth.demo ? { ...sessionUser, admin: true } : sessionUser;
     const demo = auth.demo;
     let canRead;
     try {
@@ -224,6 +227,15 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
         log('site Hall of Fame context unavailable');
       }
       send(res, 200, V.hallContext({ user, demo, entry, context, guildId: auth.guildId, mentionFor }));
+    } else if (p === '/admin' || p === '/admin/logs') {
+      if (!user.admin) { send(res, 404, V.notFound({ user, demo })); return true; }
+      if (p === '/admin') return redirect(res, '/admin/logs'), true;
+      const q = String(url.searchParams.get('q') || '').slice(0, 80).trim();
+      const n = Number(url.searchParams.get('n'));
+      const limit = [100, 300, 1000].includes(n) ? n : 300;
+      let lines = null;
+      try { lines = readLogs ? await readLogs({ limit, q }) : null; } catch { lines = []; log('site admin logs unreadable'); }
+      send(res, 200, V.adminLogs({ user, demo, lines, q, limit }));
     } else if (p === '/guide') {
       send(res, 200, V.guide({ user, demo }));
     } else {

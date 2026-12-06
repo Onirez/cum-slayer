@@ -15,6 +15,11 @@ En production, le site tourne dans le pont Discord. Le mode démo local utilise 
 | `/hall-of-fame` | Clashs élus par les réactions et blagues épinglées dans AGENTS |
 | `/hall-of-fame/<id>` | Message original et jusqu’à cinq messages avant et cinq après, chargés depuis Discord |
 | `/guide` | Commandes (`/stats`, `/fiche`, `/restart`) et règles |
+| `/admin/logs?q=&n=` | **Créateur seulement** (`CREATOR_ID`, vérifié dans le code ; 404 pour les autres, lien absent du menu). Journal du pont, du plus récent au plus ancien, filtre texte (n = 100, 300 ou 1000 lignes ; plusieurs mots séparés par une barre verticale = ou) et raccourcis (routage, `match=`, blocages, erreurs) |
+
+## Logs admin
+
+Le pont copie sa sortie (stdout/stderr) dans `<DATA_DIR>/logs/current.log` et `previous.log` (2 Mio chacun, rotation) pour que la page `/admin/logs` dépasse les ~100 lignes gardées par Fly. Les jetons Discord, URL de webhook, `Bearer …` et valeurs `key/token/secret/password=…` sont masqués avant écriture. `LOG_STORE=off` désactive le stockage. Les logs contiennent des identifiants Discord : ils ne sont visibles que du créateur.
 
 ## Accès aux données
 
