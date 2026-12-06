@@ -166,6 +166,39 @@ class BotLoopGuard {
   }
 }
 
+// ---------- bot pre-filter (saves routine runs) ----------
+/**
+ * A bot message is only worth a routine run when it is addressed to us:
+ * a real mention (user or bot role) or a reply to one of our messages.
+ * A keyword/alias in a bot message (e.g. a bot answering someone else while
+ * citing "cûm slayer") is dropped. Humans are never filtered by this.
+ */
+function botAddressedToUs({ mentioned, explicitMention, replyToBot } = {}) {
+  return Boolean(mentioned || explicitMention || replyToBot);
+}
+
+/**
+ * Per-channel clash cap: after `max` consecutive forwarded bot messages
+ * addressed to us with no human message in between, further bot messages in
+ * that channel are dropped until a human speaks. In-memory, human reset only.
+ * Rafale bypasses this (the caller never consults it while rafale is active).
+ */
+class BotClashCap {
+  constructor({ max = 3 } = {}) {
+    this.max = Math.max(1, Number(max) || 3);
+    this.counts = new Map(); // channelId -> consecutive forwarded bot messages
+  }
+  noteHuman(channelId) { this.counts.delete(String(channelId)); }
+  count(channelId) { return this.counts.get(String(channelId)) || 0; }
+  isCapped(channelId) { return this.count(channelId) >= this.max; }
+  record(channelId) {
+    const id = String(channelId);
+    const next = this.count(id) + 1;
+    this.counts.set(id, next);
+    return next;
+  }
+}
+
 // ---------- DM rule: prior interaction ----------
 function loadInteractions() {
   const doc = readJson(INTERACTIONS_FILE, null);
@@ -281,7 +314,7 @@ async function assertMaySpeakIn(channelId, deps = {}) {
 module.exports = {
   AGENTS_CATEGORY_ID, BOT_ID, INTERACTIONS_FILE, THREAD_TYPES, DM_TYPES,
   readJson, writeJsonAtomic, withLock,
-  isInAgents, hasExplicitMention, decideTrigger, BotLoopGuard, canScanGuildHistory,
+  isInAgents, hasExplicitMention, decideTrigger, BotLoopGuard, BotClashCap, botAddressedToUs, canScanGuildHistory,
   loadInteractions, hasInteracted, recordInteraction,
   restInAgents, recentTriggerIn, triggerRecord, assertMaySpeakIn,
   dmRecipientId, dmReplyAllowed, anyTriggerInChannel,
