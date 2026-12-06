@@ -93,7 +93,8 @@ function finalizeRafaleOutgoing(payload) {
  * (v101: payload.memory was undefined → reading .mentioned crashed
  * after the trigger line, so the webhook was never POSTed).
  */
-function summarizePayload(payload, { startedAt, now = Date.now(), lagMs = null } = {}) {
+// fetchedAt (ms) = when the Discord history fetch ended: build_ms splits into fetch_ms (network) and sync_ms (loaders + payload).
+function summarizePayload(payload, { startedAt, now = Date.now(), lagMs = null, fetchedAt = null } = {}) {
   const p = payload && typeof payload === 'object' ? payload : {};
   const bytes = JSON.stringify(p).length;
   const recent = Array.isArray(p.recent) ? p.recent.length : 0;
@@ -106,8 +107,10 @@ function summarizePayload(payload, { startedAt, now = Date.now(), lagMs = null }
     userCtx = `${ar}+${ot}`;
   }
   const buildMs = startedAt != null ? Math.max(0, now - startedAt) : 0;
+  const splitBit = fetchedAt != null && startedAt != null
+    ? ` fetch_ms=${Math.max(0, fetchedAt - startedAt)} sync_ms=${Math.max(0, now - fetchedAt)}` : '';
   const lagBit = lagMs != null ? ` bridge_lag_ms=${lagMs}` : '';
-  return `payload bytes=${bytes} recent=${recent} skills=${skills} mentioned_memories=${mentioned} user_ctx=${userCtx} images=${(p.images || []).length}+${(p.referenced && p.referenced.images || []).length} videos=${(p.videos || []).length}+${(p.referenced && p.referenced.videos || []).length} files=${(p.files || []).length}+${(p.referenced && p.referenced.files || []).length} links=${(p.links || []).length}+${(p.referenced && p.referenced.links || []).length} attachments_summary=${(p.attachments_summary || []).length} embeds=${(p.embeds || []).length}+${(p.referenced && p.referenced.embeds || []).length} guild_roles=${p.guild?.roles?.length ?? 0} guild_channels=${p.guild?.channels?.length ?? 0} simple=${p.simple ? 'yes' : 'no'} prefetch=${p.media_prefetch ? 'queued' : 'no'} build_ms=${buildMs}${lagBit}`;
+  return `payload bytes=${bytes} recent=${recent} skills=${skills} mentioned_memories=${mentioned} user_ctx=${userCtx} images=${(p.images || []).length}+${(p.referenced && p.referenced.images || []).length} videos=${(p.videos || []).length}+${(p.referenced && p.referenced.videos || []).length} files=${(p.files || []).length}+${(p.referenced && p.referenced.files || []).length} links=${(p.links || []).length}+${(p.referenced && p.referenced.links || []).length} attachments_summary=${(p.attachments_summary || []).length} embeds=${(p.embeds || []).length}+${(p.referenced && p.referenced.embeds || []).length} guild_roles=${p.guild?.roles?.length ?? 0} guild_channels=${p.guild?.channels?.length ?? 0} simple=${p.simple ? 'yes' : 'no'} prefetch=${p.media_prefetch ? 'queued' : 'no'} build_ms=${buildMs}${splitBit}${lagBit}`;
 }
 
 function shrinkPayload(payload, maxChars = PAYLOAD_MAX_CHARS) {

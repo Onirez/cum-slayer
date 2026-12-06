@@ -89,5 +89,8 @@ webhookPayload.shrinkPayload(big, 30_000);
 ok(before > 30_000 && JSON.stringify(big).length <= 30_000, 'shrinkPayload brings an embed-heavy payload under the cap');
 ok(big.recent[big.recent.length - 1].embeds && big.recent[big.recent.length - 1].embeds.length > 0, 'newest recent entries keep their embeds');
 ok(/embeds=1\+0/.test(webhookPayload.summarizePayload({ embeds: [{}] })), 'payload log shows embed counts');
+ok(/ build_ms=30 fetch_ms=20 sync_ms=10 bridge_lag_ms=5$/.test(webhookPayload.summarizePayload({}, { startedAt: 1000, fetchedAt: 1020, now: 1030, lagMs: 5 })), 'payload log splits build_ms into fetch_ms and sync_ms');
+ok(!/fetch_ms|sync_ms/.test(webhookPayload.summarizePayload({}, { startedAt: 1000, now: 1030 })), 'payload log has no split without fetchedAt');
+ok(/ build_ms=0 fetch_ms=0 sync_ms=0$/.test(webhookPayload.summarizePayload({}, { startedAt: 1000, fetchedAt: 990, now: 990 })), 'payload log split never goes negative');
 
 console.log(`\n${pass} passed`);

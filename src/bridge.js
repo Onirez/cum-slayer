@@ -390,10 +390,10 @@ function debug(message) {
   console.log(`${localTs()} [debug] ${message}`);
 }
 
-function logPayload(payload, startedAt) {
+function logPayload(payload, startedAt, fetchedAt) {
   const created = snowflakeMs(payload && payload.message_id);
   const lag = created != null ? Math.max(0, startedAt - created) : null;
-  log(webhookPayload.summarizePayload(payload, { startedAt, lagMs: lag }));
+  log(webhookPayload.summarizePayload(payload, { startedAt, lagMs: lag, fetchedAt }));
 }
 
 
@@ -1649,6 +1649,7 @@ async function fireFollow(message) {
     );
     const startedAt = Date.now();
     const { content, referenced, recent, conversation } = await getMessageConversation(message);
+    const fetchedAt = Date.now();
     const includeImages = images.shouldAttachImages({ authorIsBot, follow: true });
     // Referenced media (images/videos) stays available so a reply to an
     // earlier video can be analysed even if the current message has no media.
@@ -1680,7 +1681,7 @@ async function fireFollow(message) {
     images.withMedia(payload, message, includeImages);
     shrinkPayload(payload);
     mediaPrefetch.applyPayloadFlags(payload);
-    logPayload(payload, startedAt);
+    logPayload(payload, startedAt, fetchedAt);
     await postWebhook(payload, conversation);
   } catch (err) {
     log(`follow handler error: ${err.message}`);
@@ -1956,6 +1957,7 @@ client.on('messageCreate', async (message) => {
 
     const startedAt = Date.now();
     const { content, referenced, recent, conversation } = await getMessageConversation(message);
+    const fetchedAt = Date.now();
     // Photos only when the message is aimed at the bot (mention, alias, reply,
     // or DM). Never for other bots, never for ambient keyword triggers.
     const includeImages = images.shouldAttachImages({
@@ -1993,7 +1995,7 @@ client.on('messageCreate', async (message) => {
     shrinkPayload(payload);
     mediaPrefetch.applyPayloadFlags(payload);
     const outgoing = rafaleRec ? webhookPayload.finalizeRafaleOutgoing(payload) : payload;
-    logPayload(outgoing, startedAt);
+    logPayload(outgoing, startedAt, fetchedAt);
 
     await postWebhook(outgoing, conversation, rafaleRec);
   } catch (err) {
@@ -2179,6 +2181,7 @@ async function fireRafaleStartOnce({ record, guild, channel, requester, member, 
   if (channel) startTypingLoop(channel);
   const inAgents = Boolean(guild && channelInAgents(guild, record.channel_id));
   const recent = await recentInChannel(channel);
+  const fetchedAt = Date.now();
   if (rafaleState.get(record.channel_id) !== record) return false;
   const display = member?.displayName || requester?.globalName || requester?.username || record.started_by_name || null;
   let users;
@@ -2215,7 +2218,7 @@ async function fireRafaleStartOnce({ record, guild, channel, requester, member, 
     applyFlags: (p) => mediaPrefetch.applyPayloadFlags(p),
   });
   log(`trigger=rafale_start channel=${record.channel_id} bot=${record.bot_id} started_by=${record.started_by} in_agents=${inAgents}`);
-  logPayload(outgoing, startedAt);
+  logPayload(outgoing, startedAt, fetchedAt);
   return postWebhook(outgoing, undefined, record);
 }
 
