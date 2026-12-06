@@ -10,8 +10,8 @@
  *    requester. The JSON author_id must match it.
  *  - The trigger must be recorded by bridge.js in data/triggers.json and be
  *    recent (TRIGGER_MAX_AGE_MS), so an old creator message can't be replayed.
- *  - Admin actions require requester === CREATOR_ID. Read helpers, pin/unpin
- *    and create_thread are open to anyone.
+ *  - Admin actions require requester === CREATOR_ID. Read helpers are open.
+ *    Pin/unpin, create_thread and disconnect_voice require Discord permissions.
  *  - Discord Agent Rules (AGENTS.md): EVERY mutating action is validated
  *    (requester's real Discord permissions from roles + channel overwrites,
  *    role/member hierarchy, hard limits), stored as a pending plan in
@@ -25,7 +25,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { sanitizeMassMentions, splitContent, allowedMentions } = require('./lib');
+const { MAX_CONTENT, sanitizeMassMentions, splitContent, allowedMentions } = require('./lib');
 
 const config = require('./config');
 const API = 'https://discord.com/api/v10';
@@ -36,7 +36,6 @@ const ADMINISTRATOR = 1n << 3n;
 const MAX_MUTATING = 10;
 const MAX_ACTIONS = 15;
 const TRIGGER_MAX_AGE_MS = 15 * 60 * 1000;
-const DATA_DIR = config.DATA_DIR;
 const TRIGGERS_FILE = config.TRIGGERS_FILE;
 const CONSUMED_FILE = config.CONSUMED_FILE;
 const MOD_LOG = config.MOD_LOG;
@@ -46,11 +45,11 @@ const READ_ACTIONS = new Set([
   'list_members', 'list_roles', 'list_channels', 'member_info', 'list_bans',
   'audit_log', 'list_emojis',
 ]);
-const OPEN_ACTIONS = new Set(['pin', 'unpin', 'create_thread']);
+const OPEN_ACTIONS = new Set(['pin', 'unpin', 'create_thread', 'disconnect_voice']);
 const ADMIN_ACTIONS = new Set([
   'delete_message', 'bulk_delete', 'timeout', 'remove_timeout', 'kick', 'ban', 'unban',
   'add_role', 'remove_role', 'create_role', 'edit_role', 'delete_role', 'set_nick',
-  'create_channel', 'edit_channel', 'delete_channel', 'move_voice', 'disconnect_voice',
+  'create_channel', 'edit_channel', 'delete_channel', 'move_voice',
   'create_invite', 'edit_message', 'send_dm', 'send_message', 'create_emoji', 'delete_emoji',
 ]);
 const PROTECTED_FROM = new Set(['kick', 'ban', 'timeout', 'remove_role', 'disconnect_voice']);
@@ -534,15 +533,6 @@ async function verifyRequester({ channelId, messageId, claimedAuthor, dryRun }) 
   return out;
 }
 
-function markConsumed(messageId) {
-  const dataIo = require('./data_io');
-  const doc = readJson(CONSUMED_FILE, { ids: [] });
-  const ids = (doc.ids || []).filter(Boolean);
-  ids.push(messageId);
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  dataIo.writeJsonAtomic(CONSUMED_FILE, { ids: ids.slice(-500) }, { space: 0 });
-}
-
 // ---------- read helpers (executed immediately, no plan) ----------
 async function runActions({ actions, dryRun }) {
   const results = [];
@@ -779,8 +769,18 @@ async function prepare(type, a, requesterId) {
       break;
     }
     case 'disconnect_voice': {
-      const m = await guildMember(a.user_id); need = [[P.MOVE_MEMBERS]];
-      req('PATCH', `/guilds/${G}/members/${m.user.id}`, `déconnecter ${await nameOfUser(m.user.id)} du vocal`);
+      const m = await guildMember(a.user_id);
+      let voiceState;
+      try {
+        voiceState = (await api('GET', `/guilds/${G}/voice-states/${m.user.id}`)).data;
+      } catch (e) {
+        if (e.status !== 404) throw e;
+      }
+      if (!voiceState?.channel_id) throw new Error('refused: target is not in voice');
+      const ch = await guildChannel(voiceState.channel_id);
+      if (![2, 13].includes(ch.type)) throw new Error('refused: target is not in a voice or stage channel');
+      need = [[P.MOVE_MEMBERS]]; permCh = ch;
+      req('PATCH', `/guilds/${G}/members/${m.user.id}`, `déconnecter ${await nameOfUser(m.user.id)} de ${chName(ch)}`);
       break;
     }
     case 'create_invite': {
@@ -851,6 +851,20 @@ function updatePlan(id, fn) {
     return res;
   });
 }
+function storePendingPlan(plan) {
+  return scope.withLock(CONSUMED_FILE, () => {
+    const ids = (readJson(CONSUMED_FILE, { ids: [] }).ids || []).filter(Boolean);
+    if (ids.includes(plan.source_message_id)) return false;
+    scope.withLock(PLANS_FILE, () => {
+      const doc = loadPlans();
+      doc.plans = doc.plans || [];
+      doc.plans.push(plan);
+      savePlans(doc);
+    });
+    scope.writeJsonAtomic(CONSUMED_FILE, { ids: [...ids, plan.source_message_id].slice(-500) });
+    return true;
+  });
+}
 function getPlan(id) { return (loadPlans().plans || []).find((x) => x.plan_id === id) || null; }
 function newPlanId() { return require('crypto').randomBytes(4).toString('hex'); }
 
@@ -865,7 +879,9 @@ const STATUS_LABEL = {
   expired: '⌛ Expiré',
 };
 
-function renderPlan(p) {
+const PREVIEW_TOO_LONG = 'Le plan dépasse la taille affichable dans Discord. Demande moins d’actions.';
+
+function renderPlan(p, { truncate = true } = {}) {
   const lines = [];
   lines.push(`📋 **Plan d'action \`${p.plan_id}\`** — demandé par <@${p.requester_id}>`);
   lines.push(`${STATUS_LABEL[p.status] || p.status}${p.status === 'pending' ? ` · expire <t:${Math.floor(p.expires_at / 1000)}:R>` : ''}`);
@@ -879,7 +895,7 @@ function renderPlan(p) {
   if (p.status === 'pending') lines.push('Seul le demandeur peut confirmer. Rien ne sera fait sans clic sur **Confirmer**.');
   if (p.note) lines.push(`_${clean(p.note, 200)}_`);
   let out = sanitizeMassMentions(lines.join('\n'));
-  if (out.length > 2000) out = `${out.slice(0, 1990)}…`;
+  if (truncate && out.length > MAX_CONTENT) out = `${out.slice(0, MAX_CONTENT - 10)}…`;
   return out;
 }
 
@@ -917,15 +933,16 @@ async function createPlan({ actions, channelId, messageId, claimedAuthor, dryRun
     source_message_id: messageId, actions: steps.map((s) => s.args), steps: steps.map(({ type, requests, need, permCh }) => ({ type, requests, need: need.map((g) => g.map(String)), perm_channel: permCh })),
     created_at: now, expires_at: now + PLAN_TTL_MS, status: 'pending', plan_message_id: null, results: null,
   };
+  const preview = renderPlan(plan, { truncate: false });
+  if (preview.length > MAX_CONTENT) return { ok: false, error: PREVIEW_TOO_LONG };
   if (dryRun) {
-    console.log(`dry-run plan (not stored, not posted):\n${renderPlan(plan)}`);
+    console.log(`dry-run plan (not stored, not posted):\n${preview}`);
     modLog(`plan dry-run ${plan.plan_id} requester=${plan.requester_id} trigger=${messageId} actions=${plan.steps.map((s) => s.type).join(',')}`);
     return { ok: true, dryRun: true, plan_id: plan.plan_id, status: 'pending', plan };
   }
-  scope.withLock(PLANS_FILE, () => { const doc = loadPlans(); doc.plans = doc.plans || []; doc.plans.push(plan); savePlans(doc); });
-  markConsumed(messageId);
+  if (!storePendingPlan(plan)) return { ok: false, error: 'refused: trigger already used for a plan' };
   const posted = await api('POST', `/channels/${channelId}/messages`, {
-    body: { content: renderPlan(plan), components: planComponents(plan, false), allowed_mentions: allowedMentions(), message_reference: { message_id: messageId, channel_id: channelId, fail_if_not_exists: false } },
+    body: { content: preview, components: planComponents(plan, false), allowed_mentions: allowedMentions(), message_reference: { message_id: messageId, channel_id: channelId, fail_if_not_exists: false } },
   });
   const pmid = posted.data?.id || null;
   updatePlan(plan.plan_id, (p) => { if (p) p.plan_message_id = pmid; });
@@ -944,6 +961,10 @@ function claimPlan(planId, clickerId, messageId, decision) {
     if (clickerId !== p.requester_id) return { ok: false, ephemeral: 'Seul le demandeur de ce plan peut le confirmer ou l\'annuler.', foreign: true };
     if (p.status !== 'pending') return { ok: false, ephemeral: `Plan déjà traité (${p.status}).` };
     if (Date.now() > p.expires_at) { p.status = 'expired'; return { ok: false, ephemeral: 'Plan expiré (10 min). Redemande l\'action.', plan: { ...p }, expired: true }; }
+    if (decision === 'confirm' && renderPlan(p, { truncate: false }).length > MAX_CONTENT) {
+      p.status = 'refused'; p.note = PREVIEW_TOO_LONG;
+      return { ok: false, ephemeral: PREVIEW_TOO_LONG, plan: { ...p } };
+    }
     p.status = decision === 'confirm' ? 'executing' : 'cancelled';
     p.decided_at = Date.now(); p.decided_by = clickerId;
     return { ok: true, plan: JSON.parse(JSON.stringify(p)) };
@@ -966,7 +987,7 @@ async function executePlan(planId, clickerId, messageId, { dryRun = false } = {}
   const c = claimPlan(planId, clickerId, messageId, 'confirm');
   if (!c.ok) {
     modLog(`plan click refused ${planId} clicker=${clickerId} action=confirm ${c.ephemeral}`);
-    if (c.expired && c.plan) await editPlanMessage(c.plan).catch(() => {});
+    if (c.plan) await editPlanMessage(c.plan).catch(() => {});
     return c;
   }
   const p = c.plan;
@@ -1006,64 +1027,8 @@ async function executePlan(planId, clickerId, messageId, { dryRun = false } = {}
   return { ok: true, plan: p };
 }
 
-/**
- * Direct voice disconnect (no plan, no buttons, no slash command): tool called by
- * the routine when a human member asks in natural language, via
- * `mod.sh voice_disconnect <user_id> --by <author_id>`.
- * A bot requester is always refused (bot_requester); a human needs MOVE_MEMBERS /
- * Administrator / guild ownership himself (requester_lacks_move_members), the creator
- * keeps it regardless; the bot itself is never a target; the creator/server owner are only targetable by the creator.
- * Returns { ok, reason?, ... }; logs every attempt to mod.log.
- */
-async function voiceDisconnect({ userId, by, dryRun = false } = {}) {
-  const done = (res) => {
-    modLog(`voice_disconnect by=${by || '?'} target=${userId || '?'} dry=${dryRun ? 1 : 0} ok=${res.ok}${res.reason ? ` reason=${res.reason}` : ''}`);
-    return res;
-  };
-  if (!isSnowflake(String(by || ''))) return done({ ok: false, reason: 'invalid_requester' });
-  if (!isSnowflake(String(userId || ''))) return done({ ok: false, reason: 'invalid_user_id' });
-  const requester = String(by);
-  const uid = String(userId);
-  if (requester === BOT_ID) return done({ ok: false, reason: 'bot_requester' });
-  let author;
-  try { author = await member(requester); } catch (e) { return done({ ok: false, reason: `api_error_${e.status || 'unknown'}` }); }
-  if (!author) return done({ ok: false, reason: 'requester_not_member' });
-  if (author.user?.bot) return done({ ok: false, reason: 'bot_requester' });
-  if (uid === BOT_ID) return done({ ok: false, reason: 'target_is_bot' });
-  if (requester !== CREATOR_ID) {
-    let who = null;
-    try { who = await isProtected(uid); } catch { /* ignore */ }
-    if (who) return done({ ok: false, reason: 'target_protected', user_id: uid });
-  }
-  let voiceState;
-  try {
-    voiceState = (await api('GET', `/guilds/${GUILD_ID}/voice-states/${uid}`)).data;
-  } catch (e) {
-    if (e.status === 404) return done({ ok: false, reason: 'not_in_voice', user_id: uid });
-    return done({ ok: false, reason: `api_error_${e.status || 'unknown'}` });
-  }
-  // The requester needs MOVE_MEMBERS (or Administrator / guild owner) themself, in the
-  // target's voice channel; the creator keeps the right regardless.
-  if (requester !== CREATOR_ID) {
-    try {
-      const g = await guild();
-      const rs = await roles();
-      const src = voiceState?.channel_id ? await channel(String(voiceState.channel_id)) : null;
-      const perms = src ? channelPermissions(author, g, rs, src) : basePermissions(author, g, rs);
-      if (missing(perms, [[P.MOVE_MEMBERS, P.ADMINISTRATOR]]).length) return done({ ok: false, reason: 'requester_lacks_move_members' });
-    } catch (e) { return done({ ok: false, reason: `api_error_${e.status || 'unknown'}` }); }
-  }
-  try {
-    await api('PATCH', `/guilds/${GUILD_ID}/members/${uid}`, { body: { channel_id: null }, reason: `voice_disconnect demandé par ${requester}`, dryRun });
-  } catch (e) {
-    if (e.status === 403) return done({ ok: false, reason: 'missing_permission_move_members', user_id: uid });
-    return done({ ok: false, reason: `api_error_${e.status || 'unknown'}`, user_id: uid });
-  }
-  return done({ ok: true, disconnected: uid, dry_run: dryRun || undefined });
-}
-
 module.exports = {
-  voiceDisconnect, runActions, handlers, classify, READ_ACTIONS, GUILD_ID, CREATOR_ID,
+  runActions, handlers, classify, READ_ACTIONS, GUILD_ID, CREATOR_ID,
   createPlan, executePlan, cancelPlan, prepare, validateBatch, renderPlan, planComponents, editPlanMessage,
   getPlan, updatePlan, resetCache, verifyRequester, PLANS_FILE,
   _internal: { guild, roles, member, channel, api },
@@ -1074,17 +1039,11 @@ if (require.main === module) {
   (async () => {
     const type = process.argv[2];
     if (type === 'voice_disconnect') {
-      const rest = process.argv.slice(3);
-      const bi = rest.indexOf('--by');
-      const by = bi >= 0 ? rest[bi + 1] : undefined;
-      const dryRun = rest.includes('--dry-run');
-      const userId = rest.find((x, i) => !x.startsWith('--') && (bi < 0 || i !== bi + 1));
-      const res = await voiceDisconnect({ userId, by, dryRun });
-      console.log(JSON.stringify(res));
-      process.exit(res.ok ? 0 : 1);
+      console.error('Utilise l’action confirmée disconnect_voice via act.sh. Il faut le message source et son auteur.');
+      process.exit(2);
     }
     if (!type || !READ_ACTIONS.has(type)) {
-      console.error(`Usage: mod.sh <${[...READ_ACTIONS].join('|')}> ['{json args}']  |  mod.sh voice_disconnect <user_id> --by <author_id>  (other mutating actions only via act.sh)`);
+      console.error(`Usage: mod.sh <${[...READ_ACTIONS].join('|')}> ['{json args}']  (mutating actions only via act.sh)`);
       process.exit(2);
     }
     let args = {};
