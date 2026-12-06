@@ -246,12 +246,50 @@ function preloadClipsForMembers(members, { cacheDir, voiceTag } = {}) {
   return { people, loaded, entries: oggMemCache.size, bytes: oggMemBytes };
 }
 
-function warmAudioPipeline() {
+// `ffmpeg -h` output, read without blocking. prism-media's FFmpeg.getInfo()
+// runs the same command with spawnSync, which froze the event loop for ~5 s
+// at boot on the 256MB Fly machine. null if it fails or times out.
+function probeFfmpegOutput(bin, timeoutMs = 20_000) {
+  return new Promise((resolve) => {
+    const out = [];
+    const err = [];
+    const child = spawn(bin, ['-h'], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    child.stdout.on('data', (c) => out.push(c));
+    child.stderr.on('data', (c) => err.push(c));
+    const timer = setTimeout(() => {
+      try { child.kill('SIGKILL'); } catch { /* ignore */ }
+      resolve(null);
+    }, timeoutMs);
+    child.on('close', () => {
+      clearTimeout(timer);
+      resolve(Buffer.concat([...out, ...err]).toString());
+    });
+    child.on('error', () => {
+      clearTimeout(timer);
+      resolve(null);
+    });
+  });
+}
+
+let originalGetInfo = null;
+
+// Hands prism-media the result of probeFfmpegOutput so getInfo() never spawns
+// synchronously. Same shape as prism's own cache; force=true still probes.
+function installFfmpegInfo(prism, { command, output }) {
+  originalGetInfo ??= prism.FFmpeg.getInfo;
+  const info = { command, output };
+  Object.defineProperty(info, 'version', {
+    get() { return /version (.+) Copyright/mi.exec(output)?.[1]; },
+    enumerable: true,
+  });
+  prism.FFmpeg.getInfo = (force = false) => (force ? originalGetInfo.call(prism.FFmpeg, true) : info);
+}
+
+function warmAudioPipeline(ffmpegInfo = null) {
   // First createAudioResource in @discordjs/voice calls initializeNodes(),
-  // which spawnSyncs `ffmpeg -h` through prism-media's FFmpeg.getInfo().
-  // On the 256MB Fly machine that blocks the event loop for several
-  // seconds. Run it once at prewarm (after an async ffmpeg spawn has
-  // already paged the binary in) so the first greeting does not stall.
+  // which reads `ffmpeg -h` through prism-media's FFmpeg.getInfo(). Without
+  // ffmpegInfo that is a spawnSync (several seconds of frozen event loop on
+  // the 256MB Fly machine); prewarm passes the output it read asynchronously.
   const t0 = Date.now();
   hasFfmpeg();
   let infoMs = 0;
@@ -259,7 +297,9 @@ function warmAudioPipeline() {
   try {
     const prism = require('prism-media');
     const tInfo = Date.now();
-    if (prism.FFmpeg && typeof prism.FFmpeg.getInfo === 'function') {
+    if (ffmpegInfo) {
+      installFfmpegInfo(prism, ffmpegInfo);
+    } else if (prism.FFmpeg && typeof prism.FFmpeg.getInfo === 'function') {
       prism.FFmpeg.getInfo();
     }
     infoMs = Date.now() - tInfo;
@@ -1086,7 +1126,10 @@ function createVoiceGreeter(opts = {}) {
       child.on('error', done);
     });
     const ffmpegMs = Date.now() - t0;
-    const pipeline = warmAudioPipeline();
+    const tProbe = Date.now();
+    const output = await probeFfmpegOutput(bin);
+    const probeMs = Date.now() - tProbe;
+    const pipeline = warmAudioPipeline(output ? { command: bin, output } : null);
     try {
       const wipe = wipeStaleTtsCache(cacheDir);
       if (wipe.wiped) {
@@ -1094,7 +1137,7 @@ function createVoiceGreeter(opts = {}) {
       }
       const r = await withTtsLock(() => ensureCachedAudio(TTS_TEST_PHRASE, { ttsFn, ttsMs, cacheDir }));
       const vs = edgeTts.voiceSettings();
-      log(`voice-greet prewarm ready ffmpeg_ms=${ffmpegMs} pipeline_ms=${pipeline.ms} info_ms=${pipeline.info_ms} resource_ms=${pipeline.resource_ms} tts_ms=${r.ttsMs} transcode_ms=${r.transcodeMs} cached=${r.cached ? 'yes' : 'no'} format=${r.format || 'ogg-opus'} engine=${r.engine || 'edge'} voice=${vs.voice} pitch=${vs.pitch} rate=${vs.rate}`);
+      log(`voice-greet prewarm ready ffmpeg_ms=${ffmpegMs} probe_ms=${probeMs} pipeline_ms=${pipeline.ms} info_ms=${pipeline.info_ms} resource_ms=${pipeline.resource_ms} tts_ms=${r.ttsMs} transcode_ms=${r.transcodeMs} cached=${r.cached ? 'yes' : 'no'} format=${r.format || 'ogg-opus'} engine=${r.engine || 'edge'} voice=${vs.voice} pitch=${vs.pitch} rate=${vs.rate}`);
       return { ok: true, ffmpeg_ms: ffmpegMs, pipeline_ms: pipeline.ms, tts_ms: r.ttsMs, transcode_ms: r.transcodeMs, cached: r.cached, format: r.format };
     } catch (err) {
       log(`voice-greet warn: prewarm: ${err.message} ffmpeg_ms=${ffmpegMs} pipeline_ms=${pipeline.ms}`);
@@ -1430,5 +1473,6 @@ module.exports = {
   preloadClipsForName,
   preloadClipsForMembers,
   warmAudioPipeline,
+  probeFfmpegOutput,
   createVoiceGreeter,
 };
