@@ -88,6 +88,53 @@ doc = rewrite_share_url('https://docs.google.com/document/d/DOCID/edit')
 assert doc.endswith('/export?format=txt')
 `, 'rewrites Dropbox dl=1 and Google Drive/Docs export URLs');
 
+pyCheck(`
+from io import BytesIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import Mock, patch
+import url_fetch
+
+def response(status, headers, body):
+    result = Mock(status=status, headers=headers)
+    result.getheader.side_effect = headers.get
+    result.read.side_effect = BytesIO(body).read
+    return result
+
+html_body = b'<html>' + b'x' * 9000
+with TemporaryDirectory() as work:
+    for max_bytes, preview_bytes in [(1024, 1024), (32768, 8192)]:
+        redirect = response(302, {'Location': '/page'}, b'ignored')
+        page = response(200, {'Content-Type': 'text/html'}, html_body)
+        redirect_conn = Mock()
+        redirect_conn.getresponse.return_value = redirect
+        page_conn = Mock()
+        page_conn.getresponse.return_value = page
+        dest = Path(work) / 'preview'
+        open_pinned = patch.object(url_fetch, '_open_pinned', side_effect=[redirect_conn, page_conn])
+        with patch.object(url_fetch, 'HTML_SNIFF_MAX', 8192), open_pinned:
+            result = url_fetch.safe_download('https://example.test/', dest, max_bytes=max_bytes)
+        redirect.read.assert_not_called()
+        redirect.close.assert_called_once_with()
+        page.close.assert_called_once_with()
+        assert sum(call.args[0] for call in page.read.call_args_list) == preview_bytes
+        assert result.bytes_written == preview_bytes
+        assert dest.read_bytes() == html_body[:preview_bytes]
+
+    dest = Path(work) / 'oversized'
+    url = 'https://example.test/binary'
+    binary = response(200, {'Content-Type': 'application/octet-stream'}, bytes(2048))
+    with patch.object(url_fetch, 'http_exchange', return_value=(Mock(), binary, url)):
+        try:
+            url_fetch.safe_download(url, dest, max_bytes=1024)
+        except url_fetch.FetchError as error:
+            assert 'file too large' in str(error)
+        else:
+            raise AssertionError('oversized download was accepted')
+    assert sum(call.args[0] for call in binary.read.call_args_list) == 1025
+    assert not dest.exists() and not dest.with_suffix('.part').exists()
+`, 'closes redirect bodies and bounds HTML and binary reads');
+
 function runTool(script, args, extraEnv = {}, timeout = 20_000) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'urlfetch-'));
   const r = spawnSync('bash', [script, ...args], {
