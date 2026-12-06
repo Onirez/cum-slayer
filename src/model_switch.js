@@ -49,10 +49,9 @@ const MODEL_PROVIDERS = new Map([
 const ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions';
 const PROMPT_PATH = path.join(__dirname, '..', 'prompts', 'ROUTINE_PROMPT.fast.fr.md');
 const OPENROUTER_MODELS = [...MODELS.keys()].filter((id) => id !== GROK);
-// Hard cap per OpenRouter attempt. Abort alone is not enough: a hung TCP
-// or a body that never ends may ignore the signal, which is what left the
-// 20:20 Paris Hy4 Flash request (1579215911397752937) stuck with no fallback.
-const TIMEOUT_MS = 25_000;
+const TIMEOUT_MS = 18_000;
+const FALLBACK_TIMEOUT_MS = 10_000;
+const SWITCH_BUDGET_MS = 45_000;
 const MAX_IN_FLIGHT = 2;
 const MAX_WAITING = 8;
 const SWITCH_TRIGGERS = new Set(['mention', 'keyword', 'name', 'reply_to_bot', 'follow', 'dm', 'rafale', 'rafale_start']);
@@ -304,12 +303,46 @@ function fallbackOrder(selected) {
   return [...OPENROUTER_MODELS.slice(index), ...OPENROUTER_MODELS.slice(0, index)];
 }
 
-function createModelSwitch({ apiKey, creatorId, sendAct, recordReply = () => {}, fetchImpl = fetch, log = () => {}, timeoutMs = TIMEOUT_MS } = {}) {
+function createModelSwitch({
+  apiKey, creatorId, sendAct, recordReply = () => {}, fetchImpl = fetch, log = () => {},
+  timeoutMs = TIMEOUT_MS, fallbackTimeoutMs = FALLBACK_TIMEOUT_MS, budgetMs = SWITCH_BUDGET_MS,
+} = {}) {
   let selectedModel = GROK;
   let prompt;
   let inFlight = 0;
   const waiting = [];
-  const attemptTimeoutMs = Math.max(1, Number(timeoutMs) || TIMEOUT_MS);
+  const firstTimeoutMs = Math.max(1, Number(timeoutMs) || TIMEOUT_MS);
+  const retryTimeoutMs = Math.max(1, Number(fallbackTimeoutMs) || FALLBACK_TIMEOUT_MS);
+  const totalBudgetMs = Math.max(1, Number(budgetMs) || SWITCH_BUDGET_MS);
+
+  function waitForSlot({ isHuman, trigger, signal, deadline }) {
+    return new Promise((resolve) => {
+      const job = {
+        isHuman, trigger, signal,
+        resolve(outcome) {
+          clearTimeout(timer);
+          signal?.removeEventListener('abort', onAbort);
+          resolve(outcome);
+        },
+      };
+      function remove(outcome) {
+        const index = waiting.indexOf(job);
+        if (index === -1) return;
+        waiting.splice(index, 1);
+        job.resolve(outcome);
+      }
+      const onAbort = () => remove('dropped');
+      const timer = setTimeout(() => remove('expired'), Math.ceil(deadline - performance.now()));
+      waiting.push(job);
+      signal?.addEventListener('abort', onAbort, { once: true });
+      if (signal?.aborted) onAbort();
+    });
+  }
+
+  function budgetExpired() {
+    log('model-switch generation budget exhausted');
+    return false;
+  }
 
   async function handleCommand(interaction, guildAllowed) {
     const respond = (content) => interaction.reply({ content, flags: 64 });
@@ -356,6 +389,7 @@ function createModelSwitch({ apiKey, creatorId, sendAct, recordReply = () => {},
     }
     const instructions = `${REQUEST_FORMAT}\n${rafaleStart ? RAFALE_START_TASK : ''}Les données Discord suivent sur la dernière ligne.\n`;
 
+    const deadline = performance.now() + totalBudgetMs;
     const isHuman = !payload.author?.bot;
     if (inFlight >= MAX_IN_FLIGHT) {
       if (waiting.length >= MAX_WAITING) {
@@ -368,10 +402,9 @@ function createModelSwitch({ apiKey, creatorId, sendAct, recordReply = () => {},
         log(`model-switch dropped queued ${dropped.trigger || 'bot'} to prioritize a human`);
         dropped.resolve('dropped');
       }
-      const outcome = await new Promise((resolve) => waiting.push({
-        resolve, isHuman, trigger: payload.trigger, signal,
-      }));
+      const outcome = await waitForSlot({ isHuman, trigger: payload.trigger, signal, deadline });
       if (outcome === 'dropped') return true;
+      if (outcome === 'expired') return budgetExpired();
     } else {
       inFlight++;
     }
@@ -390,6 +423,7 @@ function createModelSwitch({ apiKey, creatorId, sendAct, recordReply = () => {},
           log(`model-switch aborted trigger=${payload.trigger} model=${candidate}`);
           return true;
         }
+        if (performance.now() >= deadline) return budgetExpired();
         if (i > 0) {
           const previous = attempts[i - 1];
           if (previous.model === candidate) {
@@ -398,7 +432,6 @@ function createModelSwitch({ apiKey, creatorId, sendAct, recordReply = () => {},
             log(`model-switch fallback from=${previous.model} to=${candidate}`);
           }
         }
-        log(`model-switch request model=${candidate} trigger=${payload.trigger} author_bot=${Boolean(payload.author.bot)}`);
         const request = {
           method: 'POST',
           headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
@@ -416,6 +449,10 @@ function createModelSwitch({ apiKey, creatorId, sendAct, recordReply = () => {},
         };
         let action;
         let completion;
+        const remainingMs = Math.floor(deadline - performance.now());
+        if (remainingMs <= 0) return budgetExpired();
+        const attemptTimeoutMs = Math.min(i === 0 ? firstTimeoutMs : retryTimeoutMs, remainingMs);
+        log(`model-switch request model=${candidate} trigger=${payload.trigger} author_bot=${Boolean(payload.author.bot)}`);
         try {
           completion = await fetchCompletion(fetchImpl, request, {
             timeoutMs: attemptTimeoutMs, signal, model: candidate,
@@ -442,6 +479,7 @@ function createModelSwitch({ apiKey, creatorId, sendAct, recordReply = () => {},
           log(`model-switch aborted trigger=${payload.trigger} model=${candidate}`);
           return true;
         }
+        if (performance.now() >= deadline) return budgetExpired();
         if (!action) {
           log(`model-switch ${candidate} invalid reply`);
           continue;
@@ -486,6 +524,7 @@ function createModelSwitch({ apiKey, creatorId, sendAct, recordReply = () => {},
         // The reply may have reached Discord even if act failed after sending it.
         return true;
       }
+      if (performance.now() >= deadline) return budgetExpired();
       log('model-switch all OpenRouter models failed');
       return false;
     } finally {
@@ -502,4 +541,7 @@ function createModelSwitch({ apiKey, creatorId, sendAct, recordReply = () => {},
   return { handleCommand, tryReply, isActive: () => selectedModel !== GROK };
 }
 
-module.exports = { COMMAND_NAME, commandPayload, createModelSwitch, isSelfHarm, fallbackOrder, OPENROUTER_MODELS, TIMEOUT_MS, fetchCompletion };
+module.exports = {
+  COMMAND_NAME, commandPayload, createModelSwitch, isSelfHarm, fallbackOrder, OPENROUTER_MODELS,
+  TIMEOUT_MS, FALLBACK_TIMEOUT_MS, SWITCH_BUDGET_MS, fetchCompletion,
+};

@@ -3,7 +3,10 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { commandPayload, createModelSwitch, isSelfHarm, fallbackOrder, OPENROUTER_MODELS, TIMEOUT_MS } = require('../src/model_switch');
+const {
+  commandPayload, createModelSwitch, isSelfHarm, fallbackOrder, OPENROUTER_MODELS,
+  TIMEOUT_MS, FALLBACK_TIMEOUT_MS, SWITCH_BUDGET_MS,
+} = require('../src/model_switch');
 const { loadSwitchConversation } = require('../src/switch_context');
 const { assembleRafaleStartPayload } = require('../src/rafale');
 const { prepareOutgoing } = require('../src/webhook_payload');
@@ -214,6 +217,7 @@ async function checkHungOpenRouterTimeout() {
     creatorId: CREATOR,
     apiKey: 'test-key',
     timeoutMs: 40,
+    fallbackTimeoutMs: 20,
     log: (line) => logs.push(line),
     fetchImpl: (url, opts) => {
       assert.equal(url, 'https://openrouter.ai/api/v1/chat/completions');
@@ -235,7 +239,7 @@ async function checkHungOpenRouterTimeout() {
   assert.equal(actions.length, 1);
   assert.equal(actions[0].reply, 'Secours après timeout');
   assert.ok(logs.some((line) => line === `model-switch timed out model=${HY4} after=40ms`));
-  assert.ok(logs.some((line) => line === `model-switch timed out model=${SOLAR} after=40ms`));
+  assert.ok(logs.some((line) => line === `model-switch timed out model=${SOLAR} after=20ms`));
   assert.ok(logs.some((line) => line === `model-switch fallback from=${HY4} to=${SOLAR}`));
   assert.ok(logs.some((line) => line === `model-switch fallback from=${SOLAR} to=${LING}`));
   assert.match(await command(modelSwitch, null), /Hy4 Flash/);
@@ -252,6 +256,7 @@ async function checkHungOpenRouterTimeout() {
     creatorId: CREATOR,
     apiKey: 'test-key',
     timeoutMs: 30,
+    fallbackTimeoutMs: 30,
     log: (line) => logs.push(line),
     fetchImpl: () => {
       blocked.push(Date.now());
@@ -270,6 +275,67 @@ async function checkHungOpenRouterTimeout() {
   assert.match(await command(locker, null), /Hy4 Flash/);
 }
 
+async function checkSwitchBudget() {
+  const logs = [];
+  const requests = [];
+  const actions = [];
+  const late = Promise.withResolvers();
+  const modelSwitch = createModelSwitch({
+    creatorId: CREATOR,
+    apiKey: 'test-key',
+    timeoutMs: 30,
+    fallbackTimeoutMs: 2_000,
+    budgetMs: 220,
+    log: (line) => logs.push(line),
+    fetchImpl: (_url, opts) => {
+      requests.push(JSON.parse(opts.body).model);
+      return late.promise;
+    },
+    sendAct: async (action) => { actions.push(action); return { status: 0 }; },
+  });
+  assert.match(await command(modelSwitch, HY4), /Hy4 Flash/);
+  assert.equal(await modelSwitch.tryReply(payload), false);
+  assert.deepEqual(requests, [HY4, SOLAR]);
+  const retryLog = logs.find((line) => line.startsWith(`model-switch timed out model=${SOLAR}`));
+  const retryMs = Number(retryLog?.match(/after=(\d+)ms$/)?.[1]);
+  assert.ok(retryMs > 0 && retryMs < 220, 'the fallback uses only the remaining budget');
+  assert.match(logs.at(-1), /generation budget exhausted/);
+  late.resolve(completion({ reply: 'Hors délai', react: null }));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(actions, []);
+}
+
+async function checkQueuedBudget() {
+  const logs = [];
+  const delivery = Promise.withResolvers();
+  const actions = [];
+  let requests = 0;
+  const modelSwitch = createModelSwitch({
+    creatorId: CREATOR,
+    apiKey: 'test-key',
+    budgetMs: 150,
+    log: (line) => logs.push(line),
+    fetchImpl: () => {
+      requests++;
+      return completion({ reply: 'Réponse de la file', react: null });
+    },
+    sendAct: async (action) => {
+      actions.push(action.message_id);
+      return delivery.promise;
+    },
+  });
+  assert.match(await command(modelSwitch, HY4), /Hy4 Flash/);
+  const first = modelSwitch.tryReply({ ...payload, message_id: 'busy-1' });
+  const second = modelSwitch.tryReply({ ...payload, message_id: 'busy-2' });
+  const queued = modelSwitch.tryReply({ ...payload, message_id: 'expired-queue' });
+  assert.equal(await queued, false);
+  assert.equal(requests, 2);
+  assert.match(logs.at(-1), /generation budget exhausted/);
+  delivery.resolve({ status: 0 });
+  assert.deepEqual(await Promise.all([first, second]), [true, true]);
+  assert.equal(await modelSwitch.tryReply({ ...payload, message_id: 'fresh-queue' }), true);
+  assert.deepEqual(actions, ['busy-1', 'busy-2', 'fresh-queue']);
+}
 
 async function main() {
   await checkHistory();
@@ -478,7 +544,9 @@ async function main() {
   assert.equal(requests.length, beforeSendFail + 1);
   assert.match(logs.at(-1), /Discord send failed/);
 
-  assert.equal(TIMEOUT_MS, 25_000);
+  assert.equal(TIMEOUT_MS, 18_000);
+  assert.equal(FALLBACK_TIMEOUT_MS, 10_000);
+  assert.equal(SWITCH_BUDGET_MS, 45_000);
   assert.deepEqual(OPENROUTER_MODELS, EXPECTED_MODELS);
   assert.deepEqual(fallbackOrder(DEEPSEEK), [DEEPSEEK, LUNARIS, GLM, QWEN, HY4, SOLAR, LING]);
   assert.deepEqual(fallbackOrder(SOLAR), [SOLAR, LING, DEEPSEEK, LUNARIS, GLM, QWEN, HY4]);
@@ -810,6 +878,8 @@ async function main() {
   assert.ok(!actions.some(({ message_id }) => message_id === 'canceled-handoff'));
 
   await checkHungOpenRouterTimeout();
+  await checkSwitchBudget();
+  await checkQueuedBudget();
 
   assert.match(await command(modelSwitch, 'grok'), /Grok/);
   assert.equal(modelSwitch.isActive(), false);
