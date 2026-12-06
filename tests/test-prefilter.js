@@ -59,7 +59,7 @@ ok(follow.addressedElsewhere({}) === null, 'empty input is safe');
 // Bridge wiring (before any webhook dispatch, rafale/humans untouched)
 const filterAt = bridgeSrc.indexOf('scope.botAddressedToUs');
 const decideAt = bridgeSrc.indexOf('scope.decideTrigger');
-const postAt = bridgeSrc.indexOf('await postWebhook(outgoing, conversation)');
+const postAt = bridgeSrc.indexOf('await postWebhook(outgoing, conversation, rafaleRec)');
 ok(filterAt > 0 && filterAt < decideAt && decideAt < postAt, 'bot filter runs before the trigger decision and any webhook post');
 const blk = bridgeSrc.slice(filterAt - 120, filterAt + 900);
 ok(/content: message\.content/.test(blk), 'bridge passes the content so names count for bots');

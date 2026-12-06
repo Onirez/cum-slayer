@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 const { encodeReactionEmoji, discordRequest } = require('./lib');
+const { isReplyStopped } = require('./rafale');
 
 async function main() {
   const dryRun = process.env.DRY_RUN === '1';
@@ -12,6 +13,11 @@ async function main() {
     process.exit(2);
   }
   
+  if (isReplyStopped(channelId, require('./scope').triggerRecord(messageId))) {
+    console.error('error: refused: the rafale conversation has ended');
+    process.exit(3);
+  }
+
   // Discord Agent Rules (AGENTS.md): no unsolicited intervention outside AGENTS.
   try {
     const scope = require('./scope');

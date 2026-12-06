@@ -240,7 +240,7 @@ async function main() {
       requests.push(JSON.parse(opts.body));
       return answer();
     },
-    sendAct: async (action) => { actions.push(action); return sendResult(); },
+    sendAct: async (action, signal) => { actions.push(action); return sendResult(signal); },
   });
 
   assert.match(await command(modelSwitch, null), /Grok/);
@@ -507,7 +507,7 @@ async function main() {
   assert.match(await command(modelSwitch, DEEPSEEK), DEEPSEEK_LABEL);
 
   const bridge = fs.readFileSync(path.join(__dirname, '..', 'src', 'bridge.js'), 'utf8');
-  assert.ok(/tryReply\(payload, job\?\.signal, conversation\)\) \?\? await postWebhookOnce/.test(bridge), 'inactive /switch still uses the Grok routine');
+  assert.ok(/tryReply\(payload, signal, conversation\)\) \?\? await postWebhookOnce/.test(bridge), 'inactive /switch still uses the Grok routine');
   assert.ok(!bridge.includes('model-switch fallback to routine'), 'a failed OpenRouter model does not fall back to Grok');
 
   const { promise, resolve } = Promise.withResolvers();
@@ -553,6 +553,19 @@ async function main() {
   assert.equal(await canceledDuringRead, true);
   assert.equal(requests.length, beforeBodyStop.requests + 1);
   assert.equal(actions.length, beforeBodyStop.actions);
+
+  const sendStop = new AbortController();
+  let deliverySignal;
+  answer = () => completion({ reply: 'Test queued reply.', react: null });
+  sendResult = (signal) => {
+    deliverySignal = signal;
+    sendStop.abort();
+    return { status: 0, skipped: 'conversation_silenced' };
+  };
+  assert.equal(await modelSwitch.tryReply({ ...botMention, trigger: 'rafale' }, sendStop.signal), true);
+  assert.equal(deliverySignal, sendStop.signal, 'the delivery receives the same stop signal as generation');
+  assert.equal(deliverySignal.aborted, true);
+  sendResult = () => ({ status: 0 });
 
   const self = { message_id: 'our-older-turn', author_id: 'private-bot-id', author_bot: true, author: 'Le bot', content: 'On parlait du match retour.' };
   const quote = { message_id: 'quoted-turn', author_id: 'quoted-bot-id', author_bot: true, author: 'Autre bot', content: 'citation '.repeat(112).trim() };

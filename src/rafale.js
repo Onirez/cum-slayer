@@ -90,6 +90,7 @@ class Rafale {
     this.file = file || process.env.RAFALE_FILE || path.join(config.DATA_DIR, 'rafale.json');
     this.limits = { ...defaultLimits(), ...(limits || {}) };
     this.state = { whitelist: [], active: {} };
+    this.controllers = new WeakMap();
     this.load();
   }
 
@@ -132,6 +133,25 @@ class Rafale {
   get(channelId) { return this.state.active[String(channelId)] || null; }
   list() { return Object.values(this.state.active); }
 
+  signalFor(record) {
+    if (this.get(record.channel_id) !== record) return AbortSignal.abort();
+    let controller = this.controllers.get(record);
+    if (!controller) {
+      controller = new AbortController();
+      this.controllers.set(record, controller);
+    }
+    return controller.signal;
+  }
+
+  deliverySignal(channelId, source, opener) {
+    if (!opener && source?.trigger !== 'rafale') return undefined;
+    const record = this.get(channelId);
+    const matches = opener
+      ? record && record.bot_id === opener.bot_id && record.started_at === opener.started_at
+      : matchesTrigger(record, channelId, source);
+    return matches ? this.signalFor(record) : AbortSignal.abort();
+  }
+
   start({ channelId, botId, botName, startedBy, startedByName, now = Date.now() }) {
     channelId = String(channelId); botId = String(botId);
     const cur = this.get(channelId);
@@ -150,6 +170,7 @@ class Rafale {
     const rec = this.get(channelId);
     if (!rec) return null;
     delete this.state.active[String(channelId)];
+    this.controllers.get(rec)?.abort();
     this.save();
     return { record: rec, reason };
   }
@@ -341,6 +362,16 @@ async function postStartSafely(fn, log) {
   }
 }
 
+function matchesTrigger(record, channelId, source) {
+  // Existing trigger records do not yet contain a session timestamp.
+  return record && source.channel_id === channelId && record.bot_id === source.author_id
+    && (source.rafale_started_at == null ? source.at >= record.started_at : source.rafale_started_at === record.started_at);
+}
+
+function isReplyStopped(channelId, source, opts = {}) {
+  return source?.trigger === 'rafale' && !matchesTrigger(activeIn(channelId, opts), channelId, source);
+}
+
 function stopText(reason) { return STOP_REASONS[reason] || STOP_REASONS.manual; }
 
 /** Active rafale in this channel, or null. act.js uses this (its own process). */
@@ -363,4 +394,4 @@ function standalonePings(text, channelId, opts = {}) {
 }
 
 
-module.exports = { Rafale, commandPayload, stopText, activeIn, standalonePings, payloadField, buildStartPayload, assembleRafaleStartPayload, postStartSafely, COMMAND_NAME, OWNER_ID, REFUSAL, OWNER_ONLY, STOP_REASONS, defaultLimits };
+module.exports = { Rafale, commandPayload, stopText, activeIn, isReplyStopped, standalonePings, payloadField, buildStartPayload, assembleRafaleStartPayload, postStartSafely, COMMAND_NAME, OWNER_ID, REFUSAL, OWNER_ONLY, STOP_REASONS, defaultLimits };

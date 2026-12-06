@@ -438,7 +438,7 @@ function createModelSwitch({ apiKey, creatorId, sendAct, recordReply = () => {},
             author_id: payload.author.id,
             ...action,
             ...(rafaleStart ? { rafale_start: { bot_id: rafale.bot_id, started_at: rafale.started_at } } : {}),
-          });
+          }, signal);
           if (result.skipped) return true;
           if (result.status !== 0 || result.timedOut) log(`model-switch ${candidate} Discord send failed`);
           else if (action.reply !== null) {

@@ -226,6 +226,12 @@ async function main() {
     return;
   }
 
+  if (!interactionId && messageId && rafaleMod.isReplyStopped(channelId, scope.triggerRecord(messageId))) {
+    results.skipped = 'stale_rafale_reply';
+    console.log(JSON.stringify({ ok: true, dryRun, results, delivery }));
+    return;
+  }
+
   // /fiche follow-up: edit the deferred interaction. The token stays in the
   // bridge store and is never accepted from the JSON (ignore body.token).
   if (interactionId) {

@@ -78,7 +78,7 @@ function toolTarget(tool, args, stdin) {
     try { body = JSON.parse(stdin); } catch { return null; }
     // Interaction follow-ups (such as /fiche) have their own delivery path.
     if (!body?.channel_id || body.interaction_id) return null;
-    return { channelId: String(body.channel_id), sourceId: body.message_id };
+    return { channelId: String(body.channel_id), sourceId: body.message_id, ...(body.rafale_start ? { rafaleStart: body.rafale_start } : {}) };
   }
   const toolArgs = args[0] === '--dry-run' ? args.slice(1) : args;
   if (tool === 'reply' || tool === 'react') {

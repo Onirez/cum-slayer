@@ -168,11 +168,38 @@ for (const stale of [
   assert.ok(!skipped.stdout.includes('allowed_mentions'), 'a stale opener never reaches Discord delivery');
   assert.strictEqual(JSON.parse(skipped.stdout.trim().split('\n').at(-1)).results.skipped, 'stale_rafale_start');
 }
-r.stop(CH);
+const rafaleTurn = {
+  message_id: '100000000000000010', channel_id: CH, author_id: A9, trigger: 'rafale',
+  rafale_started_at: T0, at: T0 + 1,
+};
+const normalTurn = { ...rafaleTurn, message_id: '100000000000000011', trigger: 'mention' };
+fs.writeFileSync(path.join(dir, 'triggers.json'), JSON.stringify({ triggers: [rafaleTurn, normalTurn] }));
+const currentSignal = r.deliverySignal(CH, rafaleTurn);
+assert.equal(currentSignal.aborted, false);
+assert.equal(r.deliverySignal(CH, null, switchOpener.rafale_start), currentSignal);
+assert.equal(r.deliverySignal(CH, normalTurn), undefined);
+assert.equal(r.deliverySignal(CH, { ...rafaleTurn, rafale_started_at: undefined }), currentSignal, 'legacy rafale trigger');
+const replyTo = (turn) => runAct({ channel_id: CH, message_id: turn.message_id, reply: 'A mock reply.' });
+assert.ok(replyTo(rafaleTurn).stdout.includes('allowed_mentions'), 'live rafale reply remains allowed');
+
+r.handle({ userId: LEO, sub: 'off', channelId: CH, guildAllowed: true });
+assert.ok(currentSignal.aborted, '/rafale off cancels the shared session signal');
+assert.ok(r.deliverySignal(CH, rafaleTurn).aborted);
+const lateReply = replyTo(rafaleTurn);
+assert.equal(lateReply.status, 0, lateReply.stderr);
+assert.equal(JSON.parse(lateReply.stdout).results.skipped, 'stale_rafale_reply');
+assert.ok(replyTo(normalTurn).stdout.includes('allowed_mentions'), 'ordinary reply in the same channel stays allowed');
+
 const stopped = runAct(switchOpener);
 assert.strictEqual(stopped.status, 0, stopped.stderr);
 assert.ok(!stopped.stdout.includes('allowed_mentions'), '/rafale off prevents a late opener');
 assert.strictEqual(JSON.parse(stopped.stdout.trim().split('\n').at(-1)).results.skipped, 'stale_rafale_start');
+
+const restarted = on(LEO, { now: T0 + 100 }).started;
+assert.ok(r.deliverySignal(CH, rafaleTurn).aborted, 'restart with same bot cannot revive old replies');
+assert.ok(r.deliverySignal(CH, { ...rafaleTurn, rafale_started_at: undefined }).aborted);
+assert.equal(r.signalFor(restarted).aborted, false);
+assert.equal(JSON.parse(replyTo(rafaleTurn).stdout).results.skipped, 'stale_rafale_reply');
 
 // ---- command payload + registration + bridge wiring ----
 const p = commandPayload();
@@ -189,7 +216,7 @@ const bridge = fs.readFileSync(path.join(__dirname, '..', 'src', 'bridge.js'), '
 assert.match(bridge, /commands:\s*\[[^\]]*\brafaleMod\.commandPayload\(\)/, '/rafale registered with the other guild commands');
 assert.ok(/name === rafaleMod\.COMMAND_NAME/.test(bridge), '/rafale dispatched');
 assert.ok(/payload\.rafale = rafaleState\.payloadField\(rafaleRec\)/.test(bridge), 'payload carries rafale');
-assert.match(bridge, /async function fireRafaleStartOnce\([\s\S]*?trigger=rafale_start[\s\S]*?return postWebhook\(outgoing\);/, 'successful /rafale on uses the shared model dispatcher');
+assert.match(bridge, /async function fireRafaleStartOnce\([\s\S]*?trigger=rafale_start[\s\S]*?return postWebhook\(outgoing, undefined, record\);/, 'successful /rafale on uses the shared model dispatcher');
 assert.match(bridge, /async function fireRafaleStartOnce\([\s\S]*?if \(!modelSwitch\.isActive\(\) && !webhookConfigured\(\)\)/, 'the Grok webhook is only required when the routine is active');
 assert.match(bridge, /sub === "on" \? interaction\.options\.getString\("sujet"\) : null/);
 assert.match(bridge, /fireRafaleStart\(\{ record: res\.started,[^}]+\btopic\s*\}\)/);
