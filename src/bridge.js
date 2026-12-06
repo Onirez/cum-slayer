@@ -191,10 +191,11 @@ function stopConversation(channelId) {
 function readMemoryFile(userId) {
   const file = path.join(MEMORY_DIR, `${userId}.json`);
   try {
-    if (!fs.existsSync(file)) {
+    if (!dataIo.exists(file)) {
       return { userId, memoryText: null, updatedAt: null };
     }
-    const mem = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const mem = dataIo.readJson(file, null);
+    if (mem === null) throw new Error('unreadable memory file');
     return {
       userId,
       memoryText: mem.memoryText ? truncate(mem.memoryText, 2000) : null,
@@ -328,11 +329,16 @@ function compactMentions(message, botId) {
   return { users, roles, channels };
 }
 
+let triggerList = null;
+
 function recordTrigger(message, trigger, rafaleRec) {
   try {
-    let doc = { triggers: [] };
-    try { doc = JSON.parse(fs.readFileSync(TRIGGERS_FILE, 'utf8')); } catch { /* new file */ }
-    const list = Array.isArray(doc.triggers) ? doc.triggers : [];
+    // Only the bridge writes triggers.json: load it once, then keep it in memory.
+    if (!triggerList) {
+      const doc = dataIo.readJson(TRIGGERS_FILE, { triggers: [] });
+      triggerList = Array.isArray(doc && doc.triggers) ? doc.triggers : [];
+    }
+    const list = triggerList;
     list.push({
       message_id: message.id,
       channel_id: message.channelId,
@@ -342,10 +348,8 @@ function recordTrigger(message, trigger, rafaleRec) {
       ...(rafaleRec ? { rafale_started_at: rafaleRec.started_at } : {}),
       at: Date.now(),
     });
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-    const tmp = `${TRIGGERS_FILE}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify({ triggers: list.slice(-300) }));
-    fs.renameSync(tmp, TRIGGERS_FILE);
+    if (list.length > 300) list.splice(0, list.length - 300);
+    dataIo.writeJsonAtomic(TRIGGERS_FILE, { triggers: list }, { space: 0 });
   } catch (err) {
     log(`warn: failed to record trigger: ${err.message}`);
   }
@@ -744,10 +748,14 @@ function collectPrefetchMembers() {
   return out;
 }
 
+let recentUserIdsCache = { at: 0, ids: [] };
+
 function collectRecentUserIds() {
+  // interactions.json is also written by CLI processes: short TTL, not forever.
+  if (Date.now() - recentUserIdsCache.at < 5000) return recentUserIdsCache.ids.slice();
   const ids = [];
   try {
-    const raw = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'interactions.json'), 'utf8'));
+    const raw = dataIo.readJson(path.join(DATA_DIR, 'interactions.json'), null) || {};
     const users = (raw && raw.users && typeof raw.users === 'object') ? raw.users : raw;
     const entries = Object.entries(users || {}).map(([id, v]) => ({
       id,
@@ -758,7 +766,8 @@ function collectRecentUserIds() {
       if (e.id && e.id !== 'users') ids.push(e.id);
     }
   } catch { /* ignore */ }
-  return ids;
+  recentUserIdsCache = { at: Date.now(), ids };
+  return ids.slice();
 }
 
 const voiceGreeter = voiceGreet.createVoiceGreeter({
