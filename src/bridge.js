@@ -636,6 +636,8 @@ async function postWebhookOnce(payload, signal) {
   const fastKey = config.ROUTINE_WEBHOOK_FAST_KEY;
   const fastConfigured = config.routineWebhookFastConfigured();
   const route = webhookRoute.resolveWebhookTarget({ fastConfigured, payload });
+  // Why a message left the fast path (never message text); see fullRouteReason.
+  const reason = route === 'fast' ? '' : ` reason=${fastConfigured ? webhookRoute.fullRouteReason(payload) : 'fast_unset'}`;
   const url = route === 'fast' ? fastUrl : fullUrl;
   const key = route === 'fast' ? fastKey : fullKey;
   if (!url || !key) {
@@ -666,11 +668,11 @@ async function postWebhookOnce(payload, signal) {
     });
     const text = await res.text().catch(() => '');
     const snippet = text.replace(/\s+/g, ' ').slice(0, 200);
-    log(`webhook POST route=${route} status=${res.status} duration_ms=${Date.now() - started} body=${snippet || '(empty)'}`);
+    log(`webhook POST route=${route}${reason} status=${res.status} duration_ms=${Date.now() - started} body=${snippet || '(empty)'}`);
     return res.ok;
   } catch (err) {
     if (signal?.aborted) return false;
-    log(`webhook POST route=${route} failed: ${err.name}: ${err.message} duration_ms=${Date.now() - started}`);
+    log(`webhook POST route=${route}${reason} failed: ${err.name}: ${err.message} duration_ms=${Date.now() - started}`);
     return false;
   } finally {
     clearTimeout(timer);
