@@ -7,7 +7,7 @@ Le pont doit tourner sur une machine allumée 24 h/24. En production il est sur 
 - `fly deploy --ha=false` est obligatoire. Sans ce flag, Fly crée une deuxième machine et le budget dérape — et Discord n’accepte de toute façon qu’un seul gateway.
 - `auto_stop_machines = "off"` et `min_machines_running = 1` : le bot ne doit jamais s’endormir.
 - Volume `bridge_data` monté sur `/app/data` : mémoire, skills, plans, contacts.
-- Après un deploy, le script détruit les apps `fly-builder-*` : leur volume de 50 Go ferait à lui seul dépasser le plafond.
+- Après un déploiement, le script affiche les builders de l’organisation Fly. Vérifie l’appartenance du builder et l’absence de build en cours avant de supprimer une app par son nom.
 - Un petit fichier swap de 128 Mo est créé sur le volume au démarrage, filet anti-OOM.
 
 Vérifie quand même la page Billing de Fly à la fin du mois (la TVA peut faire légèrement dépasser le crédit).

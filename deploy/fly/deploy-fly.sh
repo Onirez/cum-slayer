@@ -19,33 +19,29 @@ VOLUME="${FLY_VOLUME:-bridge_data}"
 SECRET_FILE="$ROOT/deploy/fly/.act_secret"
 CMD="${1:-}"
 
-fly() { command flyctl "$@"; }
+fly() { command "${FLYCTL_BIN:-flyctl}" "$@"; }
 
-destroy_builder() {
-  # Les builders Fly laissent souvent un volume de 50 Go (0,15 $/Go/mois)
-  # qui ferait à lui seul dépasser le plafond de 5 $. On les détruit après deploy.
+report_builders() {
+  # Fly can reuse the same builder across apps in an organization.
   local builders
-  builders="$(fly apps list --json 2>/dev/null | python3 -c '
-import json,sys
-raw=sys.stdin.read().strip()
-if not raw:
-    raise SystemExit(0)
-data=json.loads(raw)
-apps=data if isinstance(data,list) else data.get("apps") or data.get("data") or []
-for a in apps:
-    name=a.get("Name") or a.get("name") or ""
+  if ! builders="$(fly apps list --org "$ORG" --json 2>/dev/null | python3 -c '
+import json, sys
+data = json.load(sys.stdin)
+apps = data if isinstance(data, list) else data.get("apps", data.get("data"))
+if not isinstance(apps, list):
+    sys.exit(1)
+for app in apps:
+    name = app.get("Name") or app.get("name") or ""
     if name.startswith("fly-builder-"):
         print(name)
-')"
-  if [[ -z "$builders" ]]; then
-    log "No fly-builder app to destroy."
-    return 0
+' 2>/dev/null)"; then
+    log "Could not check remote builders in $ORG."
+  elif [[ -n "$builders" ]]; then
+    log "Remote builders in $ORG. Verify ownership and active builds before cleanup."
+    printf '%s\n' "$builders"
+  else
+    log "No remote builder in $ORG."
   fi
-  while IFS= read -r b; do
-    [[ -z "$b" ]] && continue
-    log "Destroying builder app $b (its volume would exceed the \$5 cap if left)."
-    fly apps destroy "$b" -y
-  done <<< "$builders"
 }
 
 die() { echo "error: $*" >&2; exit 1; }
@@ -185,7 +181,7 @@ except Exception:
     sleep 3
   done
 
-  destroy_builder
+  report_builders
   local n
   n="$(fly machines list -a "$APP" --json 2>/dev/null | python3 -c 'import json,sys;print(len(json.load(sys.stdin)))' || echo '?')"
   if [[ "$n" != "1" ]]; then
@@ -201,7 +197,7 @@ case "$CMD" in
   --seed) seed_data ;;
   --dry-run)
     log "Would use app=$APP org=$ORG region=$REGION volume=$VOLUME config=$CONFIG"
-    log "flyctl: $(command -v flyctl)"
+    log "flyctl: $(command -v "${FLYCTL_BIN:-flyctl}")"
     fly auth whoami || true
     ;;
   *)
