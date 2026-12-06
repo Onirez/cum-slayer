@@ -1402,3 +1402,17 @@ html:has(.context-media-viewer[open]) { overflow: hidden; }
 .logbox .l { display: block; padding: 1px 0; border-bottom: 1px solid #231829; }
 .logbox .warn { color: var(--gold); }
 .logbox .bad { color: var(--red); }
+
+/* Admin logs: the page itself never scrolls, only the log box does (desktop). */
+.logs-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin-bottom: 10px; }
+.logs-head h1 { margin: 0; font: 700 1.6rem/1 var(--display); text-transform: uppercase; }
+.logs-head .lead { margin: 0; font-size: .78rem; }
+@media (min-width: 851px) {
+  .stage:has(> #contenu > .logs-page) { height: 100svh; min-height: 0; overflow: hidden; }
+  .stage:has(> #contenu > .logs-page) > .topline { min-height: 44px; }
+  .stage:has(> #contenu > .logs-page) > footer { display: none; }
+  #contenu:has(> .logs-page) { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; padding-bottom: 14px; }
+  .logs-page { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+  .logs-page .admin-tools { margin-bottom: 10px; }
+  .logs-page .logbox { flex: 1 1 0; min-height: 0; max-height: none; }
+}
