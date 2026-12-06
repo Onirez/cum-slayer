@@ -104,21 +104,33 @@ function refersToNearbyMedia(payload) {
   return false;
 }
 
-function isSpecialRequest(payload) {
+// Position of the first SPECIAL_RE that matches, or -1.
+function specialRequestIndex(payload) {
   const text = collectText(payload);
-  if (!text) return false;
-  for (const re of SPECIAL_RE) {
-    if (re.test(text)) return true;
-  }
-  return false;
+  if (!text) return -1;
+  return SPECIAL_RE.findIndex((re) => re.test(text));
+}
+
+function isSpecialRequest(payload) {
+  return specialRequestIndex(payload) !== -1;
+}
+
+/**
+ * Why a message goes to the full routine: 'not_simple', 'trigger',
+ * 'special#<index in SPECIAL_RE>' or 'media'. null means the fast path fits.
+ * Never contains message text.
+ */
+function fullRouteReason(payload) {
+  if (!payload || payload.simple !== true) return 'not_simple';
+  if (FULL_TRIGGERS.has(payload.trigger)) return 'trigger';
+  const special = specialRequestIndex(payload);
+  if (special !== -1) return `special#${special}`;
+  if (refersToNearbyMedia(payload)) return 'media';
+  return null;
 }
 
 function wantsFastWebhook(payload) {
-  if (!payload || payload.simple !== true) return false;
-  if (FULL_TRIGGERS.has(payload.trigger)) return false;
-  if (isSpecialRequest(payload)) return false;
-  if (refersToNearbyMedia(payload)) return false;
-  return true;
+  return fullRouteReason(payload) === null;
 }
 
 /**
@@ -133,6 +145,7 @@ function resolveWebhookTarget({ fastConfigured, payload } = {}) {
 module.exports = {
   FULL_TRIGGERS,
   collectText,
+  fullRouteReason,
   hasNearbyMedia,
   refersToNearbyMedia,
   isSpecialRequest,

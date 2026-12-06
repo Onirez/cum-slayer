@@ -180,6 +180,15 @@ check(
   'configured fast unused for special request',
 );
 
+check(route.fullRouteReason(p()) === null, 'fast-eligible message has no reason');
+check(route.fullRouteReason(p({ simple: false })) === 'not_simple', 'reason not_simple');
+check(route.fullRouteReason({ trigger: 'mention', content: 'cc' }) === 'not_simple', 'reason not_simple when simple is missing');
+check(route.fullRouteReason(p({ trigger: 'daily_roast' })) === 'trigger', 'reason trigger');
+check(/^special#\d+$/.test(route.fullRouteReason(p({ content: 'ban ce type' }))), 'reason special#index');
+check(route.fullRouteReason(p({ content: 'ouvre a9' })) !== route.fullRouteReason(p({ content: 'ban ce type' })), 'different special rules give different indexes');
+check(route.fullRouteReason(p({ content: 'regarde la vidéo' })) === 'media', 'reason media');
+check(!/ban|a9|vidéo/.test(String(route.fullRouteReason(p({ content: 'ban ce type' })))), 'reason never contains message text');
+
 const logs = [];
 const origLog = console.log;
 // The module itself must not print URLs if a test payload contained one.
