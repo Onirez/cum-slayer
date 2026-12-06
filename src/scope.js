@@ -168,13 +168,23 @@ class BotLoopGuard {
 
 // ---------- bot pre-filter (saves routine runs) ----------
 /**
- * A bot message is only worth a routine run when it is addressed to us:
- * a real mention (user or bot role) or a reply to one of our messages.
- * A keyword/alias in a bot message (e.g. a bot answering someone else while
- * citing "cûm slayer") is dropped. Humans are never filtered by this.
+ * Word-boundary match of the names that always address us, for humans and
+ * bots alike: cum, cûm, slayer (so "cum slayer" / "cûm slayer" too), case
+ * insensitive, accents optional. "document" does not match.
  */
-function botAddressedToUs({ mentioned, explicitMention, replyToBot } = {}) {
-  return Boolean(mentioned || explicitMention || replyToBot);
+function namesCum(content) {
+  const text = String(content || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  return /(?<![\p{L}\p{N}_])(?:cum|slayer)(?![\p{L}\p{N}_])/u.test(text);
+}
+
+/**
+ * A bot message is forwarded when it is addressed to us: a real mention
+ * (user or bot role), a reply to one of our messages, or one of our names
+ * (see namesCum). Anything else (e.g. a bot answering someone else) is dropped.
+ * Humans are never filtered by this.
+ */
+function botAddressedToUs({ mentioned, explicitMention, replyToBot, content } = {}) {
+  return Boolean(mentioned || explicitMention || replyToBot || namesCum(content));
 }
 
 /**
@@ -314,7 +324,7 @@ async function assertMaySpeakIn(channelId, deps = {}) {
 module.exports = {
   AGENTS_CATEGORY_ID, BOT_ID, INTERACTIONS_FILE, THREAD_TYPES, DM_TYPES,
   readJson, writeJsonAtomic, withLock,
-  isInAgents, hasExplicitMention, decideTrigger, BotLoopGuard, BotClashCap, botAddressedToUs, canScanGuildHistory,
+  isInAgents, hasExplicitMention, decideTrigger, BotLoopGuard, BotClashCap, botAddressedToUs, namesCum, canScanGuildHistory,
   loadInteractions, hasInteracted, recordInteraction,
   restInAgents, recentTriggerIn, triggerRecord, assertMaySpeakIn,
   dmRecipientId, dmReplyAllowed, anyTriggerInChannel,
