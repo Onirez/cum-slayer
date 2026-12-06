@@ -1,0 +1,36 @@
+name: Tests hors ligne
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    container: node:24-bookworm
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Installer les outils de test
+        run: |
+          apt-get -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=1 update
+          apt-get install -y --no-install-recommends ffmpeg poppler-utils python3-pil
+      - name: Vérifier les fins de ligne
+        run: |
+          git -c safe.directory="$GITHUB_WORKSPACE" ls-files --eol | awk '
+            $1 ~ /^i\/(crlf|mixed)$/ || $2 ~ /^w\/(crlf|mixed)$/ { print; invalid=1 }
+            END { exit invalid }'
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npm run test:site

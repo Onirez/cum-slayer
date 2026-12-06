@@ -123,61 +123,65 @@ for (const [url, label] of ssrf) {
   }
 }
 
-// Live public examples. Failures are reported but do not skip silently.
-const liveTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'urlfetch-live-'));
-function live(script, args, timeout, env = {}) {
-  return spawnSync('bash', [script, ...args], {
-    encoding: 'utf8',
-    timeout,
-    env: {
-      ...process.env,
-      FILE_CACHE_DIR: path.join(liveTmp, 'file'),
-      IMG_CACHE_DIR: path.join(liveTmp, 'img'),
-      VID_CACHE_DIR: path.join(liveTmp, 'vid'),
-      YT_DLP: process.env.YT_DLP || '/workspace/venv-yt/bin/yt-dlp',
-      ...env,
-    },
-  });
+if (process.argv.includes('--live')) {
+  // Live public examples. Failures are reported but do not skip silently.
+  const liveTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'urlfetch-live-'));
+  function live(script, args, timeout, env = {}) {
+    return spawnSync('bash', [script, ...args], {
+      encoding: 'utf8',
+      timeout,
+      env: {
+        ...process.env,
+        FILE_CACHE_DIR: path.join(liveTmp, 'file'),
+        IMG_CACHE_DIR: path.join(liveTmp, 'img'),
+        VID_CACHE_DIR: path.join(liveTmp, 'vid'),
+        YT_DLP: process.env.YT_DLP || '/workspace/venv-yt/bin/yt-dlp',
+        ...env,
+      },
+    });
+  }
+
+  const pdf = live(fileSh, ['https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf'], 90_000);
+  ok(
+    pdf.status === 0
+      && /filename=/.test(pdf.stdout)
+      && (/pdf/i.test(pdf.stdout) || /Dummy PDF/i.test(pdf.stdout) || /%PDF/.test(pdf.stdout) || /kind=pdf/.test(pdf.stdout)),
+    `file.sh reads a direct public PDF${pdf.status === 0 ? '' : ` (${(pdf.stderr || pdf.stdout || '').trim().slice(0, 200)})`}`,
+  );
+  ok(!pdf.stdout.includes('w3.org') && !pdf.stderr.includes('w3.org'), 'direct PDF extract does not print the source url');
+
+  const drive = live(fileSh, ['https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit'], 90_000);
+  ok(
+    drive.status === 0 && /filename=/.test(drive.stdout) && drive.stdout.length > 40,
+    `file.sh reads a public Google Drive file${drive.status === 0 ? '' : ` (${(drive.stderr || drive.stdout || '').trim().slice(0, 220)})`}`,
+  );
+
+  const dropbox = live(fileSh, ['https://www.dropbox.com/s/u0bdw1igb49q2bu/Getting%20Started.pdf?dl=0'], 90_000);
+  ok(
+    dropbox.status === 0 && /filename=/.test(dropbox.stdout),
+    `file.sh reads a public Dropbox file${dropbox.status === 0 ? '' : ` (${(dropbox.stderr || dropbox.stdout || '').trim().slice(0, 220)})`}`,
+  );
+
+  const mp4 = live(vidSh, ['https://media.w3.org/2010/05/sintel/trailer.mp4'], 150_000, { VID_TOTAL_TIMEOUT: '120', VID_DOWNLOAD_TIMEOUT: '60' });
+  ok(
+    mp4.status === 0 && /duration_s=/.test(mp4.stdout) && /frames=/.test(mp4.stdout),
+    `vid.sh reads a public mp4${mp4.status === 0 ? '' : ` (${(mp4.stderr || mp4.stdout || '').trim().slice(0, 220)})`}`,
+  );
+
+  const yt = live(vidSh, ['https://www.youtube.com/watch?v=jNQXAC9IVRw'], 150_000, { VID_TOTAL_TIMEOUT: '120', VID_DOWNLOAD_TIMEOUT: '60' });
+  const ytOk = yt.status === 0 && /duration_s=/.test(yt.stdout);
+  const ytBlocked = /sign-in/.test(yt.stderr || '');
+  ok(
+    ytOk || ytBlocked,
+    ytOk
+      ? 'vid.sh reads a short public YouTube video'
+      : `vid.sh reports YouTube sign-in honestly (${(yt.stderr || yt.stdout || '').trim().slice(0, 180)})`,
+  );
+
+  try { fs.rmSync(liveTmp, { recursive: true, force: true }); } catch { /* ignore */ }
+} else {
+  console.log('SKIP public URL probes (npm run test:urls:live)');
 }
-
-const pdf = live(fileSh, ['https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf'], 90_000);
-ok(
-  pdf.status === 0
-    && /filename=/.test(pdf.stdout)
-    && (/pdf/i.test(pdf.stdout) || /Dummy PDF/i.test(pdf.stdout) || /%PDF/.test(pdf.stdout) || /kind=pdf/.test(pdf.stdout)),
-  `file.sh reads a direct public PDF${pdf.status === 0 ? '' : ` (${(pdf.stderr || pdf.stdout || '').trim().slice(0, 200)})`}`,
-);
-ok(!pdf.stdout.includes('w3.org') && !pdf.stderr.includes('w3.org'), 'direct PDF extract does not print the source url');
-
-const drive = live(fileSh, ['https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit'], 90_000);
-ok(
-  drive.status === 0 && /filename=/.test(drive.stdout) && drive.stdout.length > 40,
-  `file.sh reads a public Google Drive file${drive.status === 0 ? '' : ` (${(drive.stderr || drive.stdout || '').trim().slice(0, 220)})`}`,
-);
-
-const dropbox = live(fileSh, ['https://www.dropbox.com/s/u0bdw1igb49q2bu/Getting%20Started.pdf?dl=0'], 90_000);
-ok(
-  dropbox.status === 0 && /filename=/.test(dropbox.stdout),
-  `file.sh reads a public Dropbox file${dropbox.status === 0 ? '' : ` (${(dropbox.stderr || dropbox.stdout || '').trim().slice(0, 220)})`}`,
-);
-
-const mp4 = live(vidSh, ['https://media.w3.org/2010/05/sintel/trailer.mp4'], 150_000, { VID_TOTAL_TIMEOUT: '120', VID_DOWNLOAD_TIMEOUT: '60' });
-ok(
-  mp4.status === 0 && /duration_s=/.test(mp4.stdout) && /frames=/.test(mp4.stdout),
-  `vid.sh reads a public mp4${mp4.status === 0 ? '' : ` (${(mp4.stderr || mp4.stdout || '').trim().slice(0, 220)})`}`,
-);
-
-const yt = live(vidSh, ['https://www.youtube.com/watch?v=jNQXAC9IVRw'], 150_000, { VID_TOTAL_TIMEOUT: '120', VID_DOWNLOAD_TIMEOUT: '60' });
-const ytOk = yt.status === 0 && /duration_s=/.test(yt.stdout);
-const ytBlocked = /sign-in/.test(yt.stderr || '');
-ok(
-  ytOk || ytBlocked,
-  ytOk
-    ? 'vid.sh reads a short public YouTube video'
-    : `vid.sh reports YouTube sign-in honestly (${(yt.stderr || yt.stdout || '').trim().slice(0, 180)})`,
-);
-
-try { fs.rmSync(liveTmp, { recursive: true, force: true }); } catch { /* ignore */ }
 
 console.log(`${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);
