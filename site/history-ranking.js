@@ -58,6 +58,7 @@ function createHistoryRanking({ file, guildId, api, log = () => {}, now = Date.n
   const insertRecent = db.prepare('INSERT INTO recent VALUES (?, ?, ?)');
   const pruneRecent = db.prepare('DELETE FROM recent WHERE at < ?');
   const saveSync = db.prepare('INSERT INTO sync VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET updated_at = excluded.updated_at');
+  const invalidateSync = db.prepare('DELETE FROM sync WHERE id = 1');
   const readSync = db.prepare('SELECT updated_at FROM sync WHERE id = 1');
   const readChannels = db.prepare('SELECT id, name, type, parent_id FROM channels WHERE present = 1 AND readable = 1');
   const readTotals = db.prepare(
@@ -70,7 +71,6 @@ function createHistoryRanking({ file, guildId, api, log = () => {}, now = Date.n
   );
 
   let inFlight;
-  let updatedAt = readSync.get()?.updated_at || null;
 
   function transaction(apply) {
     db.exec('BEGIN');
@@ -81,6 +81,15 @@ function createHistoryRanking({ file, guildId, api, log = () => {}, now = Date.n
       db.exec('ROLLBACK');
       throw err;
     }
+  }
+
+  // Old indexes may have published a date alongside partially updated totals.
+  // Revalidate them on the next scan while keeping all counts and cursors.
+  if (db.prepare('PRAGMA user_version').get().user_version === 0) {
+    transaction(() => {
+      invalidateSync.run();
+      db.exec('PRAGMA user_version = 1');
+    });
   }
 
   async function scanChannel({ id: channel, archivedAt = null }, cutoff) {
@@ -116,7 +125,7 @@ function createHistoryRanking({ file, guildId, api, log = () => {}, now = Date.n
         }
         // The increment and cursor commit together, including during initial backfill.
         if (more) targetSave.run(state.head, oldest, pendingHead, state.scanned_archive, channel);
-        else targetSave.run(pendingHead || state.head, null, null, archivedAt, channel);
+        else targetSave.run(pendingHead || state.head, null, null, state.cursor ? null : archivedAt, channel);
       });
       cursor = more ? oldest : null;
       return cursor !== null;
@@ -124,6 +133,8 @@ function createHistoryRanking({ file, guildId, api, log = () => {}, now = Date.n
 
     if (result.noAccess || result.missing) targetHide.run(channel);
     else if (!result.ok) throw new Error('invalid Discord history response');
+    // Finish a resumed batch before looking for messages above its saved head.
+    else if (state.cursor) await scanChannel({ id: channel, archivedAt }, cutoff);
   }
 
   async function sync() {
@@ -132,6 +143,8 @@ function createHistoryRanking({ file, guildId, api, log = () => {}, now = Date.n
     const { targets } = await discoverTargets(api, guildId, log);
     const channels = targets.filter((target) => !target.skipMessages && DIGITS.test(target.id));
     transaction(() => {
+      // Publish again only once every channel has been scanned successfully.
+      invalidateSync.run();
       db.exec('UPDATE channels SET present = 0');
       for (const target of channels) targetUpsert.run(target.id, target.name, target.type, target.parentId || null);
     });
@@ -141,7 +154,6 @@ function createHistoryRanking({ file, guildId, api, log = () => {}, now = Date.n
       pruneRecent.run(at - 30 * DAY);
       saveSync.run(at);
     });
-    updatedAt = at;
     log('site ranking history synchronized');
   }
 
@@ -153,13 +165,16 @@ function createHistoryRanking({ file, guildId, api, log = () => {}, now = Date.n
   function start(isReady) {
     async function tick() {
       const ready = isReady();
-      const firstPass = updatedAt === null;
+      let next = ready ? SYNC_MS : 30_000;
       try {
-        if (ready) await refresh();
+        if (ready) {
+          const firstPass = !readSync.get();
+          await refresh();
+          if (firstPass) next = 30_000;
+        }
       } catch {
         log('site ranking history synchronization failed, retry scheduled');
       } finally {
-        const next = !ready || (firstPass && updatedAt !== null) ? 30_000 : SYNC_MS;
         setTimeout(tick, next).unref();
       }
     }
@@ -167,6 +182,7 @@ function createHistoryRanking({ file, guildId, api, log = () => {}, now = Date.n
   }
 
   function leaderboard(period, canRead, optout) {
+    const updatedAt = readSync.get()?.updated_at ?? null;
     if (updatedAt === null) return null;
     const channels = new Map();
     for (const target of readChannels.iterate()) {
