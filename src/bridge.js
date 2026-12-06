@@ -637,7 +637,8 @@ async function postWebhookOnce(payload, signal) {
   const fastConfigured = config.routineWebhookFastConfigured();
   const route = webhookRoute.resolveWebhookTarget({ fastConfigured, payload });
   // Why a message left the fast path (never message text); see fullRouteReason.
-  const reason = route === 'fast' ? '' : ` reason=${fastConfigured ? webhookRoute.fullRouteReason(payload) : 'fast_unset'}`;
+  const word = route === 'fast' || !fastConfigured ? null : webhookRoute.fullRouteWord(payload);
+  const reason = route === 'fast' ? '' : ` reason=${fastConfigured ? webhookRoute.fullRouteReason(payload) : 'fast_unset'}${word ? ` match=${word}` : ''}`;
   const url = route === 'fast' ? fastUrl : fullUrl;
   const key = route === 'fast' ? fastKey : fullKey;
   if (!url || !key) {
