@@ -655,6 +655,25 @@ g2._runQueue().then(async () => {
   const warm = vg.warmAudioPipeline();
   ok(typeof warm.ms === 'number' && warm.ms >= 0, 'warmAudioPipeline returns a timing');
   ok(typeof warm.info_ms === 'number' && typeof warm.resource_ms === 'number', 'warmAudioPipeline reports info and resource steps');
+  const probed = await vg.probeFfmpegOutput(process.execPath);
+  ok(typeof probed === 'string' && probed.length > 0, 'probeFfmpegOutput reads the command output');
+  ok(await vg.probeFfmpegOutput('/no/such/ffmpeg-binary') === null, 'probeFfmpegOutput returns null when the binary is missing');
+  // With the probe output, prism's getInfo answers from it and never spawnSyncs (that froze the event loop ~5 s at boot).
+  const childProcess = require('child_process');
+  const prismMod = require('prism-media');
+  const realSpawnSync = childProcess.spawnSync;
+  const realGetInfo = prismMod.FFmpeg.getInfo;
+  let syncSpawns = 0;
+  childProcess.spawnSync = (...args) => { syncSpawns++; return realSpawnSync(...args); };
+  try {
+    vg.warmAudioPipeline({ command: '/usr/bin/ffmpeg', output: 'ffmpeg version 6.1 Copyright (c) 2000 --enable-libopus' });
+    const info = prismMod.FFmpeg.getInfo();
+    ok(info.command === '/usr/bin/ffmpeg' && info.output.includes('--enable-libopus') && info.version === '6.1', 'prism getInfo returns the probed ffmpeg info');
+    ok(syncSpawns === 0, 'warmAudioPipeline with the probe output never spawns synchronously');
+  } finally {
+    childProcess.spawnSync = realSpawnSync;
+    prismMod.FFmpeg.getInfo = realGetInfo;
+  }
   vg.resetOggMemCache();
   try { fs.rmSync(memDir, { recursive: true, force: true }); } catch { /* ignore */ }
 
