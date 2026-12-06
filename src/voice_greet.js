@@ -1110,28 +1110,13 @@ function createVoiceGreeter(opts = {}) {
 
 
   async function prewarm() {
-    const t0 = Date.now();
     const bin = findFfmpeg();
     if (!bin) {
       log('voice-greet warn: prewarm skipped, no ffmpeg');
       return { ok: false, reason: 'no-ffmpeg' };
     }
-    await new Promise((resolve) => {
-      const child = spawn(bin, [
-        '-hide_banner', '-loglevel', 'error', '-threads', '1',
-        '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo', '-t', '0.05',
-        '-f', 's16le', '-ar', '48000', '-ac', '2', 'pipe:1',
-      ], { stdio: ['ignore', 'pipe', 'pipe'] });
-      child.stdout.resume();
-      const timer = setTimeout(() => {
-        try { child.kill('SIGKILL'); } catch { /* ignore */ }
-        resolve();
-      }, 15_000);
-      const done = () => { clearTimeout(timer); resolve(); };
-      child.on('close', done);
-      child.on('error', done);
-    });
-    const ffmpegMs = Date.now() - t0;
+    // The probe below already loads the ffmpeg binary. A separate lavfi run only
+    // added memory pressure (swap, ~12 s) on the 256MB machine at boot.
     const tProbe = Date.now();
     const output = await probeFfmpegOutput(bin);
     const probeMs = Date.now() - tProbe;
@@ -1143,11 +1128,11 @@ function createVoiceGreeter(opts = {}) {
       }
       const r = await withTtsLock(() => ensureCachedAudio(TTS_TEST_PHRASE, { ttsFn, ttsMs, cacheDir }));
       const vs = edgeTts.voiceSettings();
-      log(`voice-greet prewarm ready ffmpeg_ms=${ffmpegMs} probe_ms=${probeMs} pipeline_ms=${pipeline.ms} info_ms=${pipeline.info_ms} resource_ms=${pipeline.resource_ms} tts_ms=${r.ttsMs} transcode_ms=${r.transcodeMs} cached=${r.cached ? 'yes' : 'no'} format=${r.format || 'ogg-opus'} engine=${r.engine || 'edge'} voice=${vs.voice} pitch=${vs.pitch} rate=${vs.rate}`);
-      return { ok: true, ffmpeg_ms: ffmpegMs, pipeline_ms: pipeline.ms, tts_ms: r.ttsMs, transcode_ms: r.transcodeMs, cached: r.cached, format: r.format };
+      log(`voice-greet prewarm ready probe_ms=${probeMs} pipeline_ms=${pipeline.ms} info_ms=${pipeline.info_ms} resource_ms=${pipeline.resource_ms} tts_ms=${r.ttsMs} transcode_ms=${r.transcodeMs} cached=${r.cached ? 'yes' : 'no'} format=${r.format || 'ogg-opus'} engine=${r.engine || 'edge'} voice=${vs.voice} pitch=${vs.pitch} rate=${vs.rate}`);
+      return { ok: true, pipeline_ms: pipeline.ms, tts_ms: r.ttsMs, transcode_ms: r.transcodeMs, cached: r.cached, format: r.format };
     } catch (err) {
-      log(`voice-greet warn: prewarm: ${err.message} ffmpeg_ms=${ffmpegMs} pipeline_ms=${pipeline.ms}`);
-      return { ok: false, reason: 'error', ffmpeg_ms: ffmpegMs, pipeline_ms: pipeline.ms };
+      log(`voice-greet warn: prewarm: ${err.message} pipeline_ms=${pipeline.ms}`);
+      return { ok: false, reason: 'error', pipeline_ms: pipeline.ms };
     }
   }
 
