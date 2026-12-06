@@ -189,6 +189,19 @@ check(route.fullRouteReason(p({ content: 'ouvre a9' })) !== route.fullRouteReaso
 check(route.fullRouteReason(p({ content: 'regarde la vidéo' })) === 'media', 'reason media');
 check(!/ban|a9|vidéo/.test(String(route.fullRouteReason(p({ content: 'ban ce type' })))), 'reason never contains message text');
 
+// Keyword that triggered a special rule: a fixed word, never message text.
+check(route.fullRouteWord(p({ content: 'il faut ban ce type tout de suite' })) === 'ban', 'match word is the keyword (ban)');
+check(route.fullRouteWord(p({ content: 'Déconnecte-toi du vocal stp' })) === 'déconnecte', 'match word is lowercased (déconnecte)');
+check(route.fullRouteWord(p({ content: 'ouvre a9' })) === 'a9', 'match word for a9');
+check(!/tout|suite|stp/.test(route.fullRouteWord(p({ content: 'il faut ban ce type tout de suite' }))), 'match word never contains surrounding text');
+check(route.fullRouteWord(p()) === null && route.fullRouteWord(p({ content: 'regarde la vidéo' })) === null && route.fullRouteWord(p({ simple: false, content: 'ban' })) === null, 'no match word without a special rule');
+
+// Role requests with other verb forms ("donner", "ajouter", "retirer") reach the full routine.
+for (const text of ['tu peux me donner un role admin', 'ajouter le rôle modo à Bob', 'il faut retirer le role vip', 'enlever la permission à Bob', 'add a role to Bob']) {
+  check(!route.wantsFastWebhook(p({ content: text })), `role request is full: ${text}`);
+}
+check(route.wantsFastWebhook(p({ content: 'tu me donnes la recette ?' })), 'plain "donnes" without role stays fast');
+
 const logs = [];
 const origLog = console.log;
 // The module itself must not print URLs if a test payload contained one.

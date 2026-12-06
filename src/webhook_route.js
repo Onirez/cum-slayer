@@ -31,7 +31,7 @@ const SPECIAL_RE = [
   // Server / moderation actions
   /\b(kick(?:er)?|ban(?:nir|nis)?|timeout|mute|unmute|expulse(?:r)?|exclure|deban)\b/iu,
   /\b(cr[eé]e(?:r|s)?|supprime(?:r|s)?|delete|create|renomm(?:e|er)|rename|archive)\b[\s\S]{0,36}\b(salon|channel|r[oô]le|role|cat[eé]gorie|category|emoji|webhook)\b/iu,
-  /\b(ajoute|donne|retire|enl[eè]ve|remove|add)\b[\s\S]{0,36}\b(r[oô]le|role|permission)\b/iu,
+  /\b(ajout(?:e|er|es)|donn(?:e|er|es)|retir(?:e|er|es)|enl[eè]v(?:e|er|es)|remov(?:e|es)|adds?)\b[\s\S]{0,36}\b(r[oô]le|role|permission)\b/iu,
   /\b(purge|clear\s+messages|supprime[\s\S]{0,24}messages)\b/iu,
   /\b(d[eé]connecte|d[eé]co|disconnect|move)\b[\s\S]{0,36}\b(vocal|voice|salon)\b/iu,
   // Memory-tool requests the short prompt cannot fulfill
@@ -104,11 +104,26 @@ function refersToNearbyMedia(payload) {
   return false;
 }
 
+// First SPECIAL_RE that matches: { index, word } or null. `word` is the first
+// word of the match; every rule starts with a fixed keyword, so it is never
+// free message text (e.g. "ban", "move", "a9").
+function specialRequestMatch(payload) {
+  const text = collectText(payload);
+  if (!text) return null;
+  for (let index = 0; index < SPECIAL_RE.length; index += 1) {
+    const m = SPECIAL_RE[index].exec(text);
+    if (m) {
+      const token = /[\p{L}\p{N}]+/u.exec(m[0]);
+      return { index, word: token ? token[0].toLowerCase().slice(0, 16) : '' };
+    }
+  }
+  return null;
+}
+
 // Position of the first SPECIAL_RE that matches, or -1.
 function specialRequestIndex(payload) {
-  const text = collectText(payload);
-  if (!text) return -1;
-  return SPECIAL_RE.findIndex((re) => re.test(text));
+  const found = specialRequestMatch(payload);
+  return found ? found.index : -1;
 }
 
 function isSpecialRequest(payload) {
@@ -129,6 +144,14 @@ function fullRouteReason(payload) {
   return null;
 }
 
+// Keyword that sent a message to the full routine through SPECIAL_RE, else null.
+function fullRouteWord(payload) {
+  const reason = fullRouteReason(payload);
+  if (!reason || !reason.startsWith('special#')) return null;
+  const found = specialRequestMatch(payload);
+  return found && found.word ? found.word : null;
+}
+
 function wantsFastWebhook(payload) {
   return fullRouteReason(payload) === null;
 }
@@ -146,6 +169,8 @@ module.exports = {
   FULL_TRIGGERS,
   collectText,
   fullRouteReason,
+  fullRouteWord,
+  specialRequestMatch,
   hasNearbyMedia,
   refersToNearbyMedia,
   isSpecialRequest,
