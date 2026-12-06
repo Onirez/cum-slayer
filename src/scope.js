@@ -268,6 +268,15 @@ function triggerRecord(messageId) {
   return (readJson(TRIGGERS_FILE, { triggers: [] }).triggers || []).find((t) => t.message_id === String(messageId)) || null;
 }
 
+function triggerForChannel(channelId, messageId) {
+  const record = triggerRecord(messageId);
+  if (!record?.channel_id) return null;
+  if (record.channel_id !== String(channelId)) {
+    throw new Error('refused: trigger message belongs to another channel (Discord Agent Rules)');
+  }
+  return record;
+}
+
 /**
  * Side-script guard: posting in a channel is allowed in AGENTS, in a DM, or
  * where the bot was solicited (a recorded trigger in the last 15 minutes).
@@ -326,6 +335,6 @@ module.exports = {
   readJson, writeJsonAtomic, withLock,
   isInAgents, hasExplicitMention, decideTrigger, BotLoopGuard, BotClashCap, botAddressedToUs, namesCum, canScanGuildHistory,
   loadInteractions, hasInteracted, recordInteraction,
-  restInAgents, recentTriggerIn, triggerRecord, assertMaySpeakIn,
+  restInAgents, recentTriggerIn, triggerRecord, triggerForChannel, assertMaySpeakIn,
   dmRecipientId, dmReplyAllowed, anyTriggerInChannel,
 };

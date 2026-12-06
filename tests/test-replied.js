@@ -63,6 +63,56 @@ const dry = spawnSync(process.execPath, [path.join(__dirname, '..', 'src', 'act.
 });
 assert.ok(!JSON.parse(fs.readFileSync(seeded, 'utf8'))['1577829999999999999'], 'dry-run does not record a claim');
 
+// The same source id may only authorize a Discord send in its recorded channel.
+const recorded = '1577830000000000001';
+const legacy = '1577830000000000002';
+const sourceChannel = '1455700000000000001';
+const otherChannel = '1455700000000000002';
+fs.writeFileSync(path.join(dir, 'triggers.json'), JSON.stringify({ triggers: [
+  { message_id: recorded, channel_id: sourceChannel, at: Date.now() - 60 * 60 * 1000 },
+  { message_id: legacy, at: Date.now() },
+  { message_id: '1577830000000000003', channel_id: otherChannel, at: Date.now() },
+] }));
+const outboundEnv = { PATH: process.env.PATH, DATA_DIR: dir, DISCORD_BOT_TOKEN: '' };
+const invoke = (tool, args, options = {}) => spawnSync(process.execPath,
+  [path.join(__dirname, '..', 'src', `${tool}.js`), ...args], { encoding: 'utf8', env: outboundEnv, ...options });
+const guard = (channel, message) => invoke('guard', ['speak', channel, message]);
+const react = (channel) => invoke('react', [], { env: {
+  ...outboundEnv, DRY_RUN: '1', TARGET_CHANNEL_ID: channel, TARGET_MESSAGE_ID: recorded, TARGET_EMOJI: '👍',
+} });
+const actReply = (channel, dryRun = true) => invoke('act', dryRun ? ['--dry-run'] : [], {
+  input: JSON.stringify({ channel_id: channel, message_id: recorded, reply: 'test reply', react: '👍' }),
+});
+for (const result of [guard(sourceChannel, recorded), react(sourceChannel), actReply(sourceChannel)]) {
+  assert.strictEqual(result.status, 0, `same-channel reference is allowed: ${result.stderr}`);
+}
+assert.strictEqual(guard(otherChannel, legacy).status, 0, 'legacy record uses normal permissions in a solicited channel');
+assert.strictEqual(guard(sourceChannel, legacy).status, 3, 'a legacy record without a channel is not authorization by itself');
+for (const result of [guard(otherChannel, recorded), react(otherChannel), actReply(otherChannel), actReply(otherChannel, false)]) {
+  assert.strictEqual(result.status, 3, 'a trigger recorded for another channel is refused even in a solicited channel');
+  assert.match(result.stderr, /trigger message belongs to another channel/);
+  assert.doesNotMatch(result.stdout, /dry-run (POST|PUT)|posted reply|reacted/);
+}
+assert.ok(!fs.existsSync(path.join(dir, 'replied.json.lock')), 'invalid destination holds no reply lock');
+assert.ok(!JSON.parse(fs.readFileSync(file, 'utf8'))[recorded], 'invalid destination does not claim the source message');
+
+// An interaction follow-up cannot carry a channel message source or reaction.
+const interaction = '1577830000000000004';
+fs.writeFileSync(path.join(dir, 'slash-ix.json'), JSON.stringify({ pending: {
+  [interaction]: { application_id: '1577830000000000005', token: 'test-only', expires_at: Date.now() + 60_000 },
+} }));
+const followUp = { interaction_id: interaction, channel_id: otherChannel, reply: 'test follow-up' };
+const follow = (body) => invoke('act', ['--dry-run'], { input: JSON.stringify({ ...followUp, ...body }) });
+const validFollow = follow({ message_id: null, react: null });
+assert.strictEqual(validFollow.status, 0, validFollow.stderr);
+assert.match(validFollow.stdout, /dry-run PATCH/);
+for (const mixed of [{ message_id: recorded }, { react: '👍' }, { message_id: recorded, react: '👍' }]) {
+  const refused = follow(mixed);
+  assert.strictEqual(refused.status, 2, 'interaction data cannot authorize a channel reaction or source');
+  assert.match(refused.stderr, /not supported on interaction follow-ups/);
+  assert.doesNotMatch(refused.stdout, /dry-run (PATCH|POST|PUT)/);
+}
+
 // Bridge guard: one webhook POST per source message id.
 const once = new replied.WebhookOnce({ ttlMs: 1000 });
 assert.strictEqual(once.claim('m1', 0), true);

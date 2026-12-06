@@ -206,6 +206,10 @@ async function main() {
     console.error('error: file attachments are not supported on interaction follow-ups');
     process.exit(2);
   }
+  if (interactionId && (messageId || react !== null)) {
+    console.error('error: message_id and react are not supported on interaction follow-ups');
+    process.exit(2);
+  }
   if (react && !messageId) {
     console.error('error: message_id is required when react is set');
     process.exit(2);
@@ -261,6 +265,13 @@ async function main() {
     // first act already answered this message.
     let duplicate = false;
     const wantsText = reply !== null && Boolean(messageId);
+    let trig = null;
+    if (wantsText || react !== null) {
+      try { trig = scope.triggerForChannel(channelId, messageId); } catch (e) {
+        console.error(`error: ${e.message}`);
+        process.exit(3);
+      }
+    }
     if (!dryRun && wantsText) {
       const claim = replied.claimReply(messageId);
       if (!claim.ok) {
@@ -278,7 +289,6 @@ async function main() {
     if (!duplicate) {
       // Discord Agent Rules: no unsolicited messages. The target must be a
       // recorded bridge trigger, or the channel must be in AGENTS / an interacted DM.
-      const trig = messageId ? scope.triggerRecord(messageId) : null;
       if ((reply !== null || react !== null || hasFiles) && !trig && !activeRafale) {
         try { await scope.assertMaySpeakIn(channelId); } catch (e) {
           if (!dryRun && wantsText) replied.releaseReply(messageId);

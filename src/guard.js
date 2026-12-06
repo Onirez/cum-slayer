@@ -7,7 +7,7 @@ const scope = require('./scope');
 (async () => {
   const [mode, a, b] = process.argv.slice(2);
   if (mode === 'speak' && a) {
-    if (b && scope.triggerRecord(b)) return;
+    if (b && scope.triggerForChannel(a, b)) return;
     await scope.assertMaySpeakIn(a);
     return;
   }
