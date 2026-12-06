@@ -46,6 +46,7 @@ const autoVoicePolicy = require('./auto_voice_policy');
 const config = require('./config');
 const dataIo = require('./data_io');
 const pgStore = require('./pg_store');
+const loopStall = require('./loop_stall');
 const CREATOR_USER_ID = config.CREATOR_ID;
 const followSessions = new followMod.FollowSessions({
   enabled: config.FOLLOW,
@@ -2638,6 +2639,7 @@ function watchdogTick() {
   writeHeartbeat(h, 'ok');
 }
 setInterval(watchdogTick, WATCHDOG_INTERVAL_MS);
+loopStall.startLoopStallLogger({ log });
 
 process.on('unhandledRejection', (err) => {
   const msg = err && err.stack ? err.stack : String(err);

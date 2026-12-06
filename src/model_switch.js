@@ -2,7 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { MAX_CONTENT, sanitizeMassMentions } = require('./lib');
+const { MAX_CONTENT, replyLatencyMs, sanitizeMassMentions } = require('./lib');
 const { SNOWFLAKE } = require('./model_provenance_receipt');
 const { isCreator } = require('./restart');
 const { parseAct } = require('./shadow_openrouter');
@@ -449,10 +449,12 @@ function createModelSwitch({
         };
         let action;
         let completion;
+        let modelMs;
         const remainingMs = Math.floor(deadline - performance.now());
         if (remainingMs <= 0) return budgetExpired();
         const attemptTimeoutMs = Math.min(i === 0 ? firstTimeoutMs : retryTimeoutMs, remainingMs);
         log(`model-switch request model=${candidate} trigger=${payload.trigger} author_bot=${Boolean(payload.author.bot)}`);
+        const requestedAt = performance.now();
         try {
           completion = await fetchCompletion(fetchImpl, request, {
             timeoutMs: attemptTimeoutMs, signal, model: candidate,
@@ -462,6 +464,7 @@ function createModelSwitch({
             return true;
           }
           action = parseReply(completion.choices?.[0]);
+          modelMs = Math.round(performance.now() - requestedAt);
         } catch (err) {
           if (signal?.aborted) {
             log(`model-switch aborted trigger=${payload.trigger} model=${candidate}`);
@@ -511,6 +514,8 @@ function createModelSwitch({
             ...(rafaleStart ? { rafale_start: { bot_id: rafale.bot_id, started_at: rafale.started_at } } : {}),
           }, signal);
           if (result.skipped) return true;
+          const latencyMs = replyLatencyMs(payload.message_id);
+          log(`model-switch sent model=${candidate} trigger=${payload.trigger} status=${result.status} model_ms=${modelMs} wait_ms=${result.waitMs} run_ms=${result.runMs}${latencyMs == null ? '' : ` reply_latency_ms=${latencyMs}`}`);
           if (result.status !== 0 || result.timedOut) log(`model-switch ${candidate} Discord send failed`);
           else if (action.reply !== null) {
             recordReply({

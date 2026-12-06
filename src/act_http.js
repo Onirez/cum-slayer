@@ -121,8 +121,17 @@ function runQueuedTool(tool, args, stdin, extraEnv, silence, { signal, signalFor
   const job = target && silence?.watch(target.channelId);
   const signals = [signal, deliverySignal, job?.signal].filter(Boolean);
   const combined = signals.length ? AbortSignal.any(signals) : undefined;
-  return enqueue(() => combined?.aborted ? silencedResult() : runTool(tool, args, stdin, extraEnv, combined))
-    .finally(job?.finish);
+  const queuedAt = performance.now();
+  // waitMs = time behind earlier tools in the queue, runMs = the tool itself.
+  return enqueue(async () => {
+    if (combined?.aborted) return silencedResult();
+    const startedAt = performance.now();
+    const result = await runTool(tool, args, stdin, extraEnv, combined);
+    return Object.assign(result, {
+      waitMs: Math.round(startedAt - queuedAt),
+      runMs: Math.round(performance.now() - startedAt),
+    });
+  }).finally(job?.finish);
 }
 
 function runTool(tool, args, stdin, extraEnv, signal) {
@@ -344,6 +353,11 @@ function start({ log = console.log, getReady = () => true, getHealth = null, onV
         }
         log(`act-http ${isAct ? '/act' : '/run'} tool=${tool} dry=${dryRun ? 1 : 0} args=${args.length}`);
         const result = await runQueuedTool(tool, args, stdin, extraEnv, silence, { signalForDelivery });
+        if (!result.skipped) {
+          // act.js prints reply_latency_ms (message to posted reply) on stdout.
+          const latency = /reply_latency_ms=\d+/.exec(result.stdout)?.[0];
+          log(`act-http ${isAct ? '/act' : '/run'} tool=${tool} done status=${result.status} wait_ms=${result.waitMs} run_ms=${result.runMs}${latency ? ` ${latency}` : ''}`);
+        }
         if (onToolResult && !dryRun && !result.skipped) {
           try { onToolResult({ tool, args, result }); }
           catch { log('act-http message provenance callback failed'); }
