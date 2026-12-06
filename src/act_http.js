@@ -112,14 +112,17 @@ function silencedResult() {
   return { status: 0, timedOut: false, stdout: '', stderr: '', skipped: 'conversation_silenced' };
 }
 
-function runQueuedTool(tool, args, stdin, extraEnv, silence) {
-  const target = silence && toolTarget(tool, args || [], stdin);
-  if (!target) return enqueue(() => runTool(tool, args, stdin, extraEnv));
-  const { channelId, sourceId } = target;
-  if (silence.blocksDelivery(channelId, sourceId)) return Promise.resolve(silencedResult());
-  const job = silence.watch(channelId);
-  return enqueue(() => job.signal.aborted ? silencedResult() : runTool(tool, args, stdin, extraEnv, job.signal))
-    .finally(job.finish);
+function runQueuedTool(tool, args, stdin, extraEnv, silence, { signal, signalForDelivery } = {}) {
+  const target = (silence || signalForDelivery) && toolTarget(tool, args || [], stdin);
+  const deliverySignal = target && signalForDelivery?.(target);
+  if (signal?.aborted || deliverySignal?.aborted || (target && silence?.blocksDelivery(target.channelId, target.sourceId))) {
+    return Promise.resolve(silencedResult());
+  }
+  const job = target && silence?.watch(target.channelId);
+  const signals = [signal, deliverySignal, job?.signal].filter(Boolean);
+  const combined = signals.length ? AbortSignal.any(signals) : undefined;
+  return enqueue(() => combined?.aborted ? silencedResult() : runTool(tool, args, stdin, extraEnv, combined))
+    .finally(job?.finish);
 }
 
 function runTool(tool, args, stdin, extraEnv, signal) {
@@ -229,7 +232,7 @@ function requireActAuth(req, res) {
   return true;
 }
 
-function start({ log = console.log, getReady = () => true, getHealth = null, onVoiceTest = null, onToolResult = null, prefetchQueue = null, site = null, silence = null } = {}) {
+function start({ log = console.log, getReady = () => true, getHealth = null, onVoiceTest = null, onToolResult = null, prefetchQueue = null, site = null, silence = null, signalForDelivery = null } = {}) {
   const prefetchQ = prefetchQueue || mediaPrefetch.getQueue();
   if (!flagOn('ACT_HTTP')) return null;
   const siteTool = require('../site/bot_view').createSiteTool({ site });
@@ -340,7 +343,7 @@ function start({ log = console.log, getReady = () => true, getHealth = null, onV
           else args = ['--dry-run', ...args];
         }
         log(`act-http ${isAct ? '/act' : '/run'} tool=${tool} dry=${dryRun ? 1 : 0} args=${args.length}`);
-        const result = await runQueuedTool(tool, args, stdin, extraEnv, silence);
+        const result = await runQueuedTool(tool, args, stdin, extraEnv, silence, { signalForDelivery });
         if (onToolResult && !dryRun && !result.skipped) {
           try { onToolResult({ tool, args, result }); }
           catch { log('act-http message provenance callback failed'); }

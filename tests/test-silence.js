@@ -2,6 +2,10 @@
 
 const assert = require('node:assert/strict');
 const childProcess = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { Rafale } = require('../src/rafale');
 const { EventEmitter } = require('node:events');
 const { PassThrough } = require('node:stream');
 const { mock } = require('node:test');
@@ -38,6 +42,7 @@ async function main() {
   assert.equal(toolTarget('act', [], JSON.stringify({ channel_id: CHANNEL, interaction_id: before })), null);
 
   const active = Promise.withResolvers();
+  const activeRafale = Promise.withResolvers();
   const calls = [];
   const killed = [];
   mock.method(childProcess, 'spawn', (file, args) => {
@@ -52,10 +57,12 @@ async function main() {
       return true;
     };
     if (calls.length === 1) active.resolve();
+    else if (calls.length === 4) activeRafale.resolve();
     else queueMicrotask(() => child.emit('close', 0, null));
     return child;
   });
 
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rafale-queue-'));
   try {
     const { runQueuedTool } = require('../src/act_http');
     const silence = new ConversationSilence();
@@ -85,7 +92,35 @@ async function main() {
     }
     assert.deepEqual(killed, ['SIGTERM']);
     assert.equal(calls.length, 3);
+
+    const channelSilence = new ConversationSilence();
+    const rafale = new Rafale({ file: path.join(dir, 'rafale.json') });
+    const opener = { bot_id: '333333333333333333', started_at: STOP_AT };
+    const { record } = rafale.start({ channelId: CHANNEL, botId: opener.bot_id, startedBy: CREATOR, now: STOP_AT });
+    const source = { channel_id: CHANNEL, trigger: 'rafale', author_id: opener.bot_id, rafale_started_at: STOP_AT };
+    const pending = (sourceId, rafaleStart) => runQueuedTool('act', [], JSON.stringify({
+      channel_id: CHANNEL, message_id: sourceId, reply: 'test', rafale_start: rafaleStart,
+    }), {}, channelSilence, {
+      signalForDelivery: (target) => rafale.deliverySignal(target.channelId, target.sourceId === before ? source : null, target.rafaleStart),
+    });
+    const running = runQueuedTool('act', [], JSON.stringify({ channel_id: CHANNEL, message_id: before }), {}, channelSilence, {
+      signal: rafale.signalFor(record),
+    });
+    await activeRafale.promise;
+    const queued = pending(before);
+    const queuedOpener = pending(null, opener);
+    const ordinary = pending(after);
+    rafale.stop(CHANNEL);
+    const late = pending(before);
+    const lateOpener = pending(null, opener);
+    for (const result of await Promise.all([running, queued, queuedOpener, late, lateOpener])) {
+      assert.equal(result.skipped, 'conversation_silenced');
+    }
+    assert.equal((await ordinary).skipped, undefined);
+    assert.deepEqual(killed, ['SIGTERM', 'SIGTERM']);
+    assert.equal(calls.length, 5);
   } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
     mock.restoreAll();
   }
   console.log('silence tests passed');
