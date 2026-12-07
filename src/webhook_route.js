@@ -150,7 +150,7 @@ function specialRequestMatch(payload) {
 // free text.
 const DEEP_RE = [
   // Analysis and long-form work
-  /\b(explique[rz]?|expliquer|analyse[rz]?|analyser|r[eé]sume[rz]?|r[eé]sumer|compare[rz]?|comparer|traduis|traduire|d[eé]taille[rz]?|d[eé]taillons|d[eé]veloppe[rz]?|argumente[rz]?|justifie[rz]?|d[eé]montre[rz]?|prouve[rz]?|r[eé]dige[rz]?)\b/iu,
+  /\b(explique[rz]?|expliquer|d[eé]cri(?:s|t|re|vez)|analyse[rz]?|analyser|r[eé]sume[rz]?|r[eé]sumer|compare[rz]?|comparer|traduis|traduire|d[eé]taille[rz]?|d[eé]taillons|d[eé]veloppe[rz]?|argumente[rz]?|justifie[rz]?|d[eé]montre[rz]?|prouve[rz]?|r[eé]dige[rz]?)\b/iu,
   // Code and tech help
   /\b(code|script|fonction|bug|erreur|stack\s?trace|regex|sql|json|python|javascript|typescript|nodejs|npm|docker|github|api|compile[rz]?|d[eé]ploie[rz]?)\b/iu,
   // Look-ups and current facts
