@@ -219,6 +219,38 @@ for (const text of [
 check(route.fullRouteWord(p({ content: '@Machin ban untel' })) === 'ban', 'keyword comes from the verb list, not the leading name');
 check(route.fullRouteWord(p({ content: 'peux-tu déconnecter untel du vocal' })) === 'déconnecter', 'voice keyword comes from the verb list');
 
+// Small talk stays fast; real work, long text and real questions go to the full routine.
+for (const text of [
+  'cc', 'mdr', 'tu vas bien mon ptit cum ?', 'ferme ta gueule', 'comment ça va', 'pourquoi tu dis ça', 'trop bien ton truc lol',
+  "t'es nul à chier sérieux", 'quoi de neuf', 'tu fais quoi ce soir', 'bonne nuit connard', 'quelle heure ?',
+  '<@1574150367325855856> yo ça roule', 'regarde https://exemple.test/une/tres/longue/adresse/qui/ne/compte/pas/dans/la/longueur/du/message/ni/dans/le/reste/du/texte/vraiment/pas',
+]) {
+  check(route.wantsFastWebhook(p({ content: text })), `small talk stays fast: ${text.slice(0, 40)}`);
+}
+for (const [text, reason] of [
+  ['explique-moi comment marche le vocal', 'deep#0'],
+  ['résume la conversation de ce matin', 'deep#0'],
+  ['analyse ce message stp', 'deep#0'],
+  ['tu peux me dire où est le salon vocal', 'deep#5'],
+  ["j'aimerais ton avis", 'deep#5'],
+  ["y'a un bug dans mon script python", 'deep#1'],
+  ['cherche le cours du bitcoin', 'deep#2'],
+  ["c'est qui Bluzzi", 'deep#3'],
+  ['retiens que je déteste les lundis', 'deep#3'],
+  ['donne-moi un conseil pour demain', 'deep#4'],
+  ['pourquoi le serveur est aussi nul que toi depuis hier soir', 'question'],
+  ['a'.repeat(161), 'long'],
+  ['ligne un\nligne deux\nligne trois', 'long'],
+]) {
+  check(route.fullRouteReason(p({ content: text })) === reason, `goes full as ${reason}: ${text.slice(0, 40)}`);
+}
+check(route.fullRouteReason(p({ content: 'ok', referenced: { content: 'x'.repeat(401) } })) === 'long', 'a reply to a long message goes full');
+check(route.wantsFastWebhook(p({ content: 'ok', referenced: { content: 'x'.repeat(300) } })), 'a reply to a medium message stays fast');
+check(route.fullRouteWord(p({ content: 'explique-moi ça' })) === 'explique', 'deep keyword comes from the rule, not from free text');
+check(route.fullRouteWord(p({ content: 'tu peux me dire ça' })) === 'tu_peux', 'request keyword is joined with an underscore');
+check(route.fullRouteWord(p({ content: 'pourquoi le serveur est aussi nul que toi depuis hier soir' })) === 'pourquoi', 'question keyword is the interrogative word');
+check(route.fullRouteWord(p({ content: 'a'.repeat(200) })) === null, 'long messages log no keyword');
+
 const logs = [];
 const origLog = console.log;
 // The module itself must not print URLs if a test payload contained one.
