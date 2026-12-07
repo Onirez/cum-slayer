@@ -79,7 +79,7 @@ function loginUrl(destination, error) {
 }
 
 function createSite({ dataDir, health = null, version = null, memberInfo = null, demoMembers = [], viewerAccess = null,
-  historyForGuild = null, contextFor = null, isPinnedChannel = null, adminIds = [], readLogs = null, readStats = null, log = () => {}, env = process.env } = {}) {
+  historyForGuild = null, contextFor = null, isPinnedChannel = null, adminIds = [], readLogs = null, readStats = null, readHealth = null, log = () => {}, env = process.env } = {}) {
   const admins = new Set(adminIds.map(String));
   const auth = createAuth(env);
   const historyRanking = auth.configured && !auth.demo ? historyForGuild?.(auth.guildId) : null;
@@ -239,11 +239,13 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
       const refresh = url.searchParams.get('r') === '1';
       let lines = null;
       let stats = null;
+      let health = null;
+      try { health = readHealth ? readHealth() : null; } catch { /* ignore */ }
       try {
         lines = readLogs ? await readLogs({ limit, q, since }) : null;
         stats = readStats ? await readStats({ since }) : null;
       } catch { lines = []; log('site admin logs unreadable'); }
-      send(res, 200, V.adminLogs({ user, demo, lines, q, limit, period: t, refresh, stats }));
+      send(res, 200, V.adminLogs({ user, demo, lines, q, limit, period: t, refresh, stats, health }));
     } else if (p === '/guide') {
       send(res, 200, V.guide({ user, demo }));
     } else {
