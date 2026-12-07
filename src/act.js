@@ -232,6 +232,8 @@ async function main() {
     return;
   }
 
+  let planIntro = null;
+
   // /fiche follow-up: edit the deferred interaction. The token stays in the
   // bridge store and is never accepted from the JSON (ignore body.token).
   if (interactionId) {
@@ -306,7 +308,10 @@ async function main() {
       // Reply first for speed. message_id null => standalone message in channel_id
       // (e.g. daily_roast); the guard above only lets that through in AGENTS
       // channels, channels with a recent trigger, or interacted DMs.
-      if (reply !== null && !messageId) {
+      // With a plan to post, the reply text goes inside the plan embed (one message).
+      if (reply !== null && messageId && !hasFiles && actions.some((a) => classify(String(a?.type || '')) !== 'read')) {
+        planIntro = reply;
+      } else if (reply !== null && !messageId) {
         results.reply = await sendStandalone(channelId, reply, dryRun, files);
       } else if (reply !== null) {
         try {
@@ -337,7 +342,19 @@ async function main() {
     }
   }
   if (mutating.length) {
-    const plan = await createPlan({ actions: mutating, channelId, messageId, claimedAuthor: authorId, dryRun });
+    const plan = await createPlan({ actions: mutating, channelId, messageId, claimedAuthor: authorId, dryRun, intro: planIntro });
+    if (planIntro !== null) {
+      if (plan.ok) {
+        results.reply = { ok: true, in_plan: true, id: plan.plan_message_id || null };
+        if (!dryRun) {
+          const t = scope.triggerRecord(messageId);
+          if (t && t.author_id) scope.recordInteraction(t.author_id, 'replied');
+        }
+      } else {
+        // Plan refused: the reply still goes out as a normal message.
+        results.reply = await sendReply(channelId, messageId, planIntro, dryRun, files);
+      }
+    }
     results.plan = plan.ok
       ? { ok: true, plan_id: plan.plan_id, status: 'pending', plan_message_id: plan.plan_message_id || null, dryRun: Boolean(plan.dryRun) }
       : { ok: false, error: plan.error };
