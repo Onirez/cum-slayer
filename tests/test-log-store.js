@@ -34,6 +34,28 @@ async function main() {
   ok((await store.tail({ limit: 10, q: 'stall|première' })).length === 2, 'a|b keeps lines with either term');
   ok((await store.tail({ limit: 2 })).length === 2, 'limit is respected');
 
+  // --- period filter and routing stats ---
+  const stamp = (agoMs) => new Date(Date.now() - agoMs).toISOString().replace('Z', '+00:00');
+  const sdir = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-logs-stats-'));
+  const sstore = createLogStore({ dir: sdir, flushMs: 60_000 });
+  sstore.write([
+    `${stamp(5 * 3_600_000)} webhook POST route=full reason=special#12 match=ban status=200`,
+    `${stamp(120_000)} webhook POST route=full reason=special#12 match=ban status=200`,
+    `${stamp(60_000)} webhook POST route=full reason=special#16 match=move status=200`,
+    `${stamp(30_000)} webhook POST route=fast status=200`,
+    `${stamp(20_000)} webhook POST route=full reason=not_simple status=200`,
+    'ligne sans horodatage',
+  ].join('\n') + '\n');
+  ok((await sstore.tail({ limit: 10, since: Date.now() - 3_600_000 })).length === 4, 'since keeps only recent timestamped lines');
+  ok((await sstore.tail({ limit: 10 })).length === 6, 'without since every line is returned');
+  const all5 = await sstore.stats({});
+  ok(all5.full === 4 && all5.fast === 1, 'stats count routes');
+  ok(all5.words[0][0] === 'ban' && all5.words[0][1] === 2 && all5.words[1][0] === 'move', 'stats rank match words');
+  ok(all5.reasons.some(([r, n]) => r === 'special#12' && n === 2) && all5.reasons.some(([r]) => r === 'not_simple'), 'stats count reasons');
+  const recent5 = await sstore.stats({ since: Date.now() - 3_600_000 });
+  ok(recent5.full === 3 && recent5.words[0][1] === 1, 'stats honour the period');
+  sstore.stop();
+
   // --- rotation keeps two files, drops the oldest ---
   for (let i = 0; i < 40; i += 1) { store.write(`ligne de rotation numéro ${i} avec du remplissage${'\n'}`); await store.flush(); }
   ok(fs.existsSync(path.join(dir, 'previous.log')), 'file rotates when it reaches maxBytes');
@@ -67,7 +89,7 @@ async function main() {
   const env = { DISCORD_CLIENT_ID: 'x', DISCORD_CLIENT_SECRET: 'y', SITE_BASE_URL: 'https://example.test', SESSION_SECRET: 'z'.repeat(32) };
   const site = createSite({
     dataDir: demo.dir, env, viewerAccess: async () => () => true,
-    adminIds: [creatorId], readLogs: (query) => logStore.tail(query),
+    adminIds: [creatorId], readLogs: (query) => logStore.tail(query), readStats: (query) => logStore.stats(query),
   });
   const cookieFor = (id) => {
     let value = '';
@@ -92,6 +114,14 @@ async function main() {
     ok(!(await (await get('/', otherId)).text()).includes('/admin/logs'), 'normal members do not see the Logs link');
     const filtered = await (await get('/admin/logs?q=stall&n=100', creatorId)).text();
     ok(filtered.includes('event-loop stall 700ms') && !filtered.includes('match=ban'), 'q filters the lines');
+    ok(page.includes('class="logs-stats"') && page.includes('<b>1</b> complet') && page.includes('ban ×1'), 'page shows the routing summary');
+    ok(!page.includes('http-equiv="refresh"') && page.includes('Auto ⟳'), 'no auto-refresh by default');
+    const auto = await (await get('/admin/logs?r=1&t=1h&q=stall', creatorId)).text();
+    ok(auto.includes('<meta http-equiv="refresh" content="10">'), 'r=1 turns on the 10 s refresh');
+    ok(auto.includes('name="r" value="1"') && auto.includes('r=1') && auto.includes('t=1h'), 'refresh and period are kept in links and form');
+    ok(auto.includes('<option value="1h" selected>'), 'period select shows the current choice');
+    const oldOnly = await (await get('/admin/logs?t=1h', creatorId)).text();
+    ok(oldOnly.includes('Aucune ligne') && oldOnly.includes('<b>0</b> complet'), 'a period with no timestamped lines is empty');
     const redirect = await get('/admin', creatorId);
     ok(redirect.status === 302 && redirect.headers.get('location') === '/admin/logs', '/admin redirects to the logs');
     const bad = await (await get(`/admin/logs?n=999999&q=${'x'.repeat(500)}`, creatorId)).text();
