@@ -231,6 +231,8 @@ for (const [text, reason] of [
   ['explique-moi comment marche le vocal', 'deep#0'],
   ['résume la conversation de ce matin', 'deep#0'],
   ['analyse ce message stp', 'deep#0'],
+  ['décrit le message que bluzzi veut montrer pour archive il a pas mis ses lunettes', 'deep#0'],
+  ['décris-moi ce qui se passe', 'deep#0'],
   ['tu peux me dire où est le salon vocal', 'deep#5'],
   ["j'aimerais ton avis", 'deep#5'],
   ["y'a un bug dans mon script python", 'deep#1'],
