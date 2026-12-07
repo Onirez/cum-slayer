@@ -161,6 +161,23 @@ async function main() {
   assert.equal((await mod.executePlan(confirmed.plan_id, MOVER, confirmed.plan_message_id)).ok, false);
   assert.equal(patches.length, 1);
 
+  // Countdown over: the sweep expires the pending plan and disables its buttons.
+  const stale = await propose(MOVER, [disconnect()]);
+  assert.equal(stale.ok, true);
+  const staleDoc = JSON.parse(fs.readFileSync(config.PLANS_FILE, 'utf8'));
+  staleDoc.plans.find((p) => p.plan_id === stale.plan_id).expires_at = Date.now() - 1000;
+  fs.writeFileSync(config.PLANS_FILE, JSON.stringify(staleDoc));
+  const editsBefore = edits.length;
+  assert.equal(await mod.sweepExpiredPlans(), 1);
+  assert.equal(mod.getPlan(stale.plan_id).status, 'expired');
+  assert.equal(edits.length, editsBefore + 1);
+  assert.ok(edits.at(-1).components[0].components.every((button) => button.disabled));
+  assert.equal(edits.at(-1).embeds[0].fields.find((f) => f.name === 'Statut').value, '⌛ Expiré');
+  assert.equal(await mod.sweepExpiredPlans(), 0);
+  assert.equal((await mod.executePlan(stale.plan_id, MOVER, stale.plan_message_id)).ok, false);
+  assert.equal(patches.length, 1, 'an expired plan never executes');
+  posts.length = 2;
+
   const bulky = Array.from({ length: 10 }, () => ({ type: 'bulk_delete', channel_id: CHAT, count: 100 }));
   const oversized = await propose(CREATOR, bulky);
   assert.equal(oversized.ok, false);

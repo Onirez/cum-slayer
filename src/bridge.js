@@ -2378,6 +2378,10 @@ setInterval(() => {
   dataDelete.sweepExpired().catch((err) => log(`data-delete sweep error: ${err.message}`));
 }, 30_000).unref();
 setTimeout(() => { dataDelete.sweepExpired().catch(() => {}); }, 10_000).unref();
+// Same for action plans: grey out the embed and disable the buttons when the countdown ends.
+setInterval(() => {
+  require('./mod').sweepExpiredPlans().catch((err) => log(`plan sweep error: ${err.message}`));
+}, 30_000).unref();
 
 client.on('interactionCreate', async (interaction) => {
   try {
