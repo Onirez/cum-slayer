@@ -7,9 +7,13 @@ const { SNOWFLAKE } = require('./model_provenance_receipt');
 const { isCreator } = require('./restart');
 const { parseAct } = require('./shadow_openrouter');
 const { scrub } = require('./usermem');
+const webhookRoute = require('./webhook_route');
 
 const COMMAND_NAME = 'switch';
 const GROK = 'grok';
+// Auto: simple messages go to the fast OpenRouter chain, everything else to the Grok routine.
+const AUTO = 'auto';
+const AUTO_FAST_MODEL = 'deepseek/deepseek-v4.1-flash-1017';
 const LUNARIS = 'sao10k/l3-lunaris-8b';
 const GLM_FLASH = 'z-ai/glm-5.3-flash';
 const QWEN_FLASH = 'qwen/qwen3.7-flash';
@@ -18,6 +22,7 @@ const LING_FLASH = 'inclusionai/ling-3.0-flash';
 const DEEPSEEK_FLASH = 'deepseek/deepseek-v4.1-flash-1017';
 const MODELS = new Map([
   [GROK, 'Grok · Routine'],
+  [AUTO, 'Auto · Simple → DeepSeek, le reste → Grok'],
   [LUNARIS, 'OpenRouter · Llama 3 8B Lunaris'],
   [GLM_FLASH, 'OpenRouter · GLM 5.3 Flash'],
   [QWEN_FLASH, 'OpenRouter · Qwen 3.7 Flash'],
@@ -50,7 +55,7 @@ const MODEL_PROVIDERS = new Map([
 ]);
 const ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions';
 const PROMPT_PATH = path.join(__dirname, '..', 'prompts', 'ROUTINE_PROMPT.fast.fr.md');
-const OPENROUTER_MODELS = [...MODELS.keys()].filter((id) => id !== GROK);
+const OPENROUTER_MODELS = [...MODELS.keys()].filter((id) => id !== GROK && id !== AUTO);
 const TIMEOUT_MS = 18_000;
 const FALLBACK_TIMEOUT_MS = 10_000;
 const SWITCH_BUDGET_MS = 45_000;
@@ -106,6 +111,15 @@ function commandPayload() {
       type: 3,
       required: false,
       choices: [...MODELS].map(([value, name]) => ({ name, value })),
+    }, {
+      name: 'duree',
+      description: 'Temporaire (par défaut) : retour au choix durable au redémarrage. Durable : gardé après redémarrage.',
+      type: 3,
+      required: false,
+      choices: [
+        { name: 'Temporaire (jusqu’au redémarrage)', value: 'temporaire' },
+        { name: 'Durable (gardé après redémarrage)', value: 'durable' },
+      ],
     }],
   };
 }
@@ -307,15 +321,51 @@ function fallbackOrder(selected) {
 
 function createModelSwitch({
   apiKey, creatorId, sendAct, recordReply = () => {}, fetchImpl = fetch, log = () => {},
-  timeoutMs = TIMEOUT_MS, fallbackTimeoutMs = FALLBACK_TIMEOUT_MS, budgetMs = SWITCH_BUDGET_MS,
+  timeoutMs = TIMEOUT_MS, fallbackTimeoutMs = FALLBACK_TIMEOUT_MS, budgetMs = SWITCH_BUDGET_MS, stateFile = null,
 } = {}) {
   let selectedModel = GROK;
+  let persistedModel = GROK; // model restored at boot (set by a durable /switch)
   let prompt;
   let inFlight = 0;
   const waiting = [];
   const firstTimeoutMs = Math.max(1, Number(timeoutMs) || TIMEOUT_MS);
   const retryTimeoutMs = Math.max(1, Number(fallbackTimeoutMs) || FALLBACK_TIMEOUT_MS);
   const totalBudgetMs = Math.max(1, Number(budgetMs) || SWITCH_BUDGET_MS);
+
+  function loadPrompt() {
+    try {
+      prompt ??= fs.readFileSync(PROMPT_PATH, 'utf8') + '\n\n' + OPENROUTER_STYLE;
+      return true;
+    } catch {
+      log('model-switch fast prompt unavailable');
+      return false;
+    }
+  }
+
+  function writeSaved(model) {
+    if (!stateFile) return;
+    try {
+      fs.mkdirSync(path.dirname(stateFile), { recursive: true });
+      fs.writeFileSync(stateFile, JSON.stringify({ model }) + '\n');
+    } catch {
+      log('model-switch could not save the durable choice');
+    }
+  }
+
+  // Durable choice from a previous run (needs the OpenRouter key and prompt, else Grok).
+  if (stateFile) {
+    let saved = null;
+    try { saved = JSON.parse(fs.readFileSync(stateFile, 'utf8'))?.model; } catch { /* no saved choice */ }
+    if (saved && saved !== GROK && MODELS.has(saved)) {
+      if (apiKey && loadPrompt()) {
+        selectedModel = saved;
+        persistedModel = saved;
+        log(`model-switch restored durable choice ${saved}`);
+      } else {
+        log(`model-switch durable choice ${saved} ignored: OpenRouter unavailable`);
+      }
+    }
+  }
 
   function waitForSlot({ isHuman, trigger, signal, deadline }) {
     return new Promise((resolve) => {
@@ -352,30 +402,54 @@ function createModelSwitch({
       return respond('Seul le créateur peut utiliser /switch sur le serveur autorisé.');
     }
     const selected = interaction.options.getString('modele');
-    if (!selected) return respond(`Modèle actif **${MODELS.get(selectedModel)}**.`);
+    const durable = interaction.options.getString('duree') === 'durable';
+    if (!selected) {
+      return respond(`Modèle actif **${MODELS.get(selectedModel)}**. Au redémarrage : **${MODELS.get(persistedModel)}**.`);
+    }
     if (!MODELS.has(selected)) return respond('Choisis un modèle dans la liste de /switch.');
     if (selected === GROK) {
       selectedModel = GROK;
     } else {
       if (!apiKey) return respond('OpenRouter est indisponible. La clé API doit être configurée sur le pont.');
-      try {
-        prompt ??= fs.readFileSync(PROMPT_PATH, 'utf8') + '\n\n' + OPENROUTER_STYLE;
-      } catch {
-        log('model-switch fast prompt unavailable');
-        return respond('OpenRouter est indisponible. Le prompt rapide manque sur le pont.');
-      }
+      if (!loadPrompt()) return respond('OpenRouter est indisponible. Le prompt rapide manque sur le pont.');
       selectedModel = selected;
     }
-    log(`model-switch selected ${selectedModel}`);
-    const usage = selected === GROK ? 'Les réponses passent par la routine Grok.' : 'Les réponses aux messages passent par ce modèle, y compris en DM et avec les autres bots.';
-    return respond(`**${MODELS.get(selected)}** est actif. ${usage}`);
+    if (durable) {
+      persistedModel = selectedModel;
+      writeSaved(selectedModel);
+    }
+    log(`model-switch selected ${selectedModel} ${durable ? 'durable' : 'temporary'}`);
+    let usage;
+    if (selected === GROK) usage = 'Les réponses passent par la routine Grok.';
+    else if (selected === AUTO) usage = 'Les messages simples passent par DeepSeek (OpenRouter), le reste par la routine Grok. Si OpenRouter échoue, Grok répond.';
+    else usage = 'Les réponses aux messages passent par ce modèle, y compris en DM et avec les autres bots.';
+    const lasting = durable
+      ? ' Choix durable : conservé après redémarrage.'
+      : ` Temporaire : au redémarrage, retour sur **${MODELS.get(persistedModel)}**.`;
+    return respond(`**${MODELS.get(selected)}** est actif. ${usage}${lasting}`);
+  }
+
+  // Auto mode: rafales and simple messages (fast route) go to OpenRouter, the rest to Grok.
+  function autoRoute(payload) {
+    if (payload.trigger === 'rafale' || payload.trigger === 'rafale_start') return { route: 'openrouter', reason: 'rafale' };
+    const reason = webhookRoute.fullRouteReason(payload);
+    return reason ? { route: 'grok', reason } : { route: 'openrouter', reason: 'simple' };
   }
 
   async function tryReply(payload, signal, conversation) {
     if (signal?.aborted) return true;
-    const model = selectedModel;
+    let model = selectedModel;
     // null leaves the event to the Grok routine. false means every OpenRouter model failed.
     if (model === GROK || !payload || payload.interaction_id || !SWITCH_TRIGGERS.has(payload.trigger)) return null;
+    // In Auto, an OpenRouter failure also falls back to the Grok webhook (null) instead of silence.
+    const auto = model === AUTO;
+    const fail = () => (auto ? null : false);
+    if (auto) {
+      const decision = autoRoute(payload);
+      log(`model-switch auto route=${decision.route} reason=${decision.reason} trigger=${payload.trigger}`);
+      if (decision.route === 'grok') return null;
+      model = AUTO_FAST_MODEL;
+    }
     if (!payload.channel_id || !payload.author?.id) return false;
     const rafaleStart = payload.trigger === 'rafale_start';
     const rafale = payload.rafale;
@@ -398,7 +472,7 @@ function createModelSwitch({
         const evict = isHuman ? waiting.findLastIndex((job) => !job.isHuman) : -1;
         if (evict < 0) {
           log(`model-switch ${model} queue full`);
-          return false;
+          return fail();
         }
         const [dropped] = waiting.splice(evict, 1);
         log(`model-switch dropped queued ${dropped.trigger || 'bot'} to prioritize a human`);
@@ -406,7 +480,7 @@ function createModelSwitch({
       }
       const outcome = await waitForSlot({ isHuman, trigger: payload.trigger, signal, deadline });
       if (outcome === 'dropped') return true;
-      if (outcome === 'expired') return budgetExpired();
+      if (outcome === 'expired') { budgetExpired(); return fail(); }
     } else {
       inFlight++;
     }
@@ -425,7 +499,7 @@ function createModelSwitch({
           log(`model-switch aborted trigger=${payload.trigger} model=${candidate}`);
           return true;
         }
-        if (performance.now() >= deadline) return budgetExpired();
+        if (performance.now() >= deadline) { budgetExpired(); return fail(); }
         if (i > 0) {
           const previous = attempts[i - 1];
           if (previous.model === candidate) {
@@ -453,7 +527,7 @@ function createModelSwitch({
         let completion;
         let modelMs;
         const remainingMs = Math.floor(deadline - performance.now());
-        if (remainingMs <= 0) return budgetExpired();
+        if (remainingMs <= 0) { budgetExpired(); return fail(); }
         const attemptTimeoutMs = Math.min(i === 0 ? firstTimeoutMs : retryTimeoutMs, remainingMs);
         log(`model-switch request model=${candidate} trigger=${payload.trigger} author_bot=${Boolean(payload.author.bot)}`);
         const requestedAt = performance.now();
@@ -484,7 +558,7 @@ function createModelSwitch({
           log(`model-switch aborted trigger=${payload.trigger} model=${candidate}`);
           return true;
         }
-        if (performance.now() >= deadline) return budgetExpired();
+        if (performance.now() >= deadline) { budgetExpired(); return fail(); }
         if (!action) {
           log(`model-switch ${candidate} invalid reply`);
           continue;
@@ -531,9 +605,9 @@ function createModelSwitch({
         // The reply may have reached Discord even if act failed after sending it.
         return true;
       }
-      if (performance.now() >= deadline) return budgetExpired();
+      if (performance.now() >= deadline) { budgetExpired(); return fail(); }
       log('model-switch all OpenRouter models failed');
-      return false;
+      return fail();
     } finally {
       while (waiting.length && waiting[0].signal?.aborted) {
         waiting.shift().resolve('dropped');

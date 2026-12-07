@@ -627,6 +627,7 @@ const modelSwitch = modelSwitchMod.createModelSwitch({
   apiKey: process.env.OPENROUTER_API_KEY?.trim(),
   creatorId: CREATOR_USER_ID,
   sendAct: (action, signal) => require('./act_http').runQueuedTool('act', [], JSON.stringify(action), { ACT_REMOTE_URL: '' }, silence, { signal }),
+  stateFile: path.join(DATA_DIR, 'model_switch.json'),
   recordReply: modelProvenance.record,
   log,
 });
