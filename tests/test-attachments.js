@@ -237,8 +237,9 @@ check('refuse executables, fake zip, fake image name, and symlinks', () => {
   const t = writeTemp('real.txt', Buffer.from('hello'));
   const link = path.join(t.dir, 'alias.txt');
   try {
-    fs.symlinkSync(t.path, link);
-    assert.throws(() => att.loadFiles([{ path: link }]), /symbolic links/);
+    let linked = true;
+    try { fs.symlinkSync(t.path, link); } catch (e) { if (e.code !== 'EPERM') throw e; linked = false; } // Windows sans droit symlink
+    if (linked) assert.throws(() => att.loadFiles([{ path: link }]), /symbolic links/);
   } finally {
     fs.rmSync(t.dir, { recursive: true, force: true });
   }

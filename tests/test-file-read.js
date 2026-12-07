@@ -95,6 +95,7 @@ ok(zipOut.status === 0 && /archive=zip/.test(zipOut.stdout), 'zip lists the arch
 ok(/inside\.txt/.test(zipOut.stdout) && /texte dans le zip/.test(zipOut.stdout), 'zip lists and reads the small text file');
 
 const wavPath = path.join(tmp, 'tone.wav');
+if (spawnSync('ffmpeg', ['-version']).status === 0) { // sans ffmpeg (poste Windows), le test audio est ignoré
 const wav = spawnSync('ffmpeg', [
   '-y', '-hide_banner', '-loglevel', 'error',
   '-f', 'lavfi', '-i', 'sine=frequency=440:duration=1.2',
@@ -107,6 +108,7 @@ ok(/kind=audio/.test(wavOut.stdout) && /duration_s=/.test(wavOut.stdout), 'wav r
 ok(/format=/.test(wavOut.stdout), 'wav reports format');
 ok(/loudness_i=/.test(wavOut.stdout) || /mean_volume=/.test(wavOut.stdout), 'wav reports loudness stats');
 ok(/language=/.test(wavOut.stdout) || /aucune parole|transcription/.test(wavOut.stdout), 'wav includes a speech transcript or an honest fallback');
+}
 
 const missing = run(['--local', path.join(tmp, 'nope.txt')]);
 ok(missing.status === 1 && /not found/.test(missing.stderr), 'missing local file exits 1');
