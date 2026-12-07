@@ -144,6 +144,7 @@ async function main() {
     ok(later.rows.includes('<mark>route=fast</mark>') && later.rows.includes('<span class="k">reason=</span>trigger'), 'a line written after the page was served shows up in the feed');
     const oldOnly = await (await get('/admin/logs?t=1h', creatorId)).text();
     ok(oldOnly.includes('id="logbox"') && oldOnly.includes('<b>0</b> complet') && (await (await get('/admin/logs/feed?t=1h', creatorId)).json()).rows === '', 'a period with no timestamped lines is empty');
+    ok(page.includes('<div class="pm">') && page.includes('<div class="pd">') && page.includes('class="lg-more"') && page.includes('data-q="event-loop stall"'), 'cards split essentials from details and chips carry their filter');
     const V = require('../site/views');
     const sample = V.logFeed({ lines: ['2026-12-07T02:37:27.355+01:00 warn: a.b <b>x</b> route=fast', 'sans date error boom'], q: 'a.b|<b>', stats: null, health: null });
     ok(sample.rows.includes('<i class="t" title="2026-12-07 02:37:27">02:37:27</i>') && sample.rows.includes('class="l lv-warn"') && sample.rows.includes('class="l lv-bad"'), 'rows split the time and flag warn/error lines');
