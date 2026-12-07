@@ -15,9 +15,7 @@ const dataIo = require('./data_io');
 function debounceMs() { return Math.max(50, Number(process.env.LIFETIME_FLUSH_MS || 5_000) || 5_000); }
 function flushEvery() { return Math.max(1, Number(process.env.LIFETIME_FLUSH_EVERY || 25) || 25); }
 function recentKeep() { return Math.max(100, Number(process.env.LIFETIME_RECENT_IDS || 40_000) || 40_000); }
-const DEBOUNCE_MS = debounceMs();
 const FLUSH_EVERY = flushEvery();
-const RECENT_KEEP = recentKeep();
 
 function dataDir() {
   try {
@@ -338,7 +336,5 @@ module.exports = {
   normalize,
   resetForTests,
   collectStoredMessageIds,
-  DEBOUNCE_MS,
   FLUSH_EVERY,
-  RECENT_KEEP,
 };
