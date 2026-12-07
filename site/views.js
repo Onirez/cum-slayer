@@ -684,39 +684,44 @@ const LOG_PERIODS = [['1h', '1 heure'], ['24h', '24 heures'], ['all', 'Tout']];
 
 const pill = (html, state = '') => `<span class="pill${state ? ` ${state}` : ''}">${state === 'ok' || state === 'bad' || state === 'warn' ? '<i class="dot" aria-hidden="true"></i>' : ''}${html}</span>`;
 
-// Routage : décomptes et mots/raisons les plus fréquents, en pastilles sur une seule ligne.
+// Chaque résumé a deux étages : l'essentiel (toujours visible, qui passe à la ligne si besoin)
+// et le détail, replié derrière le bouton de la carte. Rien n'est coupé ni défilant.
+const pillBlocks = (main, more) => `<div class="pm">${main.join('')}</div>${more.length ? `<div class="pd">${more.join('')}</div>` : ''}`;
+
+// Routage : décomptes en clair, mots et raisons les plus fréquents dans le détail.
 function routingSummary(stats) {
   if (!stats) return '';
   const top = (list) => list.map(([k, n]) => pill(`${esc(k)} ×${n}`, 'soft')).join('');
-  const parts = [pill(`<b>${stats.full}</b> complet`), pill(`<b>${stats.fast}</b> rapide`)];
-  if (stats.words.length) parts.push(`<span class="pill-label">mots</span>${top(stats.words)}`);
-  if (stats.reasons.length) parts.push(`<span class="pill-label">raisons</span>${top(stats.reasons)}`);
-  return parts.join('');
+  const more = [];
+  if (stats.words.length) more.push(`<span class="pill-label">mots</span>${top(stats.words)}`);
+  if (stats.reasons.length) more.push(`<span class="pill-label">raisons</span>${top(stats.reasons)}`);
+  return pillBlocks([pill(`<b>${stats.full}</b> complet`), pill(`<b>${stats.fast}</b> rapide`)], more);
 }
 
-// Santé : passerelle, cache audio des saluts, redémarrages. Les pastilles rouges signalent un problème.
+// Santé : l'état de la passerelle et tout ce qui cloche restent visibles ; le reste est dans le détail.
 function healthSummary(health) {
-  if (!health) return { text: pill('pas de données'), bad: false };
+  if (!health) return { text: pillBlocks([pill('pas de données')], []), bad: false };
   const g = health.gateway || {};
   const r = health.restarts || {};
   const v = health.voice;
-  const parts = [];
+  const main = [];
+  const more = [];
   let bad = false;
-  if (r.loop) { parts.push(pill('<b>redémarrages en boucle</b>', 'bad')); bad = true; }
-  if (g.ready) parts.push(pill(`passerelle <b>ok</b>${g.ping != null ? ` (${g.ping} ms)` : ''}`, 'ok'));
-  else { parts.push(pill('passerelle <b>coupée</b>', 'bad')); bad = true; }
-  if (g.uptimeS != null) parts.push(pill(`en ligne depuis ${g.uptimeS >= 3600 ? `${Math.floor(g.uptimeS / 3600)} h ${Math.floor((g.uptimeS % 3600) / 60)} min` : `${Math.floor(g.uptimeS / 60)} min`}`));
+  if (r.loop) { main.push(pill('<b>redémarrages en boucle</b>', 'bad')); bad = true; }
+  if (g.ready) main.push(pill(`passerelle <b>ok</b>${g.ping != null ? ` (${g.ping} ms)` : ''}`, 'ok'));
+  else { main.push(pill('passerelle <b>coupée</b>', 'bad')); bad = true; }
   if (v) {
-    if (v.running || v.missing) parts.push(pill(`audio : <b>${v.missing}</b> clip${v.missing > 1 ? 's' : ''} à générer`, 'warn'));
-    else parts.push(pill(v.total ? 'audio : cache <b>complet</b>' : 'audio : pas encore préparé', v.total ? 'ok' : ''));
-    if (v.failed) { parts.push(pill(`${v.failed} échec${v.failed > 1 ? 's' : ''} audio`, 'bad')); bad = true; }
+    if (v.running || v.missing) main.push(pill(`audio : <b>${v.missing}</b> clip${v.missing > 1 ? 's' : ''} à générer`, 'warn'));
+    else more.push(pill(v.total ? 'audio : cache <b>complet</b>' : 'audio : pas encore préparé', v.total ? 'ok' : ''));
+    if (v.failed) { main.push(pill(`${v.failed} échec${v.failed > 1 ? 's' : ''} audio`, 'bad')); bad = true; }
   }
-  parts.push(pill(`démarrages : ${r.boots1h || 0} (1 h) · ${r.boots24h || 0} (24 h)`));
+  if (g.uptimeS != null) more.push(pill(`en ligne depuis ${g.uptimeS >= 3600 ? `${Math.floor(g.uptimeS / 3600)} h ${Math.floor((g.uptimeS % 3600) / 60)} min` : `${Math.floor(g.uptimeS / 60)} min`}`));
+  more.push(pill(`démarrages : ${r.boots1h || 0} (1 h) · ${r.boots24h || 0} (24 h)`));
   if (r.lastProblem) {
     const when = new Date(r.lastProblem.t).toLocaleString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-    parts.push(pill(`dernier incident ${esc(r.lastProblem.kind)} le ${when}`, 'warn'));
+    more.push(pill(`dernier incident ${esc(r.lastProblem.kind)} le ${when}`, 'warn'));
   }
-  return { text: parts.join(''), bad };
+  return { text: pillBlocks(main, more), bad };
 }
 
 const LOG_TIME_RE = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?\s+/;
@@ -747,12 +752,13 @@ function logFeed({ lines, stats, health, q = '' }) {
   return {
     count: lines && lines.length ? `${lines.length} ligne${lines.length > 1 ? 's' : ''}, récentes d'abord` : 'Journal du pont',
     rows: logRows(lines, q),
-    stats: routingSummary(stats) || pill('pas de données'),
+    stats: routingSummary(stats) || pillBlocks([pill('pas de données')], []),
     health: h.text,
     bad: h.bad,
   };
 }
 
+const CARD_MORE = '<button type="button" class="lg-more" aria-expanded="false" aria-label="Afficher ou masquer les détails" title="Détails"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 8 5 5 5-5"/></svg></button>';
 const ICON_SEARCH = '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="m13.5 13.5 4 4"/></svg>';
 
 function adminLogs({ user, demo, lines, q = '', limit = 300, period = 'all', stats = null, health = null }) {
@@ -764,15 +770,15 @@ function adminLogs({ user, demo, lines, q = '', limit = 300, period = 'all', sta
     if (s.t && s.t !== 'all') params.set('t', s.t);
     return `/admin/logs?${params}`;
   };
-  const chips = LOG_PRESETS.map(([label, query]) => `<a class="chip${q === query ? ' on' : ''}" href="${esc(href({ q: query }))}"${q === query ? ' aria-current="true"' : ''}>${esc(label)}</a>`).join('');
+  const chips = LOG_PRESETS.map(([label, query]) => `<a class="chip${q === query ? ' on' : ''}" href="${esc(href({ q: query }))}" data-q="${esc(query)}"${q === query ? ' aria-current="true"' : ''}>${esc(label)}</a>`).join('');
   const live = '<button type="button" class="live-pill on" data-live-toggle aria-pressed="true" title="Affiche les nouvelles lignes au fur et à mesure"><i class="dot" aria-hidden="true"></i><span data-live-label>En direct</span></button>';
   const count = lines && lines.length ? `${lines.length} ligne${lines.length > 1 ? 's' : ''}, récentes d'abord` : 'Journal du pont';
   const h = healthSummary(health);
   const body = `<div class="logs-page">
 <header class="lg-head"><h1>Logs</h1><span class="lead" data-live-count>${esc(count)} · secrets masqués</span>${live}</header>
 <section class="lg-cards" aria-label="Résumé">
-  <div class="lg-card"><span class="lg-k">Routage</span><div class="logs-stats" data-live-stats>${routingSummary(stats) || pill('pas de données')}</div></div>
-  <div class="lg-card"><span class="lg-k">Santé</span><div class="logs-health${h.bad ? ' bad' : ''}" data-live-health>${h.text}</div></div>
+  <div class="lg-card"><span class="lg-k">Routage</span><div class="logs-stats" data-live-stats>${routingSummary(stats) || pillBlocks([pill('pas de données')], [])}</div>${CARD_MORE}</div>
+  <div class="lg-card"><span class="lg-k">Santé</span><div class="logs-health${h.bad ? ' bad' : ''}" data-live-health>${h.text}</div>${CARD_MORE}</div>
 </section>
 <div class="lg-toolbar">
   <nav class="lg-chips" aria-label="Filtres rapides">${chips}</nav>

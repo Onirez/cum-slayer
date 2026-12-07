@@ -460,6 +460,78 @@ document.addEventListener('click', (event) => {
   if (logsLive) pollLogs();
 });
 
+// Détails des cartes Routage et Santé.
+document.addEventListener('click', (event) => {
+  const more = event.target.closest?.('.lg-more');
+  if (!more) return;
+  const card = more.closest('.lg-card');
+  const open = card.classList.toggle('open');
+  more.setAttribute('aria-expanded', String(open));
+  // Un seul détail ouvert à la fois : la boîte de logs garde sa place.
+  if (open) {
+    for (const other of document.querySelectorAll('.lg-card.open')) {
+      if (other === card) continue;
+      other.classList.remove('open');
+      other.querySelector('.lg-more')?.setAttribute('aria-expanded', 'false');
+    }
+  }
+});
+
+// Filtres des logs appliqués sur place : la page ne se recharge pas, seules les lignes changent.
+function logFilters() {
+  const params = new URLSearchParams(location.search);
+  return { q: params.get('q') || '', n: params.get('n') || '300', t: params.get('t') || 'all' };
+}
+
+function logsHref(base, { q, n, t }) {
+  const params = new URLSearchParams();
+  if (q) params.set('q', q);
+  params.set('n', n);
+  if (t && t !== 'all') params.set('t', t);
+  return `${base}?${params}`;
+}
+
+async function applyLogFilters(next) {
+  const box = document.getElementById('logbox');
+  if (!box) return false;
+  history.replaceState(history.state, '', logsHref('/admin/logs', next));
+  box.dataset.feed = logsHref('/admin/logs/feed', next);
+  box.dataset.limit = next.n;
+  for (const chip of document.querySelectorAll('.lg-chips .chip')) {
+    const on = chip.dataset.q === next.q;
+    chip.classList.toggle('on', on);
+    if (on) chip.setAttribute('aria-current', 'true'); else chip.removeAttribute('aria-current');
+    chip.href = logsHref('/admin/logs', { ...next, q: chip.dataset.q });
+  }
+  const form = document.querySelector('.lg-form');
+  if (form) {
+    form.elements.q.value = next.q;
+    form.elements.t.value = next.t;
+    form.elements.n.value = next.n;
+  }
+  box.classList.add('loading');
+  await pollLogs({ force: true });
+  box.classList.remove('loading');
+  box.scrollTop = 0;
+  return true;
+}
+
+// Capture : passe avant la navigation du site, qui ne doit pas remplacer toute la page.
+document.addEventListener('click', (event) => {
+  const chip = event.target.closest?.('.lg-chips .chip');
+  if (!chip || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  if (!document.getElementById('logbox')) return;
+  event.preventDefault();
+  applyLogFilters({ ...logFilters(), q: chip.dataset.q || '' });
+}, true);
+
+document.addEventListener('submit', (event) => {
+  const form = event.target.closest?.('.lg-form');
+  if (!form || !document.getElementById('logbox')) return;
+  event.preventDefault();
+  applyLogFilters({ q: form.elements.q.value.trim().slice(0, 80), n: form.elements.n.value, t: form.elements.t.value });
+}, true);
+
 // Changer la période ou le nombre de lignes applique le filtre tout de suite.
 document.addEventListener('change', (event) => {
   const select = event.target.closest?.('.lg-form select');
@@ -467,13 +539,13 @@ document.addEventListener('change', (event) => {
 });
 
 // Insère seulement les lignes nouvelles en haut (elles s'animent) ; sinon remplace tout.
-function applyLogRows(box, html) {
+function applyLogRows(box, html, replaceAll = false) {
   const next = document.createElement('template');
   next.innerHTML = html;
   const incoming = [...next.content.children];
   const oldFirst = box.firstElementChild;
   let fresh = -1;
-  if (oldFirst) fresh = incoming.findIndex((node) => node.outerHTML === oldFirst.outerHTML.replace(/ class="l( lv-\w+)? new"/, ' class="l$1"'));
+  if (oldFirst && !replaceAll) fresh = incoming.findIndex((node) => node.outerHTML === oldFirst.outerHTML.replace(/ class="l( lv-\w+)? new"/, ' class="l$1"'));
   const before = box.scrollHeight;
   const top = box.scrollTop;
   if (fresh > 0) {
@@ -489,9 +561,10 @@ function applyLogRows(box, html) {
   if (top > 0) box.scrollTop = top + (box.scrollHeight - before);
 }
 
-async function pollLogs() {
+async function pollLogs({ force = false } = {}) {
   const box = document.getElementById('logbox');
-  if (!logsLive || logsBusy || !box?.dataset.feed || document.hidden) return;
+  if (!box?.dataset.feed || (!force && (!logsLive || logsBusy || document.hidden))) return;
+  if (force) while (logsBusy) await new Promise((resolve) => setTimeout(resolve, 50));
   logsBusy = true;
   try {
     const response = await fetch(box.dataset.feed, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
@@ -499,9 +572,9 @@ async function pollLogs() {
     const feed = await response.json();
     if (logsOffline) { logsOffline = false; setLiveState(); }
     if (box !== document.getElementById('logbox')) return;
-    if (feed.rows !== box.lastRows) {
+    if (force || feed.rows !== box.lastRows) {
       box.lastRows = feed.rows;
-      applyLogRows(box, feed.rows);
+      applyLogRows(box, feed.rows, force);
     }
     const set = (selector, html) => { const node = document.querySelector(selector); if (node && node.innerHTML !== html) node.innerHTML = html; };
     set('[data-live-count]', `${feed.count} · secrets masqués`);

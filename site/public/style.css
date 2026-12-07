@@ -1413,19 +1413,28 @@ html:has(.context-media-viewer[open]) { overflow: hidden; }
   70%, 100% { box-shadow: 0 0 0 7px #94ebbc00; }
 }
 
-.lg-cards { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 10px; min-width: 0; }
+.lg-cards { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 10px; align-items: start; min-width: 0; }
 .lg-card {
-  display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 50px; padding: 8px 14px;
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 8px 12px; min-width: 0; min-height: 50px; padding: 8px 8px 8px 14px;
   border: 1px solid var(--border); border-radius: 14px; background: linear-gradient(180deg, #221729, #1b1221);
   transition: border-color .3s var(--ease), background .3s var(--ease);
 }
+/* Routage : teinte légèrement rouge par défaut ; Santé ne vire au rouge que si quelque chose cloche. */
+.lg-card:has(.logs-stats) { border-color: #62323f; background: linear-gradient(180deg, #2b1822, #1f1219); }
 .lg-card:has(.logs-health.bad) { border-color: #7a3a4c; background: linear-gradient(180deg, #2c1822, #1f1219); }
-.lg-k { flex: none; color: var(--pink); font: 800 .62rem/1 Inter, sans-serif; letter-spacing: .13em; text-transform: uppercase; }
-.logs-stats, .logs-health {
-  flex: 1 1 0; display: flex; align-items: center; gap: 6px; min-width: 0; overflow-x: auto; white-space: nowrap;
-  scrollbar-width: none; padding-right: 18px; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent);
+.lg-k { padding-top: 9px; color: var(--pink); font: 800 .62rem/1 Inter, sans-serif; letter-spacing: .13em; text-transform: uppercase; }
+.logs-stats, .logs-health { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; padding: 2px 0; }
+.logs-stats > div, .logs-health > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.pd { display: none !important; flex-basis: 100%; padding-top: 6px; border-top: 1px dashed #3a2a41; }
+.lg-card.open .pd { display: flex !important; animation: lg-open .3s var(--ease); }
+@keyframes lg-open { from { opacity: 0; transform: translateY(-4px); } }
+.lg-more {
+  display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid transparent; border-radius: 50%;
+  background: none; color: var(--muted); cursor: pointer; transition: background .2s var(--ease), color .2s var(--ease), transform .3s var(--ease);
 }
-.logs-stats::-webkit-scrollbar, .logs-health::-webkit-scrollbar, .lg-chips::-webkit-scrollbar { display: none; }
+.lg-more:hover { background: #2a1b2f; color: var(--text); }
+.lg-card.open .lg-more { transform: rotate(180deg); color: var(--pink); }
+.lg-card:not(:has(.pd)) .lg-more { visibility: hidden; }
 .pill {
   flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid #3a2a41; border-radius: 999px;
   background: #2a1b2f; color: var(--muted); font-size: .72rem; line-height: 1.25; transition: background .25s var(--ease), color .25s var(--ease);
@@ -1443,6 +1452,7 @@ html:has(.context-media-viewer[open]) { overflow: hidden; }
 
 .lg-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-width: 0; }
 .lg-chips { flex: 0 1 auto; display: flex; gap: 6px; max-width: 100%; padding: 2px; overflow-x: auto; scrollbar-width: none; }
+.lg-chips::-webkit-scrollbar { display: none; }
 .chip {
   flex: none; display: inline-flex; align-items: center; min-height: 34px; padding: 0 14px; border: 1px solid var(--border); border-radius: 999px;
   background: #19111e; color: var(--muted); font-size: .76rem; font-weight: 700; text-decoration: none; white-space: nowrap;
@@ -1473,6 +1483,8 @@ html:has(.context-media-viewer[open]) { overflow: hidden; }
   border: 1px solid var(--border); border-radius: 16px; background: #110b15; color: var(--text);
   font: .74rem/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-word;
 }
+.logbox { transition: opacity .2s var(--ease); }
+.logbox.loading { opacity: .55; }
 .logbox:focus-visible { outline: 2px solid #ff91c680; outline-offset: 2px; }
 .logbox:empty { display: grid; place-items: center; }
 .logbox:empty::before { content: 'Aucune ligne ne correspond.'; color: var(--muted); font-family: Inter, sans-serif; font-size: .85rem; }
@@ -1495,25 +1507,27 @@ html:has(.context-media-viewer[open]) { overflow: hidden; }
 }
 .logs-page > .card.empty { display: grid; place-items: center; flex: 1 1 0; min-height: 160px; }
 
+/* Pas de pied de page sur les logs (PC et mobile) : la place sert aux lignes. */
+.stage:has(> #contenu > .logs-page) > footer { display: none; }
+
 /* PC : la page ne défile pas, seule la boîte de logs défile. */
 @media (min-width: 851px) {
   .stage:has(> #contenu > .logs-page) { height: 100svh; min-height: 0; overflow: hidden; }
   .stage:has(> #contenu > .logs-page) > .topline { min-height: 44px; }
-  .stage:has(> #contenu > .logs-page) > footer { display: none; }
   #contenu:has(> .logs-page) { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; padding-bottom: 14px; }
   .logs-page { flex: 1 1 0; min-height: 0; }
 }
 
 /* Mobile : une colonne, résumé qui se fait défiler, boîte de logs qui prend la hauteur restante. */
 @media (max-width: 850px) {
-  .logs-page { gap: 10px; height: calc(100svh - 196px - env(safe-area-inset-bottom) - env(safe-area-inset-top)); min-height: 440px; }
+  .logs-page { gap: 10px; height: calc(100svh - 178px - env(safe-area-inset-bottom) - env(safe-area-inset-top)); min-height: 420px; }
   .lg-head { min-height: 34px; }
   .lg-head h1 { font-size: 1.5rem; }
   .lg-head .lead { font-size: .72rem; }
   .live-pill { min-height: 32px; padding: 0 12px; }
-  .lg-cards { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 88%; gap: 8px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
-  .lg-cards::-webkit-scrollbar { display: none; }
-  .lg-card { min-height: 46px; padding: 6px 12px; scroll-snap-align: start; }
+  .lg-cards { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .lg-card { min-height: 44px; padding: 5px 6px 5px 12px; gap: 6px 10px; }
+  .lg-k { padding-top: 8px; }
   .lg-toolbar { gap: 8px; }
   .lg-chips { flex: 1 1 100%; margin: 0 calc(var(--gutter) * -1); padding: 2px var(--gutter); }
   .lg-form { flex: 1 1 100%; gap: 6px; }
