@@ -8,6 +8,28 @@
 
 const FULL_TRIGGERS = new Set(['daily_roast', 'slash_fiche', 'rafale_start']);
 
+// Moderation and voice verbs ("ban", "kick", "move"...) are also plain words
+// ("il s'est fait ban", "j'ai move mon salon"). They only count as a request
+// when the verb opens the message (after the bot's name or a mention), targets
+// a mention, or follows a request phrase ("tu peux", "il faut", "stp"...).
+const ADDRESS = String.raw`(?:(?:<@!?\d+>|@\S+|c[uû]m(?:\s+slayer)?|slayer)[\s,:;!-]*)?`;
+const REQUEST = String.raw`(?:tu\s+peux|peux[- ]tu|pouvez[- ]vous|vous\s+pouvez|pourrais[- ]tu|il\s+(?:faut|faudrait)|je\s+(?:veux|voudrais)|on\s+(?:doit|devrait)|j['’]aimerais|vas[- ]y|please|stp|s['’]il\s+(?:te|vous)\s+pla[iî]t)`;
+const MENTION = String.raw`(?:<@!?\d+>|@\w)`;
+function directed(verb, { tail = '', notBefore = '' } = {}) {
+  return new RegExp(String.raw`(?:^\s*${ADDRESS}\b${verb}\b${notBefore}${tail}|\b${verb}\b[\s\S]{0,30}${MENTION}${tail}|\b${REQUEST}\b[\s\S]{0,30}\b${verb}\b${tail})`, 'iu');
+}
+const MOD_VERB = String.raw`(?:kick(?:er)?|ban(?:nir|nis)?|timeout|mute|unmute|expulse(?:r)?|exclure|deban)`;
+const VOICE_VERB = String.raw`(?:d[eé]connect(?:e|er)|d[eé]co|disconnect|move)`;
+// "ban du serveur", "mute du micro", "timeout sur le jeu" at the start are nouns, not orders.
+const NOT_A_NOUN_USE = String.raw`(?!\s+(?:sur|du|de|des|d['’]|dans|pour|au|aux)\b)`;
+const MOD_RE = directed(MOD_VERB, { notBefore: NOT_A_NOUN_USE });
+const VOICE_RE = directed(VOICE_VERB, { tail: String.raw`[\s\S]{0,36}\b(?:vocal|voice|salon)\b` });
+// The logged keyword comes from these fixed verb lists, never from message text.
+const KEYWORD_RE = new Map([
+  [MOD_RE, new RegExp(String.raw`\b${MOD_VERB}\b`, 'iu')],
+  [VOICE_RE, new RegExp(String.raw`\b${VOICE_VERB}\b`, 'iu')],
+]);
+
 // Conservative: a hit routes to the full routine. Casual chat like "cc"
 // or "tu vas bien" must not match. False positives only cost the usual
 // think time; a missed special request would hit a prompt with no tools.
@@ -29,11 +51,11 @@ const SPECIAL_RE = [
   /\b(fichier|file|pdf|zip|document)\b[\s\S]{0,40}\b(envoie|envoi|send|attache|join)\w*/iu,
   /\bfile\.sh\b/i,
   // Server / moderation actions
-  /\b(kick(?:er)?|ban(?:nir|nis)?|timeout|mute|unmute|expulse(?:r)?|exclure|deban)\b/iu,
+  MOD_RE,
   /\b(cr[eé]e(?:r|s)?|supprime(?:r|s)?|delete|create|renomm(?:e|er)|rename|archive)\b[\s\S]{0,36}\b(salon|channel|r[oô]le|role|cat[eé]gorie|category|emoji|webhook)\b/iu,
   /\b(ajout(?:e|er|es)|donn(?:e|er|es)|retir(?:e|er|es)|enl[eè]v(?:e|er|es)|remov(?:e|es)|adds?)\b[\s\S]{0,36}\b(r[oô]le|role|permission)\b/iu,
   /\b(purge|clear\s+messages|supprime[\s\S]{0,24}messages)\b/iu,
-  /\b(d[eé]connecte|d[eé]co|disconnect|move)\b[\s\S]{0,36}\b(vocal|voice|salon)\b/iu,
+  VOICE_RE,
   // Memory-tool requests the short prompt cannot fulfill
   /\b(oublie[- ]moi|efface ce que tu sais|opt[\s-]?out|opt[\s-]?in)\b/iu,
   // Text requests for a /fiche-style portrait (full prompt only)
@@ -113,7 +135,8 @@ function specialRequestMatch(payload) {
   for (let index = 0; index < SPECIAL_RE.length; index += 1) {
     const m = SPECIAL_RE[index].exec(text);
     if (m) {
-      const token = /[\p{L}\p{N}]+/u.exec(m[0]);
+      const keyword = KEYWORD_RE.get(SPECIAL_RE[index]);
+      const token = (keyword && keyword.exec(m[0])) || /[\p{L}\p{N}]+/u.exec(m[0]);
       return { index, word: token ? token[0].toLowerCase().slice(0, 16) : '' };
     }
   }
