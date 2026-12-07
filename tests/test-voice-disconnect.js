@@ -136,7 +136,9 @@ async function main() {
 
   const plan = await propose(MOVER, [disconnect()]);
   assert.equal(plan.ok, true);
-  assert.match(posts[0].content, /#vocal/);
+  assert.match(posts[0].embeds[0].description, new RegExp(`<#${VC}>`));
+  assert.match(posts[0].embeds[0].description, new RegExp(`<@${TARGET}>`));
+  assert.equal(posts[0].embeds[0].fields[0].value, `<@${MOVER}>`);
   assert.equal(patches.length, 0);
   assert.equal((await mod.executePlan(plan.plan_id, HUMAN, plan.plan_message_id)).ok, false);
   blocked = true;

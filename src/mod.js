@@ -560,11 +560,11 @@ const scope = require('./scope');
 function resetCache() { for (const k of Object.keys(cache)) delete cache[k]; }
 
 async function nameOfUser(uid) {
-  const m = await member(uid).catch(() => null);
-  if (m) return `@${m.nick || m.user?.global_name || m.user?.username || uid}`;
-  return `user ${uid}`;
+  return `<@${uid}>`;
 }
-function chName(ch) { return ch ? `#${ch.name || ch.id}` : '#?'; }
+// Real mentions (user / channel / role) so Discord renders names in the plan embed.
+function chName(ch) { return ch ? `<#${ch.id}>` : '#?'; }
+function chPlain(ch) { return ch ? `#${ch.name || ch.id}` : '#?'; }
 
 /** Overwrite source for permission computation: threads use their parent. */
 async function permChannel(ch) {
@@ -692,7 +692,7 @@ async function prepare(type, a, requesterId) {
       if (type === 'add_role' && hasAdminBit(r.permissions)) throw new Error('granting an Administrator role is forbidden');
       later.push(() => ensureBelow(`role @${r.name}`, r.position, requester, botMember, g, rs));
       need = [[P.MANAGE_ROLES]];
-      req(type === 'add_role' ? 'PUT' : 'DELETE', `/guilds/${G}/members/${m.user.id}/roles/${r.id}`, `${type === 'add_role' ? 'donner' : 'retirer'} le rôle @${r.name} ${type === 'add_role' ? 'à' : 'de'} ${await nameOfUser(m.user.id)}`);
+      req(type === 'add_role' ? 'PUT' : 'DELETE', `/guilds/${G}/members/${m.user.id}/roles/${r.id}`, `${type === 'add_role' ? 'donner' : 'retirer'} le rôle <@&${r.id}> ${type === 'add_role' ? 'à' : 'de'} ${await nameOfUser(m.user.id)}`);
       break;
     }
     case 'create_role': case 'edit_role': {
@@ -765,7 +765,7 @@ async function prepare(type, a, requesterId) {
       const m = await guildMember(a.user_id); const ch = await guildChannel(a.channel_id);
       if (![2, 13].includes(ch.type)) throw new Error('channel_id must be a voice/stage channel');
       need = [[P.MOVE_MEMBERS]]; permCh = ch;
-      req('PATCH', `/guilds/${G}/members/${m.user.id}`, `déplacer ${await nameOfUser(m.user.id)} vers 🔊${ch.name}`);
+      req('PATCH', `/guilds/${G}/members/${m.user.id}`, `déplacer ${await nameOfUser(m.user.id)} vers ${chName(ch)}`);
       break;
     }
     case 'disconnect_voice': {
@@ -809,7 +809,7 @@ async function prepare(type, a, requesterId) {
   const src = permCh ? await permChannel(permCh) : null;
   const perms = src ? channelPermissions(requester, g, rs, src) : basePermissions(requester, g, rs);
   const lack = missing(perms, need);
-  if (lack.length) throw new Error(`refused: requester lacks ${lack.join(', ')}${permCh ? ` in ${chName(permCh)}` : ''}`);
+  if (lack.length) throw new Error(`refused: requester lacks ${lack.join(', ')}${permCh ? ` in ${chPlain(permCh)}` : ''}`);
   // Hierarchy checks (role/member must be below the requester and the bot).
   for (const check of later) await check();
   return { need, permCh: permCh?.id || null, requests };
@@ -910,8 +910,31 @@ function planComponents(p, disabled) {
 const PLAN_COLORS = { pending: 0x5865F2, executing: 0x5865F2, done: 0x57F287, partial: 0xFEE75C, failed: 0xED4245, refused: 0xED4245, cancelled: 0x99AAB5, expired: 0x99AAB5 };
 
 // The plan is shown as an embed (the AI's reply text, if any, is its first lines).
-function planEmbeds(p, opts) {
-  return [{ description: renderPlan(p, opts), color: PLAN_COLORS[p.status] || 0x5865F2 }];
+function planEmbeds(p) {
+  const desc = [];
+  if (p.intro) desc.push(sanitizeMassMentions(clean(p.intro, 1200)), '');
+  desc.push('**Actions**');
+  for (const [i, st] of p.steps.entries()) {
+    const res = p.results ? p.results[i] : null;
+    const mark = res ? (res.ok ? ' ✅' : ` ❌ ${clean(res.error, 120)}`) : '';
+    desc.push(`**${i + 1}.** ${sanitizeMassMentions(st.requests.map((r) => r.human).join(' puis '))}${mark}`);
+    desc.push(`-# ${st.requests.map((r) => `\`${r.method} ${r.route}\``).join(' → ')}`);
+  }
+  if (p.note) desc.push('', `_${clean(p.note, 200)}_`);
+  const pending = p.status === 'pending';
+  // Discord renders <t:…:R> as a live countdown (updates client-side, no message edit needed).
+  if (pending) desc.push('', `⏳ Expire <t:${Math.floor(p.expires_at / 1000)}:R>`);
+  const fields = [
+    { name: 'Demandé par', value: `<@${p.requester_id}>`, inline: true },
+    { name: 'Statut', value: STATUS_LABEL[p.status] || p.status, inline: true },
+  ];
+  return [{
+    title: '📋 Plan d’action',
+    description: desc.join('\n').slice(0, 4000),
+    color: PLAN_COLORS[p.status] || 0x5865F2,
+    fields,
+    footer: { text: pending ? `Plan ${p.plan_id} · Seul le demandeur peut confirmer, rien n’est fait sans clic sur Confirmer` : `Plan ${p.plan_id}` },
+  }];
 }
 
 async function editPlanMessage(p) {
@@ -951,7 +974,7 @@ async function createPlan({ actions, channelId, messageId, claimedAuthor, dryRun
   }
   if (!storePendingPlan(plan)) return { ok: false, error: 'refused: trigger already used for a plan' };
   const posted = await api('POST', `/channels/${channelId}/messages`, {
-    body: { embeds: planEmbeds(plan, { truncate: false }), components: planComponents(plan, false), allowed_mentions: allowedMentions(), message_reference: { message_id: messageId, channel_id: channelId, fail_if_not_exists: false } },
+    body: { embeds: planEmbeds(plan), components: planComponents(plan, false), allowed_mentions: allowedMentions(), message_reference: { message_id: messageId, channel_id: channelId, fail_if_not_exists: false } },
   });
   const pmid = posted.data?.id || null;
   updatePlan(plan.plan_id, (p) => { if (p) p.plan_message_id = pmid; });
