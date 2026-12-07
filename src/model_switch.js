@@ -24,7 +24,7 @@ const MODELS = new Map([
   [HY4_FLASH, 'OpenRouter · Tencent Hy4 Flash'],
   ['upstage/solar-mini-4-5', 'OpenRouter · Solar Mini 4.5'],
   [LING_FLASH, 'OpenRouter · Ling 3.0 Flash'],
-  [DEEPSEEK_FLASH, 'OpenRouter · DeepSeek V4.1 Flash 1017 (Sail → Ambient)'],
+  [DEEPSEEK_FLASH, 'OpenRouter · DeepSeek V4.1 Flash 1017 (Ambient → Sail)'],
 ]);
 const MODEL_REASONING = new Map([
   [GLM_FLASH, { effort: 'low', exclude: true }],
@@ -41,9 +41,11 @@ const MODEL_PROVIDERS = new Map([
   [LUNARIS, [{ max_price: PROVIDER.max_price }]],
   [QWEN_FLASH, [{ ...PROVIDER, max_price: { prompt: 0.03, completion: 0.13, request: 0 } }]],
   [HY4_FLASH, [{ ...PROVIDER, max_price: { prompt: 0.07, completion: 0.281, request: 0 } }]],
+  // Ambient first: Sail (cheaper) was timing out on every request, adding the 18 s first-attempt
+  // timeout to each reply. The price gap is ~0.0001 USD per message.
   [DEEPSEEK_FLASH, [
-    { ...PROVIDER, only: ['sail-research'], max_price: { prompt: 0.02, completion: 0.20, request: 0 } },
     { ...PROVIDER, only: ['ambient'], max_price: { prompt: 0.045, completion: 0.25, request: 0 } },
+    { ...PROVIDER, only: ['sail-research'], max_price: { prompt: 0.02, completion: 0.20, request: 0 } },
   ]],
 ]);
 const ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions';
