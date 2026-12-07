@@ -549,10 +549,6 @@ function embedHasText(e) {
   return Boolean(e && (e.title || e.description || e.author || e.footer || (e.fields && e.fields.length)));
 }
 
-function embedHasMedia(e) {
-  return Boolean(e && (e.image || e.thumbnail || e.video));
-}
-
 /** One-line readable label for a compact embed: "Title — description…". */
 function embedLabel(e) {
   const flat = (v, max) => clip(String(v || '').replace(/\s+/g, ' '), max);
@@ -737,12 +733,10 @@ module.exports = {
   toEmbed,
   withEmbeds,
   embedHasText,
-  embedHasMedia,
   describeEmbeds,
   EMBED_MAX_COUNT,
   normalizeLink,
   shouldAttachImages,
-  shouldAttachMedia: shouldAttachImages,
   withImages,
   withVideos,
   withFiles,

@@ -143,7 +143,10 @@ function runTool(tool, args, stdin, extraEnv, signal) {
   }
   const safeArgs = Array.isArray(args) ? args.map((a) => String(a)) : [];
   return new Promise((resolve) => {
-    const child = spawn(path.join(DIR, script), safeArgs, {
+    // Windows cannot exec a .sh by its shebang: dev boxes go through bash (Git Bash).
+    const file = path.join(DIR, script);
+    const [cmd, cmdArgs] = process.platform === 'win32' ? ['bash', [file.split(path.sep).join('/'), ...safeArgs]] : [file, safeArgs];
+    const child = spawn(cmd, cmdArgs, {
       cwd: config.ROOT,
       env: { ...process.env, ...extraEnv },
       stdio: ['pipe', 'pipe', 'pipe'],

@@ -126,10 +126,6 @@ function specialRequestIndex(payload) {
   return found ? found.index : -1;
 }
 
-function isSpecialRequest(payload) {
-  return specialRequestIndex(payload) !== -1;
-}
-
 /**
  * Why a message goes to the full routine: 'not_simple', 'trigger',
  * 'special#<index in SPECIAL_RE>' or 'media'. null means the fast path fits.
@@ -173,7 +169,6 @@ module.exports = {
   specialRequestMatch,
   hasNearbyMedia,
   refersToNearbyMedia,
-  isSpecialRequest,
   wantsFastWebhook,
   resolveWebhookTarget,
 };

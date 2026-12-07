@@ -19,7 +19,6 @@ const IMAGE_TYPES = {
   gif: { mime: 'image/gif', ext: 'gif' },
   webp: { mime: 'image/webp', ext: 'webp' },
 };
-const TYPES = IMAGE_TYPES;
 
 const IMAGE_EXTS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp']);
 
@@ -381,7 +380,6 @@ module.exports = {
   MAX_FILES,
   MAX_BYTES,
   MAX_TOTAL_BYTES,
-  TYPES,
   IMAGE_TYPES,
   IMAGE_EXTS,
   MIME_BY_EXT,

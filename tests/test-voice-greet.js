@@ -161,6 +161,7 @@ ok(vg.playWaitMs({ arrivedAt: 0, delayMs: 0, now: 0 }) === 0, 'delay can be disa
 // greeter wiring with fake TTS/play
 const plays = [];
 const greeter = vg.createVoiceGreeter({
+  hasFfmpeg: () => true,
   enabled: true,
   cooldownMs: 10 * 60 * 1000,
   graceMs: 8_000,
@@ -189,6 +190,7 @@ function member(id, name, bot = false, channelId = 'vc1', botChannelId = 'vc1') 
 greeter.markJoined('g1', 'vc1');
 // grace: just joined
 const tooSoon = vg.createVoiceGreeter({
+  hasFfmpeg: () => true,
   enabled: true,
   cooldownMs: 10 * 60 * 1000,
   graceMs: 8_000,
@@ -205,6 +207,7 @@ ok(graceRes.ok && graceRes.name === 'Bluzzi', 'a real arrival is greeted even if
 
 // after grace window
 const later = vg.createVoiceGreeter({
+  hasFfmpeg: () => true,
   enabled: true,
   cooldownMs: 10 * 60 * 1000,
   graceMs: 8_000,
@@ -222,6 +225,7 @@ later.markJoined('g1', 'vc1');
 // use a greeter whose join was earlier
 const seq = { t: 1_000 };
 const g2 = vg.createVoiceGreeter({
+  hasFfmpeg: () => true,
   enabled: true,
   cooldownMs: 10 * 60 * 1000,
   graceMs: 8_000,
@@ -247,6 +251,7 @@ ok(rSelf.reason === 'self', 'still refuses to greet itself');
 // markJoined on the same channel must not restart grace (the Léo bug)
 const graceClock = { t: 1_000 };
 const noReset = vg.createVoiceGreeter({
+  hasFfmpeg: () => true,
   enabled: true,
   cooldownMs: 10 * 60 * 1000,
   graceMs: 8_000,
@@ -269,6 +274,7 @@ ok(afterReassert.ok, 're-asserting the same channel does not restart grace');
 const skips = [];
 const logClock = { t: 1_000 };
 const logger = vg.createVoiceGreeter({
+  hasFfmpeg: () => true,
   enabled: true,
   cooldownMs: 10 * 60 * 1000,
   graceMs: 8_000,
@@ -298,6 +304,7 @@ ok(skips.some((m) => /queued user=u-move/.test(m) && /from_move=yes/.test(m)), '
 
 const hopLogs = [];
 const hopper = vg.createVoiceGreeter({
+  hasFfmpeg: () => true,
   enabled: true,
   cooldownMs: 10 * 60 * 1000,
   graceMs: 8_000,
@@ -320,6 +327,7 @@ ok(hopper.heldChannel('g1') === 'vc2', 'holds auto-voice on the destination whil
 
 const noBotLogs = [];
 const lonely = vg.createVoiceGreeter({
+  hasFfmpeg: () => true,
   enabled: true,
   cooldownMs: 10 * 60 * 1000,
   graceMs: 8_000,
@@ -351,6 +359,7 @@ ok(hopLogs.some((m) => /retarget user=u-hop/.test(m) && /new=vc1/.test(m)), 'log
 const failClock = { t: 20_000 };
 const failPlays = [];
 const flaky = vg.createVoiceGreeter({
+  hasFfmpeg: () => true,
   enabled: true,
   cooldownMs: 10 * 60 * 1000,
   graceMs: 8_000,
@@ -384,6 +393,7 @@ g2._runQueue().then(async () => {
   const cdPlays = [];
   const idle = [];
   const cdg = vg.createVoiceGreeter({
+    hasFfmpeg: () => true,
     enabled: true,
     cooldownMs: 10 * 60 * 1000,
     graceMs: 8_000,
@@ -421,6 +431,7 @@ g2._runQueue().then(async () => {
   const noCdClock = { t: 20_000 };
   const noCdPlays = [];
   const noCd = vg.createVoiceGreeter({
+    hasFfmpeg: () => true,
     enabled: true,
     cooldownMs: 0,
     graceMs: 8_000,
@@ -462,6 +473,7 @@ g2._runQueue().then(async () => {
   const delaySleeps = [];
   const delayLogs = [];
   const delayG = vg.createVoiceGreeter({
+    hasFfmpeg: () => true,
     enabled: true,
     cooldownMs: 10 * 60 * 1000,
     graceMs: 8_000,
@@ -484,6 +496,7 @@ g2._runQueue().then(async () => {
   const joinSleeps = [];
   const joinPlays = [];
   const joinG = vg.createVoiceGreeter({
+    hasFfmpeg: () => true,
     enabled: true,
     cooldownMs: 10 * 60 * 1000,
     graceMs: 8_000,
@@ -509,6 +522,7 @@ g2._runQueue().then(async () => {
   const leavePlays = [];
   const leaveLogs = [];
   const leaveG = vg.createVoiceGreeter({
+    hasFfmpeg: () => true,
     enabled: true,
     cooldownMs: 10 * 60 * 1000,
     graceMs: 8_000,

@@ -197,10 +197,6 @@ function fallbackTrigger(ids, now, channelId) {
   }
   return null;
 }
-function fallbackChannel(ids, now, channelId) {
-  const hit = fallbackTrigger(ids, now, channelId);
-  return hit ? String(hit.channel_id) : null;
-}
 
 const PING_LINE = `<@${CREATOR_ID}> approbation requise`;
 /** Neutralize @everyone / @here / role mentions in the spoken reply. */

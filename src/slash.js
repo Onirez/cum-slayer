@@ -32,7 +32,6 @@ const INTERACTION_TTL_MS = 14 * 60 * 1000; // Discord tokens last 15 min; drop a
 const FICHE_HINT = 'Portrait rôti et court, style trash, pour un membre OU un bot (y compris cûm slayer). Uniquement à partir des notes, messages publics, et de target.member (pseudo, date d\'arrivée, rôles, statut) s\'il est fourni. Si les logs sont minces, écris quand même une fiche avec ce que tu as, sans inventer, sans en faire une fiche technique. Interdit : vrai nom, adresse, école, boulot, santé, ou toute donnée sensible. Ne récite pas les logs, transforme-les en fiche. author = la personne qui a demandé, target / users.author = la cible.';
 
 const NO_DATA_REPLY = 'Rien sur lui, il est trop insignifiant.';
-const BOT_REPLY = "Je fais pas la bio d'un bot, ça m'intéresse pas.";
 const COOLDOWN_STATS = 'Doucement, les stats vont pas s\'évaporer. Réessaie dans 30 secondes.';
 const STATS_BUSY = 'Je suis déjà en train de dessiner des stats, réessaie dans un instant.';
 const STATS_ERROR = 'J\'ai raté le dessin des stats. Réessaie plus tard.';
@@ -162,7 +161,6 @@ function storedFicheReply(targetId, displayName, opts = {}) {
 }
 
 const FICHE_FAILED = "J'ai merdé, voici la fiche quand même.";
-const BRAIN_OFFLINE_FICHE = 'Le cerveau est hors-ligne, voici la fiche quand même.';
 
 /**
  * /fiche body: polished stored-fiche embed when one exists (no AI portrait).
@@ -523,7 +521,6 @@ module.exports = {
   fichePresentation,
   planFicheCommand,
   FICHE_FAILED,
-  BRAIN_OFFLINE_FICHE,
   STATS,
   RETIRED_COMMANDS,
   FICHE,
@@ -533,7 +530,6 @@ module.exports = {
   FICHE_HOURLY_MS,
   FICHE_HINT,
   NO_DATA_REPLY,
-  BOT_REPLY,
   COOLDOWN_STATS,
   STATS_BUSY,
   STATS_ERROR,
