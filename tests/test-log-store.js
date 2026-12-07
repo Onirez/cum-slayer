@@ -87,9 +87,15 @@ async function main() {
   const creatorId = '100000000000000001';
   const otherId = '100000000000000002';
   const env = { DISCORD_CLIENT_ID: 'x', DISCORD_CLIENT_SECRET: 'y', SITE_BASE_URL: 'https://example.test', SESSION_SECRET: 'z'.repeat(32) };
+  let health = {
+    gateway: { ready: true, ping: 42, uptimeS: 3700 },
+    voice: { running: false, missing: 0, members: 5, total: 260, failed: 0 },
+    restarts: { boots1h: 1, boots24h: 3, loop: false, lastProblem: null },
+  };
   const site = createSite({
     dataDir: demo.dir, env, viewerAccess: async () => () => true,
     adminIds: [creatorId], readLogs: (query) => logStore.tail(query), readStats: (query) => logStore.stats(query),
+    readHealth: () => health,
   });
   const cookieFor = (id) => {
     let value = '';
@@ -115,6 +121,15 @@ async function main() {
     const filtered = await (await get('/admin/logs?q=stall&n=100', creatorId)).text();
     ok(filtered.includes('event-loop stall 700ms') && !filtered.includes('match=ban'), 'q filters the lines');
     ok(page.includes('class="logs-stats"') && page.includes('<b>1</b> complet') && page.includes('ban ×1'), 'page shows the routing summary');
+    ok(page.includes('logs-health"') && page.includes('passerelle <b>ok</b> (42 ms)') && page.includes('cache <b>complet</b>') && page.includes('1 h 1 min'), 'page shows a healthy status line');
+    ok(!page.includes('logs-health bad'), 'healthy status is not flagged');
+    health = {
+      gateway: { ready: false, ping: null, uptimeS: 30 },
+      voice: { running: true, missing: 12, members: 5, total: 260, failed: 2 },
+      restarts: { boots1h: 5, boots24h: 9, loop: true, lastProblem: { t: Date.parse('2026-12-07T10:00:00Z'), kind: 'watchdog', reason: 'x' } },
+    };
+    const badPage = await (await get('/admin/logs', creatorId)).text();
+    ok(badPage.includes('logs-health bad') && badPage.includes('redémarrages en boucle') && badPage.includes('passerelle <b>coupée</b>') && badPage.includes('<b>12</b> clips à générer') && badPage.includes('dernier incident watchdog'), 'page flags a restart loop, a closed gateway and missing clips');
     ok(!page.includes('http-equiv="refresh"') && page.includes('Auto ⟳'), 'no auto-refresh by default');
     const auto = await (await get('/admin/logs?r=1&t=1h&q=stall', creatorId)).text();
     ok(auto.includes('<meta http-equiv="refresh" content="10">'), 'r=1 turns on the 10 s refresh');

@@ -693,7 +693,32 @@ function routingSummary(stats) {
   return parts.join(' <span aria-hidden="true">|</span> ');
 }
 
-function adminLogs({ user, demo, lines, q = '', limit = 300, period = 'all', refresh = false, stats = null }) {
+// Une ligne de santé : passerelle, cache audio des saluts, redémarrages. Rouge si quelque chose cloche.
+function healthSummary(health) {
+  if (!health) return { text: 'Santé : pas de données', bad: false };
+  const g = health.gateway || {};
+  const r = health.restarts || {};
+  const v = health.voice;
+  const parts = [];
+  let bad = false;
+  if (g.ready) parts.push(`passerelle <b>ok</b>${g.ping != null ? ` (${g.ping} ms)` : ''}`);
+  else { parts.push('passerelle <b>coupée</b>'); bad = true; }
+  if (g.uptimeS != null) parts.push(`en ligne depuis ${g.uptimeS >= 3600 ? `${Math.floor(g.uptimeS / 3600)} h ${Math.floor((g.uptimeS % 3600) / 60)} min` : `${Math.floor(g.uptimeS / 60)} min`}`);
+  if (v) {
+    if (v.running || v.missing) parts.push(`audio : <b>${v.missing}</b> clip${v.missing > 1 ? 's' : ''} à générer`);
+    else parts.push(v.total ? 'audio : cache <b>complet</b>' : 'audio : pas encore préparé');
+    if (v.failed) { parts.push(`${v.failed} échec${v.failed > 1 ? 's' : ''} audio`); bad = true; }
+  }
+  parts.push(`démarrages : ${r.boots1h || 0} (1 h) · ${r.boots24h || 0} (24 h)`);
+  if (r.loop) { parts.unshift('<b>redémarrages en boucle</b>'); bad = true; }
+  if (r.lastProblem) {
+    const when = new Date(r.lastProblem.t).toLocaleString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    parts.push(`dernier incident ${esc(r.lastProblem.kind)} le ${when}`);
+  }
+  return { text: parts.join(' <span aria-hidden="true">|</span> '), bad };
+}
+
+function adminLogs({ user, demo, lines, q = '', limit = 300, period = 'all', refresh = false, stats = null, health = null }) {
   const href = (over) => {
     const s = { q, n: String(limit), t: period, ...(refresh ? { r: '1' } : {}), ...over };
     const params = new URLSearchParams();
@@ -724,6 +749,7 @@ function adminLogs({ user, demo, lines, q = '', limit = 300, period = 'all', ref
   </form>
 </div>
 <div class="logs-stats">${routingSummary(stats) || 'Routage : pas de données'}</div>
+${(() => { const h = healthSummary(health); return `<div class="logs-stats logs-health${h.bad ? ' bad' : ''}">${h.text}</div>`; })()}
 ${lines === null ? '<div class="card empty"><p>Les logs ne sont pas conservés sur cette instance.</p></div>'
     : lines.length ? `<pre class="logbox">${rows}</pre>`
     : '<div class="card empty"><p>Aucune ligne ne correspond.</p></div>'}

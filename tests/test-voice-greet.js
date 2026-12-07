@@ -10,7 +10,9 @@ const assert = require('assert');
 const root = fs.existsSync(path.join(__dirname, '..', 'voice_greet.js'))
   ? path.join(__dirname, '..')
   : path.join(__dirname, '..', 'src');
+process.env.GREET_CUSTOM_FILE = path.join(os.tmpdir(), 'slayer-no-such-greet-custom.json');
 const vg = require(path.join(root, 'voice_greet.js'));
+const PER = vg.GREETINGS.length + vg.NIGHT_GREETINGS.length + vg.ABSENCE_GREETINGS.length; // clips par membre
 
 let passed = 0;
 let failed = 0;
@@ -40,6 +42,47 @@ const banned = [
 ];
 const blob = vg.GREETINGS.join(' ').toLowerCase();
 ok(!banned.some((w) => blob.includes(w)), 'phrases have no slurs on protected traits');
+
+// --- phrases de contexte : nuit, longue absence, phrases perso ---
+{
+  const ctxAll = [...vg.NIGHT_GREETINGS, ...vg.ABSENCE_GREETINGS];
+  ok(ctxAll.every((p) => p.includes('{name}') && p.length <= 40), 'context phrases have {name} and stay short');
+  ok(ctxAll.every((p) => {
+    const words = p.replaceAll('{name}', '').split(/[^A-Za-zÀ-ÿ']+/).filter(Boolean);
+    return words.length >= 2 && words.length <= 5;
+  }), 'context phrases are 2 to 5 words plus the name');
+  ok(!banned.some((w) => ctxAll.join(' ').toLowerCase().includes(w)), 'context phrases have no slurs on protected traits');
+  ok(new Set([...vg.GREETINGS, ...ctxAll]).size === vg.GREETINGS.length + ctxAll.length, 'context phrases do not duplicate normal ones');
+
+  const day = Date.parse('2026-12-07T13:00:00Z'); // 14 h à Paris
+  const night = Date.parse('2026-12-07T02:00:00Z'); // 3 h à Paris
+  const DAY7 = 7 * 24 * 3600 * 1000;
+  ok(vg.contextPool({ userId: 'x', now: day, absentMs: 1000 }).length === 0, 'no context by day for a recent visitor');
+  ok(vg.contextPool({ userId: 'x', now: night, absentMs: null }).length === vg.NIGHT_GREETINGS.length, 'night phrases at 3 am Paris time');
+  ok(vg.contextPool({ userId: 'x', now: day, absentMs: DAY7 }).length === vg.ABSENCE_GREETINGS.length, 'absence phrases after 7 days');
+  ok(vg.contextPool({ userId: 'x', now: day, absentMs: DAY7 - 1 }).length === 0, 'no absence phrase just under 7 days');
+
+  const always = () => 0; // tirage sous le seuil : la phrase de contexte est choisie
+  const never = () => 0.99;
+  const withCtx = vg.pickPhrase('Bob', undefined, { userId: 'x', now: night, absentMs: null, random: always });
+  ok(withCtx.context === true && withCtx.index === -1 && vg.NIGHT_GREETINGS.some((t) => t.replace('{name}', 'Bob') === withCtx.text), 'context phrase picked when the roll succeeds');
+  const without = vg.pickPhrase('Bob', undefined, { userId: 'x', now: night, absentMs: null, random: never });
+  ok(!without.context && without.index >= 0, 'normal phrase when the roll fails');
+  ok(!vg.pickPhrase('Bob', undefined, { userId: 'x', now: day, absentMs: 0, random: always }).context, 'normal phrase when no context applies');
+
+  const customPath = path.join(os.tmpdir(), `slayer-greet-custom-${process.pid}.json`);
+  fs.writeFileSync(customPath, JSON.stringify({
+    42: ['{name}, le roi des tocards.', '  ', 'x'.repeat(200), '{name}, le roi des tocards.', 7],
+    43: 'pas une liste',
+  }));
+  process.env.GREET_CUSTOM_FILE = customPath;
+  ok(JSON.stringify(vg.customPhrasesFor('42')) === JSON.stringify(['{name}, le roi des tocards.', '7']) || vg.customPhrasesFor('42').length === 2, 'custom phrases are cleaned, deduplicated and size-limited');
+  ok(vg.customPhrasesFor('43').length === 0 && vg.customPhrasesFor('999').length === 0, 'invalid or missing custom entries are ignored');
+  ok(vg.greetingTextsForName('Bob', '42').length === PER + 2 && vg.greetingTextsForName('Bob', '999').length === PER, 'custom phrases are prefetched only for their member');
+  process.env.GREET_CUSTOM_FILE = path.join(os.tmpdir(), 'slayer-no-such-greet-custom.json');
+  ok(vg.customPhrasesFor('42').length === 0, 'missing custom file means no custom phrases');
+  try { fs.unlinkSync(customPath); } catch { /* ignore */ }
+}
 
 ok(vg.cleanName('Onirez') === 'Onirez', 'keeps a simple name');
 ok(vg.cleanName('  Jean-Pierre  ') === 'Jean-Pierre', 'trims and keeps hyphen');
@@ -135,17 +178,17 @@ ok(
     { userId: 'r1', name: 'Recent', isBot: false, inVoice: false },
     { userId: 'v1', name: 'Vocal', isBot: false, inVoice: true },
   ], { voiceIds: new Set(['v1']), recentIds: new Set(['r1']), cacheDir: tmpCache });
-  ok(plan.members === 3 && plan.total === 120 && plan.missing === 120 && plan.cached === 0, 'plan covers every greeting for every member');
-  ok(plan.jobs[0].userId === 'v1' && plan.jobs[39].userId === 'v1', 'voice members are generated first');
-  ok(plan.jobs[40].userId === 'r1' && plan.jobs[79].userId === 'r1', 'recent members come next');
-  ok(plan.jobs[80].userId === 'b1', 'bots are generated last');
+  ok(plan.members === 3 && plan.total === 3 * PER && plan.missing === 3 * PER && plan.cached === 0, 'plan covers every greeting for every member');
+  ok(plan.jobs[0].userId === 'v1' && plan.jobs[PER - 1].userId === 'v1', 'voice members are generated first');
+  ok(plan.jobs[PER].userId === 'r1' && plan.jobs[2 * PER - 1].userId === 'r1', 'recent members come next');
+  ok(plan.jobs[2 * PER].userId === 'b1', 'bots are generated last');
   const clips = vg.greetingTextsForName('Vocal');
-  ok(clips.length === 40 && clips[0].text.includes('Vocal'), 'greetingTextsForName fills all 40 phrases');
+  ok(clips.length === PER && clips[0].text.includes('Vocal'), 'greetingTextsForName fills every phrase');
   fs.writeFileSync(vg.cachedOggPath(plan.jobs[0].text, { cacheDir: tmpCache }), Buffer.alloc(128));
   const plan2 = vg.buildPrefetchPlan([
     { userId: 'v1', name: 'Vocal', isBot: false, inVoice: true },
   ], { voiceIds: new Set(['v1']), cacheDir: tmpCache });
-  ok(plan2.cached === 1 && plan2.missing === 39, 'already-cached ogg clips are skipped');
+  ok(plan2.cached === 1 && plan2.missing === PER - 1, 'already-cached ogg clips are skipped');
   try { fs.rmSync(tmpCache, { recursive: true, force: true }); } catch { /* ignore */ }
 }
 
@@ -598,13 +641,13 @@ g2._runQueue().then(async () => {
       getRecentUserIds: () => [],
     });
     const started = await gPre.startPrefetch();
-    ok(started.ok && started.members === 1 && started.clips === 40, 'prefetch starts for every greeting of a member');
+    ok(started.ok && started.members === 1 && started.clips === PER, 'prefetch starts for every greeting of a member');
     const deadline = Date.now() + 40_000;
     while (gPre._prefetchState().running && Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 40));
     }
     const oggs = fs.readdirSync(memberDir).filter((f) => f.endsWith('.ogg'));
-    ok(oggs.length === 40, `generated 40 ogg clips (${oggs.length})`);
+    ok(oggs.length === PER, `generated ${PER} ogg clips (${oggs.length})`);
     ok(!gPre._prefetchState().running, 'prefetch stops when the queue is empty');
     const names = JSON.parse(fs.readFileSync(path.join(memberDir, 'names.json'), 'utf8'));
     ok(names.u1 === vg.cleanName('Testeur'), 'names index is persisted on disk');
@@ -616,7 +659,7 @@ g2._runQueue().then(async () => {
       await new Promise((resolve) => setTimeout(resolve, 40));
     }
     const oggs2 = fs.readdirSync(memberDir).filter((f) => f.endsWith('.ogg'));
-    ok(oggs2.length === 40, `rename replaces old clips instead of stacking them (${oggs2.length})`);
+    ok(oggs2.length === PER, `rename replaces old clips instead of stacking them (${oggs2.length})`);
     const firstOld = vg.cachedOggPath(vg.greetingTextsForName('Testeur')[0].text, { cacheDir: memberDir });
     const firstNew = vg.cachedOggPath(vg.greetingTextsForName('Nouveau')[0].text, { cacheDir: memberDir });
     ok(!fs.existsSync(firstOld) && fs.existsSync(firstNew), 'old-name audio is deleted after a display-name change');
@@ -659,8 +702,8 @@ g2._runQueue().then(async () => {
     { userId: '1', name: 'AliceMem', inVoice: true },
     { userId: '2', name: 'BobMem', inVoice: false },
   ], { cacheDir: memDir });
-  ok(pre.people === 1 && pre.loaded === 40, 'preloads every clip of members currently in voice, not the others');
-  ok(pre.entries === 40 && pre.bytes === 40 * 200, 'in-voice preload stays within the memory bound');
+  ok(pre.people === 1 && pre.loaded === PER, 'preloads every clip of members currently in voice, not the others');
+  ok(pre.entries === PER && pre.bytes === PER * 200, 'in-voice preload stays within the memory bound');
   const hit = await vg.ensureCachedAudio(aliceClips[0].text, {
     cacheDir: memDir,
     ttsFn: async () => { throw new Error('should be a cache hit'); },
@@ -703,7 +746,7 @@ g2._runQueue().then(async () => {
   ok(vg.hasCachedClip(tinyText, { cacheDir: scanDir, scan }) === false, 'hasCachedClip with a scan rejects a clip of 64 bytes or less');
   ok((await vg.scanCacheDir(path.join(scanDir, 'missing'))).files === 0, 'scanCacheDir on a missing dir is empty');
   const planScan = vg.buildPrefetchPlan([{ userId: 's1', name: 'Scan', isBot: false }], { cacheDir: scanDir, scan });
-  ok(planScan.total === 40 && planScan.missing === 40, 'buildPrefetchPlan accepts a scan');
+  ok(planScan.total === PER && planScan.missing === PER, 'buildPrefetchPlan accepts a scan');
   try { fs.rmSync(scanDir, { recursive: true, force: true }); } catch { /* ignore */ }
   try { fs.rmSync(memDir, { recursive: true, force: true }); } catch { /* ignore */ }
 

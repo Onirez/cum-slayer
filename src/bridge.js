@@ -67,6 +67,7 @@ if (logStore) {
   logStore.start();
   require('./log_store').teeStdio(logStore);
 }
+const healthLog = require('./health_log').createHealthLog({ file: path.join(DATA_DIR, 'health_events.json') });
 const MEMORY_DIR = config.MEMORY_DIR;
 const SKILLS_FILE = config.SKILLS_FILE;
 const TRIGGERS_FILE = config.TRIGGERS_FILE;
@@ -2485,6 +2486,7 @@ function forceRestart(reason) {
   if (watchdogRestarting) return;
   watchdogRestarting = true;
   log(`watchdog: forcing restart (${reason})`);
+  healthLog.record('watchdog', reason);
   try { stopAllTypingLoops(); } catch { /* ignore */ }
   try { stopAutoVoice(); } catch { /* ignore */ }
   try { voiceGreeter.shutdown(); } catch { /* ignore */ }
@@ -2565,12 +2567,14 @@ loopStall.startLoopStallLogger({ log });
 process.on('unhandledRejection', (err) => {
   const msg = err && err.stack ? err.stack : String(err);
   log(`unhandledRejection (exiting for restart): ${msg}`);
+  healthLog.record('crash', `unhandledRejection: ${msg}`);
   process.exit(1);
 });
 
 process.on('uncaughtException', (err) => {
   const msg = err && err.stack ? err.stack : String(err);
   log(`uncaughtException (exiting for restart): ${msg}`);
+  healthLog.record('crash', `uncaughtException: ${msg}`);
   process.exit(1);
 });
 
@@ -2615,6 +2619,22 @@ function startPinnedJokes(guildId) {
 
 // Website (site/), mounted on the act-http server. Off unless SITE=on.
 // Any failure here only disables the site; the bridge keeps running.
+// État affiché sur /admin/logs : passerelle, cache audio des saluts, redémarrages récents.
+function readHealth() {
+  let voice = null;
+  try { voice = voiceGreeter.prefetchStatus(); } catch { /* ignore */ }
+  const ping = client.ws?.ping;
+  return {
+    gateway: {
+      ready: client.isReady(),
+      ping: Number.isFinite(ping) && ping >= 0 ? Math.round(ping) : null,
+      uptimeS: Math.round((Date.now() - processStartedAt) / 1000),
+    },
+    voice,
+    restarts: healthLog.summary(),
+  };
+}
+
 function createSiteSafe() {
   if (!['1', 'on', 'true'].includes(String(process.env.SITE || 'off').trim().toLowerCase())) return null;
   try {
@@ -2628,6 +2648,7 @@ function createSiteSafe() {
       adminIds: [config.CREATOR_ID],
       readLogs: logStore ? (query) => logStore.tail(query) : null,
       readStats: logStore ? (query) => logStore.stats(query) : null,
+      readHealth,
       historyForGuild: (guildId) => {
         if (GATEWAY_OFF || !scope.canScanGuildHistory(guildId, allowedGuilds)) return null;
         try {
@@ -2713,6 +2734,9 @@ process.on('SIGINT', () => { shutdown('SIGINT'); });
 process.on('SIGTERM', () => { shutdown('SIGTERM'); });
 
 async function boot() {
+  healthLog.record('boot');
+  const hs = healthLog.summary();
+  if (hs.loop) log(`warn: health alert ${hs.boots1h} démarrages en 1 h, dernier problème: ${hs.lastProblem ? `${hs.lastProblem.kind} ${hs.lastProblem.reason}` : 'inconnu'}`);
   try {
     const r = await pgStore.init();
     if (r.enabled) log('postgres store ready');
