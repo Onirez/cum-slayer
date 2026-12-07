@@ -680,61 +680,80 @@ const LOG_PRESETS = [
 ];
 const LOG_LIMITS = [100, 300, 1000];
 
-const LOG_PERIODS = [['1h', 'Dernière heure'], ['24h', '24 heures'], ['all', 'Tout']];
+const LOG_PERIODS = [['1h', '1 heure'], ['24h', '24 heures'], ['all', 'Tout']];
 
-// One line: routing counts and the most frequent match words / reasons (fixed height, never wraps).
+const pill = (html, state = '') => `<span class="pill${state ? ` ${state}` : ''}">${state === 'ok' || state === 'bad' || state === 'warn' ? '<i class="dot" aria-hidden="true"></i>' : ''}${html}</span>`;
+
+// Routage : décomptes et mots/raisons les plus fréquents, en pastilles sur une seule ligne.
 function routingSummary(stats) {
   if (!stats) return '';
-  const top = (list) => list.map(([k, n]) => `${esc(k)} ×${n}`).join(', ');
-  const parts = [`<b>${stats.full}</b> complet · <b>${stats.fast}</b> rapide`];
-  if (stats.words.length) parts.push(`mots : ${top(stats.words)}`);
-  if (stats.reasons.length) parts.push(`raisons : ${top(stats.reasons)}`);
-  return parts.join(' <span aria-hidden="true">|</span> ');
+  const top = (list) => list.map(([k, n]) => pill(`${esc(k)} ×${n}`, 'soft')).join('');
+  const parts = [pill(`<b>${stats.full}</b> complet`), pill(`<b>${stats.fast}</b> rapide`)];
+  if (stats.words.length) parts.push(`<span class="pill-label">mots</span>${top(stats.words)}`);
+  if (stats.reasons.length) parts.push(`<span class="pill-label">raisons</span>${top(stats.reasons)}`);
+  return parts.join('');
 }
 
-// Une ligne de santé : passerelle, cache audio des saluts, redémarrages. Rouge si quelque chose cloche.
+// Santé : passerelle, cache audio des saluts, redémarrages. Les pastilles rouges signalent un problème.
 function healthSummary(health) {
-  if (!health) return { text: 'Santé : pas de données', bad: false };
+  if (!health) return { text: pill('pas de données'), bad: false };
   const g = health.gateway || {};
   const r = health.restarts || {};
   const v = health.voice;
   const parts = [];
   let bad = false;
-  if (g.ready) parts.push(`passerelle <b>ok</b>${g.ping != null ? ` (${g.ping} ms)` : ''}`);
-  else { parts.push('passerelle <b>coupée</b>'); bad = true; }
-  if (g.uptimeS != null) parts.push(`en ligne depuis ${g.uptimeS >= 3600 ? `${Math.floor(g.uptimeS / 3600)} h ${Math.floor((g.uptimeS % 3600) / 60)} min` : `${Math.floor(g.uptimeS / 60)} min`}`);
+  if (r.loop) { parts.push(pill('<b>redémarrages en boucle</b>', 'bad')); bad = true; }
+  if (g.ready) parts.push(pill(`passerelle <b>ok</b>${g.ping != null ? ` (${g.ping} ms)` : ''}`, 'ok'));
+  else { parts.push(pill('passerelle <b>coupée</b>', 'bad')); bad = true; }
+  if (g.uptimeS != null) parts.push(pill(`en ligne depuis ${g.uptimeS >= 3600 ? `${Math.floor(g.uptimeS / 3600)} h ${Math.floor((g.uptimeS % 3600) / 60)} min` : `${Math.floor(g.uptimeS / 60)} min`}`));
   if (v) {
-    if (v.running || v.missing) parts.push(`audio : <b>${v.missing}</b> clip${v.missing > 1 ? 's' : ''} à générer`);
-    else parts.push(v.total ? 'audio : cache <b>complet</b>' : 'audio : pas encore préparé');
-    if (v.failed) { parts.push(`${v.failed} échec${v.failed > 1 ? 's' : ''} audio`); bad = true; }
+    if (v.running || v.missing) parts.push(pill(`audio : <b>${v.missing}</b> clip${v.missing > 1 ? 's' : ''} à générer`, 'warn'));
+    else parts.push(pill(v.total ? 'audio : cache <b>complet</b>' : 'audio : pas encore préparé', v.total ? 'ok' : ''));
+    if (v.failed) { parts.push(pill(`${v.failed} échec${v.failed > 1 ? 's' : ''} audio`, 'bad')); bad = true; }
   }
-  parts.push(`démarrages : ${r.boots1h || 0} (1 h) · ${r.boots24h || 0} (24 h)`);
-  if (r.loop) { parts.unshift('<b>redémarrages en boucle</b>'); bad = true; }
+  parts.push(pill(`démarrages : ${r.boots1h || 0} (1 h) · ${r.boots24h || 0} (24 h)`));
   if (r.lastProblem) {
     const when = new Date(r.lastProblem.t).toLocaleString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-    parts.push(`dernier incident ${esc(r.lastProblem.kind)} le ${when}`);
+    parts.push(pill(`dernier incident ${esc(r.lastProblem.kind)} le ${when}`, 'warn'));
   }
-  return { text: parts.join(' <span aria-hidden="true">|</span> '), bad };
+  return { text: parts.join(''), bad };
 }
 
-function logRows(lines) {
+const LOG_TIME_RE = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?\s+/;
+const LOG_LEVEL_BAD = /\b(error|fail|failed|refused|exception|uncaughtException|unhandledRejection)\b/i;
+const LOG_LEVEL_WARN = /\b(warn|stall)\b/i;
+
+// Texte d'une ligne : mots du filtre surlignés, clés « clé= » atténuées (tout est échappé).
+function logText(text, terms) {
+  const dim = (s) => esc(s).replace(/\b([a-z][a-z0-9_]*)=/gi, '<span class="k">$1=</span>');
+  if (!terms.length) return dim(text);
+  const re = new RegExp(`(${terms.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'gi');
+  return text.split(re).map((piece, i) => (i % 2 ? `<mark>${esc(piece)}</mark>` : dim(piece))).join('');
+}
+
+function logRows(lines, q = '') {
+  const terms = String(q || '').split('|').map((t) => t.trim()).filter(Boolean);
   return (lines || []).map((line) => {
-    const cls = /\b(error|fail|failed|refused|exception)\b/i.test(line) ? 'bad' : (/\b(warn|stall)\b/i.test(line) ? 'warn' : '');
-    return `<span class="l${cls ? ` ${cls}` : ''}">${esc(line)}</span>`;
+    const level = LOG_LEVEL_BAD.test(line) ? ' lv-bad' : (LOG_LEVEL_WARN.test(line) ? ' lv-warn' : '');
+    const m = LOG_TIME_RE.exec(line);
+    if (!m) return `<span class="l${level}"><span class="m">${logText(line, terms)}</span></span>`;
+    return `<span class="l${level}"><i class="t" title="${esc(`${m[1]} ${m[2]}`)}">${esc(m[2])}</i><span class="m">${logText(line.slice(m[0].length), terms)}</span></span>`;
   }).join('');
 }
 
 // Fragments HTML rafraîchis en direct par site.js (flux /admin/logs/feed).
-function logFeed({ lines, stats, health }) {
+function logFeed({ lines, stats, health, q = '' }) {
   const h = healthSummary(health);
   return {
     count: lines && lines.length ? `${lines.length} ligne${lines.length > 1 ? 's' : ''}, récentes d'abord` : 'Journal du pont',
-    rows: logRows(lines),
-    stats: routingSummary(stats) || 'Routage : pas de données',
+    rows: logRows(lines, q),
+    stats: routingSummary(stats) || pill('pas de données'),
     health: h.text,
     bad: h.bad,
   };
 }
+
+const ICON_SEARCH = '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="m13.5 13.5 4 4"/></svg>';
 
 function adminLogs({ user, demo, lines, q = '', limit = 300, period = 'all', stats = null, health = null }) {
   const href = (over) => {
@@ -745,25 +764,27 @@ function adminLogs({ user, demo, lines, q = '', limit = 300, period = 'all', sta
     if (s.t && s.t !== 'all') params.set('t', s.t);
     return `/admin/logs?${params}`;
   };
-  const tabs = LOG_PRESETS.map(([label, query]) => `<a class="tab${q === query ? ' on' : ''}" href="${esc(href({ q: query }))}">${esc(label)}</a>`).join('');
-  const live = '<button type="button" class="tab on" data-live-toggle aria-pressed="true" title="Affiche les nouvelles lignes au fur et à mesure">Direct ●</button>';
+  const chips = LOG_PRESETS.map(([label, query]) => `<a class="chip${q === query ? ' on' : ''}" href="${esc(href({ q: query }))}"${q === query ? ' aria-current="true"' : ''}>${esc(label)}</a>`).join('');
+  const live = '<button type="button" class="live-pill on" data-live-toggle aria-pressed="true" title="Affiche les nouvelles lignes au fur et à mesure"><i class="dot" aria-hidden="true"></i><span data-live-label>En direct</span></button>';
   const count = lines && lines.length ? `${lines.length} ligne${lines.length > 1 ? 's' : ''}, récentes d'abord` : 'Journal du pont';
+  const h = healthSummary(health);
   const body = `<div class="logs-page">
-<div class="logs-head"><h1>Logs</h1><span class="lead" data-live-count>${esc(count)} · secrets masqués</span></div>
-<div class="admin-tools">
-  <nav class="tabs" aria-label="Filtres rapides">${tabs}</nav>
-  <nav class="tabs" aria-label="Direct">${live}</nav>
-  <form method="get" action="/admin/logs">
-    <input type="search" name="q" value="${esc(q)}" maxlength="80" placeholder="Filtre (a|b = ou)" aria-label="Filtre">
+<header class="lg-head"><h1>Logs</h1><span class="lead" data-live-count>${esc(count)} · secrets masqués</span>${live}</header>
+<section class="lg-cards" aria-label="Résumé">
+  <div class="lg-card"><span class="lg-k">Routage</span><div class="logs-stats" data-live-stats>${routingSummary(stats) || pill('pas de données')}</div></div>
+  <div class="lg-card"><span class="lg-k">Santé</span><div class="logs-health${h.bad ? ' bad' : ''}" data-live-health>${h.text}</div></div>
+</section>
+<div class="lg-toolbar">
+  <nav class="lg-chips" aria-label="Filtres rapides">${chips}</nav>
+  <form class="lg-form" method="get" action="/admin/logs">
+    <label class="lg-search">${ICON_SEARCH}<input type="search" name="q" value="${esc(q)}" maxlength="80" placeholder="Filtrer (a|b = ou)" aria-label="Filtre"></label>
     <select name="t" aria-label="Période">${LOG_PERIODS.map(([v, label]) => `<option value="${v}"${v === period ? ' selected' : ''}>${label}</option>`).join('')}</select>
     <select name="n" aria-label="Nombre de lignes">${LOG_LIMITS.map((n) => `<option value="${n}"${n === limit ? ' selected' : ''}>${n} lignes</option>`).join('')}</select>
-    <button class="btn">Filtrer</button>
+    <button class="btn lg-go">Filtrer</button>
   </form>
 </div>
-<div class="logs-stats" data-live-stats>${routingSummary(stats) || 'Routage : pas de données'}</div>
-${(() => { const h = healthSummary(health); return `<div class="logs-stats logs-health${h.bad ? ' bad' : ''}" data-live-health>${h.text}</div>`; })()}
 ${lines === null ? '<div class="card empty"><p>Les logs ne sont pas conservés sur cette instance.</p></div>'
-    : `<pre class="logbox" id="logbox" data-feed="${esc(href({}).replace('/admin/logs?', '/admin/logs/feed?'))}">${logRows(lines)}</pre>`}
+    : `<pre class="logbox" id="logbox" data-limit="${limit}" data-feed="${esc(href({}).replace('/admin/logs?', '/admin/logs/feed?'))}" tabindex="0" aria-label="Journal du pont" aria-live="off">${logRows(lines, q)}</pre>`}
 </div>`;
   return layout({ title: 'Logs', active: '/admin/logs', user, demo, body });
 }

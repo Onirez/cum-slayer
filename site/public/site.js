@@ -441,15 +441,53 @@ if (main && typeof fetch === 'function' && typeof AbortController === 'function'
 // Logs admin : les nouvelles lignes arrivent sans recharger la page (flux /admin/logs/feed).
 let logsLive = true;
 let logsBusy = false;
-document.addEventListener('click', (event) => {
-  const button = event.target.closest?.('[data-live-toggle]');
+let logsOffline = false;
+
+function setLiveState() {
+  const button = document.querySelector('[data-live-toggle]');
   if (!button) return;
-  logsLive = !logsLive;
-  button.classList.toggle('on', logsLive);
+  const label = button.querySelector('[data-live-label]');
+  button.classList.toggle('on', logsLive && !logsOffline);
+  button.classList.toggle('err', logsLive && logsOffline);
   button.setAttribute('aria-pressed', String(logsLive));
-  button.textContent = logsLive ? 'Direct ●' : 'Direct ○';
+  if (label) label.textContent = !logsLive ? 'En pause' : (logsOffline ? 'Hors ligne' : 'En direct');
+}
+
+document.addEventListener('click', (event) => {
+  if (!event.target.closest?.('[data-live-toggle]')) return;
+  logsLive = !logsLive;
+  setLiveState();
   if (logsLive) pollLogs();
 });
+
+// Changer la période ou le nombre de lignes applique le filtre tout de suite.
+document.addEventListener('change', (event) => {
+  const select = event.target.closest?.('.lg-form select');
+  if (select?.form?.requestSubmit) select.form.requestSubmit();
+});
+
+// Insère seulement les lignes nouvelles en haut (elles s'animent) ; sinon remplace tout.
+function applyLogRows(box, html) {
+  const next = document.createElement('template');
+  next.innerHTML = html;
+  const incoming = [...next.content.children];
+  const oldFirst = box.firstElementChild;
+  let fresh = -1;
+  if (oldFirst) fresh = incoming.findIndex((node) => node.outerHTML === oldFirst.outerHTML.replace(/ class="l( lv-\w+)? new"/, ' class="l$1"'));
+  const before = box.scrollHeight;
+  const top = box.scrollTop;
+  if (fresh > 0) {
+    const added = incoming.slice(0, fresh);
+    for (const node of added) node.classList.add('new');
+    box.prepend(...added);
+    setTimeout(() => { for (const node of added) node.classList.remove('new'); }, 1000);
+    const limit = Number(box.dataset.limit) || 300;
+    while (box.children.length > limit) box.lastElementChild.remove();
+  } else if (fresh !== 0) {
+    box.replaceChildren(...incoming);
+  }
+  if (top > 0) box.scrollTop = top + (box.scrollHeight - before);
+}
 
 async function pollLogs() {
   const box = document.getElementById('logbox');
@@ -457,21 +495,22 @@ async function pollLogs() {
   logsBusy = true;
   try {
     const response = await fetch(box.dataset.feed, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
-    if (!response.ok || !/json/.test(response.headers.get('content-type') || '')) return;
+    if (!response.ok || !/json/.test(response.headers.get('content-type') || '')) throw new Error('feed');
     const feed = await response.json();
-    if (box !== document.getElementById('logbox') || feed.rows === box.lastRows) return;
-    box.lastRows = feed.rows;
-    // Les lignes récentes arrivent en haut : si on a défilé vers le bas, on garde la même ligne sous les yeux.
-    const before = box.scrollHeight;
-    const top = box.scrollTop;
-    box.innerHTML = feed.rows;
-    if (top > 0) box.scrollTop = top + (box.scrollHeight - before);
+    if (logsOffline) { logsOffline = false; setLiveState(); }
+    if (box !== document.getElementById('logbox')) return;
+    if (feed.rows !== box.lastRows) {
+      box.lastRows = feed.rows;
+      applyLogRows(box, feed.rows);
+    }
     const set = (selector, html) => { const node = document.querySelector(selector); if (node && node.innerHTML !== html) node.innerHTML = html; };
     set('[data-live-count]', `${feed.count} · secrets masqués`);
     set('[data-live-stats]', feed.stats);
     set('[data-live-health]', feed.health);
     document.querySelector('[data-live-health]')?.classList.toggle('bad', Boolean(feed.bad));
-  } catch { /* réseau coupé : on réessaie au prochain tour */ } finally {
+  } catch {
+    if (!logsOffline) { logsOffline = true; setLiveState(); }
+  } finally {
     logsBusy = false;
   }
 }
