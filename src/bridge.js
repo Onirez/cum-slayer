@@ -47,6 +47,7 @@ const config = require('./config');
 const dataIo = require('./data_io');
 const pgStore = require('./pg_store');
 const loopStall = require('./loop_stall');
+const voiceContext = require('./voice_context');
 const { PRESENCE_TZ, parisDateKey, zonedTimeToUtc, parisDayNumber, msUntilNextParisMidnight, seededShuffle, pickOnlineStatus } = require('./paris_time');
 const CREATOR_USER_ID = config.CREATOR_ID;
 const followSessions = new followMod.FollowSessions({
@@ -326,6 +327,21 @@ function compactGuildInfo(guildId) {
       return o;
     });
   return { ...base, voice, members };
+}
+
+// Où est l'auteur en vocal, et quels vocaux sont juste au-dessus et en dessous (voir voice_context.js).
+function voiceContextOf(guildId, userId) {
+  try {
+    const guild = guildId ? client.guilds.cache.get(guildId) : null;
+    if (!guild) return null;
+    return voiceContext.voiceContextFor({
+      channels: [...guild.channels.cache.values()],
+      voiceStates: [...guild.voiceStates.cache.values()].map((v) => ({ id: v.id, channelId: v.channelId })),
+      userId,
+    });
+  } catch {
+    return null;
+  }
 }
 
 function compactMentions(message, botId) {
@@ -1588,6 +1604,7 @@ async function fireFollow(message) {
       referenced,
       mentions: compactMentions(message, client.user?.id),
       guild: compactGuildInfo(message.guildId || [...allowedGuilds][0]),
+      voice_ctx: voiceContextOf(message.guildId, message.author.id),
       memory: loadPrefetchedMemory(message, client.user?.id),
       users: loadUserContext(message, client.user?.id, referenced, trigger),
       skills: loadActiveSkills(),
@@ -1900,6 +1917,7 @@ client.on('messageCreate', async (message) => {
       referenced,
       mentions: compactMentions(message, client.user?.id),
       guild: compactGuildInfo(message.guildId || [...allowedGuilds][0]),
+      voice_ctx: voiceContextOf(message.guildId, message.author.id),
       memory: loadPrefetchedMemory(message, client.user?.id),
       users: loadUserContext(message, client.user?.id, referenced, trigger),
       skills: loadActiveSkills(),
