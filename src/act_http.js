@@ -362,7 +362,7 @@ function start({ log = console.log, getReady = () => true, getHealth = null, onV
           log(`act-http ${isAct ? '/act' : '/run'} tool=${tool} done status=${result.status} wait_ms=${result.waitMs} run_ms=${result.runMs}${latency ? ` ${latency}` : ''}`);
         }
         if (onToolResult && !dryRun && !result.skipped) {
-          try { onToolResult({ tool, args, result }); }
+          try { onToolResult({ tool, args, result, stdin }); }
           catch { log('act-http message provenance callback failed'); }
         }
         const payload = {

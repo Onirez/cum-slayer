@@ -72,6 +72,21 @@ class ConversationSilence {
   }
 }
 
+/**
+ * Channel of an act whose JSON posts nothing (reply and react both null, no
+ * files, no server action): the routine chose to stay silent, so the
+ * "is typing" indicator must stop. Returns the channel id or null.
+ */
+function silentActChannel(stdin) {
+  let body;
+  try { body = JSON.parse(stdin); } catch { return null; }
+  if (!body || !body.channel_id || body.interaction_id) return null;
+  const empty = (v) => v === null || v === undefined || v === '';
+  const none = (v) => !Array.isArray(v) || v.length === 0;
+  if (!empty(body.reply) || !empty(body.react) || !none(body.files) || !none(body.actions)) return null;
+  return String(body.channel_id);
+}
+
 function toolTarget(tool, args, stdin) {
   if (tool === 'act') {
     let body;
@@ -93,4 +108,4 @@ function toolTarget(tool, args, stdin) {
   return null;
 }
 
-module.exports = { COMMAND_NAME, commandPayload, handleCommand, ConversationSilence, toolTarget };
+module.exports = { COMMAND_NAME, commandPayload, handleCommand, ConversationSilence, toolTarget, silentActChannel };

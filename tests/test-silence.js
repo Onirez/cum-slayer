@@ -9,7 +9,7 @@ const { Rafale } = require('../src/rafale');
 const { EventEmitter } = require('node:events');
 const { PassThrough } = require('node:stream');
 const { mock } = require('node:test');
-const { commandPayload, handleCommand, ConversationSilence, toolTarget } = require('../src/silence');
+const { commandPayload, handleCommand, ConversationSilence, toolTarget, silentActChannel } = require('../src/silence');
 
 const CHANNEL = '111111111111111111';
 const OTHER = '222222222222222222';
@@ -38,6 +38,13 @@ async function main() {
 
   assert.deepEqual(toolTarget('reply', ['--dry-run', CHANNEL, before, 'texte']), { channelId: CHANNEL, sourceId: before });
   assert.deepEqual(toolTarget('embed', ['--title', '--channel-id', '--channel-id', CHANNEL]), { channelId: CHANNEL });
+  assert.equal(silentActChannel(JSON.stringify({ channel_id: CHANNEL, message_id: before, reply: null, react: null })), CHANNEL);
+  assert.equal(silentActChannel(JSON.stringify({ channel_id: CHANNEL })), CHANNEL);
+  assert.equal(silentActChannel(JSON.stringify({ channel_id: CHANNEL, reply: 'yo' })), null);
+  assert.equal(silentActChannel(JSON.stringify({ channel_id: CHANNEL, reply: null, react: '💀' })), null);
+  assert.equal(silentActChannel(JSON.stringify({ channel_id: CHANNEL, reply: null, actions: [{ type: 'pin' }] })), null);
+  assert.equal(silentActChannel(JSON.stringify({ channel_id: CHANNEL, interaction_id: '1' })), null);
+  assert.equal(silentActChannel('pas du json'), null);
   assert.equal(toolTarget('dm', [CREATOR, 'texte']), null);
   assert.equal(toolTarget('act', [], JSON.stringify({ channel_id: CHANNEL, interaction_id: before })), null);
 
