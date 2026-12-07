@@ -246,7 +246,7 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
       } catch { lines = []; log('site admin logs unreadable'); }
       if (p === '/admin/logs/feed') {
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...SECURITY_HEADERS });
-        res.end(JSON.stringify(V.logFeed({ lines, stats, health })));
+        res.end(JSON.stringify(V.logFeed({ lines, stats, health, q })));
         return true;
       }
       send(res, 200, V.adminLogs({ user, demo, lines, q, limit, period: t, stats, health }));

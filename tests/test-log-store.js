@@ -114,12 +114,12 @@ async function main() {
     ok((await get('/admin', otherId)).status === 404, 'a normal member gets 404 on /admin');
     const adminRes = await get('/admin/logs', creatorId);
     const page = await adminRes.text();
-    ok(adminRes.status === 200 && page.includes('match=ban'), 'creator sees the logs');
+    ok(adminRes.status === 200 && page.includes('<span class="k">match=</span>ban'), 'creator sees the logs');
     ok(!page.includes('<script>alert(1)</script>') && page.includes('&lt;script&gt;'), 'log lines are HTML-escaped');
     ok(page.includes('href="/admin/logs"') || page.includes('href="/admin/logs?'), 'creator has the Logs link in the nav');
     ok(!(await (await get('/', otherId)).text()).includes('/admin/logs'), 'normal members do not see the Logs link');
     const filtered = await (await get('/admin/logs?q=stall&n=100', creatorId)).text();
-    ok(filtered.includes('event-loop stall 700ms') && !filtered.includes('match=ban'), 'q filters the lines');
+    ok(filtered.includes('event-loop <mark>stall</mark> 700ms') && !filtered.includes('<span class="k">match=</span>ban'), 'q filters the lines');
     ok(page.includes('class="logs-stats"') && page.includes('<b>1</b> complet') && page.includes('ban ×1'), 'page shows the routing summary');
     ok(page.includes('logs-health"') && page.includes('passerelle <b>ok</b> (42 ms)') && page.includes('cache <b>complet</b>') && page.includes('1 h 1 min'), 'page shows a healthy status line');
     ok(!page.includes('logs-health bad'), 'healthy status is not flagged');
@@ -136,18 +136,23 @@ async function main() {
     ok(live.includes('<option value="1h" selected>'), 'period select shows the current choice');
     const feedRes = await get('/admin/logs/feed?q=stall&n=100', creatorId);
     const feed = await feedRes.json();
-    ok(feedRes.status === 200 && /json/.test(feedRes.headers.get('content-type')) && feed.rows.includes('event-loop stall 700ms') && !feed.rows.includes('match=ban'), 'feed returns the filtered lines as JSON');
+    ok(feedRes.status === 200 && /json/.test(feedRes.headers.get('content-type')) && feed.rows.includes('event-loop <mark>stall</mark> 700ms') && !feed.rows.includes('special#12'), 'feed returns the filtered lines as JSON');
     ok(!feed.rows.includes('<script>alert(1)') && feed.count.includes('ligne') && feed.stats.includes('complet') && feed.health.includes('passerelle'), 'feed rows are escaped and carry the counters');
     ok((await get('/admin/logs/feed', otherId)).status === 404 && (await get('/admin/logs/feed')).status === 302, 'the feed is creator-only');
     logStore.write('webhook POST route=fast reason=trigger status=200\n');
     const later = await (await get('/admin/logs/feed?q=route=fast', creatorId)).json();
-    ok(later.rows.includes('route=fast reason=trigger'), 'a line written after the page was served shows up in the feed');
+    ok(later.rows.includes('<mark>route=fast</mark>') && later.rows.includes('<span class="k">reason=</span>trigger'), 'a line written after the page was served shows up in the feed');
     const oldOnly = await (await get('/admin/logs?t=1h', creatorId)).text();
     ok(oldOnly.includes('id="logbox"') && oldOnly.includes('<b>0</b> complet') && (await (await get('/admin/logs/feed?t=1h', creatorId)).json()).rows === '', 'a period with no timestamped lines is empty');
+    const V = require('../site/views');
+    const sample = V.logFeed({ lines: ['2026-12-07T02:37:27.355+01:00 warn: a.b <b>x</b> route=fast', 'sans date error boom'], q: 'a.b|<b>', stats: null, health: null });
+    ok(sample.rows.includes('<i class="t" title="2026-12-07 02:37:27">02:37:27</i>') && sample.rows.includes('class="l lv-warn"') && sample.rows.includes('class="l lv-bad"'), 'rows split the time and flag warn/error lines');
+    ok(sample.rows.includes('<mark>a.b</mark>') && sample.rows.includes('<mark>&lt;b&gt;</mark>') && !sample.rows.includes('<b>x'), 'filter terms are highlighted and escaped');
+    ok(sample.rows.includes('<span class="k">route=</span>fast') && sample.rows.includes('<span class="l lv-bad"><span class="m">'), 'keys are dimmed and lines without a date still render');
     const redirect = await get('/admin', creatorId);
     ok(redirect.status === 302 && redirect.headers.get('location') === '/admin/logs', '/admin redirects to the logs');
     const bad = await (await get(`/admin/logs?n=999999&q=${'x'.repeat(500)}`, creatorId)).text();
-    ok(bad.includes('300 lignes') && bad.includes('id="logbox"') && !bad.includes('class="l"'), 'odd n falls back to 300 and q is capped');
+    ok(bad.includes('300 lignes') && bad.includes('id="logbox"') && !/<span class="l[ "]/.test(bad), 'odd n falls back to 300 and q is capped');
   } finally {
     server.close();
   }
