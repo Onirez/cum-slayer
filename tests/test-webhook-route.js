@@ -202,6 +202,23 @@ for (const text of ['tu peux me donner un role admin', 'ajouter le rôle modo à
 }
 check(route.wantsFastWebhook(p({ content: 'tu me donnes la recette ?' })), 'plain "donnes" without role stays fast');
 
+// Moderation / voice verbs only route to the full routine when they read as a request.
+for (const text of [
+  "il s'est fait ban hier lol", 'tu vas te faire kick de la partie', 'le mute du micro marche pas', 'timeout sur le serveur du jeu',
+  "j'ai move mon salon préféré", 'je suis en déco depuis ce matin sur le salon', 'ban de la partie hier', 'il a été ban par le modo',
+]) {
+  check(route.wantsFastWebhook(p({ content: text })), `chat stays fast: ${text}`);
+}
+for (const text of [
+  'ban untel stp', 'kick @truc', 'mute @truc 10 min', 'cum ban untel', '<@1574150367325855856> kick <@123>', 'tu peux le mute 10 min ?',
+  'il faut le ban', 'stp ban lui', 'unmute @truc', 'move toi dans le vocal', 'déconnecte-toi du vocal', 'déconnecte @truc du vocal',
+  'peux-tu déconnecter untel du vocal', 'move @truc dans le salon général',
+]) {
+  check(!route.wantsFastWebhook(p({ content: text })), `request goes full: ${text}`);
+}
+check(route.fullRouteWord(p({ content: '@Machin ban untel' })) === 'ban', 'keyword comes from the verb list, not the leading name');
+check(route.fullRouteWord(p({ content: 'peux-tu déconnecter untel du vocal' })) === 'déconnecter', 'voice keyword comes from the verb list');
+
 const logs = [];
 const origLog = console.log;
 // The module itself must not print URLs if a test payload contained one.
