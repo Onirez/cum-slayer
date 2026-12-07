@@ -15,7 +15,7 @@ Toute action qui crée, modifie ou supprime quelque chose suit ce chemin, y comp
 1. `verifyRequester` relit le message déclencheur sur Discord : auteur réel, déclencheur enregistré, moins de 15 minutes, pas déjà consommé, pas un bot ni un webhook.
 2. `perms.js` calcule les permissions réelles du demandeur (propriétaire et Administrateur = tout ; rôles ; overwrites du salon ; les membres en timeout ne gardent que voir / lire l’historique). Les fils utilisent les overwrites du salon parent.
 3. Les actions d’administration (kick, ban, timeout, rôles, salons, suppression de messages, etc.) sont **réservées au créateur** (`CREATOR_ID`) *et* exigent la permission Discord correspondante. `pin`, `unpin` et `create_thread` sont ouverts à tous, avec plan et permission. Les lectures (`list_*`, `member_info`, `audit_log`) s’exécutent tout de suite, sans plan.
-4. Le plan est stocké dans `data/pending_plans.json` et posté dans le salon, avec la liste de chaque requête (méthode + route + cible lisible) et deux boutons. Il expire au bout de 10 minutes. Un message déclencheur ne sert qu’à un seul plan.
+4. Le plan est stocké dans `data/pending_plans.json` et posté dans le salon, avec la liste de chaque requête (méthode + route + cible lisible) et deux boutons. Il expire au bout de 10 minutes (compte à rebours en direct dans l’embed). Un message déclencheur ne sert qu’à un seul plan.
 5. Seul le demandeur peut cliquer. Un autre membre reçoit un refus éphémère. Au Confirmer, tout est revérifié avec des données fraîches, puis exactement les actions stockées sont exécutées. Le message du plan est mis à jour et les boutons désactivés.
 
 `act.sh` n’exécute jamais une action modificatrice lui-même.
