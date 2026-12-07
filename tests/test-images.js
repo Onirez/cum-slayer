@@ -195,7 +195,8 @@ for (const [url, label] of rejected) {
 // Local resize (no network): 2000x1500 PNG -> 1024x768 JPEG.
 const helperDir = fs.existsSync(path.join(root, 'img_fetch.py')) ? root : path.join(root, 'scripts');
 const resize = spawnSync('python3', [path.join(__dirname, 'test-img-resize.py'), helperDir], { encoding: 'utf8' });
-ok(resize.status === 0 && /resize-ok 1024 768/.test(resize.stdout), `resizes a 2000x1500 png to 1024px jpeg (${((resize.stderr || resize.stdout || '').trim()).slice(0, 200)})`);
+if (resize.status !== 0 && /No module named .?PIL/.test(resize.stderr || '')) console.log('SKIP resize (Pillow absent)');
+else ok(resize.status === 0 && /resize-ok 1024 768/.test(resize.stdout), `resizes a 2000x1500 png to 1024px jpeg (${((resize.stderr || resize.stdout || '').trim()).slice(0, 200)})`);
 
 // Evict files older than 24 h, keep fresh ones.
 const stale = path.join(tmpCache, 'stale.img');

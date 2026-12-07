@@ -9,7 +9,10 @@ Stdout is Read-ready: each local path on its own line, then one short
 """
 from __future__ import annotations
 
-import fcntl
+try:
+    import fcntl
+except ImportError:  # Windows : pas de verrou, utile seulement aux tests locaux
+    fcntl = None
 import hashlib
 import os
 import sys
@@ -240,7 +243,8 @@ def acquire_lock(path: Path, timeout: int) -> int:
     deadline = time.monotonic() + max(0.1, float(timeout))
     while True:
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if fcntl:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             return fd
         except BlockingIOError:
             if time.monotonic() >= deadline:
@@ -251,7 +255,8 @@ def acquire_lock(path: Path, timeout: int) -> int:
 
 def release_lock(fd: int) -> None:
     try:
-        fcntl.flock(fd, fcntl.LOCK_UN)
+        if fcntl:
+            fcntl.flock(fd, fcntl.LOCK_UN)
     except OSError:
         pass
     os.close(fd)

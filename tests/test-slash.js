@@ -231,7 +231,7 @@ slash.savePending({
   now,
 });
 const mode = fs.statSync(process.env.SLASH_IX_FILE).mode & 0o777;
-ok(mode === 0o600, `slash-ix file is mode 0600 (got ${mode.toString(8)})`);
+ok(process.platform === 'win32' || mode === 0o600, `slash-ix file is mode 0600 (got ${mode.toString(8)})`);
 
 // --- act.sh follow-up dry-run must not print the token ---
 slash.savePending({
