@@ -185,6 +185,12 @@ check(route.fullRouteReason(p({ simple: false })) === 'not_simple', 'reason not_
 check(route.fullRouteReason({ trigger: 'mention', content: 'cc' }) === 'not_simple', 'reason not_simple when simple is missing');
 check(route.fullRouteReason(p({ trigger: 'daily_roast' })) === 'trigger', 'reason trigger');
 check(/^special#\d+$/.test(route.fullRouteReason(p({ content: 'ban ce type' }))), 'reason special#index');
+for (const text of ['oublie ma mémoire', 'oublie ma memoire stp', 'efface mes données', 'supprime mon historique', 'oublie mes notes']) {
+  check(route.fullRouteReason(p({ content: text })).startsWith('special#'), 'forget my data goes full: ' + text);
+}
+for (const text of ['j’ai oublié mes clés', 'supprime ce truc', 'on a une bonne mémoire']) {
+  check(route.fullRouteReason(p({ content: text })) === null, 'not a data request: ' + text);
+}
 check(route.fullRouteReason(p({ content: 'ouvre a9' })) !== route.fullRouteReason(p({ content: 'ban ce type' })), 'different special rules give different indexes');
 check(route.fullRouteReason(p({ content: 'regarde la vidéo' })) === 'media', 'reason media');
 const pic = { content: 'regarde', images: [{ url: 'u' }] };
