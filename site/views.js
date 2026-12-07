@@ -63,8 +63,8 @@ const DEMO_NOTICE = '<div class="demo">Mode démo <span>·</span> Données ficti
 
 function icon(name) { return `<span class="icon" aria-hidden="true">${GLYPHS[name]}</span>`; }
 
-function head(title) {
-  return `<!doctype html><html lang="fr"><head><meta charset="utf-8">
+function head(title, refreshS = 0) {
+  return `<!doctype html><html lang="fr"><head><meta charset="utf-8">${refreshS ? `<meta http-equiv="refresh" content="${Number(refreshS)}">` : ''}
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#140e18">
 <title>${esc(title)} · cûm slayer</title>
 <link rel="icon" href="/static/avatar.jpg"><link rel="stylesheet" href="/static/style.css?v=${ASSET_V}"><script src="/static/site.js?v=${ASSET_V}" defer></script></head>`;
@@ -83,11 +83,11 @@ function masthead(name, description, glyph) {
 
 function arrowLink(href, label) { return `<a class="more" href="${href}">${label} ${icon('arrow')}</a>`; }
 
-function layout({ title, active = '', user = null, demo = false, body }) {
+function layout({ title, active = '', user = null, demo = false, body, refreshS = 0 }) {
   const items = user && user.admin ? NAV.concat([ADMIN_NAV]) : NAV;
   const nav = items.map(([href, label, glyph]) => `<a href="${href}"${active === href ? ' aria-current="page"' : ''}>${icon(glyph)}<span>${label}</span></a>`).join('');
   const section = items.find(([href]) => href === active)?.[1] || title;
-  return `${head(title)}
+  return `${head(title, refreshS)}
 <body class="app">
 <a class="skip" href="#contenu">Aller au contenu</a>
 <div class="page-progress" aria-hidden="true" hidden></div>
@@ -680,29 +680,55 @@ const LOG_PRESETS = [
 ];
 const LOG_LIMITS = [100, 300, 1000];
 
-function adminLogs({ user, demo, lines, q = '', limit = 300 }) {
-  const href = (query, n) => `/admin/logs?${new URLSearchParams({ ...(query ? { q: query } : {}), n: String(n) })}`;
-  const tabs = LOG_PRESETS.map(([label, query]) => `<a class="tab${q === query ? ' on' : ''}" href="${esc(href(query, limit))}">${esc(label)}</a>`).join('');
+const LOG_PERIODS = [['1h', 'Dernière heure'], ['24h', '24 heures'], ['all', 'Tout']];
+const LOG_REFRESH_S = 10;
+
+// One line: routing counts and the most frequent match words / reasons (fixed height, never wraps).
+function routingSummary(stats) {
+  if (!stats) return '';
+  const top = (list) => list.map(([k, n]) => `${esc(k)} ×${n}`).join(', ');
+  const parts = [`<b>${stats.full}</b> complet · <b>${stats.fast}</b> rapide`];
+  if (stats.words.length) parts.push(`mots : ${top(stats.words)}`);
+  if (stats.reasons.length) parts.push(`raisons : ${top(stats.reasons)}`);
+  return parts.join(' <span aria-hidden="true">|</span> ');
+}
+
+function adminLogs({ user, demo, lines, q = '', limit = 300, period = 'all', refresh = false, stats = null }) {
+  const href = (over) => {
+    const s = { q, n: String(limit), t: period, ...(refresh ? { r: '1' } : {}), ...over };
+    const params = new URLSearchParams();
+    if (s.q) params.set('q', s.q);
+    params.set('n', s.n);
+    if (s.t && s.t !== 'all') params.set('t', s.t);
+    if (s.r) params.set('r', s.r);
+    return `/admin/logs?${params}`;
+  };
+  const tabs = LOG_PRESETS.map(([label, query]) => `<a class="tab${q === query ? ' on' : ''}" href="${esc(href({ q: query }))}">${esc(label)}</a>`).join('');
+  const auto = `<a class="tab${refresh ? ' on' : ''}" href="${esc(href({ r: refresh ? '' : '1' }))}" title="Recharge la page toutes les ${LOG_REFRESH_S} s">Auto ⟳</a>`;
   const rows = (lines || []).map((line) => {
     const cls = /\b(error|fail|failed|refused|exception)\b/i.test(line) ? 'bad' : (/\b(warn|stall)\b/i.test(line) ? 'warn' : '');
     return `<span class="l${cls ? ` ${cls}` : ''}">${esc(line)}</span>`;
   }).join('');
-  const count = lines && lines.length ? `${lines.length} ligne${lines.length > 1 ? 's' : ''}, du plus récent au plus ancien` : 'Journal du pont';
+  const count = lines && lines.length ? `${lines.length} ligne${lines.length > 1 ? 's' : ''}, récentes d'abord` : 'Journal du pont';
   const body = `<div class="logs-page">
-<div class="logs-head"><h1>Logs</h1><span class="lead">${esc(count)} · secrets masqués · créateur seulement</span></div>
+<div class="logs-head"><h1>Logs</h1><span class="lead">${esc(count)} · secrets masqués</span></div>
 <div class="admin-tools">
   <nav class="tabs" aria-label="Filtres rapides">${tabs}</nav>
+  <nav class="tabs" aria-label="Rafraîchissement">${auto}</nav>
   <form method="get" action="/admin/logs">
     <input type="search" name="q" value="${esc(q)}" maxlength="80" placeholder="Filtre (a|b = ou)" aria-label="Filtre">
+    <select name="t" aria-label="Période">${LOG_PERIODS.map(([v, label]) => `<option value="${v}"${v === period ? ' selected' : ''}>${label}</option>`).join('')}</select>
     <select name="n" aria-label="Nombre de lignes">${LOG_LIMITS.map((n) => `<option value="${n}"${n === limit ? ' selected' : ''}>${n} lignes</option>`).join('')}</select>
+    ${refresh ? '<input type="hidden" name="r" value="1">' : ''}
     <button class="btn">Filtrer</button>
   </form>
 </div>
+<div class="logs-stats">${routingSummary(stats) || 'Routage : pas de données'}</div>
 ${lines === null ? '<div class="card empty"><p>Les logs ne sont pas conservés sur cette instance.</p></div>'
     : lines.length ? `<pre class="logbox">${rows}</pre>`
     : '<div class="card empty"><p>Aucune ligne ne correspond.</p></div>'}
 </div>`;
-  return layout({ title: 'Logs', active: '/admin/logs', user, demo, body });
+  return layout({ title: 'Logs', active: '/admin/logs', user, demo, body, refreshS: refresh ? LOG_REFRESH_S : 0 });
 }
 
 function noProfile({ user, demo }) {

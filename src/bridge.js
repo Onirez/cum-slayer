@@ -2720,6 +2720,7 @@ function createSiteSafe() {
       isPinnedChannel,
       adminIds: [config.CREATOR_ID],
       readLogs: logStore ? (query) => logStore.tail(query) : null,
+      readStats: logStore ? (query) => logStore.stats(query) : null,
       historyForGuild: (guildId) => {
         if (GATEWAY_OFF || !scope.canScanGuildHistory(guildId, allowedGuilds)) return null;
         try {

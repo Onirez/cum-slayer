@@ -23,6 +23,11 @@ function redactLine(line) {
   return out;
 }
 
+// Epoch ms of a log line starting with an ISO timestamp, else NaN.
+function lineTime(line) {
+  return Date.parse(String(line).slice(0, 29));
+}
+
 function createLogStore({ dir, maxBytes = 2 * 1024 * 1024, flushMs = 1000, maxLine = 2000 } = {}) {
   const current = path.join(dir, 'current.log');
   const previous = path.join(dir, 'previous.log');
@@ -92,30 +97,54 @@ function createLogStore({ dir, maxBytes = 2 * 1024 * 1024, flushMs = 1000, maxLi
     flushSync();
   }
 
-  // Newest first. `q` is case-insensitive; "a|b" keeps lines holding a or b.
-  async function tail({ limit = 300, q = '' } = {}) {
+  // Lines are newest-last in each file; files are read newest first.
+  async function* linesNewestFirst() {
     await flush();
-    const terms = String(q || '').toLowerCase().split('|').map((t) => t.trim()).filter(Boolean);
-    const out = [];
     for (const file of [current, previous]) {
       let text;
       try { text = await fs.promises.readFile(file, 'utf8'); } catch { continue; }
       const lines = text.split('\n');
-      for (let i = lines.length - 1; i >= 0 && out.length < limit; i -= 1) {
-        const line = lines[i];
-        if (!line) continue;
-        if (terms.length) {
-          const low = line.toLowerCase();
-          if (!terms.some((t) => low.includes(t))) continue;
-        }
-        out.push(line);
-      }
+      for (let i = lines.length - 1; i >= 0; i -= 1) if (lines[i]) yield lines[i];
+    }
+  }
+
+  // Newest first. `q` is case-insensitive; "a|b" keeps lines holding a or b.
+  // `since` (epoch ms) drops older lines, and lines without a timestamp.
+  async function tail({ limit = 300, q = '', since = 0 } = {}) {
+    const terms = String(q || '').toLowerCase().split('|').map((t) => t.trim()).filter(Boolean);
+    const out = [];
+    for await (const line of linesNewestFirst()) {
       if (out.length >= limit) break;
+      if (since && !(lineTime(line) >= since)) continue;
+      if (terms.length) {
+        const low = line.toLowerCase();
+        if (!terms.some((t) => low.includes(t))) continue;
+      }
+      out.push(line);
     }
     return out;
   }
 
-  return { write, flush, flushSync, start, stop, tail };
+  // Routing summary from the `webhook POST` lines: counts by route, reason and match word.
+  async function stats({ since = 0 } = {}) {
+    const out = { full: 0, fast: 0, reasons: new Map(), words: new Map() };
+    const bump = (map, key) => map.set(key, (map.get(key) || 0) + 1);
+    for await (const line of linesNewestFirst()) {
+      if (!line.includes('webhook POST route=')) continue;
+      if (since && !(lineTime(line) >= since)) continue;
+      const route = /route=(fast|full)/.exec(line);
+      if (!route) continue;
+      out[route[1]] += 1;
+      const reason = /reason=(\S+)/.exec(line);
+      const word = /match=(\S+)/.exec(line);
+      if (reason) bump(out.reasons, reason[1]);
+      if (word) bump(out.words, word[1]);
+    }
+    const top = (map) => [...map].sort((a, b) => b[1] - a[1]).slice(0, 8);
+    return { full: out.full, fast: out.fast, reasons: top(out.reasons), words: top(out.words) };
+  }
+
+  return { write, flush, flushSync, start, stop, tail, stats };
 }
 
 // Copies everything written to stdout/stderr into the store; output still goes through.
@@ -132,4 +161,4 @@ function teeStdio(store, streams = [process.stdout, process.stderr]) {
   return () => restores.forEach((fn) => fn());
 }
 
-module.exports = { createLogStore, teeStdio, redactLine };
+module.exports = { createLogStore, teeStdio, redactLine, lineTime };
