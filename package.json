@@ -32,11 +32,16 @@
     "discord.js": "^14.24.0",
     "libsodium-wrappers": "^0.8.4",
     "markdown-it": "^15.0.3",
-    "opusscript": "^0.0.8",
+    "opusscript": "^0.1.1",
     "pg": "^8.23.1",
     "ws": "^8.23.1"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.3.16"
+  },
+  "overrides": {
+    "prism-media": {
+      "opusscript": "$opusscript"
+    }
   }
 }
