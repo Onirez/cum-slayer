@@ -61,11 +61,11 @@ const payload = {
   skills: [{ rule: 'private skill' }],
 };
 
-async function command(modelSwitch, value, { id = CREATOR, guildId = GUILD, allowed = true } = {}) {
+async function command(modelSwitch, value, { id = CREATOR, guildId = GUILD, allowed = true, duree = null } = {}) {
   const response = await modelSwitch.handleCommand({
     guildId,
     user: { id },
-    options: { getString: (name) => { assert.equal(name, 'modele'); return value; } },
+    options: { getString: (name) => { assert.ok(name === 'modele' || name === 'duree', name); return name === 'duree' ? duree : value; } },
     reply: (result) => result,
   }, allowed);
   assert.equal(response.flags, 64);
@@ -361,16 +361,79 @@ async function checkQueuedBudget() {
   assert.deepEqual(actions, ['busy-1', 'busy-2', 'fresh-queue']);
 }
 
+async function checkAutoAndPersistence() {
+  const os = require('node:os');
+  const stateFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'switch-state-')), 'model_switch.json');
+  const logs = [];
+  const requests = [];
+  const actions = [];
+  const make = (extra = {}) => createModelSwitch({
+    creatorId: CREATOR, apiKey: 'test-key', stateFile, log: (line) => logs.push(line),
+    fetchImpl: async (url, opts) => { requests.push(JSON.parse(opts.body)); return completion({ reply: 'yo', react: null }); },
+    sendAct: async (action) => { actions.push(action); return { status: 0 }; },
+    ...extra,
+  });
+  assert.ok(commandPayload().options[0].choices.some(({ value }) => value === 'auto'));
+  assert.deepEqual(commandPayload().options[1].choices.map(({ value }) => value), ['temporaire', 'durable']);
+  assert.ok(!OPENROUTER_MODELS.includes('auto'));
+
+  // Temporary (default): not saved, boot falls back to Grok.
+  let sw = make();
+  assert.match(await command(sw, 'auto'), /Simple → DeepSeek.*Temporaire.*Grok/s);
+  assert.equal(sw.isActive(), true);
+  assert.equal(fs.existsSync(stateFile), false);
+  assert.equal(make().isActive(), false);
+
+  // Auto routing: simple messages to DeepSeek, everything else to Grok (null = webhook).
+  assert.equal(await sw.tryReply({ ...payload, message_id: 'simple-1', content: 'ta gueule' }), true);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].model, DEEPSEEK);
+  assert.equal(actions.at(-1).reply, 'yo');
+  assert.ok(logs.some((line) => /auto route=openrouter reason=simple/.test(line)));
+  for (const content of ['explique-moi comment marche le vocal', 'ban ce type', 'x'.repeat(200)]) {
+    assert.equal(await sw.tryReply({ ...payload, message_id: 'full-1', content }), null, content);
+  }
+  assert.equal(await sw.tryReply({ ...payload, message_id: 'full-2', simple: false }), null);
+  assert.ok(logs.some((line) => /auto route=grok reason=deep#0/.test(line)));
+  assert.equal(requests.length, 1, 'Grok-bound messages never call OpenRouter');
+
+  // Every OpenRouter model failing falls back to Grok instead of silence.
+  const failing = make({ fetchImpl: async () => { throw new Error('down'); } });
+  await command(failing, 'auto');
+  assert.equal(await failing.tryReply({ ...payload, message_id: 'simple-2', content: 'ta gueule' }), null);
+
+  // Durable: saved, restored on the next boot, reported in the reply.
+  assert.match(await command(sw, 'auto', { duree: 'durable' }), /Choix durable/);
+  assert.deepEqual(JSON.parse(fs.readFileSync(stateFile, 'utf8')), { model: 'auto' });
+  const restored = make();
+  assert.equal(restored.isActive(), true);
+  assert.match(await command(restored, null), /Auto.*Au redémarrage : \*\*Auto/s);
+  // A temporary switch keeps the durable boot default.
+  assert.match(await command(restored, 'grok'), /Temporaire.*retour sur \*\*Auto/s);
+  assert.equal(restored.isActive(), false);
+  assert.equal(make().isActive(), true);
+  // Durable Grok clears the boot default.
+  assert.match(await command(restored, 'grok', { duree: 'durable' }), /Choix durable/);
+  assert.equal(make().isActive(), false);
+  // Without OpenRouter key the saved choice is ignored.
+  fs.writeFileSync(stateFile, JSON.stringify({ model: DEEPSEEK }));
+  assert.equal(make({ apiKey: '' }).isActive(), false);
+  assert.equal(make().isActive(), true);
+  fs.writeFileSync(stateFile, 'pas du json');
+  assert.equal(make().isActive(), false);
+}
+
 async function main() {
+  await checkAutoAndPersistence();
   await checkHistory();
   await checkRafaleStart();
   const cmd = commandPayload();
   assert.equal(cmd.name, 'switch');
   assert.equal(cmd.dm_permission, false);
-  assert.ok(cmd.description.length <= 100 && cmd.options[0].description.length <= 100);
+  assert.ok(cmd.description.length <= 100 && cmd.options[0].description.length <= 100 && cmd.options[1].description.length <= 100);
   assert.equal(cmd.options[0].required, false);
   assert.deepEqual(cmd.options[0].choices.map(({ value }) => value), [
-    'grok', ...EXPECTED_MODELS,
+    'grok', 'auto', ...EXPECTED_MODELS,
   ]);
 
   const requests = [];
