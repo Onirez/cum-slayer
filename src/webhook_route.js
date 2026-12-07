@@ -143,6 +143,58 @@ function specialRequestMatch(payload) {
   return null;
 }
 
+// "Fast" fits small talk only. These signs mean the message wants real work or
+// care (analysis, code, look-ups, memory, advice, polite requests, long or
+// real questions), so it goes to the full routine. Each rule is checked on the
+// message text; the logged word comes from the fixed alternations, never from
+// free text.
+const DEEP_RE = [
+  // Analysis and long-form work
+  /\b(explique[rz]?|expliquer|analyse[rz]?|analyser|r[eé]sume[rz]?|r[eé]sumer|compare[rz]?|comparer|traduis|traduire|d[eé]taille[rz]?|d[eé]taillons|d[eé]veloppe[rz]?|argumente[rz]?|justifie[rz]?|d[eé]montre[rz]?|prouve[rz]?|r[eé]dige[rz]?)\b/iu,
+  // Code and tech help
+  /\b(code|script|fonction|bug|erreur|stack\s?trace|regex|sql|json|python|javascript|typescript|nodejs|npm|docker|github|api|compile[rz]?|d[eé]ploie[rz]?)\b/iu,
+  // Look-ups and current facts
+  /\b(cherche|recherche|google|wikip[eé]dia|actualit[eé]s?|news|m[eé]t[eé]o|cours\s+(?:du|de|d['’])|combien\s+(?:co[uû]te|vaut)|prix\s+(?:du|de|d['’]))\b/iu,
+  // Who is who and memory requests
+  /\b(c['’]est\s+qui|qui\s+est|que\s+sais[- ]tu|tu\s+(?:sais|connais)\s+quoi|souviens|rappelle[- ]toi|retiens|note\s+que|n['’]oublie\s+pas)\b/iu,
+  // Advice and help
+  /\b(conseils?|recommande|sugg[eè]re|aide[- ]moi|aider|besoin\s+d['’]aide|tuto(?:riel)?)\b/iu,
+  // Polite requests ("tu peux...", "j'aimerais...")
+  /\b(tu\s+peux|peux[- ]tu|pouvez[- ]vous|pourrais[- ]tu|j['’]aimerais|je\s+voudrais|je\s+veux\s+que\s+tu)\b/iu,
+];
+const QUESTION_WORD_RE = /\b(pourquoi|comment|combien|quand|quel(?:le)?s?|qu['’]est[- ]ce|lequel|laquelle|o[uù]\s+(?:est|sont|se|je|on))\b/iu;
+const LONG_CHARS = 160;
+const LONG_LINES = 3;
+const QUESTION_MIN_WORDS = 7;
+const LONG_REFERENCED_CHARS = 400;
+
+// Message text without mentions, links or custom emoji, as a person would read it.
+function ownText(payload) {
+  return String((payload && payload.content) || '')
+    .replace(/<@[!&]?\d+>|<#\d+>|<a?:\w+:\d+>/g, ' ')
+    .replace(/https?:\/\/\S+/g, ' ')
+    .replace(/[ \t]+/g, ' ')
+    .trim();
+}
+
+// { reason, word } when the message is too much for the fast prompt, else null.
+function deepMatch(payload) {
+  const text = ownText(payload);
+  if (!text) return null;
+  for (let index = 0; index < DEEP_RE.length; index += 1) {
+    const m = DEEP_RE[index].exec(text);
+    if (m) return { reason: `deep#${index}`, word: m[0].toLowerCase().replace(/\s+/g, '_').slice(0, 16) };
+  }
+  const refLen = String((payload.referenced && payload.referenced.content) || '').length;
+  if (text.length > LONG_CHARS || text.split('\n').filter(Boolean).length >= LONG_LINES || refLen > LONG_REFERENCED_CHARS) {
+    return { reason: 'long', word: '' };
+  }
+  const words = text.split(/\s+/).filter(Boolean).length;
+  const asked = QUESTION_WORD_RE.exec(text);
+  if (asked && words >= QUESTION_MIN_WORDS) return { reason: 'question', word: asked[0].toLowerCase().replace(/\s+/g, '_').slice(0, 16) };
+  return null;
+}
+
 // Position of the first SPECIAL_RE that matches, or -1.
 function specialRequestIndex(payload) {
   const found = specialRequestMatch(payload);
@@ -151,7 +203,8 @@ function specialRequestIndex(payload) {
 
 /**
  * Why a message goes to the full routine: 'not_simple', 'trigger',
- * 'special#<index in SPECIAL_RE>' or 'media'. null means the fast path fits.
+ * 'special#<index in SPECIAL_RE>', 'media', 'deep#<index in DEEP_RE>', 'long'
+ * or 'question'. null means the fast path fits.
  * Never contains message text.
  */
 function fullRouteReason(payload) {
@@ -160,15 +213,24 @@ function fullRouteReason(payload) {
   const special = specialRequestIndex(payload);
   if (special !== -1) return `special#${special}`;
   if (refersToNearbyMedia(payload)) return 'media';
+  const deep = deepMatch(payload);
+  if (deep) return deep.reason;
   return null;
 }
 
-// Keyword that sent a message to the full routine through SPECIAL_RE, else null.
+// Keyword that sent a message to the full routine through SPECIAL_RE or DEEP_RE, else null.
 function fullRouteWord(payload) {
   const reason = fullRouteReason(payload);
-  if (!reason || !reason.startsWith('special#')) return null;
-  const found = specialRequestMatch(payload);
-  return found && found.word ? found.word : null;
+  if (!reason) return null;
+  if (reason.startsWith('special#')) {
+    const found = specialRequestMatch(payload);
+    return found && found.word ? found.word : null;
+  }
+  if (reason.startsWith('deep#') || reason === 'question') {
+    const found = deepMatch(payload);
+    return found && found.word ? found.word : null;
+  }
+  return null;
 }
 
 function wantsFastWebhook(payload) {
