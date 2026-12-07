@@ -48,13 +48,19 @@ Un seul processus gateway à la fois : Discord déconnecte le second s’il y en
 | --- | --- |
 | **Déclencheurs & périmètre** | Dans la catégorie **AGENTS** : mention, surnom, mot-clé `cum`/`cûm`, réponse au bot. Ailleurs : `@` explicite ou réponse à un message du bot. |
 | **Règlement AGENTS** | Appliqué en code (`src/scope.js`, `src/perms.js`, `src/mod.js`), pas seulement par le modèle. Voir [docs/reglement-securite.md](docs/reglement-securite.md). |
-| **Plans Confirmer / Annuler** | Toute action qui crée, modifie ou supprime quelque chose est d’abord postée comme un plan. Seul le demandeur peut cliquer, pendant 10 minutes. |
+| **Plans Confirmer / Annuler** | Toute action qui crée, modifie ou supprime quelque chose est d’abord postée comme un plan, dans un embed unique (réponse du bot, actions avec mentions, compte à rebours en direct). Seul le demandeur peut cliquer, pendant 10 minutes. |
+| **Protection des données** | « Oublie-moi » et l’opt-out ne suppriment rien tout de suite : une demande d’approbation (embed Valider / Refuser) est postée, et seul le créateur peut la valider. |
 | **Permissions** | Calcul déterministe (propriétaire, Administrateur, rôles, overwrites, timeout). Les actions d’admin restent réservées au créateur. |
 | **Mémoire & skills** | Notes durables par utilisateur, et règles déclenchées par un motif. Voir [docs/memoire-skills.md](docs/memoire-skills.md). |
 | **Mémoire par utilisateur** | Historique des derniers messages de chaque membre + notes courtes, injectés en contexte de fond (utilisé rarement, pour viser juste). Voir [docs/memoire-par-user.md](docs/memoire-par-user.md). |
 | **Réactions** | Une réaction sur le message auquel il répond, pour exprimer une émotion. |
 | **Roast du jour** | Tous les soirs entre 18 h et 22 h (heure de Paris), une pique originale à quelqu’un avec qui il a déjà parlé dans AGENTS. |
 | **Vocal automatique** | Rejoint le salon vocal le plus rempli (micro ouvert, casque coupé), part quand il n’y a plus personne. |
+| **Saluts vocaux** | Quand quelqu’un arrive en vocal, il le salue à voix haute avec une phrase trash tirée au hasard (voix neuronale française, clips pré-générés). Phrases contextuelles (nuit, longue absence) et phrases perso par membre. |
+| **Contexte vocal** | Le payload dit dans quel vocal se trouve l’auteur et lesquels sont juste au-dessus et en dessous, pour « déplace-moi dans le salon en dessous » (plan à confirmer). |
+| **Routage rapide / complet** | Les petits messages vont sur une routine rapide ; analyse, code, recherches, questions, messages longs et pièces jointes partent sur la routine complète. Raison journalisée (`route=full reason=…`). |
+| **Site et logs admin** | Site réservé aux membres (classement, fiches, hall of fame). Pour le créateur, `/admin/logs` affiche le journal du pont en direct, filtrable, avec une synthèse du routage et de la santé (démarrages, watchdog, plantages). Voir [site/README.md](site/README.md). |
+| **DM « Reviens fdp »** | Quand un membre quitte le vocal, 1 chance sur 50 de recevoir ce DM (exception approuvée par le créateur, voir `AGENTS.md`). |
 | **Présence** | Statuts rotatifs (`data/statuses.json`) dans le fuseau Europe/Paris. |
 | **Anti-boucle bots** | Au plus 5 réponses consécutives à des bots par salon, puis silence (pas d’appel à l’IA) jusqu’à ce qu’un humain écrive ou 20 s d’inactivité. |
 | **Commandes slash** | `/stats` : infographie calculée en direct sans IA (stock, messages lus depuis toujours, et total historique du serveur si un scan `full_count.json` est présent). `/fiche` : portrait via la routine. `/restart` et `/switch` sont réservés au créateur. |
@@ -111,11 +117,17 @@ Le créateur peut utiliser `/silence` dans le salon pour arrêter la saisie, le 
 │   ├── mod.js / act.js       # Outils serveur + plans à confirmer
 │   ├── act_http.js           # API HTTP /health, /act, /run
 │   ├── roast.js              # Roast du jour
+│   ├── voice_greet.js        # Saluts vocaux (TTS, phrases contextuelles et perso)
+│   ├── voice_context.js      # Vocal de l’auteur et vocaux voisins pour le payload
+│   ├── webhook_route.js      # Choix routine rapide / complète
+│   ├── health_log.js         # Journal de santé (démarrages, watchdog, plantages)
+│   ├── log_store.js          # Flux de logs pour /admin/logs
 │   ├── images.js             # Collecte des photos et des vidéos pour le payload
 │   ├── restart.js            # Commande slash /restart (créateur uniquement)
 │   ├── slash.js              # /stats (local, PNG) et /fiche (routine)
 │   ├── stats_compute.js / stats_render.js / lifetime.js / full_count.js
 │   └── memory.js, skills.js, usermem.js, …
+├── site/                     # Site web et pages admin (logs en direct)
 ├── scripts/                  # Outils appelés par la routine (act.sh, img.sh, vid.sh, …)
 ├── tools/                    # Transcription locale (transcribe.py, setup-whisper.sh) — pas sur Fly
 ├── deploy/fly/               # Fly.io (Dockerfile, fly.toml, deploy-fly.sh)
