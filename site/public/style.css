@@ -1433,3 +1433,5 @@ html:has(.context-media-viewer[open]) { overflow: hidden; }
   color: var(--muted); font-size: .76rem;
 }
 .logs-stats b { color: var(--text); }
+.logs-health { margin-top: -4px; }
+.logs-health.bad { color: #f87171; }

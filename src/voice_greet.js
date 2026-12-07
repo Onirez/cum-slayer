@@ -103,6 +103,61 @@ const GREETINGS = [
   '{name}, ferme ta gueule, bonsoir.',
 ];
 
+// Phrases de contexte : tirées de temps en temps à la place d'une phrase normale.
+// Elles sont pré-générées comme les autres (une dizaine de clips en plus par membre).
+const NIGHT_GREETINGS = [
+  '{name}, va dormir, gros con.',
+  'Il est tard, {name}, connard.',
+  '{name}, même les cons dorment.',
+  'Insomniaque de merde, {name}.',
+  '{name}, t\'as pas de vie ?',
+  'Encore debout, {name}, sale con.',
+];
+const ABSENCE_GREETINGS = [
+  '{name}, t\'étais mort ou quoi ?',
+  'Tiens, {name} sort de prison.',
+  '{name}, on t\'attendait pas.',
+  'Le revenant {name}, quelle plaie.',
+  '{name}, t\'as perdu ton chemin ?',
+  'Ah, {name}, toujours pas crevé.',
+];
+const NIGHT_START_H = 0;
+const NIGHT_END_H = 6; // exclu : de minuit à 5 h59, heure de Paris
+const ABSENCE_MS = 7 * 24 * 60 * 60 * 1000;
+const CONTEXT_CHANCE = 0.4;
+const CUSTOM_MAX_PER_USER = 8;
+const CUSTOM_MAX_CHARS = 60;
+
+// Phrases perso par membre : <DATA_DIR>/greet_custom.json, { "<userId>": ["phrase avec {name}", ...] }.
+// Fichier édité à la main par le créateur ; jamais généré à partir des fiches ou des notes.
+function customFile() {
+  if (process.env.GREET_CUSTOM_FILE) return process.env.GREET_CUSTOM_FILE;
+  const dir = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
+  return path.join(dir, 'greet_custom.json');
+}
+
+let customCache = { file: null, mtime: -1, map: {} };
+function customPhrasesFor(userId) {
+  const file = customFile();
+  try {
+    const mtime = fs.statSync(file).mtimeMs;
+    if (customCache.file !== file || customCache.mtime !== mtime) {
+      const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+      const map = {};
+      for (const [id, list] of Object.entries(raw && typeof raw === 'object' ? raw : {})) {
+        if (!Array.isArray(list)) continue;
+        const clean = [...new Set(list.map((p) => String(p || '').replace(/\s+/g, ' ').trim())
+          .filter((p) => p && p.length <= CUSTOM_MAX_CHARS))].slice(0, CUSTOM_MAX_PER_USER);
+        if (clean.length) map[id] = clean;
+      }
+      customCache = { file, mtime, map };
+    }
+  } catch {
+    customCache = { file, mtime: -1, map: {} };
+  }
+  return customCache.map[String(userId)] || [];
+}
+
 const TTS_ENDPOINTS = [
   (q) => `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl=fr&q=${q}`,
   (q) => `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=fr&q=${q}`,
@@ -128,7 +183,31 @@ function fillPhrase(template, name) {
   return String(template).split('{name}').join(name);
 }
 
-function pickPhrase(name, lastIndex) {
+function parisHour(ms) {
+  const h = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Paris', hour: '2-digit', hourCycle: 'h23' }).format(new Date(ms));
+  return Number(h);
+}
+
+// Phrases de contexte applicables : nuit, longue absence, phrases perso du membre.
+function contextPool({ userId, now, absentMs } = {}) {
+  const pool = [];
+  if (now != null) {
+    const h = parisHour(now);
+    if (h >= NIGHT_START_H && h < NIGHT_END_H) pool.push(...NIGHT_GREETINGS);
+  }
+  if (absentMs != null && absentMs >= ABSENCE_MS) pool.push(...ABSENCE_GREETINGS);
+  if (userId != null) pool.push(...customPhrasesFor(userId));
+  return pool;
+}
+
+function pickPhrase(name, lastIndex, ctx = null) {
+  if (ctx) {
+    const pool = contextPool(ctx);
+    const roll = ctx.random || Math.random;
+    if (pool.length && roll() < CONTEXT_CHANCE) {
+      return { text: fillPhrase(pool[Math.floor(roll() * pool.length)], name), index: -1, context: true };
+    }
+  }
   if (!GREETINGS.length) return fillPhrase('Salut {name}.', name);
   let i = Math.floor(Math.random() * GREETINGS.length);
   if (GREETINGS.length > 1 && i === lastIndex) i = (i + 1) % GREETINGS.length;
@@ -224,11 +303,11 @@ function oggMemStats() {
   return { entries: oggMemCache.size, bytes: oggMemBytes };
 }
 
-function preloadClipsForName(name, { cacheDir, voiceTag } = {}) {
+function preloadClipsForName(name, { cacheDir, voiceTag, userId } = {}) {
   const dir = cacheDir || defaultCacheDir();
   const tag = voiceTag || edgeTts.cacheVoiceTag();
   let loaded = 0;
-  for (const clip of greetingTextsForName(name)) {
+  for (const clip of greetingTextsForName(name, userId)) {
     if (rememberOgg(cachedOggPath(clip.text, { cacheDir: dir, voiceTag: tag }))) loaded += 1;
   }
   return loaded;
@@ -240,7 +319,7 @@ function preloadClipsForMembers(members, { cacheDir, voiceTag } = {}) {
   for (const member of members || []) {
     if (!member || !member.inVoice) continue;
     people += 1;
-    loaded += preloadClipsForName(member.name || member.displayName || '', { cacheDir, voiceTag });
+    loaded += preloadClipsForName(member.name || member.displayName || '', { cacheDir, voiceTag, userId: member.userId });
   }
   return { people, loaded, entries: oggMemCache.size, bytes: oggMemBytes };
 }
@@ -455,9 +534,10 @@ function hasCachedClip(text, opts = {}) {
   }
 }
 
-function greetingTextsForName(name) {
+function greetingTextsForName(name, userId) {
   const n = cleanName(name);
-  return GREETINGS.map((tmpl, index) => ({ index, name: n, text: fillPhrase(tmpl, n) }));
+  const all = [...GREETINGS, ...NIGHT_GREETINGS, ...ABSENCE_GREETINGS, ...(userId != null ? customPhrasesFor(userId) : [])];
+  return all.map((tmpl, index) => ({ index, name: n, text: fillPhrase(tmpl, n) }));
 }
 
 function prefetchPriority(member, { voiceIds, recentIds } = {}) {
@@ -478,14 +558,14 @@ function buildPrefetchPlan(members, { voiceIds, recentIds, cacheDir, voiceTag, s
   const jobs = [];
   let cached = 0;
   for (const member of list) {
-    for (const clip of greetingTextsForName(member.name || member.displayName || '')) {
+    for (const clip of greetingTextsForName(member.name || member.displayName || '', member.userId)) {
       if (hasCachedClip(clip.text, { cacheDir, voiceTag, scan })) cached += 1;
       else jobs.push({ userId: member.userId, isBot: Boolean(member.isBot), ...clip });
     }
   }
   return {
     members: list.length,
-    total: list.length * GREETINGS.length,
+    total: list.reduce((n, m) => n + greetingTextsForName(m.name || m.displayName || '', m.userId).length, 0),
     cached,
     missing: jobs.length,
     jobs,
@@ -643,6 +723,24 @@ function createVoiceGreeter(opts = {}) {
 
   const cooldownUntil = new Map(); // `${userId}:${channelId}` -> ts
   const lastPhrase = new Map();
+  let greetedAt = null; // userId -> dernier salut (ms), persisté pour mesurer les longues absences
+  const greetedPath = path.join(cacheDir, 'last_greet.json');
+  function lastGreetAt(userId) {
+    if (!greetedAt) {
+      try { greetedAt = JSON.parse(fs.readFileSync(greetedPath, 'utf8')) || {}; } catch { greetedAt = {}; }
+    }
+    return Number(greetedAt[userId]) || 0;
+  }
+  function markGreeted(userId, ts) {
+    lastGreetAt(userId);
+    greetedAt[userId] = ts;
+    try {
+      fs.mkdirSync(cacheDir, { recursive: true });
+      const tmp = `${greetedPath}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(greetedAt));
+      fs.renameSync(tmp, greetedPath);
+    } catch { /* ignore */ }
+  }
   const joinedAt = new Map(); // guildId -> { channelId, at }
   const audioFailedUntil = new Map();
   const connecting = new Map(); // guildId -> Promise<boolean>
@@ -1151,7 +1249,13 @@ function createVoiceGreeter(opts = {}) {
       const user = member?.user || newState?.member?.user;
       const rawName = member?.displayName || user?.globalName || user?.username || 'toi';
       const name = cleanName(rawName);
-      const picked = pickPhrase(name, lastPhrase.get(userId));
+      const prevSeen = lastGreetAt(userId);
+      const picked = pickPhrase(name, lastPhrase.get(userId), {
+        userId,
+        now,
+        absentMs: prevSeen ? now - prevSeen : null,
+      });
+      markGreeted(userId, now);
       lastPhrase.set(userId, picked.index);
       if (queue.length >= maxQueue) {
         log(`voice-greet skip user=${userId} old=${oldChannelId || 'none'} new=${newChannelId || 'none'} reason=queue-full`);
@@ -1232,7 +1336,7 @@ function createVoiceGreeter(opts = {}) {
     const prev = index[uid];
     if (prev && prev !== name) {
       const staleKeys = new Set();
-      for (const clip of greetingTextsForName(prev)) {
+      for (const clip of greetingTextsForName(prev, member.userId)) {
         const key = cacheKey(clip.text);
         staleKeys.add(key);
         try { fs.unlinkSync(cachedOggPath(clip.text, { cacheDir })); } catch { /* ignore */ }
@@ -1247,7 +1351,7 @@ function createVoiceGreeter(opts = {}) {
     }
     let added = 0;
     const newJobs = [];
-    for (const clip of greetingTextsForName(name)) {
+    for (const clip of greetingTextsForName(name, member.userId)) {
       const key = cacheKey(clip.text);
       if (hasCachedClip(clip.text, { cacheDir })) continue;
       if (prefetchQueuedKeys.has(key)) continue;
@@ -1383,12 +1487,17 @@ function createVoiceGreeter(opts = {}) {
     _queue: queue,
     _cooldownUntil: cooldownUntil,
     _runQueue: runQueue,
+    prefetchStatus: () => ({ running: prefetchRunning, missing: prefetchQueue.length, members: prefetchStats.members, total: prefetchStats.total, failed: prefetchStats.failed }),
     _prefetchState: () => ({ queue: prefetchQueue, running: prefetchRunning, stopped: prefetchStopped, stats: prefetchStats }),
   };
 }
 
 module.exports = {
   GREETINGS,
+  NIGHT_GREETINGS,
+  ABSENCE_GREETINGS,
+  customPhrasesFor,
+  contextPool,
   DEFAULT_COOLDOWN_MS,
   DEFAULT_GRACE_MS,
   DEFAULT_DELAY_MS,
