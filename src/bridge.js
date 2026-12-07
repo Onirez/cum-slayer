@@ -2726,7 +2726,13 @@ function startActHttp() {
         postgres: pgStore.isEnabled() ? 'on' : 'off',
       }),
       onVoiceTest: () => voiceGreeter.debugSpeak('Test audio. Un, deux, trois.'),
-      onToolResult: modelProvenance.recordTool,
+      onToolResult: (packet) => {
+        modelProvenance.recordTool(packet);
+        if (packet.tool === 'act' && packet.result.status === 0) {
+          const quiet = silenceMod.silentActChannel(packet.stdin);
+          if (quiet) stopTypingLoop(quiet);
+        }
+      },
       silence,
       signalForDelivery: ({ channelId, sourceId, rafaleStart }) =>
         rafaleState.deliverySignal(channelId, sourceId && scope.triggerRecord(sourceId), rafaleStart),
