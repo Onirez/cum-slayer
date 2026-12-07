@@ -86,7 +86,7 @@ const PRESENCE_LABELS = {
 };
 const GUILD_INFO_TTL_MS = 5 * 60 * 1000;
 const TYPING_INTERVAL_MS = 8_000;
-const TYPING_MAX_MS = 90_000;
+const TYPING_MAX_MS = 180_000;
 const RECENT_LIMIT = 10;
 const CONTENT_TRUNCATE = 1_500;
 const PAYLOAD_MAX_CHARS = 80_000;
@@ -1932,8 +1932,10 @@ client.on('messageCreate', async (message) => {
     const outgoing = rafaleRec ? webhookPayload.finalizeRafaleOutgoing(payload) : payload;
     logPayload(outgoing, startedAt, fetchedAt);
 
-    await postWebhook(outgoing, conversation, rafaleRec);
+    // No routine accepted the message: nothing will be posted, stop "is typing".
+    if (!(await postWebhook(outgoing, conversation, rafaleRec))) stopTypingLoop(message.channelId);
   } catch (err) {
+    stopTypingLoop(message.channelId);
     log(`messageCreate handler error: ${err.message}`);
   }
 });
