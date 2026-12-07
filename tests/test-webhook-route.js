@@ -187,6 +187,12 @@ check(route.fullRouteReason(p({ trigger: 'daily_roast' })) === 'trigger', 'reaso
 check(/^special#\d+$/.test(route.fullRouteReason(p({ content: 'ban ce type' }))), 'reason special#index');
 check(route.fullRouteReason(p({ content: 'ouvre a9' })) !== route.fullRouteReason(p({ content: 'ban ce type' })), 'different special rules give different indexes');
 check(route.fullRouteReason(p({ content: 'regarde la vidéo' })) === 'media', 'reason media');
+const pic = { content: 'regarde', images: [{ url: 'u' }] };
+check(route.fullRouteReason(p({ content: 'lis le truc de bluzzi', recent: [pic, { content: 'a' }] })) === 'media', 'ask about a post with a photo in the last 4 messages goes full');
+check(route.fullRouteReason(p({ content: 'dis-moi ce qu’il a mis', recent: [pic] })) === 'media', 'what did he post + nearby photo goes full');
+check(route.fullRouteReason(p({ content: 'lis le truc de bluzzi', recent: [{ content: 'a' }] })) === null, 'no nearby media: stays fast');
+check(route.fullRouteReason(p({ content: 'ouais', recent: [pic] })) === null, 'small talk with a photo nearby stays fast');
+check(route.fullRouteReason(p({ content: 'lis le truc de bluzzi', recent: [pic, ...[1, 2, 3, 4].map((n) => ({ content: String(n) }))] })) === null, 'photo older than the last 4 messages is ignored');
 check(!/ban|a9|vidéo/.test(String(route.fullRouteReason(p({ content: 'ban ce type' })))), 'reason never contains message text');
 
 // Keyword that triggered a special rule: a fixed word, never message text.

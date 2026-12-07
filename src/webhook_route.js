@@ -81,6 +81,9 @@ const MEDIA_WHAT_RE = new RegExp(
   String.raw`\b(?:c['’]est quoi|cest quoi|kesk[iy]|what(?:['’]s|s| is))\b[\s\S]{0,40}\b(?:la\s+|le\s+|les\s+|l['’]|cette\s+|cet\s+|ce\s+|the\s+|this\s+|that\s+)?(?:${MEDIA_NOUN})\b`,
   'iu',
 );
+// Asking about what someone posted without naming the media ("décrit le message de X",
+// "lis ça", "que dit…"): full route when a photo/video/file is among the last 4 messages.
+const MEDIA_REQUEST_RE = /\b(?:d[eé]cri\w*|lis|lit|lire|transcri\w*|traduis|messages?|que\s+(?:dit|montre|veut)|ce\s+qu['’](?:il|elle|ils)\s+(?:dit|montre|veut|a\s+(?:mis|post[eé]))|qu['’]est[- ]ce\s+qu['’](?:il|elle|ils)|c['’]est\s+quoi\s+(?:ça|ca))\b/iu;
 const MEDIA_POINTING_RE = /\b(?:celle(?:-l[aà])?|celui(?:-l[aà])?|celles(?:-l[aà])?|ceux(?:-l[aà])?|that one|this one)\b/iu;
 
 function hasAny(arr) {
@@ -96,9 +99,9 @@ function entryHasMedia(entry) {
     || hasAny(entry.attachments_summary);
 }
 
-function hasNearbyMedia(payload) {
+function hasNearbyMedia(payload, last = Infinity) {
   if (!payload || !Array.isArray(payload.recent)) return false;
-  return payload.recent.some(entryHasMedia);
+  return payload.recent.slice(-last).some(entryHasMedia);
 }
 
 function collectText(payload) {
@@ -118,6 +121,7 @@ function refersToNearbyMedia(payload) {
     return true;
   }
   if (MEDIA_NOUN_RE.test(text) && MEDIA_POSITION_RE.test(text)) return true;
+  if (hasNearbyMedia(payload, 4) && MEDIA_REQUEST_RE.test(text)) return true;
   // Spatial or pronominal pointing ("celle d'en dessous", "en dessous stp")
   // only when recent already exposes a photo/video/file/link.
   if (hasNearbyMedia(payload) && (MEDIA_POSITION_RE.test(text) || MEDIA_POINTING_RE.test(text))) {

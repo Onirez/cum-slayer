@@ -1003,6 +1003,24 @@ function claimPlan(planId, clickerId, messageId, decision) {
   });
 }
 
+/** Mark pending plans past their TTL as expired and grey out their message (buttons disabled). */
+async function sweepExpiredPlans({ now = Date.now() } = {}) {
+  const expired = scope.withLock(PLANS_FILE, () => {
+    const doc = loadPlans();
+    const out = [];
+    for (const p of doc.plans || []) {
+      if (p.status === 'pending' && now > p.expires_at) { p.status = 'expired'; out.push(JSON.parse(JSON.stringify(p))); }
+    }
+    if (out.length) savePlans(doc);
+    return out;
+  });
+  for (const p of expired) {
+    modLog(`plan expired ${p.plan_id} requester=${p.requester_id}; nothing executed`);
+    await editPlanMessage(p).catch((err) => modLog(`plan edit failed ${p.plan_id} ${err.message}`));
+  }
+  return expired.length;
+}
+
 async function cancelPlan(planId, clickerId, messageId) {
   const c = claimPlan(planId, clickerId, messageId, 'cancel');
   if (!c.ok) {
@@ -1061,7 +1079,7 @@ async function executePlan(planId, clickerId, messageId, { dryRun = false } = {}
 
 module.exports = {
   runActions, handlers, classify, READ_ACTIONS, GUILD_ID, CREATOR_ID,
-  createPlan, executePlan, cancelPlan, prepare, validateBatch, renderPlan, planComponents, editPlanMessage,
+  createPlan, executePlan, cancelPlan, sweepExpiredPlans, prepare, validateBatch, renderPlan, planComponents, editPlanMessage,
   getPlan, updatePlan, resetCache, verifyRequester, PLANS_FILE,
   _internal: { guild, roles, member, channel, api },
 };
