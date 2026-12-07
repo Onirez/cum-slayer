@@ -883,6 +883,7 @@ const PREVIEW_TOO_LONG = 'Le plan dépasse la taille affichable dans Discord. De
 
 function renderPlan(p, { truncate = true } = {}) {
   const lines = [];
+  if (p.intro) lines.push(clean(p.intro, 1200), '');
   lines.push(`📋 **Plan d'action \`${p.plan_id}\`** — demandé par <@${p.requester_id}>`);
   lines.push(`${STATUS_LABEL[p.status] || p.status}${p.status === 'pending' ? ` · expire <t:${Math.floor(p.expires_at / 1000)}:R>` : ''}`);
   lines.push('Requêtes Discord API à exécuter :');
@@ -906,10 +907,17 @@ function planComponents(p, disabled) {
   ] }];
 }
 
+const PLAN_COLORS = { pending: 0x5865F2, executing: 0x5865F2, done: 0x57F287, partial: 0xFEE75C, failed: 0xED4245, refused: 0xED4245, cancelled: 0x99AAB5, expired: 0x99AAB5 };
+
+// The plan is shown as an embed (the AI's reply text, if any, is its first lines).
+function planEmbeds(p, opts) {
+  return [{ description: renderPlan(p, opts), color: PLAN_COLORS[p.status] || 0x5865F2 }];
+}
+
 async function editPlanMessage(p) {
   if (!p.plan_message_id) return;
   await api('PATCH', `/channels/${p.channel_id}/messages/${p.plan_message_id}`, {
-    body: { content: renderPlan(p), components: planComponents(p, p.status !== 'pending'), allowed_mentions: allowedMentions() },
+    body: { content: '', embeds: planEmbeds(p), components: planComponents(p, p.status !== 'pending'), allowed_mentions: allowedMentions() },
   });
 }
 
@@ -918,7 +926,7 @@ async function editPlanMessage(p) {
  * validates every action, stores a pending plan and posts it with buttons.
  * Never executes the actions.
  */
-async function createPlan({ actions, channelId, messageId, claimedAuthor, dryRun }) {
+async function createPlan({ actions, channelId, messageId, claimedAuthor, dryRun, intro = null }) {
   resetCache();
   const auth = await verifyRequester({ channelId, messageId, claimedAuthor, dryRun });
   if (auth.refuse) { modLog(`plan refused requester=${auth.realAuthor} claimed=${claimedAuthor || '-'} trigger=${messageId} ${auth.refuse}${dryRun ? ' (dry-run)' : ''}`); return { ok: false, error: `refused: ${auth.refuse}` }; }
@@ -933,6 +941,7 @@ async function createPlan({ actions, channelId, messageId, claimedAuthor, dryRun
     source_message_id: messageId, actions: steps.map((s) => s.args), steps: steps.map(({ type, requests, need, permCh }) => ({ type, requests, need: need.map((g) => g.map(String)), perm_channel: permCh })),
     created_at: now, expires_at: now + PLAN_TTL_MS, status: 'pending', plan_message_id: null, results: null,
   };
+  if (intro) plan.intro = String(intro);
   const preview = renderPlan(plan, { truncate: false });
   if (preview.length > MAX_CONTENT) return { ok: false, error: PREVIEW_TOO_LONG };
   if (dryRun) {
@@ -942,7 +951,7 @@ async function createPlan({ actions, channelId, messageId, claimedAuthor, dryRun
   }
   if (!storePendingPlan(plan)) return { ok: false, error: 'refused: trigger already used for a plan' };
   const posted = await api('POST', `/channels/${channelId}/messages`, {
-    body: { content: preview, components: planComponents(plan, false), allowed_mentions: allowedMentions(), message_reference: { message_id: messageId, channel_id: channelId, fail_if_not_exists: false } },
+    body: { embeds: planEmbeds(plan, { truncate: false }), components: planComponents(plan, false), allowed_mentions: allowedMentions(), message_reference: { message_id: messageId, channel_id: channelId, fail_if_not_exists: false } },
   });
   const pmid = posted.data?.id || null;
   updatePlan(plan.plan_id, (p) => { if (p) p.plan_message_id = pmid; });
