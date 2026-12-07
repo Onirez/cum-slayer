@@ -437,3 +437,42 @@ initializeContent(document);
 canMove.addEventListener?.('change', () => resetHero(document.querySelector('.hero, .gate')));
 const main = document.querySelector('.app #contenu');
 if (main && typeof fetch === 'function' && typeof AbortController === 'function') enableNavigation(main);
+
+// Logs admin : les nouvelles lignes arrivent sans recharger la page (flux /admin/logs/feed).
+let logsLive = true;
+let logsBusy = false;
+document.addEventListener('click', (event) => {
+  const button = event.target.closest?.('[data-live-toggle]');
+  if (!button) return;
+  logsLive = !logsLive;
+  button.classList.toggle('on', logsLive);
+  button.setAttribute('aria-pressed', String(logsLive));
+  button.textContent = logsLive ? 'Direct ●' : 'Direct ○';
+  if (logsLive) pollLogs();
+});
+
+async function pollLogs() {
+  const box = document.getElementById('logbox');
+  if (!logsLive || logsBusy || !box?.dataset.feed || document.hidden) return;
+  logsBusy = true;
+  try {
+    const response = await fetch(box.dataset.feed, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+    if (!response.ok || !/json/.test(response.headers.get('content-type') || '')) return;
+    const feed = await response.json();
+    if (box !== document.getElementById('logbox') || feed.rows === box.lastRows) return;
+    box.lastRows = feed.rows;
+    // Les lignes récentes arrivent en haut : si on a défilé vers le bas, on garde la même ligne sous les yeux.
+    const before = box.scrollHeight;
+    const top = box.scrollTop;
+    box.innerHTML = feed.rows;
+    if (top > 0) box.scrollTop = top + (box.scrollHeight - before);
+    const set = (selector, html) => { const node = document.querySelector(selector); if (node && node.innerHTML !== html) node.innerHTML = html; };
+    set('[data-live-count]', `${feed.count} · secrets masqués`);
+    set('[data-live-stats]', feed.stats);
+    set('[data-live-health]', feed.health);
+    document.querySelector('[data-live-health]')?.classList.toggle('bad', Boolean(feed.bad));
+  } catch { /* réseau coupé : on réessaie au prochain tour */ } finally {
+    logsBusy = false;
+  }
+}
+setInterval(pollLogs, 2000);

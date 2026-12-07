@@ -47,7 +47,7 @@ const STATIC = {
   '/static/fonts/ComicNeue-Regular.ttf': [path.join(__dirname, 'public', 'fonts', 'ComicNeue-Regular.ttf'), 'font/ttf'],
   '/static/fonts/ComicNeue-Bold.ttf': [path.join(__dirname, 'public', 'fonts', 'ComicNeue-Bold.ttf'), 'font/ttf'],
 };
-const PAGES = /^\/(?:|login|logout|moi|classement|membres(?:\/\d{5,30})?|fiches(?:\/\d{5,30})?|hall-of-fame(?:\/\d{5,30})?|guide|admin(?:\/logs)?|auth\/(?:login|callback|demo))$/;
+const PAGES = /^\/(?:|login|logout|moi|classement|membres(?:\/\d{5,30})?|fiches(?:\/\d{5,30})?|hall-of-fame(?:\/\d{5,30})?|guide|admin(?:\/logs(?:\/feed)?)?|auth\/(?:login|callback|demo))$/;
 const RETURN_PAGES = /^\/(?:|moi|classement|membres(?:\/\d{5,30})?|fiches(?:\/\d{5,30})?|hall-of-fame(?:\/\d{5,30})?|guide|admin(?:\/logs)?)$/;
 const SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
@@ -149,7 +149,7 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
     }
 
     if (req.method !== 'GET') { send(res, 405, 'method not allowed'); return true; }
-    if (!RETURN_PAGES.test(p)) { send(res, 404, 'not found'); return true; }
+    if (!RETURN_PAGES.test(p) && p !== '/admin/logs/feed') { send(res, 404, 'not found'); return true; }
     const destination = returnTo(p + url.search);
     const sessionUser = auth.current(req);
     if (!sessionUser) return redirect(res, loginUrl(destination)), true;
@@ -227,7 +227,7 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
         log('site Hall of Fame context unavailable');
       }
       send(res, 200, V.hallContext({ user, demo, entry, context, guildId: auth.guildId, mentionFor }));
-    } else if (p === '/admin' || p === '/admin/logs') {
+    } else if (p === '/admin' || p === '/admin/logs' || p === '/admin/logs/feed') {
       if (!user.admin) { send(res, 404, V.notFound({ user, demo })); return true; }
       if (p === '/admin') return redirect(res, '/admin/logs'), true;
       const q = String(url.searchParams.get('q') || '').slice(0, 80).trim();
@@ -236,7 +236,6 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
       const periods = { '1h': 3_600_000, '24h': 86_400_000 };
       const t = Object.hasOwn(periods, url.searchParams.get('t')) ? url.searchParams.get('t') : 'all';
       const since = t === 'all' ? 0 : Date.now() - periods[t];
-      const refresh = url.searchParams.get('r') === '1';
       let lines = null;
       let stats = null;
       let health = null;
@@ -245,7 +244,12 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
         lines = readLogs ? await readLogs({ limit, q, since }) : null;
         stats = readStats ? await readStats({ since }) : null;
       } catch { lines = []; log('site admin logs unreadable'); }
-      send(res, 200, V.adminLogs({ user, demo, lines, q, limit, period: t, refresh, stats, health }));
+      if (p === '/admin/logs/feed') {
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...SECURITY_HEADERS });
+        res.end(JSON.stringify(V.logFeed({ lines, stats, health })));
+        return true;
+      }
+      send(res, 200, V.adminLogs({ user, demo, lines, q, limit, period: t, stats, health }));
     } else if (p === '/guide') {
       send(res, 200, V.guide({ user, demo }));
     } else {

@@ -576,6 +576,9 @@ footer > span > span { color: var(--pink); padding: 0 .3em; }
   text-decoration: none;
 }
 .tab:hover { background: #302136; color: var(--text); }
+button.tab { border: 0; background: none; font-family: inherit; cursor: pointer; }
+button.tab.on { background: #4a2d46; }
+.logbox:empty::before { content: 'Aucune ligne ne correspond.'; color: var(--muted); font-family: inherit; }
 .tab.on { background: #4a2d46; color: #ffe2f1; }
 .ranking-periods { isolation: isolate; max-width: 100%; }
 .ranking-periods .tab { position: relative; justify-content: center; padding-inline: clamp(6px, 2.4vw, 10px); white-space: nowrap; }
