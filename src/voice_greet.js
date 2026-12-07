@@ -59,7 +59,6 @@ function resolveUserChannelId(guild, userId) {
 const AUDIO_RETRY_MS = 30 * 1000;
 const TTS_MAX_CHARS = 180;
 const TTS_TEST_PHRASE = 'Test audio. Un, deux, trois.';
-const TTS_CACHE_MAX = 40;
 
 const GREETINGS = [
   'Salut gros con de {name}.',
@@ -389,24 +388,6 @@ function wipeStaleTtsCache(dir, tag = edgeTts.cacheVoiceTag()) {
   return { wiped: true, prev, tag, files };
 }
 
-function evictTtsCache(dir, maxEntries = TTS_CACHE_MAX) {
-  try {
-    const files = fs.readdirSync(dir).filter((f) => f.endsWith('.pcm'));
-    if (files.length <= maxEntries) return;
-    const stats = files.map((f) => {
-      const pth = path.join(dir, f);
-      const st = fs.statSync(pth);
-      return { pth, atime: st.atimeMs || st.mtimeMs };
-    }).sort((a, b) => a.atime - b.atime);
-    for (const item of stats.slice(0, files.length - maxEntries)) {
-      try { fs.unlinkSync(item.pth); } catch { /* ignore */ }
-      try { fs.unlinkSync(item.pth.replace(/\.pcm$/, '.mp3')); } catch { /* ignore */ }
-    }
-  } catch {
-    /* ignore */
-  }
-}
-
 function transcodeToOggOpus(srcPath, oggPath, timeoutMs = 20_000) {
   const bin = findFfmpeg();
   if (!bin) return Promise.reject(new Error('ffmpeg not found'));
@@ -553,31 +534,6 @@ async function ensureCachedAudio(text, { ttsFn = fetchTtsMp3, ttsMs = DEFAULT_TT
   };
 }
 
-async function ensureCachedPcm(text, { ttsFn = fetchTtsMp3, ttsMs = DEFAULT_TTS_MS, cacheDir, voiceTag } = {}) {
-  const dir = cacheDir || defaultCacheDir();
-  fs.mkdirSync(dir, { recursive: true });
-  const clipped = String(text).slice(0, TTS_MAX_CHARS);
-  const tag = voiceTag || edgeTts.cacheVoiceTag();
-  const key = cacheKey(clipped, tag);
-  const mp3Path = path.join(dir, `${key}.mp3`);
-  const pcmPath = path.join(dir, `${key}.pcm`);
-  if (fs.existsSync(pcmPath) && fs.statSync(pcmPath).size > 0) {
-    try { fs.utimesSync(pcmPath, new Date(), new Date()); } catch { /* ignore */ }
-    return { pcmPath, mp3Path, cached: true, ttsMs: 0, transcodeMs: 0, engine: tag.split(':')[0] };
-  }
-  const t0 = Date.now();
-  let engine = tag.split(':')[0] || 'edge';
-  if (!(fs.existsSync(mp3Path) && fs.statSync(mp3Path).size > 64)) {
-    const result = await ttsFn(clipped, mp3Path, ttsMs);
-    if (result && typeof result === 'object' && result.engine) engine = result.engine;
-  }
-  const ttsElapsed = Date.now() - t0;
-  const t1 = Date.now();
-  await transcodeToPcm(mp3Path, pcmPath);
-  evictTtsCache(dir);
-  return { pcmPath, mp3Path, cached: false, ttsMs: ttsElapsed, transcodeMs: Date.now() - t1, engine };
-}
-
 async function fetchGoogleTtsMp3(text, dest, timeoutMs = DEFAULT_GOOGLE_TTS_MS) {
   const clipped = String(text).slice(0, TTS_MAX_CHARS);
   const q = encodeURIComponent(clipped);
@@ -662,6 +618,8 @@ function shouldGreet(event) {
 
 function createVoiceGreeter(opts = {}) {
   const log = typeof opts.log === 'function' ? opts.log : () => {};
+  // Injectable so tests that fake playback do not depend on a local ffmpeg.
+  const ffmpegAvailable = typeof opts.hasFfmpeg === 'function' ? opts.hasFfmpeg : hasFfmpeg;
   const enabled = opts.enabled !== undefined ? Boolean(opts.enabled) : true;
   const cooldownRaw = opts.cooldownMs != null ? opts.cooldownMs : (process.env.VOICE_GREET_COOLDOWN_MS ?? DEFAULT_COOLDOWN_MS);
   const cooldownMs = Number.isFinite(Number(cooldownRaw)) && Number(cooldownRaw) >= 0 ? Number(cooldownRaw) : DEFAULT_COOLDOWN_MS;
@@ -1185,7 +1143,7 @@ function createVoiceGreeter(opts = {}) {
         }
         return decision;
       }
-      if (!hasFfmpeg()) {
+      if (!ffmpegAvailable()) {
         log(`voice-greet skip user=${userId} old=${oldChannelId || 'none'} new=${newChannelId || 'none'} reason=no-ffmpeg`);
         return { ok: false, reason: 'no-ffmpeg' };
       }
@@ -1448,7 +1406,6 @@ module.exports = {
   findFfmpeg,
   transcodeToPcm,
   transcodeToOggOpus,
-  ensureCachedPcm,
   ensureCachedAudio,
   cachedOggPath,
   hasCachedClip,
