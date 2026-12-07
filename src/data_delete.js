@@ -45,6 +45,10 @@ const STATUS_FOOTER = {
   expired: "Expirée · rien n'a été supprimé",
   failed: "Validée mais l'exécution a échoué · vérifier les journaux",
 };
+const STATUS_LABEL = {
+  pending: '⏳ En attente', executing: '⚙️ Exécution…', done: '✅ Exécutée', refused: '🚫 Refusée',
+  expired: '⌛ Expirée', failed: '❌ Échec',
+};
 const STATUS_COLOR = { pending: 0xf0a020, executing: 0xf0a020, done: 0x2ecc71, refused: 0x95a5a6, expired: 0x95a5a6, failed: 0xe74c3c };
 
 function file() { return process.env.DATA_DELETE_FILE || path.join(config.DATA_DIR, 'data_delete_requests.json'); }
@@ -116,21 +120,24 @@ function erasedLines(r) {
 function buildEmbed(r) {
   const c = `<@${CREATOR_ID}>`;
   const pending = r.status === 'pending';
+  const desc = [];
+  if (r.intro) desc.push(r.intro, '');
+  desc.push('**Actions**', `**1.** Effacer pour <@${r.user_id}> :`, ...erasedLines(r));
+  desc.push(`-# ${r.kind === 'optout' ? 'optout' : `forget ${r.what || 'all'}`} · ${r.id}`);
+  desc.push('', `**Rien n'est supprimé tant qu'Onirez n'a pas cliqué sur Valider.**`);
+  // Discord renders <t:…:R> as a live countdown (no message edit needed).
+  if (pending) desc.push('', `⏳ Expire <t:${Math.floor(r.expires_at / 1000)}:R>`);
   const fields = [
     { name: 'Demandé par', value: r.requested_by ? `<@${r.requested_by}>` : 'non précisé', inline: true },
-    { name: 'Membre concerné', value: `<@${r.user_id}>`, inline: true },
-    { name: 'Ce qui serait effacé', value: erasedLines(r).join('\n') },
+    { name: 'Validation par', value: c, inline: true },
+    { name: 'Statut', value: STATUS_LABEL[r.status] || r.status, inline: true },
   ];
-  if (pending) {
-    fields.push({ name: 'Validation', value: `Seul ${c} peut valider ou refuser. Expire <t:${Math.floor(r.expires_at / 1000)}:R> (${TTL_LABEL}).` });
-  } else if (r.status === 'done' && r.decided_by) {
-    fields.push({ name: 'Validation', value: `Validée par <@${r.decided_by}>.` });
-  } else if (r.status === 'refused' && r.decided_by) {
-    fields.push({ name: 'Validation', value: `Refusée par <@${r.decided_by}>.` });
+  if (r.decided_by && (r.status === 'done' || r.status === 'refused')) {
+    fields.push({ name: r.status === 'done' ? 'Validée par' : 'Refusée par', value: `<@${r.decided_by}>`, inline: true });
   }
   return {
     title: '🔒 Approbation requise',
-    description: `${c}, une demande de suppression de données est en attente.\n**Rien n'est supprimé tant qu'Onirez n'a pas cliqué sur Valider.**`,
+    description: desc.join('\n').slice(0, 4000),
     color: STATUS_COLOR[r.status] || STATUS_COLOR.pending,
     fields,
     footer: { text: `${STATUS_FOOTER[r.status] || r.status} · ${r.id}` },
@@ -146,9 +153,9 @@ function buildComponents(r) {
 }
 
 /** Body of the public message. The only allowed ping is the creator. */
-function buildMessage(r, replyText) {
+function buildMessage(r) {
   const body = {
-    content: messageContent(replyText),
+    content: PING_LINE,
     embeds: [buildEmbed(r)],
     components: buildComponents(r),
     allowed_mentions: { parse: [], users: [CREATOR_ID] },
@@ -204,18 +211,6 @@ function sanitizeReply(text) {
   return sanitizeMassMentions(String(text || '')).replace(/<@&\d+>/g, '@{rôle}').trim();
 }
 
-/** Spoken reply (optional) + the creator ping. Total content ≤ 2000. */
-function messageContent(replyText) {
-  const ping = PING_LINE;
-  const text = sanitizeReply(replyText);
-  if (!text) return ping;
-  const sep = '\n\n';
-  const budget = MAX_CONTENT - sep.length - ping.length;
-  const body = budget <= 0 ? '' : (text.length > budget ? `${text.slice(0, Math.max(0, budget - 1))}…` : text);
-  if (!body) return ping.slice(0, MAX_CONTENT);
-  return `${body}${sep}${ping}`;
-}
-
 /**
  * Turn a forget/optout call into a pending request + public embed.
  * Always returns { ok:false, reason:'needs_creator_confirm', ... }: the data is
@@ -255,6 +250,7 @@ async function requestDeletion({ kind, userId, what = 'all', channelId = null, r
       id: newId(), kind, user_id: target, what: kind === 'forget' ? what : null, channel_id: chan,
       requested_by: by, source_message_id: src,
       source, created_at: now, expires_at: now + TTL_MS, status: 'pending', message_id: null,
+      ...(sanitizeReply(reply) ? { intro: sanitizeReply(reply).slice(0, 1200) } : {}),
     };
     doc.requests.push(r);
     save(doc);
@@ -269,7 +265,7 @@ async function requestDeletion({ kind, userId, what = 'all', channelId = null, r
     return { ok: false, ...base, pending: true, duplicate: true, request_id: created.dup.id, channel_id: created.dup.channel_id, message_id: created.dup.message_id, expires_at: new Date(created.dup.expires_at).toISOString(), detail: 'a confirmation is already waiting for Onirez; nothing erased' };
   }
   const r = created.r;
-  const posted = await rest('POST', `/channels/${chan}/messages`, buildMessage(r, reply));
+  const posted = await rest('POST', `/channels/${chan}/messages`, buildMessage(r));
   if (!posted.ok || !posted.data || !posted.data.id) {
     update(r.id, (x) => { if (x) x.status = 'failed'; });
     journal(`embed post failed id=${r.id} status=${posted.status}`);
@@ -355,5 +351,5 @@ async function sweepExpired({ now = Date.now() } = {}) {
 module.exports = {
   NEEDS, CREATOR_ID, TTL_MS, BUTTON_RE, STATUS_FOOTER,
   requestDeletion, handleButton, sweepExpired,
-  buildEmbed, buildComponents, buildMessage, messageContent, get, load, setRest, file,
+  buildEmbed, buildComponents, buildMessage, get, load, setRest, file,
 };

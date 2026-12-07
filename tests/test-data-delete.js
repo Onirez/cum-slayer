@@ -93,11 +93,11 @@ const patches = () => calls.filter((c) => c.method === 'PATCH');
   ok(!post.message_reference, 'no message_reference when the asking message is unknown');
   ok(post.allowed_mentions.parse.length === 0 && post.allowed_mentions.users.length === 1 && post.allowed_mentions.users[0] === CREATOR, 'allowed_mentions: users = [creator] only, parse empty');
   const emb = post.embeds[0];
-  ok(emb.title === '🔒 Approbation requise' && emb.description.includes(`<@${CREATOR}>`) && /Rien n'est supprimé/.test(emb.description), 'embed title + creator mention + nothing-deleted line');
+  ok(emb.title === '🔒 Approbation requise' && /Rien n'est supprimé/.test(emb.description), 'embed title + nothing-deleted line');
   const fv = (n) => (emb.fields.find((f) => f.name === n) || {}).value || '';
-  ok(fv('Demandé par') === `<@${REQ}>` && fv('Membre concerné') === `<@${U}>`, 'embed shows who asked and who is concerned');
-  ok(/historique des messages enregistrés/.test(fv('Ce qui serait effacé')) && /notes/.test(fv('Ce qui serait effacé')), 'embed lists what would be erased');
-  ok(/10 min/.test(fv('Validation')) && /<t:\d+:R>/.test(fv('Validation')), 'embed states the 10 min expiry');
+  ok(fv('Demandé par') === `<@${REQ}>` && fv('Validation par') === `<@${CREATOR}>` && emb.description.includes(`<@${U}>`), 'embed shows who asked, who validates and who is concerned');
+  ok(/historique des messages enregistrés/.test(emb.description) && /notes/.test(emb.description), 'embed lists what would be erased');
+  ok(/10 min/.test(emb.footer.text) && /⏳ Expire <t:\d+:R>\s*$/.test(emb.description), 'embed ends with the live countdown, footer states the 10 min expiry');
   ok(/En attente de validation d'Onirez/.test(emb.footer.text), 'footer: pending');
   const btns = post.components[0].components;
   ok(btns.length === 2 && btns[0].label === 'Valider' && btns[1].label === 'Refuser' && btns.every((b) => !b.disabled && /^ddel:(ok|no):[a-f0-9]+$/.test(b.custom_id)), 'Valider / Refuser buttons enabled');
@@ -152,7 +152,7 @@ const patches = () => calls.filter((c) => c.method === 'PATCH');
   const o = await dd.requestDeletion({ kind: 'optout', userId: V, channelId: CH, requestedBy: V, now: t0 });
   um.loadOptoutFresh();
   ok(o.pending && !um.isOptedOut(V), 'optout request: not opted out yet');
-  ok(/ne plus enregistrer/.test(posts()[posts().length - 1].body.embeds[0].fields.find((f) => f.name === 'Ce qui serait effacé').value), 'optout embed explains what it does');
+  ok(/ne plus enregistrer/.test(posts()[posts().length - 1].body.embeds[0].description), 'optout embed explains what it does');
   await dd.handleButton({ requestId: o.request_id, decision: 'ok', clickerId: V, messageId: o.message_id, now: t0 + 1000 });
   um.loadOptoutFresh();
   ok(!um.isOptedOut(V), 'optout: a click by the member himself does nothing');
@@ -204,18 +204,18 @@ const patches = () => calls.filter((c) => c.method === 'PATCH');
   ok(qMsg.pending && has(W), 'request with --message/--reply still erases nothing');
   const pMsg = posts()[posts().length - 1].body;
   ok(pMsg.message_reference && pMsg.message_reference.message_id === ASK && pMsg.message_reference.channel_id === CH && pMsg.message_reference.fail_if_not_exists === false, 'reference set from --message / sourceMessageId');
-  ok(pMsg.content.includes(phrase) && pMsg.content.includes(`<@${CREATOR}> approbation requise`) && pMsg.content.length <= 2000, '--reply appears in content together with the creator mention, length <= 2000');
-  ok(pMsg.content.endsWith(`<@${CREATOR}> approbation requise`) && pMsg.allowed_mentions.parse.length === 0 && pMsg.allowed_mentions.users[0] === CREATOR, 'content ends with the ping line; allowed_mentions still only the creator');
+  ok(pMsg.embeds[0].description.startsWith(phrase) && pMsg.content === `<@${CREATOR}> approbation requise`, '--reply opens the embed description, content is only the creator ping');
+  ok(pMsg.allowed_mentions.parse.length === 0 && pMsg.allowed_mentions.users[0] === CREATOR, 'allowed_mentions still only the creator');
   ok(pMsg.embeds[0].title === '🔒 Approbation requise' && pMsg.components[0].components.length === 2, 'same embed + buttons travel with the spoken reply');
 
   const qBad = await dd.requestDeletion({ kind: 'optout', userId: W, channelId: CH, requestedBy: REQ, sourceMessageId: ASK, reply: 'hey @everyone @here <@&123456789012345678> ok', now: t0 });
   const pBad = posts()[posts().length - 1].body;
-  ok(qBad.pending && !/@everyone/.test(pBad.content) && !/@here/.test(pBad.content) && !/<@&\d+>/.test(pBad.content) && /hey/.test(pBad.content), 'reply text cannot ping @everyone/@here/@roles');
+  ok(qBad.pending && !/@everyone/.test(pBad.embeds[0].description) && !/@here/.test(pBad.embeds[0].description) && !/<@&\d+>/.test(pBad.embeds[0].description) && /hey/.test(pBad.embeds[0].description), 'reply text cannot ping @everyone/@here/@roles');
 
   const long = 'x'.repeat(3000);
   const qLong = await dd.requestDeletion({ kind: 'forget', userId: W, what: 'history', channelId: CH, requestedBy: REQ, sourceMessageId: ASK, reply: long, now: t0 });
   const pLong = posts()[posts().length - 1].body;
-  ok(qLong.pending && pLong.content.length <= 2000 && pLong.content.endsWith(`<@${CREATOR}> approbation requise`) && pLong.content.includes('…'), 'long --reply is capped so total content stays <= 2000');
+  ok(qLong.pending && pLong.embeds[0].description.length <= 4000 && pLong.embeds[0].description.includes('⏳ Expire'), 'long --reply is capped so the embed stays within limits and keeps the countdown');
 
 
 
