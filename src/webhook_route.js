@@ -62,6 +62,8 @@ const SPECIAL_RE = [
   /\b(?:fais|faites|faire|montre(?:[- ]moi)?|envoie)\b[\s\S]{0,32}\b(?:la |sa |son |ta |ma )?fiche\b/iu,
   /\bla fiche (?:de|d['’])\b/iu,
   /(?:^|[^\p{L}\p{N}_])\/fiche\b/iu,
+  // Forget / erase my data (needs user.sh and the approval embed, never the short prompt)
+  /\b(?:oubli\w*|efface\w*|supprim\w*|vire\w*|retire\w*|reset\w*|r[eé]initialis\w*)\b[\s\S]{0,30}\b(?:m[eé]moire|donn[eé]es|historique|notes?|fiche|souvenirs?|rgpd)\b/iu,
 ];
 
 // Pointing at a nearby photo/video/file (often in `recent`, not on the
