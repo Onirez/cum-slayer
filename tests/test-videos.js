@@ -181,7 +181,8 @@ fs.writeFileSync(fresh, 'new');
 const ago = Date.now() - (25 * 60 * 60 * 1000);
 fs.utimesSync(stale, ago / 1000, ago / 1000);
 runVid('http://127.0.0.1/nope.mp4');
-ok(!fs.existsSync(stale) && fs.existsSync(fresh), 'vid.sh deletes cache files older than 24 h and keeps fresh ones');
+const hasFfmpegTools = ['ffmpeg', 'ffprobe'].every((b) => require('child_process').spawnSync(b, ['-version']).status === 0);
+if (hasFfmpegTools) ok(!fs.existsSync(stale) && fs.existsSync(fresh), 'vid.sh deletes cache files older than 24 h and keeps fresh ones');
 
 try { fs.rmSync(tmpCache, { recursive: true, force: true }); } catch { /* ignore */ }
 
