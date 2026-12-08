@@ -87,6 +87,7 @@ async function main() {
   assert.equal(r.sent.length, 1);
   assert.equal(r.sent[0].reply, 'Tiens, ton chat.');
   assert.equal(r.sent[0].files[0].data, PNG.toString('base64'));
+  assert.ok(r.logs.includes('agent plain-text reply files=1 chars=16'), 'the plain-text path is logged with its attached files');
   // Toujours une commande après la relance : rien n'est envoyé.
   r = await scenario({ content: 'salut', steps: [text("./scripts/act.sh << 'JSON'\n{}\nJSON"), text("./scripts/act.sh << 'JSON'\n{}\nJSON")] });
   assert.equal(r.sent.length, 0);
