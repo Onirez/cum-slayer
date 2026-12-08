@@ -433,6 +433,9 @@ function createModelSwitch({
   function autoRoute(payload) {
     if (payload.trigger === 'rafale' || payload.trigger === 'rafale_start') return { route: 'openrouter', reason: 'rafale' };
     const reason = webhookRoute.fullRouteReason(payload);
+    // Bots cannot ask for tools or server actions: their messages stay on the fast path
+    // unless they carry media or files.
+    if (payload.author?.bot && reason !== 'not_simple' && reason !== 'media') return { route: 'openrouter', reason: 'bot' };
     return reason ? { route: 'grok', reason } : { route: 'openrouter', reason: 'simple' };
   }
 
