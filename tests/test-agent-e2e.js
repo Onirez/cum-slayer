@@ -11,7 +11,7 @@ const { createAgent, createImageQuota, unbackedClaim } = require('../src/openrou
 const CREATOR = 'creator';
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32)]);
 const call = (name, args) => ({ choices: [{ message: { content: null, tool_calls: [{ id: `c-${name}`, type: 'function', function: { name, arguments: JSON.stringify(args) } }] } }], model: 'qwen/qwen3.7-flash', usage: { prompt_tokens: 1000, completion_tokens: 100, cost: 0.0005 } });
-const imageReply = { choices: [{ message: { images: [{ image_url: { url: `data:image/png;base64,${PNG.toString('base64')}` } }] } }], usage: { cost: 0.003 } };
+const imageReply = { data: [{ b64_json: PNG.toString('base64') }], usage: { cost: 0.007 } };
 
 async function scenario({ content, steps, quotaPerDay = 30 }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-e2e-'));
@@ -68,7 +68,7 @@ async function main() {
   assert.equal(r.sent.length, 1);
   assert.equal(r.sent[0].files.length, 1);
   assert.equal(r.sent[0].files[0].data, PNG.toString('base64'));
-  assert.match(r.logs.find((l) => l.includes('agent=1') && l.includes('model-switch sent')), /cost=0\.004000/, 'the image cost is added to the message cost');
+  assert.match(r.logs.find((l) => l.includes('agent=1') && l.includes('model-switch sent')), /cost=0\.008000/, 'the image cost is added to the message cost');
   r = await scenario({ content: 'génère une image de chat', quotaPerDay: 1, steps: [call('generate_image', { prompt: 'un chat' }), imageReply, call('generate_image', { prompt: 'un chien' }), call('act', { reply: 'plus d’images', react: null })] });
   assert.equal(r.requests.length, 4);
   const quotaFile = JSON.parse(fs.readFileSync(path.join(r.dir, 'images.json'), 'utf8'));
