@@ -128,6 +128,18 @@ async function main() {
   out = await h.agent.run({ payload, context, models: ['a', 'b'], sendAct: h.sendAct });
   ok(out.handled && h.requests[1].model === 'b' && h.acts[0].reply === 'secours', 'the next model takes over after a failure');
 
+  // --- effacement de données : lancé par le code, le modèle ne fait que répondre ---
+  h = harness({ steps: [call('act', { reply: 'demande postée', react: null })] });
+  await h.agent.run({ payload: { ...payload, content: 'oublie ma mémoire pour tester' }, context, models: ['m'], sendAct: h.sendAct });
+  ok(h.tools.length === 1 && h.tools[0].name === 'user' && h.tools[0].args.join(' ') === 'forget U1 all --channel C1 --by U1 --message M1', 'a forget request starts user.sh forget with the real author and channel');
+  ok(h.requests[0].messages.some((x) => x.role === 'tool' && x.content.includes('rien n’est effacé tant qu’il n’a pas validé')), 'the model is told the deletion awaits the creator approval');
+  h = harness({ steps: [call('act', { reply: 'ok', react: null })] });
+  await h.agent.run({ payload: { ...payload, content: 'explique le vocal' }, context, models: ['m'], sendAct: h.sendAct });
+  ok(h.tools.length === 0, 'other messages never trigger a deletion request');
+  h = harness({ steps: [call('act', { reply: 'ok', react: null })] });
+  await h.agent.run({ payload: { ...payload, author: { id: 'B1', bot: true }, content: 'oublie ma mémoire' }, context, models: ['m'], sendAct: h.sendAct });
+  ok(h.tools.length === 0, 'a bot author never starts a deletion request');
+
   // --- sans clé ---
   const noKey = createAgent({ apiKey: '', runTool: async () => ({}) });
   ok(!noKey.ready() && (await noKey.run({ payload, context, models: ['m'], sendAct: async () => ({}) })).handled === false, 'no API key: not ready');
