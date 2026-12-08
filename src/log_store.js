@@ -31,7 +31,7 @@ function lineTime(line) {
 // A reply slower than this counts as "slow" (stats, history and the admin page).
 const SLOW_REPLY_MS = 120_000;
 const HISTORY_KEEP_MS = 14 * 24 * 3_600_000;
-const ERROR_RE = /\b(error|fail|failed|refused|exception)\b/i;
+const ERROR_RE = /\b(error|fail|failed|refused|exception)\b(?!=0\b)/i;
 
 function percentile(sorted, p) {
   if (!sorted.length) return null;
