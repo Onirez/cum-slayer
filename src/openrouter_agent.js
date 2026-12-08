@@ -345,6 +345,7 @@ function createAgent({
           }
           // Images générées mais jamais jointes : elles partent avec la réponse.
           const files = [...generated.values()].slice(0, MAX_GENERATED);
+          log(`agent plain-text reply files=${files.length} chars=${text.length}`);
           const body = { channel_id: payload.channel_id, message_id: payload.message_id, author_id: payload.author?.id, reply: text ? text.slice(0, MAX_CONTENT) : null, react: null, ...(files.length ? { files } : {}) };
           finished = { body, completion };
           break;
