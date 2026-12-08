@@ -278,7 +278,11 @@ function forgetRequest(text) {
   return /opt[\s-]?out/i.test(value) ? 'optout' : 'forget';
 }
 
+// True when the text is a directed moderation order (ban, kick, timeout...).
+function modRequest(text) { return MOD_RE.test(String(text || '')); }
+
 module.exports = {
+  modRequest,
   forgetRequest,
   FULL_TRIGGERS,
   collectText,
