@@ -267,7 +267,19 @@ function resolveWebhookTarget({ fastConfigured, payload } = {}) {
   return 'full';
 }
 
+// Messages asking to erase one's own data: the code starts the approval embed, never the model alone.
+const FORGET_RES = [
+  /\b(oublie[- ]moi|efface ce que tu sais|opt[\s-]?out)\b/iu,
+  /\b(?:oubli\w*|efface\w*|effacement|supprim\w*|suppression|vire\w*|retire\w*|reset\w*|r[eé]initialis\w*)\b[\s\S]{0,30}\b(?:m[eé]moire|donn[eé]es|historique|notes?|fiche|souvenirs?|rgpd)\b/iu,
+];
+function forgetRequest(text) {
+  const value = String(text || '');
+  if (!FORGET_RES.some((re) => re.test(value))) return null;
+  return /opt[\s-]?out/i.test(value) ? 'optout' : 'forget';
+}
+
 module.exports = {
+  forgetRequest,
   FULL_TRIGGERS,
   collectText,
   fullRouteReason,
