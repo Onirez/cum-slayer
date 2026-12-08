@@ -676,7 +676,8 @@ function notFound({ user, demo }) {
 
 const LOG_PRESETS = [
   ['Tout', ''], ['Routage', 'webhook POST'], ['Mots (match=)', 'match='], ['Blocages', 'event-loop stall'],
-  ['Réponses', 'act-http /act'], ['Erreurs', 'error|warn|fail'],
+  ['Réponses', 'act-http /act'], ['Modèle', 'model-change'], ['Auto', 'auto route='], ['Vocal', 'voice-greet|auto-voice'],
+  ['Plans', 'plan created|plan expired|data-delete'], ['Erreurs', 'error|warn|fail'],
 ];
 const LOG_LIMITS = [100, 300, 1000];
 
@@ -686,20 +687,65 @@ const pill = (html, state = '') => `<span class="pill${state ? ` ${state}` : ''}
 
 // Chaque résumé a deux étages : l'essentiel (toujours visible, qui passe à la ligne si besoin)
 // et le détail, replié derrière le bouton de la carte. Rien n'est coupé ni défilant.
+// Une ligne du détail : étiquette fixe à gauche, pastilles à droite.
+const pg = (label, html) => `<div class="pg">${label ? `<span class="pill-label">${label}</span>` : '<span class="pill-label"></span>'}<div class="pgv">${html}</div></div>`;
 const pillBlocks = (main, more) => `<div class="pm">${main.join('')}</div>${more.length ? `<div class="pd">${more.join('')}</div>` : ''}`;
 
 // Routage : décomptes en clair, mots et raisons les plus fréquents dans le détail.
+const MODEL_LABELS = { grok: 'Grok', auto: 'Auto' };
+const modelLabel = (id) => MODEL_LABELS[id] || String(id || '?').split('/').pop();
+const PERSIST_LABELS = { durable: 'durable', temporary: 'temporaire' };
+const parisWhen = (t) => new Date(t).toLocaleString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+
+// Modèle actif en tête de la carte : un changement récent (< 1 h) reste bien visible.
+function modelPills(stats) {
+  const m = stats.model;
+  const last = stats.lastChange;
+  if (!m && !last) return { main: [], more: [] };
+  const main = [];
+  const more = [];
+  const current = m ? m.model : last.to;
+  main.push(pill(`modèle <b>${esc(modelLabel(current))}</b>`, 'model'));
+  if (last && Date.now() - last.t < 3_600_000) {
+    const min = Math.max(1, Math.round((Date.now() - last.t) / 60_000));
+    main.push(pill(`changé il y a <b>${min}</b> min`, 'warn'));
+  }
+  if (m) more.push(pill(`au redémarrage : <b>${esc(modelLabel(m.persisted))}</b>`));
+  if (last) more.push(pill(`dernier changement ${esc(parisWhen(last.t))} : ${esc(modelLabel(last.from))} → <b>${esc(modelLabel(last.to))}</b> (${esc(PERSIST_LABELS[last.persist] || last.persist)})`, 'soft'));
+  return { main, more };
+}
+
 function routingSummary(stats) {
   if (!stats) return '';
   const top = (list) => list.map(([k, n]) => pill(`${esc(k)} ×${n}`, 'soft')).join('');
   const more = [];
-  if (stats.words.length) more.push(`<span class="pill-label">mots</span>${top(stats.words)}`);
-  if (stats.reasons.length) more.push(`<span class="pill-label">raisons</span>${top(stats.reasons)}`);
-  return pillBlocks([pill(`<b>${stats.full}</b> complet`), pill(`<b>${stats.fast}</b> rapide`)], more);
+  if (stats.words.length) more.push(pg('mots', top(stats.words)));
+  if (stats.reasons.length) more.push(pg('raisons', top(stats.reasons)));
+  const mp = modelPills(stats);
+  const auto = stats.auto && (stats.auto.openrouter || stats.auto.grok) ? stats.auto : null;
+  if (auto) more.unshift(pg('auto', `${pill(`OpenRouter ×${auto.openrouter}`, 'soft')}${pill(`Grok ×${auto.grok}`, 'soft')}`));
+  const lat = stats.latency || {};
+  const sec = (ms) => (ms < 10_000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms / 1000)} s`);
+  const latPills = [['fast', 'rapide'], ['openrouter', 'OpenRouter'], ['full', 'complet']].filter(([k]) => lat[k]).map(([k, label]) => pill(`${label} : p50 <b>${sec(lat[k].p50)}</b> · p95 <b>${sec(lat[k].p95)}</b> (${lat[k].n})`, 'soft'));
+  if (latPills.length) more.unshift(pg('latence', latPills.join('')));
+  if (stats.history) more.push(historyBars(stats.history));
+  return pillBlocks([...mp.main, pill(`<b>${stats.full}</b> complet`), pill(`<b>${stats.fast}</b> rapide`)], [...(mp.more.length ? [pg('modèle', mp.more.join(''))] : []), ...more]);
+}
+
+// 7 derniers jours (Paris) : hauteur = réponses du jour ; ambre si des réponses lentes ou des erreurs.
+function historyBars(days) {
+  const total = (d) => d.fast + d.full + d.openrouter + d.grok;
+  const max = Math.max(1, ...days.map(total));
+  const cols = days.map((d) => {
+    const label = d.day.slice(5).split('-').reverse().join('/') + ' : ' + d.full + ' complet, ' + d.fast + ' rapide, ' + d.openrouter + ' OpenRouter, ' + d.slow + ' lentes, ' + d.errors + ' erreurs';
+    const wd = new Date(d.day + 'T12:00:00Z').toLocaleDateString('fr-FR', { weekday: 'short', timeZone: 'UTC' }).slice(0, 3);
+    return '<span class="hc" title="' + esc(label) + '"><i class="hb' + (d.slow || d.errors ? ' warn' : '') + '" style="height:' + Math.max(3, Math.round((total(d) / max) * 34)) + 'px"></i><small>' + esc(wd) + '</small></span>';
+  }).join('');
+  return pg('7 jours', '<span class="hist" role="img" aria-label="Activité des 7 derniers jours">' + cols + '</span>');
 }
 
 // Santé : l'état de la passerelle et tout ce qui cloche restent visibles ; le reste est dans le détail.
-function healthSummary(health) {
+function healthSummary(health, slow = 0) {
   if (!health) return { text: pillBlocks([pill('pas de données')], []), bad: false };
   const g = health.gateway || {};
   const r = health.restarts || {};
@@ -715,6 +761,7 @@ function healthSummary(health) {
     else more.push(pill(v.total ? 'audio : cache <b>complet</b>' : 'audio : pas encore préparé', v.total ? 'ok' : ''));
     if (v.failed) { main.push(pill(`${v.failed} échec${v.failed > 1 ? 's' : ''} audio`, 'bad')); bad = true; }
   }
+  if (slow) main.push(pill(`<b>${slow}</b> réponse${slow > 1 ? 's' : ''} lente${slow > 1 ? 's' : ''} (≥ 2 min)`, 'warn'));
   if (g.uptimeS != null) more.push(pill(`en ligne depuis ${g.uptimeS >= 3600 ? `${Math.floor(g.uptimeS / 3600)} h ${Math.floor((g.uptimeS % 3600) / 60)} min` : `${Math.floor(g.uptimeS / 60)} min`}`));
   more.push(pill(`démarrages : ${r.boots1h || 0} (1 h) · ${r.boots24h || 0} (24 h)`));
   if (r.lastProblem) {
@@ -727,31 +774,76 @@ function healthSummary(health) {
 const LOG_TIME_RE = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?\s+/;
 const LOG_LEVEL_BAD = /\b(error|fail|failed|refused|exception|uncaughtException|unhandledRejection)\b/i;
 const LOG_LEVEL_WARN = /\b(warn|stall)\b/i;
+const LOG_MODEL = /\bmodel-change\b/;
 
 // Texte d'une ligne : mots du filtre surlignés, clés « clé= » atténuées (tout est échappé).
-function logText(text, terms) {
-  const dim = (s) => esc(s).replace(/\b([a-z][a-z0-9_]*)=/gi, '<span class="k">$1=</span>');
+// Un message=ID devient un lien qui filtre tout son parcours ; les autres identifiants connus montrent leur nom au survol.
+function logText(text, terms, names = {}) {
+  const dim = (piece) => esc(piece)
+    .replace(/\b([a-z][a-z0-9_]*)=/gi, '<span class="k">$1=</span>')
+    .replace(/(<span class="k">message=<\/span>)(\d{17,20})\b/g, '$1<a class="lg-id" href="#" data-q="$2" title="Suivre ce message">$2</a>')
+    .replace(/(?<![\w"=-])(\d{17,20})\b(?![^<]*<\/a>)/g, (all, id) => (names[id] ? '<span class="nm" title="' + esc(names[id]) + '">' + id + '</span>' : all));
   if (!terms.length) return dim(text);
   const re = new RegExp(`(${terms.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'gi');
-  return text.split(re).map((piece, i) => (i % 2 ? `<mark>${esc(piece)}</mark>` : dim(piece))).join('');
-}
-
-function logRows(lines, q = '') {
-  const terms = String(q || '').split('|').map((t) => t.trim()).filter(Boolean);
-  return (lines || []).map((line) => {
-    const level = LOG_LEVEL_BAD.test(line) ? ' lv-bad' : (LOG_LEVEL_WARN.test(line) ? ' lv-warn' : '');
-    const m = LOG_TIME_RE.exec(line);
-    if (!m) return `<span class="l${level}"><span class="m">${logText(line, terms)}</span></span>`;
-    return `<span class="l${level}"><i class="t" title="${esc(`${m[1]} ${m[2]}`)}">${esc(m[2])}</i><span class="m">${logText(line.slice(m[0].length), terms)}</span></span>`;
+  const parts = text.split(re);
+  return parts.map((piece, i) => {
+    if (i % 2 === 0) return dim(piece);
+    const link = /^\d{17,20}$/.test(piece) && /message=$/.test(parts[i - 1]);
+    return '<mark>' + (link ? '<a class="lg-id" href="#" data-q="' + piece + '" title="Suivre ce message">' + piece + '</a>' : esc(piece)) + '</mark>';
   }).join('');
 }
 
+const SLOW_MS = 120_000;
+const isSlowLine = (line) => { const m = /reply_latency_ms=(\d+)/.exec(line); return Boolean(m) && Number(m[1]) >= SLOW_MS; };
+
+// Lignes identiques qui se suivent (hors horodatage) : une seule, avec ×N.
+function logRows(lines, q = '', names = {}) {
+  const terms = String(q || '').split('|').map((t) => t.trim()).filter(Boolean);
+  const groups = [];
+  for (const line of lines || []) {
+    const m = LOG_TIME_RE.exec(line);
+    const body = m ? line.slice(m[0].length) : line;
+    const last = groups[groups.length - 1];
+    if (last && last.body === body) last.n += 1;
+    else groups.push({ line, m, body, n: 1 });
+  }
+  return groups.map(({ line, m, body, n }) => {
+    const level = LOG_MODEL.test(line) ? ' lv-model' : (LOG_LEVEL_BAD.test(line) ? ' lv-bad' : (LOG_LEVEL_WARN.test(line) || isSlowLine(line) ? ' lv-warn' : (line.includes('[debug]') ? ' lv-debug' : '')));
+    const times = n > 1 ? '<b class="rep" title="Ligne répétée ' + n + ' fois de suite">×' + n + '</b>' : '';
+    if (!m) return '<span class="l' + level + '"><span class="m">' + logText(line, terms, names) + times + '</span></span>';
+    return '<span class="l' + level + '"><i class="t" title="' + esc(m[1] + ' ' + m[2]) + '">' + esc(m[2]) + '</i><span class="m">' + logText(body, terms, names) + times + '</span></span>';
+  }).join('');
+}
+
+// Parcours d'un message (q = identifiant) : route, durée du webhook, latence de la réponse.
+function traceBanner(lines, q) {
+  if (!/^\d{17,20}$/.test(q)) return '';
+  const own = (lines || []).filter((l) => l.includes('message=' + q));
+  if (!own.length) return '<div class="lg-trace"><span class="lg-k">Parcours</span><div class="pm">' + pill('aucune ligne trouvée', 'soft') + '</div><a class="lg-id" href="#" data-q="">Tout afficher</a></div>';
+  const find = (re) => { for (const l of own) { const m = re.exec(l); if (m) return m; } return null; };
+  const route = find(/webhook POST route=(fast|full)/);
+  const auto = find(/model-switch auto route=(openrouter|grok)/);
+  const sent = find(/model-switch sent model=(\S+)/);
+  const dur = find(/webhook POST .*?duration_ms=(\d+)/);
+  const lat = find(/reply_latency_ms=(\d+)/);
+  const sec = (ms) => (Number(ms) / 1000).toFixed(1) + ' s';
+  const bits = [];
+  if (auto) bits.push(pill('Auto → <b>' + (auto[1] === 'openrouter' ? 'OpenRouter' : 'Grok') + '</b>', 'model'));
+  if (route) bits.push(pill('route <b>' + (route[1] === 'full' ? 'complète' : 'rapide') + '</b>'));
+  if (sent) bits.push(pill('modèle <b>' + esc(modelLabel(sent[1])) + '</b>'));
+  if (dur) bits.push(pill('webhook <b>' + sec(dur[1]) + '</b>'));
+  if (lat) bits.push(pill('réponse en <b>' + sec(lat[1]) + '</b>' + (Number(lat[1]) >= SLOW_MS ? ' · lente' : ''), Number(lat[1]) >= SLOW_MS ? 'warn' : 'ok'));
+  else bits.push(pill('pas de réponse journalisée', 'soft'));
+  return '<div class="lg-trace"><span class="lg-k">Parcours</span><div class="pm">' + bits.join('') + '</div><a class="lg-id" href="#" data-q="">Tout afficher</a></div>';
+}
+
 // Fragments HTML rafraîchis en direct par site.js (flux /admin/logs/feed).
-function logFeed({ lines, stats, health, q = '' }) {
-  const h = healthSummary(health);
+function logFeed({ lines, stats, health, q = '', names = {} }) {
+  const h = healthSummary(health, stats && stats.slow);
   return {
-    count: lines && lines.length ? `${lines.length} ligne${lines.length > 1 ? 's' : ''}, récentes d'abord` : 'Journal du pont',
-    rows: logRows(lines, q),
+    count: lines && lines.length ? lines.length + ' ligne' + (lines.length > 1 ? 's' : '') + ', récentes d\'abord' : 'Journal du pont',
+    rows: logRows(lines, q, names),
+    trace: traceBanner(lines, q),
     stats: routingSummary(stats) || pillBlocks([pill('pas de données')], []),
     health: h.text,
     bad: h.bad,
@@ -761,7 +853,7 @@ function logFeed({ lines, stats, health, q = '' }) {
 const CARD_MORE = '<button type="button" class="lg-more" aria-expanded="false" aria-label="Afficher ou masquer les détails" title="Détails"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 8 5 5 5-5"/></svg></button>';
 const ICON_SEARCH = '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="m13.5 13.5 4 4"/></svg>';
 
-function adminLogs({ user, demo, lines, q = '', limit = 300, period = 'all', stats = null, health = null }) {
+function adminLogs({ user, demo, lines, q = '', limit = 300, period = 'all', stats = null, health = null, names = {} }) {
   const href = (over) => {
     const s = { q, n: String(limit), t: period, ...over };
     const params = new URLSearchParams();
@@ -773,11 +865,11 @@ function adminLogs({ user, demo, lines, q = '', limit = 300, period = 'all', sta
   const chips = LOG_PRESETS.map(([label, query]) => `<a class="chip${q === query ? ' on' : ''}" href="${esc(href({ q: query }))}" data-q="${esc(query)}"${q === query ? ' aria-current="true"' : ''}>${esc(label)}</a>`).join('');
   const live = '<button type="button" class="live-pill on" data-live-toggle aria-pressed="true" title="Affiche les nouvelles lignes au fur et à mesure"><i class="dot" aria-hidden="true"></i><span data-live-label>En direct</span></button>';
   const count = lines && lines.length ? `${lines.length} ligne${lines.length > 1 ? 's' : ''}, récentes d'abord` : 'Journal du pont';
-  const h = healthSummary(health);
+  const h = healthSummary(health, stats && stats.slow);
   const body = `<div class="logs-page">
 <header class="lg-head"><h1>Logs</h1><span class="lead" data-live-count>${esc(count)} · secrets masqués</span>${live}</header>
 <section class="lg-cards" aria-label="Résumé">
-  <div class="lg-card"><span class="lg-k">Routage</span><div class="logs-stats" data-live-stats>${routingSummary(stats) || pillBlocks([pill('pas de données')], [])}</div>${CARD_MORE}</div>
+  <div class="lg-card"><span class="lg-k">Modèle et routage</span><div class="logs-stats" data-live-stats>${routingSummary(stats) || pillBlocks([pill('pas de données')], [])}</div>${CARD_MORE}</div>
   <div class="lg-card"><span class="lg-k">Santé</span><div class="logs-health${h.bad ? ' bad' : ''}" data-live-health>${h.text}</div>${CARD_MORE}</div>
 </section>
 <div class="lg-toolbar">
@@ -789,8 +881,9 @@ function adminLogs({ user, demo, lines, q = '', limit = 300, period = 'all', sta
     <button class="btn lg-go">Filtrer</button>
   </form>
 </div>
+<div data-live-trace>${traceBanner(lines, q)}</div>
 ${lines === null ? '<div class="card empty"><p>Les logs ne sont pas conservés sur cette instance.</p></div>'
-    : `<pre class="logbox" id="logbox" data-limit="${limit}" data-feed="${esc(href({}).replace('/admin/logs?', '/admin/logs/feed?'))}" tabindex="0" aria-label="Journal du pont" aria-live="off">${logRows(lines, q)}</pre>`}
+    : `<pre class="logbox" id="logbox" data-limit="${limit}" data-feed="${esc(href({}).replace('/admin/logs?', '/admin/logs/feed?'))}" tabindex="0" aria-label="Journal du pont" aria-live="off">${logRows(lines, q, names)}</pre>`}
 </div>`;
   return layout({ title: 'Logs', active: '/admin/logs', user, demo, body });
 }

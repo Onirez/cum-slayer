@@ -63,7 +63,7 @@ const DATA_DIR = config.DATA_DIR;
 // Admin logs page: keep stdout/stderr lines on the volume, secrets masked (LOG_STORE=off disables).
 const logStore = String(process.env.LOG_STORE || 'on').trim().toLowerCase() === 'off'
   ? null
-  : require('./log_store').createLogStore({ dir: path.join(DATA_DIR, 'logs') });
+  : require('./log_store').createLogStore({ dir: path.join(DATA_DIR, 'logs'), historyFile: path.join(DATA_DIR, 'log_history.json') });
 if (logStore) {
   logStore.start();
   require('./log_store').teeStdio(logStore);
@@ -418,7 +418,7 @@ function debug(message) {
 function logPayload(payload, startedAt, fetchedAt) {
   const created = snowflakeMs(payload && payload.message_id);
   const lag = created != null ? Math.max(0, startedAt - created) : null;
-  log(webhookPayload.summarizePayload(payload, { startedAt, lagMs: lag, fetchedAt }));
+  log(`${webhookPayload.summarizePayload(payload, { startedAt, lagMs: lag, fetchedAt })}${payload && payload.message_id ? ` message=${payload.message_id}` : ''}`);
 }
 
 
@@ -678,6 +678,7 @@ async function postWebhookOnce(payload, signal) {
     try { botId = client.user?.id || null; } catch { botId = null; }
     shadowOpenRouter.maybeShadow({ payload, route, botId, dataDir: DATA_DIR, log });
   } catch { /* never affects the webhook */ }
+  const messageBit = payload && payload.message_id ? ` message=${payload.message_id}` : '';
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), WEBHOOK_TIMEOUT_MS);
   const started = Date.now();
@@ -695,11 +696,11 @@ async function postWebhookOnce(payload, signal) {
     });
     const text = await res.text().catch(() => '');
     const snippet = text.replace(/\s+/g, ' ').slice(0, 200);
-    log(`webhook POST route=${route}${reason} status=${res.status} duration_ms=${Date.now() - started} body=${snippet || '(empty)'}`);
+    log(`webhook POST route=${route}${reason} status=${res.status} duration_ms=${Date.now() - started}${messageBit} body=${snippet || '(empty)'}`);
     return res.ok;
   } catch (err) {
     if (signal?.aborted) return false;
-    log(`webhook POST route=${route}${reason} failed: ${err.name}: ${err.message} duration_ms=${Date.now() - started}`);
+    log(`webhook POST route=${route}${reason} failed: ${err.name}: ${err.message} duration_ms=${Date.now() - started}${messageBit}`);
     return false;
   } finally {
     clearTimeout(timer);
@@ -2645,6 +2646,18 @@ function startPinnedJokes(guildId) {
 // Website (site/), mounted on the act-http server. Off unless SITE=on.
 // Any failure here only disables the site; the bridge keeps running.
 // État affiché sur /admin/logs : passerelle, cache audio des saluts, redémarrages récents.
+// Noms lisibles pour les identifiants du journal, pris dans les caches de discord.js (aucun appel API).
+function readNames(ids) {
+  const out = {};
+  for (const id of ids) {
+    const user = client.users.cache.get(id);
+    const name = user?.globalName || user?.username || client.channels.cache.get(id)?.name
+      || client.guilds.cache.map((g) => g.roles.cache.get(id)?.name || g.members.cache.get(id)?.displayName).find(Boolean);
+    if (name) out[id] = String(name).slice(0, 60);
+  }
+  return out;
+}
+
 function readHealth() {
   let voice = null;
   try { voice = voiceGreeter.prefetchStatus(); } catch { /* ignore */ }
@@ -2672,7 +2685,8 @@ function createSiteSafe() {
       isPinnedChannel,
       adminIds: [config.CREATOR_ID],
       readLogs: logStore ? (query) => logStore.tail(query) : null,
-      readStats: logStore ? (query) => logStore.stats(query) : null,
+      readNames,
+      readStats: logStore ? async (query) => ({ ...(await logStore.stats(query)), model: modelSwitch.current() }) : null,
       readHealth,
       historyForGuild: (guildId) => {
         if (GATEWAY_OFF || !scope.canScanGuildHistory(guildId, allowedGuilds)) return null;
