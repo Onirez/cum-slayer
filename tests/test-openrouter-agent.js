@@ -119,7 +119,7 @@ async function main() {
   });
   // L'ordre des requêtes : modèle (outil), modèle d'image, modèle (act).
   out = await h.agent.run({ payload, context, models: ['m'], sendAct: h.sendAct });
-  ok(h.requests[1].model === 'recraft/recraft-v4.1-flash' && h.requests[1].prompt === 'un chat' && h.requests[1].response_format === 'b64_json' && !h.requests[1].messages, 'the image model is called through the images endpoint');
+  ok(h.requests[1].model === 'black-forest-labs/flux.2-pro' && h.requests[1].prompt === 'un chat' && h.requests[1].response_format === 'b64_json' && !h.requests[1].messages, 'the image model is called through the images endpoint');
   ok(h.urls[1] === 'https://openrouter.ai/api/v1/images' && h.urls[0].endsWith('/chat/completions'), 'images use /images, the agent keeps /chat/completions');
   ok(h.acts[0].files.length === 1 && h.acts[0].files[0].name === 'image.png' && h.acts[0].files[0].data === PNG.toString('base64'), 'a generated image is attached by id, never a model-provided path');
   ok(h.requests[2].messages.at(-1).content.includes('image_id=img1'), 'the model learns the image id');
