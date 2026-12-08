@@ -15,7 +15,9 @@ const { forgetRequest, modRequest } = require('./webhook_route');
 
 const PROMPT_PATH = path.join(__dirname, '..', 'prompts', 'ROUTINE_PROMPT.fr.md');
 const ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions';
-const IMAGE_MODEL = 'google/gemini-3.1-flash-lite-image';
+const IMAGES_ENDPOINT = 'https://openrouter.ai/api/v1/images';
+// recraft : ~0,007 $ et 1-2 s par image (mesuré) ; l'ancien gemini-3.1-flash-lite-image coûtait ~0,034 $.
+const IMAGE_MODEL = 'recraft/recraft-v4.1-flash';
 
 const MAX_STEPS = 8;
 const STEP_TIMEOUT_MS = 40_000;
@@ -228,12 +230,12 @@ function createAgent({
     }
   }
 
-  async function complete(body, { timeoutMs, signal }) {
+  async function complete(body, { timeoutMs, signal, endpoint = ENDPOINT }) {
     const local = new AbortController();
     const combined = signal ? AbortSignal.any([signal, local.signal]) : local.signal;
     const timer = setTimeout(() => local.abort(), timeoutMs);
     try {
-      const response = await fetchImpl(ENDPOINT, {
+      const response = await fetchImpl(endpoint, {
         method: 'POST',
         headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
@@ -470,16 +472,16 @@ function createAgent({
       const prompt = String(args.prompt || '').trim().slice(0, 1500);
       if (!prompt) return 'description vide';
       if (imageQuota && !imageQuota.take()) return 'quota quotidien d’images atteint : dis simplement que tu ne peux plus en générer aujourd’hui';
-      const body = await complete({ model: imageModel, modalities: ['image', 'text'], usage: { include: true }, messages: [{ role: 'user', content: prompt }] }, { timeoutMs: Math.min(IMAGE_TIMEOUT_MS, Math.max(1_000, remaining())), signal });
+      const body = await complete({ model: imageModel, prompt, response_format: 'b64_json' }, { endpoint: IMAGES_ENDPOINT, timeoutMs: Math.min(IMAGE_TIMEOUT_MS, Math.max(1_000, remaining())), signal });
       addUsage?.(body.usage);
-      const dataUrl = body.choices?.[0]?.message?.images?.[0]?.image_url?.url;
-      const m = typeof dataUrl === 'string' && /^data:image\/(png|jpeg|webp);base64,(.+)$/s.exec(dataUrl);
-      if (!m) return 'le modèle d’image n’a rien produit (refus ou erreur)';
-      const buf = Buffer.from(m[2], 'base64');
-      if (buf.length > 7 * 1024 * 1024 || !sniffImage(buf)) return 'image invalide ou trop lourde';
+      const b64 = body.data?.[0]?.b64_json;
+      if (typeof b64 !== 'string' || !b64) return 'le modèle d’image n’a rien produit (refus ou erreur)';
+      const buf = Buffer.from(b64, 'base64');
+      const mime = sniffImage(buf);
+      if (buf.length > 7 * 1024 * 1024 || !mime) return 'image invalide ou trop lourde';
       const id = `img${generated.size + 1}`;
-      const ext = m[1] === 'jpeg' ? 'jpg' : m[1];
-      generated.set(id, { data: m[2], name: `image.${ext}` });
+      const ext = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' }[mime];
+      generated.set(id, { data: b64, name: `image.${ext}` });
       return `image générée : image_id=${id} (${Math.round(buf.length / 1024)} Ko). Joins-la avec act.files:[{"generated":"${id}"}]`;
     }
     return 'outil inconnu';
