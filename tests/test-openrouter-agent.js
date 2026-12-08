@@ -149,9 +149,13 @@ async function main() {
   out = await h.agent.run({ payload: banPayload, context, models: ['m'], sendAct: h.sendAct });
   ok(h.acts.length === 1 && h.acts[0].actions[0].type === 'ban', 'an act without actions for a ban order is sent back to the model, then sent with its actions');
   ok(h.requests[1].messages.at(-1).content.startsWith('refusé : cette demande est une action serveur'), 'the model is told no plan exists without actions');
-  h = harness({ steps: [call('act', { reply: 'Je ne peux pas.', react: null }), call('act', { reply: 'Je ne peux pas.', react: null })] });
-  out = await h.agent.run({ payload: banPayload, context, models: ['m'], sendAct: h.sendAct });
-  ok(h.acts.length === 1 && h.acts[0].reply === 'Je ne peux pas.', 'the nudge happens once: an honest refusal still goes through');
+  // Toujours sans actions après la relance : ce modèle est écarté, le suivant prend le relais.
+  h = harness({ steps: [call('act', { reply: 'Plan posté.', react: null }), call('act', { reply: 'Plan posté.', react: null }), call('act', { reply: 'Plan posté.', react: null, actions: [{ type: 'ban', user_id: '264465246113103872' }] })] });
+  out = await h.agent.run({ payload: banPayload, context, models: ['weak', 'strong'], sendAct: h.sendAct });
+  ok(out.handled && h.acts.length === 1 && h.acts[0].actions[0].type === 'ban' && h.requests[2].model === 'strong', 'a model that keeps announcing a plan without actions is dropped for the next one');
+  h = harness({ steps: [call('act', { reply: 'Plan posté.', react: null }), call('act', { reply: 'Plan posté.', react: null })] });
+  out = await h.agent.run({ payload: banPayload, context, models: ['weak'], sendAct: h.sendAct });
+  ok(out.handled === false && h.acts.length === 0, 'no model gives actions: nothing is sent and the caller falls back to Grok');
   ok(h.requests[0].tools[0].function.parameters.properties.actions.items.properties.type.enum.includes('ban'), 'the act schema lists the server action types');
 
   // --- sans clé ---

@@ -245,10 +245,11 @@ function createAgent({
       const messages = [{ role: 'system', content: prompt }, { role: 'user', content: user }];
       let mediaAdded = false;
       let modNudged = false;
+      let modFailed = false;
       let degraded = false;
       let finished = null;
       log(`agent start model=${model} trigger=${payload.trigger}`);
-      for (let step = 0; step < MAX_STEPS && !finished; step += 1) {
+      for (let step = 0; step < MAX_STEPS && !finished && !modFailed; step += 1) {
         if (signal?.aborted) return { handled: true, aborted: true };
         const remaining = Math.floor(deadline - performance.now());
         if (remaining <= 0) { log('agent budget exhausted'); return { handled: false }; }
@@ -294,8 +295,9 @@ function createAgent({
           log(`agent tool=${name}${name === 'script' && args ? ` script=${args.name}` : ''}`);
           if (!args || typeof args !== 'object') {
             output = 'arguments JSON invalides';
-          } else if (name === 'act' && !modNudged && !payload.author?.bot && modRequest(payload.content ?? context?.content) && !(Array.isArray(args.actions) && args.actions.length)) {
+          } else if (name === 'act' && !payload.author?.bot && modRequest(payload.content ?? context?.content) && !(Array.isArray(args.actions) && args.actions.length)) {
             // Un ordre de modération sans `actions` : le modèle annoncerait un plan qui n'existe pas.
+            if (modNudged) modFailed = true;
             modNudged = true;
             output = 'refusé : cette demande est une action serveur. Rappelle `act` avec `actions` rempli (ex. {"type":"ban","user_id":"ID"}) ou dis honnêtement que tu ne peux pas, sans parler de plan.';
           } else if (name === 'act') {
@@ -320,9 +322,10 @@ function createAgent({
             }
           }
           messages.push({ role: 'tool', tool_call_id: call.id, content: String(output).slice(0, MAX_TOOL_OUTPUT) });
-          if (finished) break;
+          if (finished || modFailed) break;
         }
       }
+      if (modFailed) log(`agent ${model} gave no actions for a moderation order, trying next`);
       if (!finished) continue;
       const { body, completion } = finished;
       const reply = typeof body.reply === 'string' ? body.reply.trim() : body.reply;
