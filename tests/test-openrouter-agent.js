@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const { createAgent, cleanEmbedEcho, discordUrl, shrinkPayload, TOOLS, SCRIPTS } = require('../src/openrouter_agent');
 
 let pass = 0;
+const harnessLogs = (h) => h.logs;
 const ok = (c, m) => { assert.ok(c, `FAIL ${m}`); pass += 1; console.log(`PASS ${m}`); };
 
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32)]);
@@ -36,12 +37,13 @@ function harness({ steps, downloads = {} }) {
   };
   const tools = [];
   const acts = [];
+  const logs = [];
   const agent = createAgent({
-    apiKey: 'k', fetchImpl, log: () => {},
+    apiKey: 'k', fetchImpl, log: (l) => logs.push(l),
     runTool: async (name, args, stdin) => { tools.push({ name, args, stdin }); return { status: 0, stdout: `sortie ${name}`, stderr: '' }; },
   });
   const sendAct = async (body) => { acts.push(body); return { status: 0, waitMs: 1, runMs: 2 }; };
-  return { agent, requests, fetched, tools, acts, sendAct };
+  return { agent, requests, fetched, tools, acts, sendAct, fetchImpl, logs };
 }
 
 async function main() {
@@ -174,6 +176,14 @@ async function main() {
   h = harness({ steps: [call('act', { reply: ['Plan posté.', '', '📋 Plan d’action', '**Actions**'].join('\n'), react: null, actions: [{ type: 'ban', user_id: '1' }] })] });
   await h.agent.run({ payload: { ...payload, content: 'ban 1' }, context, models: ['m'], sendAct: h.sendAct });
   ok(h.acts[0].reply === 'Plan posté.', 'a plan intro is cleaned the same way');
+
+  // --- mode debug : arguments et sortie des outils dans les logs, seulement si demandé ---
+  const debugLogs = [];
+  const dh = harness({ steps: [call('script', { name: 'context', args: ['C1'] }), call('act', { reply: 'ok', react: null })] });
+  const dbg = createAgent({ apiKey: 'k', fetchImpl: (url, opts) => dh.fetchImpl(url, opts), log: (l) => debugLogs.push(l), debug: true, runTool: async () => ({ status: 0, stdout: 'sortie', stderr: '' }) });
+  await dbg.run({ payload, context, models: ['m'], sendAct: dh.sendAct });
+  ok(debugLogs.some((l) => l.startsWith('agent debug tool=script') && l.includes('"sortie"')), 'debug mode logs tool arguments and output');
+  ok(!harnessLogs(dh).some((l) => l.startsWith('agent debug')), 'no debug lines by default');
 
   // --- sans clé ---
   const noKey = createAgent({ apiKey: '', runTool: async () => ({}) });
