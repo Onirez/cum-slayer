@@ -355,7 +355,7 @@ function createAgent({
             claimNudged = true;
             output = 'refusé : ta réponse dit que c’est enregistré, mais ni memory_append, user_notes ni skill_create ne sont remplis dans act. Rappelle `act` avec le champ rempli, ou réponds sans prétendre avoir enregistré quoi que ce soit.';
           } else if (name === 'act') {
-            log(`agent actreply=${args.reply ? 1 : 0} actions=${(Array.isArray(args.actions) ? args.actions.map((a) => a?.type).join(',') : '') || '-'} files=${Array.isArray(args.files) ? args.files.length : 0}`);
+            log(`agent act reply=${args.reply ? 1 : 0} actions=${(Array.isArray(args.actions) ? args.actions.map((a) => a?.type).join(',') : '') || '-'} files=${Array.isArray(args.files) ? args.files.length : 0}`);
             // Seules les images générées par cette boucle peuvent être jointes : jamais de chemin local ni de données fournis par le modèle.
             const files = Array.isArray(args.files) ? args.files.filter((f) => f && typeof f.generated === 'string' && generated.has(f.generated)).map((f) => generated.get(f.generated)).slice(0, MAX_GENERATED) : undefined;
             const body = {
