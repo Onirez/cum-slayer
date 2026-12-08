@@ -143,6 +143,17 @@ async function main() {
   await h.agent.run({ payload: { ...payload, author: { id: 'B1', bot: true }, content: 'oublie ma mémoire' }, context, models: ['m'], sendAct: h.sendAct });
   ok(h.tools.length === 0, 'a bot author never starts a deletion request');
 
+  // --- ordre de modération : pas de « plan posté » sans actions ---
+  const banPayload = { ...payload, content: '@cûm slayer ban 264465246113103872 stp' };
+  h = harness({ steps: [call('act', { reply: 'Plan posté, clique Confirmer.', react: null }), call('act', { reply: 'Plan posté.', react: null, actions: [{ type: 'ban', user_id: '264465246113103872' }] })] });
+  out = await h.agent.run({ payload: banPayload, context, models: ['m'], sendAct: h.sendAct });
+  ok(h.acts.length === 1 && h.acts[0].actions[0].type === 'ban', 'an act without actions for a ban order is sent back to the model, then sent with its actions');
+  ok(h.requests[1].messages.at(-1).content.startsWith('refusé : cette demande est une action serveur'), 'the model is told no plan exists without actions');
+  h = harness({ steps: [call('act', { reply: 'Je ne peux pas.', react: null }), call('act', { reply: 'Je ne peux pas.', react: null })] });
+  out = await h.agent.run({ payload: banPayload, context, models: ['m'], sendAct: h.sendAct });
+  ok(h.acts.length === 1 && h.acts[0].reply === 'Je ne peux pas.', 'the nudge happens once: an honest refusal still goes through');
+  ok(h.requests[0].tools[0].function.parameters.properties.actions.items.properties.type.enum.includes('ban'), 'the act schema lists the server action types');
+
   // --- sans clé ---
   const noKey = createAgent({ apiKey: '', runTool: async () => ({}) });
   ok(!noKey.ready() && (await noKey.run({ payload, context, models: ['m'], sendAct: async () => ({}) })).handled === false, 'no API key: not ready');
