@@ -692,7 +692,7 @@ const pg = (label, html) => `<div class="pg">${label ? `<span class="pill-label"
 const pillBlocks = (main, more) => `<div class="pm">${main.join('')}</div>${more.length ? `<div class="pd">${more.join('')}</div>` : ''}`;
 
 // Routage : décomptes en clair, mots et raisons les plus fréquents dans le détail.
-const MODEL_LABELS = { grok: 'Grok', auto: 'Auto' };
+const MODEL_LABELS = { grok: 'Grok', auto: 'Auto', 'auto-openrouter': 'Auto OpenRouter' };
 const modelLabel = (id) => MODEL_LABELS[id] || String(id || '?').split('/').pop();
 const PERSIST_LABELS = { durable: 'durable', temporary: 'temporaire' };
 const parisWhen = (t) => new Date(t).toLocaleString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
@@ -722,11 +722,11 @@ function routingSummary(stats) {
   if (stats.words.length) more.push(pg('mots', top(stats.words)));
   if (stats.reasons.length) more.push(pg('raisons', top(stats.reasons)));
   const mp = modelPills(stats);
-  const auto = stats.auto && (stats.auto.openrouter || stats.auto.grok) ? stats.auto : null;
-  if (auto) more.unshift(pg('auto', `${pill(`OpenRouter ×${auto.openrouter}`, 'soft')}${pill(`Grok ×${auto.grok}`, 'soft')}`));
+  const auto = stats.auto && (stats.auto.openrouter || stats.auto.grok || stats.auto.agent) ? stats.auto : null;
+  if (auto) more.unshift(pg('auto', `${pill(`OpenRouter ×${auto.openrouter}`, 'soft')}${pill(`Agent ×${auto.agent || 0}`, 'soft')}${pill(`Grok ×${auto.grok}`, 'soft')}`));
   const lat = stats.latency || {};
   const sec = (ms) => (ms < 10_000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms / 1000)} s`);
-  const latPills = [['fast', 'rapide'], ['openrouter', 'OpenRouter'], ['full', 'complet']].filter(([k]) => lat[k]).map(([k, label]) => pill(`${label} : p50 <b>${sec(lat[k].p50)}</b> · p95 <b>${sec(lat[k].p95)}</b> (${lat[k].n})`, 'soft'));
+  const latPills = [['fast', 'rapide'], ['openrouter', 'OpenRouter'], ['agent', 'agent'], ['full', 'complet']].filter(([k]) => lat[k]).map(([k, label]) => pill(`${label} : p50 <b>${sec(lat[k].p50)}</b> · p95 <b>${sec(lat[k].p95)}</b> (${lat[k].n})`, 'soft'));
   if (latPills.length) more.unshift(pg('latence', latPills.join('')));
   if (stats.history) more.push(historyBars(stats.history));
   return pillBlocks([...mp.main, pill(`<b>${stats.full}</b> complet`), pill(`<b>${stats.fast}</b> rapide`)], [...(mp.more.length ? [pg('modèle', mp.more.join(''))] : []), ...more]);

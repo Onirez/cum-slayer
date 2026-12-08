@@ -433,7 +433,53 @@ async function checkAutoAndPersistence() {
   assert.equal(make().isActive(), false);
 }
 
+async function checkAgentRouting() {
+  const logs = [];
+  const requests = [];
+  const agentRuns = [];
+  let agentResult = { handled: true, result: { status: 0, waitMs: 1, runMs: 2 }, model: 'z-ai/glm-5.3-flash' };
+  const agent = { ready: () => true, run: async (job) => { agentRuns.push(job); return agentResult; } };
+  const make = (extra = {}) => createModelSwitch({
+    creatorId: CREATOR, apiKey: 'test-key', agent, log: (line) => logs.push(line),
+    fetchImpl: async (url, opts) => { requests.push(JSON.parse(opts.body)); return completion({ reply: 'yo', react: null }); },
+    sendAct: async () => ({ status: 0 }),
+    ...extra,
+  });
+  const base = { ...payload, trigger: 'mention', channel_id: 'channel', author: { id: 'a1', display_name: 'A', bot: false }, recent: [] };
+  // Auto OpenRouter: simple to DeepSeek, complex to the agent, agent failure falls back to Grok (null).
+  let sw = make();
+  assert.match(await command(sw, 'auto-openrouter'), /agent OpenRouter/);
+  assert.equal(await sw.tryReply({ ...base, message_id: 's1', content: 'ta gueule' }), true);
+  assert.equal(requests.length, 1);
+  assert.equal(agentRuns.length, 0);
+  assert.equal(await sw.tryReply({ ...base, message_id: 'c1', simple: false, content: 'ban ce type' }), true);
+  assert.equal(agentRuns.length, 1);
+  assert.deepEqual(agentRuns[0].models, ['qwen/qwen3.7-flash', 'deepseek/deepseek-v4.1-flash-1017', 'z-ai/glm-5.3-flash']);
+  assert.equal(requests.length, 1, 'the agent replaces the JSON path');
+  assert.ok(logs.some((l) => l.startsWith('model-switch auto route=agent reason=') && l.endsWith('trigger=mention message=c1')));
+  assert.ok(logs.some((l) => l.startsWith('model-switch sent model=z-ai/glm-5.3-flash agent=1 ')));
+  agentResult = { handled: false };
+  assert.equal(await sw.tryReply({ ...base, message_id: 'c2', simple: false, content: 'ban ce type' }), null, 'agent failure falls back to the Grok webhook');
+  agentResult = { handled: true, silent: true };
+  assert.equal(await sw.tryReply({ ...base, message_id: 'c3', simple: false, content: 'ban ce type' }), true);
+  // Forced model with the agent: complex messages use the agent starting from the chosen model.
+  agentResult = { handled: true, result: { status: 0 }, model: 'qwen/qwen3.7-flash' };
+  sw = make();
+  assert.match(await command(sw, 'qwen/qwen3.7-flash'), /outils/);
+  assert.equal(await sw.tryReply({ ...base, message_id: 'f1', simple: false, content: 'ban ce type' }), true);
+  assert.deepEqual(agentRuns.at(-1).models, ['qwen/qwen3.7-flash', 'deepseek/deepseek-v4.1-flash-1017', 'z-ai/glm-5.3-flash']);
+  assert.equal(await sw.tryReply({ ...base, message_id: 'f2', content: 'ta gueule' }), true);
+  assert.equal(requests.at(-1).model, 'qwen/qwen3.7-flash');
+  agentResult = { handled: false };
+  assert.equal(await sw.tryReply({ ...base, message_id: 'f3', simple: false, content: 'ban ce type' }), false, 'forced mode stays silent when the agent fails');
+  // Without an agent, Auto OpenRouter sends complex messages to Grok.
+  sw = make({ agent: null });
+  await command(sw, 'auto-openrouter');
+  assert.equal(await sw.tryReply({ ...base, message_id: 'n1', simple: false, content: 'ban ce type' }), null);
+}
+
 async function main() {
+  await checkAgentRouting();
   await checkAutoAndPersistence();
   await checkHistory();
   await checkRafaleStart();
@@ -443,7 +489,7 @@ async function main() {
   assert.ok(cmd.description.length <= 100 && cmd.options[0].description.length <= 100 && cmd.options[1].description.length <= 100);
   assert.equal(cmd.options[0].required, false);
   assert.deepEqual(cmd.options[0].choices.map(({ value }) => value), [
-    'grok', 'auto', ...EXPECTED_MODELS,
+    'grok', 'auto', 'auto-openrouter', ...EXPECTED_MODELS,
   ]);
 
   const requests = [];

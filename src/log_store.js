@@ -67,7 +67,7 @@ function createLogStore({ dir, maxBytes = 2 * 1024 * 1024, flushMs = 1000, maxLi
   function track(line) {
     const route = /webhook POST route=(fast|full)/.exec(line);
     if (route) bump(route[1]);
-    const auto = /model-switch auto route=(openrouter|grok)/.exec(line);
+    const auto = /model-switch auto route=(openrouter|grok|agent)/.exec(line);
     if (auto) bump(auto[1]);
     const lat = /reply_latency_ms=(\d+)/.exec(line);
     if (lat && Number(lat[1]) >= SLOW_REPLY_MS) bump('slow');
@@ -189,7 +189,7 @@ function createLogStore({ dir, maxBytes = 2 * 1024 * 1024, flushMs = 1000, maxLi
 
   // Routing summary from the `webhook POST` lines: counts by route, reason and match word.
   async function stats({ since = 0 } = {}) {
-    const out = { full: 0, fast: 0, reasons: new Map(), words: new Map(), auto: { openrouter: 0, grok: 0 }, lastChange: null, slow: 0 };
+    const out = { full: 0, fast: 0, reasons: new Map(), words: new Map(), auto: { openrouter: 0, grok: 0, agent: 0 }, lastChange: null, slow: 0 };
     const messages = new Map(); // message id -> { path, lat }
     const entry = (id) => messages.get(id) || messages.set(id, { path: null, lat: null }).get(id);
     const bump = (map, key) => map.set(key, (map.get(key) || 0) + 1);
@@ -200,7 +200,7 @@ function createLogStore({ dir, maxBytes = 2 * 1024 * 1024, flushMs = 1000, maxLi
         if (c && !out.lastChange) out.lastChange = { from: c[1], to: c[2], persist: c[3], t: lineTime(line) };
         continue;
       }
-      const auto = /model-switch auto route=(openrouter|grok)/.exec(line);
+      const auto = /model-switch auto route=(openrouter|grok|agent)/.exec(line);
       if (auto) { out.auto[auto[1]] += 1; continue; }
       const lat = /reply_latency_ms=(\d+)/.exec(line);
       if (lat) {
@@ -209,7 +209,7 @@ function createLogStore({ dir, maxBytes = 2 * 1024 * 1024, flushMs = 1000, maxLi
         const id = /\bmessage=(\d+)/.exec(line);
         if (id) {
           const e = entry(id[1]);
-          if (line.includes('model-switch sent')) { e.path = 'openrouter'; e.lat = ms; } else if (e.lat === null) e.lat = ms;
+          if (line.includes('model-switch sent')) { e.path = line.includes(' agent=1') ? 'agent' : 'openrouter'; e.lat = ms; } else if (e.lat === null) e.lat = ms;
           continue;
         }
       }
@@ -226,7 +226,7 @@ function createLogStore({ dir, maxBytes = 2 * 1024 * 1024, flushMs = 1000, maxLi
       if (word) bump(out.words, word[1]);
     }
     const top = (map) => [...map].sort((a, b) => b[1] - a[1]).slice(0, 8);
-    const byPath = { fast: [], full: [], openrouter: [] };
+    const byPath = { fast: [], full: [], openrouter: [], agent: [] };
     for (const e of messages.values()) if (e.path && e.lat !== null) byPath[e.path].push(e.lat);
     const latency = {};
     for (const [name, list] of Object.entries(byPath)) {

@@ -1,0 +1,142 @@
+'use strict';
+// Agent OpenRouter : boucle d'outils, gardes d'URL, génération d'image, repli. Hors-ligne, faux fetch.
+const assert = require('node:assert/strict');
+const { createAgent, discordUrl, shrinkPayload, TOOLS, SCRIPTS } = require('../src/openrouter_agent');
+
+let pass = 0;
+const ok = (c, m) => { assert.ok(c, `FAIL ${m}`); pass += 1; console.log(`PASS ${m}`); };
+
+const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32)]);
+const payload = {
+  trigger: 'mention', channel_id: 'C1', message_id: 'M1', author: { id: 'U1', display_name: 'A', bot: false },
+  content: 'décris cette image', memory: 'm', users: { author: { recent: [] } }, guild: { owner_id: 'O', members: 'x'.repeat(100) },
+};
+const context = { content: 'décris cette image' };
+const call = (name, args, id = 'call1') => ({ choices: [{ message: { content: null, tool_calls: [{ id, type: 'function', function: { name, arguments: JSON.stringify(args) } }] } }], model: 'z-ai/glm-5.3-flash' });
+const text = (content) => ({ choices: [{ message: { content } }], model: 'z-ai/glm-5.3-flash' });
+
+// Faux fetch : script de réponses OpenRouter + téléchargements.
+function harness({ steps, downloads = {} }) {
+  const requests = [];
+  const fetched = [];
+  const queue = [...steps];
+  const fetchImpl = async (url, opts = {}) => {
+    if (String(url).includes('openrouter.ai')) {
+      const body = JSON.parse(opts.body);
+      requests.push(body);
+      const next = queue.shift();
+      if (next instanceof Error) throw next;
+      if (typeof next === 'function') return next(body);
+      return { ok: true, json: async () => next };
+    }
+    fetched.push(String(url));
+    const data = downloads[url];
+    if (!data) return { ok: false, status: 404, headers: new Headers() };
+    return { ok: true, headers: new Headers(), arrayBuffer: async () => data.buffer.slice(data.byteOffset, data.byteOffset + data.length) };
+  };
+  const tools = [];
+  const acts = [];
+  const agent = createAgent({
+    apiKey: 'k', fetchImpl, log: () => {},
+    runTool: async (name, args, stdin) => { tools.push({ name, args, stdin }); return { status: 0, stdout: `sortie ${name}`, stderr: '' }; },
+  });
+  const sendAct = async (body) => { acts.push(body); return { status: 0, waitMs: 1, runMs: 2 }; };
+  return { agent, requests, fetched, tools, acts, sendAct };
+}
+
+async function main() {
+  // --- act : ids forcés par le pont, jamais par le modèle ---
+  let h = harness({ steps: [call('act', { channel_id: 'EVIL', message_id: 'EVIL', author_id: 'EVIL', reply: 'salut', react: '💀' })] });
+  let out = await h.agent.run({ payload, context, models: ['z-ai/glm-5.3-flash'], sendAct: h.sendAct });
+  ok(out.handled && h.acts.length === 1, 'act ends the loop with one send');
+  ok(h.acts[0].channel_id === 'C1' && h.acts[0].message_id === 'M1' && h.acts[0].author_id === 'U1', 'channel, message and author come from the bridge, not the model');
+  ok(h.requests[0].tools.length === TOOLS.length && h.requests[0].provider.require_parameters === true, 'the request carries tools and requires tool-capable providers');
+  ok(h.requests[0].messages[0].content.includes('Transport outils OpenRouter'), 'the routine prompt is extended with the tool transport');
+
+  // --- script : outil d'un script autorisé, puis act ---
+  h = harness({ steps: [call('script', { name: 'context', args: ['C1', 'M1', '5'] }), call('act', { reply: 'ok', react: null })] });
+  out = await h.agent.run({ payload, context, models: ['m'], sendAct: h.sendAct });
+  ok(h.tools.length === 1 && h.tools[0].name === 'context' && h.tools[0].args.join(',') === 'C1,M1,5', 'script runs the allowed tool with its arguments');
+  ok(h.requests[1].messages.at(-1).role === 'tool' && h.requests[1].messages.at(-1).content === 'sortie context', 'the tool output goes back to the model');
+  h = harness({ steps: [call('script', { name: 'roast_now', args: [] }), call('script', { name: 'act', args: [] }), call('act', { reply: 'ok', react: null })] });
+  await h.agent.run({ payload, context, models: ['m'], sendAct: h.sendAct });
+  ok(h.tools.length === 0 && !SCRIPTS.includes('roast_now') && !SCRIPTS.includes('act'), 'unknown or privileged scripts are never run');
+
+  // --- texte libre = réponse ---
+  h = harness({ steps: [text('  tu rêves  ')] });
+  out = await h.agent.run({ payload, context, models: ['m'], sendAct: h.sendAct });
+  ok(h.acts[0].reply === 'tu rêves' && h.acts[0].react === null, 'plain text becomes the reply');
+
+  // --- silence ---
+  h = harness({ steps: [call('act', { reply: null, react: null, memory_append: [], user_notes: [], actions: [] })] });
+  out = await h.agent.run({ payload, context, models: ['m'], sendAct: h.sendAct });
+  ok(out.handled && out.silent && h.acts.length === 0, 'null reply and react without side effects stays silent');
+  h = harness({ steps: [call('act', { reply: null, react: null, user_notes: [{ subject: 'U1', author: 'U1', text: 'aime le foot' }] })] });
+  await h.agent.run({ payload, context, models: ['m'], sendAct: h.sendAct });
+  ok(h.acts.length === 1, 'a silent turn that writes a note is still sent to act');
+
+  // --- images : CDN Discord seulement, envoyées en data URL ---
+  ok(discordUrl('https://cdn.discordapp.com/a/b.png') && !discordUrl('http://cdn.discordapp.com/a.png') && !discordUrl('https://evil.test/a.png') && !discordUrl('https://cdn.discordapp.com.evil.test/a.png') && !discordUrl('https://u:p@cdn.discordapp.com/a.png') && !discordUrl('https://cdn.discordapp.com:8443/a.png'), 'only https Discord CDN URLs are accepted');
+  h = harness({ steps: [call('view_image', { url: 'https://evil.test/a.png' }), call('view_image', { url: 'https://cdn.discordapp.com/a/b.png' }), call('act', { reply: 'une image', react: null })], downloads: { 'https://cdn.discordapp.com/a/b.png': PNG } });
+  out = await h.agent.run({ payload, context, models: ['m'], sendAct: h.sendAct });
+  ok(h.fetched.length === 1 && h.fetched[0] === 'https://cdn.discordapp.com/a/b.png', 'a non-Discord URL is never downloaded');
+  const media = h.requests.at(-1).messages.find((m) => Array.isArray(m.content));
+  ok(media && media.content[1].image_url.url.startsWith('data:image/png;base64,') && !('__media' in media), 'the image reaches the model as a data URL without internal fields');
+
+  // --- média illisible : on retire le média et on continue ---
+  h = harness({
+    steps: [call('view_image', { url: 'https://cdn.discordapp.com/a/b.png' }), new Error('boom'), call('act', { reply: 'sans image', react: null })],
+    downloads: { 'https://cdn.discordapp.com/a/b.png': PNG },
+  });
+  out = await h.agent.run({ payload, context, models: ['m'], sendAct: h.sendAct });
+  ok(out.handled && h.acts[0].reply === 'sans image' && !h.requests.at(-1).messages.some((m) => Array.isArray(m.content)), 'a failing media request is retried once without the media');
+
+  // --- fichier texte ---
+  h = harness({ steps: [call('read_file', { url: 'https://cdn.discordapp.com/a/notes.txt' }), call('read_file', { url: 'https://cdn.discordapp.com/a/run.exe' }), call('act', { reply: 'lu', react: null })], downloads: { 'https://cdn.discordapp.com/a/notes.txt': Buffer.from('bonjour fichier') } });
+  await h.agent.run({ payload, context, models: ['m'], sendAct: h.sendAct });
+  ok(h.requests[1].messages.at(-1).content === 'bonjour fichier', 'a text file is returned as the tool output');
+  ok(h.requests[2].messages.at(-1).content.startsWith('type de fichier non pris en charge'), 'unsupported types are refused');
+
+  // --- vidéo : seulement pour les modèles qui la lisent ---
+  h = harness({ steps: [call('view_video', { url: 'https://cdn.discordapp.com/a/v.mp4' }), call('act', { reply: 'v', react: null })] });
+  await h.agent.run({ payload, context, models: ['tencent/hy4-flash'], sendAct: h.sendAct });
+  ok(h.requests[1].messages.at(-1).content.startsWith('ce modèle ne lit pas les vidéos'), 'video is refused for models that cannot read it');
+  h = harness({ steps: [call('view_video', { url: 'https://cdn.discordapp.com/a/v.mp4' }), call('act', { reply: 'v', react: null })] });
+  await h.agent.run({ payload, context, models: ['z-ai/glm-5.3-flash'], sendAct: h.sendAct });
+  ok(h.requests[1].messages.some((m) => Array.isArray(m.content) && m.content[1].video_url.url === 'https://cdn.discordapp.com/a/v.mp4'), 'video-capable models get the video URL');
+
+  // --- génération d'image jointe à la réponse ---
+  const dataUrl = `data:image/png;base64,${PNG.toString('base64')}`;
+  h = harness({
+    steps: [
+      call('generate_image', { prompt: 'un chat' }),
+      { choices: [{ message: { content: '', images: [{ image_url: { url: dataUrl } }] } }] },
+      call('act', { reply: 'voilà', react: null, files: [{ generated: 'img1' }, { generated: 'img9' }, { path: '/etc/passwd' }] }),
+    ],
+  });
+  // L'ordre des requêtes : modèle (outil), modèle d'image, modèle (act).
+  out = await h.agent.run({ payload, context, models: ['m'], sendAct: h.sendAct });
+  ok(h.requests[1].modalities.join(',') === 'image,text' && h.requests[1].model === 'google/gemini-3.1-flash-lite-image', 'the image model is called with image output');
+  ok(h.acts[0].files.length === 1 && h.acts[0].files[0].name === 'image.png' && h.acts[0].files[0].data === PNG.toString('base64'), 'a generated image is attached by id, never a model-provided path');
+  ok(h.requests[2].messages.at(-1).content.includes('image_id=img1'), 'the model learns the image id');
+
+  // --- panne : rien envoyé, l'appelant retombe sur Grok ---
+  h = harness({ steps: [new Error('down')] });
+  out = await h.agent.run({ payload, context, models: ['m'], sendAct: h.sendAct });
+  ok(out.handled === false && h.acts.length === 0, 'a failing model is reported as not handled');
+  h = harness({ steps: [new Error('down'), call('act', { reply: 'secours', react: null })] });
+  out = await h.agent.run({ payload, context, models: ['a', 'b'], sendAct: h.sendAct });
+  ok(out.handled && h.requests[1].model === 'b' && h.acts[0].reply === 'secours', 'the next model takes over after a failure');
+
+  // --- sans clé ---
+  const noKey = createAgent({ apiKey: '', runTool: async () => ({}) });
+  ok(!noKey.ready() && (await noKey.run({ payload, context, models: ['m'], sendAct: async () => ({}) })).handled === false, 'no API key: not ready');
+
+  // --- taille du payload ---
+  const big = { ...payload, guild: { owner_id: 'O', members: 'y'.repeat(200_000) }, users: { author: { recent: [] }, others: [{ a: 'z'.repeat(1000) }] } };
+  ok(shrinkPayload(big).length <= 65_000 && !shrinkPayload(big).includes('yyyy'), 'a huge payload is shrunk before being sent');
+
+  console.log(`\n${pass} passed`);
+}
+
+main().catch((err) => { console.error(err); process.exitCode = 1; });

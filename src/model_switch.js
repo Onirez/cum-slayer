@@ -13,6 +13,8 @@ const COMMAND_NAME = 'switch';
 const GROK = 'grok';
 // Auto: simple messages go to the fast OpenRouter chain, everything else to the Grok routine.
 const AUTO = 'auto';
+// Auto OpenRouter: simple messages go to the fast chain, the rest to the tool-calling agent (src/openrouter_agent.js).
+const AUTO_OR = 'auto-openrouter';
 const AUTO_FAST_MODEL = 'deepseek/deepseek-v4.1-flash-1017';
 const LUNARIS = 'sao10k/l3-lunaris-8b';
 const GLM_FLASH = 'z-ai/glm-5.3-flash';
@@ -23,6 +25,7 @@ const DEEPSEEK_FLASH = 'deepseek/deepseek-v4.1-flash-1017';
 const MODELS = new Map([
   [GROK, 'Grok · Routine'],
   [AUTO, 'Auto · Simple → DeepSeek, le reste → Grok'],
+  [AUTO_OR, 'Auto OpenRouter · Simple → DeepSeek, le reste → agent avec outils'],
   [LUNARIS, 'OpenRouter · Llama 3 8B Lunaris'],
   [GLM_FLASH, 'OpenRouter · GLM 5.3 Flash'],
   [QWEN_FLASH, 'OpenRouter · Qwen 3.7 Flash'],
@@ -55,7 +58,10 @@ const MODEL_PROVIDERS = new Map([
 ]);
 const ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions';
 const PROMPT_PATH = path.join(__dirname, '..', 'prompts', 'ROUTINE_PROMPT.fast.fr.md');
-const OPENROUTER_MODELS = [...MODELS.keys()].filter((id) => id !== GROK && id !== AUTO);
+const OPENROUTER_MODELS = [...MODELS.keys()].filter((id) => id !== GROK && id !== AUTO && id !== AUTO_OR);
+// Models that run the tool-calling agent, in fallback order.
+// Cheapest first (cached input is what costs: the prompt prefix is resent at every step).
+const AGENT_MODELS = [QWEN_FLASH, DEEPSEEK_FLASH, GLM_FLASH];
 const TIMEOUT_MS = 18_000;
 const FALLBACK_TIMEOUT_MS = 10_000;
 const SWITCH_BUDGET_MS = 45_000;
@@ -320,7 +326,7 @@ function fallbackOrder(selected) {
 }
 
 function createModelSwitch({
-  apiKey, creatorId, sendAct, recordReply = () => {}, fetchImpl = fetch, log = () => {},
+  apiKey, creatorId, sendAct, agent = null, recordReply = () => {}, fetchImpl = fetch, log = () => {},
   timeoutMs = TIMEOUT_MS, fallbackTimeoutMs = FALLBACK_TIMEOUT_MS, budgetMs = SWITCH_BUDGET_MS, stateFile = null,
 } = {}) {
   let selectedModel = GROK;
@@ -422,8 +428,9 @@ function createModelSwitch({
     log(`model-change from=${previous} to=${selectedModel} persist=${durable ? 'durable' : 'temporary'} source=switch`);
     let usage;
     if (selected === GROK) usage = 'Les réponses passent par la routine Grok.';
+    else if (selected === AUTO_OR) usage = 'Les messages simples passent par DeepSeek, le reste par un agent OpenRouter (Qwen, DeepSeek, GLM) qui utilise les mêmes outils que Grok : mémoire, plans, images, fichiers. Si l’agent échoue, Grok répond.';
     else if (selected === AUTO) usage = 'Les messages simples passent par DeepSeek (OpenRouter), le reste par la routine Grok. Si OpenRouter échoue, Grok répond.';
-    else usage = 'Les réponses aux messages passent par ce modèle, y compris en DM et avec les autres bots.';
+    else usage = `Les réponses aux messages passent par ce modèle, y compris en DM et avec les autres bots.${agent?.ready() ? ' Les demandes qui ont besoin d’outils passent par l’agent OpenRouter.' : ''}`;
     const lasting = durable
       ? ' Choix durable : conservé après redémarrage.'
       : ` Temporaire : au redémarrage, retour sur **${MODELS.get(persistedModel)}**.`;
@@ -445,14 +452,20 @@ function createModelSwitch({
     let model = selectedModel;
     // null leaves the event to the Grok routine. false means every OpenRouter model failed.
     if (model === GROK || !payload || payload.interaction_id || !SWITCH_TRIGGERS.has(payload.trigger)) return null;
-    // In Auto, an OpenRouter failure also falls back to the Grok webhook (null) instead of silence.
-    const auto = model === AUTO;
+    // In Auto modes, an OpenRouter failure also falls back to the Grok webhook (null) instead of silence.
+    const auto = model === AUTO || model === AUTO_OR;
     const fail = () => (auto ? null : false);
-    if (auto) {
+    // Complex messages (tools, media, actions) go to the agent when it is available.
+    let toAgent = false;
+    if (auto || agent?.ready()) {
       const decision = autoRoute(payload);
-      log(`model-switch auto route=${decision.route} reason=${decision.reason} trigger=${payload.trigger}${payload.message_id ? ` message=${payload.message_id}` : ''}`);
-      if (decision.route === 'grok') return null;
-      model = AUTO_FAST_MODEL;
+      const complex = decision.route === 'grok';
+      toAgent = complex && model !== AUTO && Boolean(agent?.ready());
+      if (auto) {
+        log(`model-switch auto route=${toAgent ? 'agent' : decision.route} reason=${decision.reason} trigger=${payload.trigger}${payload.message_id ? ` message=${payload.message_id}` : ''}`);
+        if (complex && !toAgent) return null;
+        if (!complex) model = AUTO_FAST_MODEL;
+      }
     }
     if (!payload.channel_id || !payload.author?.id) return false;
     const rafaleStart = payload.trigger === 'rafale_start';
@@ -492,6 +505,24 @@ function createModelSwitch({
     try {
       if (signal?.aborted) {
         log(`model-switch aborted trigger=${payload.trigger}`);
+        return true;
+      }
+      if (toAgent) {
+        const models = AGENT_MODELS.includes(model) ? [model, ...AGENT_MODELS.filter((id) => id !== model)] : AGENT_MODELS;
+        const startedAt = performance.now();
+        const out = await agent.run({
+          payload, models, sendAct, signal,
+          context: requestContext(payload, creatorId, models[0], conversation),
+        });
+        if (out.aborted || out.silent) return true;
+        if (!out.handled) { log('model-switch agent failed'); return fail(); }
+        const modelMs = Math.round(performance.now() - startedAt);
+        const result = out.result;
+        if (result.skipped) return true;
+        const latencyMs = replyLatencyMs(payload.message_id);
+        log(`model-switch sent model=${out.model} agent=1 trigger=${payload.trigger} status=${result.status} model_ms=${modelMs} wait_ms=${result.waitMs} run_ms=${result.runMs}${payload.message_id ? ` message=${payload.message_id}` : ''}${latencyMs == null ? '' : ` reply_latency_ms=${latencyMs}`}`);
+        if (result.status !== 0 || result.timedOut) log(`model-switch ${out.model} Discord send failed`);
+        else recordReply({ channelId: payload.channel_id, requestedModel: model, model: out.completion?.model, provider: out.completion?.provider, usage: out.completion?.usage, result });
         return true;
       }
       const attempts = fallbackOrder(model).flatMap((candidate) => {
