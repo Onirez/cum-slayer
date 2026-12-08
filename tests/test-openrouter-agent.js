@@ -136,6 +136,13 @@ async function main() {
   h = harness({ steps: [call('act', { reply: 'ok', react: '💀' })] });
   await h.agent.run({ payload: { ...payload, content: 'oublie-moi' }, context, models: ['m'], sendAct: h.sendAct });
   ok(h.acts.length === 1 && h.acts[0].reply === null && h.acts[0].react === '💀', 'a reaction can still be sent, without a text reply');
+  // Le modèle n'a pas le droit de lancer lui-même l'effacement (sinon deux embeds).
+  h = harness({ steps: [call('script', { name: 'user', args: ['forget', 'U1', 'all'] }), call('act', { reply: 'Demande postée.', react: null })] });
+  await h.agent.run({ payload: { ...payload, content: 'oublie ma mémoire' }, context, models: ['m'], sendAct: h.sendAct });
+  ok(h.tools.length === 1 && h.tools[0].args.includes('--reply'), 'a model calling user forget itself is refused: only the bridge starts the request (one embed)');
+  h = harness({ steps: [call('script', { name: 'user', args: ['optout', 'U1'] }), call('act', { reply: 'ok', react: null })] });
+  await h.agent.run({ payload: { ...payload, content: 'explique le vocal' }, context, models: ['m'], sendAct: h.sendAct });
+  ok(h.tools.length === 0, 'user optout is never run by the model, even on an unrelated message');
   h = harness({ steps: [call('act', { reply: 'ok', react: null })] });
   await h.agent.run({ payload: { ...payload, content: 'explique le vocal' }, context, models: ['m'], sendAct: h.sendAct });
   ok(h.tools.length === 0, 'other messages never trigger a deletion request');
