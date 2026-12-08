@@ -677,7 +677,7 @@ function notFound({ user, demo }) {
 const LOG_PRESETS = [
   ['Tout', ''], ['Routage', 'webhook POST'], ['Mots (match=)', 'match='], ['Blocages', 'event-loop stall'],
   ['Réponses', 'act-http /act'], ['Modèle', 'model-change'], ['Auto', 'auto route='], ['Vocal', 'voice-greet|auto-voice'],
-  ['Plans', 'plan created|plan expired|data-delete'], ['Erreurs', 'error|warn|fail'],
+  ['Plans', 'plan created|plan expired|data-delete'], ['Erreurs', 'error:|warn:|failed:|refused|exception'],
 ];
 const LOG_LIMITS = [100, 300, 1000];
 
@@ -772,7 +772,7 @@ function healthSummary(health, slow = 0) {
 }
 
 const LOG_TIME_RE = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?\s+/;
-const LOG_LEVEL_BAD = /\b(error|fail|failed|refused|exception|uncaughtException|unhandledRejection)\b/i;
+const LOG_LEVEL_BAD = /\b(error|fail|failed|refused|exception|uncaughtException|unhandledRejection)\b(?!=0\b)/i;
 const LOG_LEVEL_WARN = /\b(warn|stall)\b/i;
 const LOG_MODEL = /\bmodel-change\b/;
 

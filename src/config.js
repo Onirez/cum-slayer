@@ -62,7 +62,7 @@ const config = {
   STATUS_OVERRIDE_FILE: path.join(DATA_DIR, 'status_override.json'),
   CONSUMED_FILE: path.join(DATA_DIR, 'triggers_consumed.json'),
   HEARTBEAT_FILE: path.join(DATA_DIR, 'heartbeat'),
-  MOD_LOG: env('MOD_LOG', path.join(ROOT, 'mod.log')),
+  MOD_LOG: env('MOD_LOG', path.join(DATA_DIR, 'mod.log')),
 
   // Identity — defaults are the production bot / guild, overridable via env.
   BOT_APP_ID: env('BOT_APP_ID', '1574150367325855856'),
