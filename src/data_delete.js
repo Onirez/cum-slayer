@@ -49,7 +49,8 @@ const STATUS_LABEL = {
   pending: '⏳ En attente', executing: '⚙️ Exécution…', done: '✅ Exécutée', refused: '🚫 Refusée',
   expired: '⌛ Expirée', failed: '❌ Échec',
 };
-const STATUS_COLOR = { pending: 0xf0a020, executing: 0xf0a020, done: 0x2ecc71, refused: 0x95a5a6, expired: 0x95a5a6, failed: 0xe74c3c };
+// Same palette as the action plan embeds (src/mod.js PLAN_COLORS): blue while waiting, green, red, grey.
+const STATUS_COLOR = { pending: 0x5865F2, executing: 0x5865F2, done: 0x57F287, refused: 0x99AAB5, expired: 0x99AAB5, failed: 0xED4245 };
 
 function file() { return process.env.DATA_DELETE_FILE || path.join(config.DATA_DIR, 'data_delete_requests.json'); }
 function um() { return require('./usermem'); }

@@ -232,6 +232,14 @@ const patches = () => calls.filter((c) => c.method === 'PATCH');
   ok(/opt\('--message'\)/.test(userSrc) && /opt\('--reply'\)/.test(userSrc) && /sourceMessageId: srcMsg/.test(userSrc) && /reply(?:,| )/.test(userSrc), 'user.js forwards --message and --reply');
   ok(!/forget|setOptout\(.*true/.test(fs.readFileSync(path.join(root, 'src', 'act.js'), 'utf8')), 'act.js has no forget / opt-out path');
 
+  {
+    // Same palette as the plan embeds, countdown only while pending.
+    const base = { id: 'abc12345', kind: 'forget', what: 'all', user_id: '111111111111111111', requested_by: '111111111111111111', expires_at: Date.now() + 600000 };
+    const color = (status) => dd.buildEmbed({ ...base, status }).color;
+    ok(color('pending') === 0x5865F2 && color('done') === 0x57F287 && color('failed') === 0xED4245 && color('expired') === 0x99AAB5 && color('refused') === 0x99AAB5, 'approval embed uses the plan colors per status');
+    ok(dd.buildEmbed({ ...base, status: 'pending' }).description.includes('⏳ Expire <t:') && !dd.buildEmbed({ ...base, status: 'expired' }).description.includes('⏳ Expire'), 'the live countdown shows only while pending');
+  }
+
   fs.rmSync(tmp, { recursive: true, force: true });
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
