@@ -185,8 +185,37 @@ function shrinkPayload(payload) {
   return JSON.stringify(copy).slice(0, MAX_PAYLOAD_CHARS * 2);
 }
 
+// Plafond quotidien d'images générées (jour de Paris), compté dans un petit fichier du volume.
+function createImageQuota({ file, perDay, now = Date.now } = {}) {
+  const day = () => new Date(now()).toLocaleDateString('en-CA', { timeZone: 'Europe/Paris' });
+  return {
+    take() {
+      if (!(perDay > 0)) return true;
+      const { readJson, writeJsonAtomic } = require('./data_io');
+      const state = readJson(file, null);
+      const today = day();
+      const used = state?.day === today ? Number(state.used) || 0 : 0;
+      if (used >= perDay) return false;
+      writeJsonAtomic(file, { day: today, used: used + 1 });
+      return true;
+    },
+  };
+}
+
+// Le modèle dit parfois « retenu / skill créée » sans appeler le champ qui le fait vraiment.
+const DONE = '(?:retenu|mémorisé|enregistré|sauvegardé|noté)';
+const MEMORY_CLAIM = new RegExp(`(?<!\\p{L})(?:j['’]ai|je l['’]ai|je viens de|c['’]est)\\s+(?:bien\\s+|déjà\\s+)?${DONE}(?!\\p{L})|(?<!\\p{L})${DONE}\\s*(?:[!.]|$)`, 'iu');
+const SKILL_CLAIM = /(?<!\p{L})skills?(?!\p{L}).{0,40}(?<!\p{L})(?:créée?|ajoutée?|enregistrée?)(?!\p{L})|(?<!\p{L})(?:j['’]ai|je viens de|c['’]est)\s+(?:bien\s+)?(?:créé|ajouté|enregistré).{0,40}(?<!\p{L})skills?(?!\p{L})/iu;
+function unbackedClaim(args, wrote) {
+  if (wrote || typeof args.reply !== 'string') return null;
+  const has = (v) => Array.isArray(v) && v.length > 0;
+  if (!has(args.memory_append) && !has(args.user_notes) && MEMORY_CLAIM.test(args.reply)) return 'mémoire';
+  if (!args.skill_create && SKILL_CLAIM.test(args.reply)) return 'skill';
+  return null;
+}
+
 function createAgent({
-  apiKey, runTool, fetchImpl = fetch, log = () => {}, imageModel = IMAGE_MODEL,
+  apiKey, runTool, fetchImpl = fetch, log = () => {}, imageModel = IMAGE_MODEL, imageQuota = null, debug = false,
 } = {}) {
   let prompt;
   function loadPrompt() {
@@ -240,6 +269,13 @@ function createAgent({
     if (!apiKey || !runTool || !loadPrompt()) return { handled: false };
     const deadline = performance.now() + BUDGET_MS;
     const generated = new Map();
+    // Consommation réelle cumulée (tokens et coût en $ renvoyés par OpenRouter), tous modèles et images compris.
+    const spent = { prompt: 0, completion: 0, cost: 0 };
+    const addUsage = (u) => {
+      spent.prompt += Number(u?.prompt_tokens) || 0;
+      spent.completion += Number(u?.completion_tokens) || 0;
+      spent.cost += Number(u?.cost) || 0;
+    };
     const user = [
       'Données Discord (JSON) :',
       JSON.stringify({ ...context, ids: { channel_id: payload.channel_id, message_id: payload.message_id ?? null, author_id: payload.author?.id } }),
@@ -255,6 +291,8 @@ function createAgent({
       let mediaAdded = false;
       let modNudged = false;
       let modFailed = false;
+      let claimNudged = false;
+      let wrote = false; // le modèle a lancé lui-même un script d'écriture (memory, user, skills)
       let degraded = false;
       let finished = null;
       log(`agent start model=${model} trigger=${payload.trigger}`);
@@ -272,7 +310,9 @@ function createAgent({
             tool_choice: 'auto',
             reasoning: model.startsWith('z-ai/') ? { effort: 'low', exclude: true } : { enabled: false },
             provider: { require_parameters: true, max_price: { prompt: 0.05, completion: 0.25, request: 0 } },
+            usage: { include: true },
           }, { timeoutMs: Math.min(STEP_TIMEOUT_MS, remaining), signal });
+          addUsage(completion.usage);
         } catch (err) {
           if (signal?.aborted) return { handled: true, aborted: true };
           log(`agent ${model} step=${step} failed ${err?.status ? `HTTP ${err.status}` : (err?.name || 'error')}`);
@@ -309,8 +349,13 @@ function createAgent({
             if (modNudged) modFailed = true;
             modNudged = true;
             output = 'refusé : cette demande est une action serveur. Rappelle `act` avec `actions` rempli (ex. {"type":"ban","user_id":"ID"}) ou dis honnêtement que tu ne peux pas, sans parler de plan.';
+          } else if (name === 'act' && !payload.author?.bot && unbackedClaim(args, wrote)) {
+            // « Retenu » / « skill créée » sans memory_append, user_notes ou skill_create : rien n'aurait été enregistré.
+            if (claimNudged) modFailed = true;
+            claimNudged = true;
+            output = 'refusé : ta réponse dit que c’est enregistré, mais ni memory_append, user_notes ni skill_create ne sont remplis dans act. Rappelle `act` avec le champ rempli, ou réponds sans prétendre avoir enregistré quoi que ce soit.';
           } else if (name === 'act') {
-            log(`agent act reply=${args.reply ? 1 : 0} actions=${(Array.isArray(args.actions) ? args.actions.map((a) => a?.type).join(',') : '') || '-'} files=${Array.isArray(args.files) ? args.files.length : 0}`);
+            log(`agent actreply=${args.reply ? 1 : 0} actions=${(Array.isArray(args.actions) ? args.actions.map((a) => a?.type).join(',') : '') || '-'} files=${Array.isArray(args.files) ? args.files.length : 0}`);
             // Seules les images générées par cette boucle peuvent être jointes : jamais de chemin local ni de données fournis par le modèle.
             const files = Array.isArray(args.files) ? args.files.filter((f) => f && typeof f.generated === 'string' && generated.has(f.generated)).map((f) => generated.get(f.generated)).slice(0, MAX_GENERATED) : undefined;
             const body = {
@@ -325,24 +370,27 @@ function createAgent({
             finished = { body, completion };
             output = 'ok';
           } else {
+            if (name === 'script' && ['memory', 'user', 'skills'].includes(args.name)) wrote = true;
             try {
-              output = await runCall(name, args, { generated, messages, signal, deadline, markMedia: () => { mediaAdded = true; }, remaining: () => deadline - performance.now(), model });
+              output = await runCall(name, args, { generated, messages, signal, deadline, markMedia: () => { mediaAdded = true; }, remaining: () => deadline - performance.now(), model, addUsage });
             } catch (err) {
               output = `erreur : ${String(err?.message || err).slice(0, 200)}`;
             }
           }
+          // Mode debug (AGENT_DEBUG=on) : arguments et sortie tronqués, pour comprendre un appel d'outil.
+          if (debug) log(`agent debug tool=${name} args=${JSON.stringify(args)?.slice(0, 300)} out=${JSON.stringify(String(output).slice(0, 300))}`);
           messages.push({ role: 'tool', tool_call_id: call.id, content: String(output).slice(0, MAX_TOOL_OUTPUT) });
           if (finished || modFailed) break;
         }
       }
-      if (modFailed) log(`agent ${model} gave no actions for a moderation order, trying next`);
+      if (modFailed) log(`agent ${model} claimed work it did not do (actions, memory or skill), trying next`);
       if (!finished) continue;
       const { body, completion } = finished;
       const reply = typeof body.reply === 'string' ? body.reply.trim() : body.reply;
       if ((reply === null || reply === '' || reply === undefined) && !body.react && !body.files?.length
         && !(body.memory_append?.length || body.user_notes?.length || body.skill_create || body.actions?.length)) {
         log(`agent ${model} chose silence`);
-        return { handled: true, silent: true };
+        return { handled: true, silent: true, usage: spent };
       }
       if (forget) {
         const intro = typeof body.reply === 'string' ? body.reply.trim() : '';
@@ -357,19 +405,19 @@ function createAgent({
         if (started) {
           // La réponse est déjà dans l'embed : pas de second message.
           body.reply = null;
-          if (!body.react && !body.files?.length) return { handled: true, result: { status: 0, waitMs: 0, runMs: 0 }, completion, model };
+          if (!body.react && !body.files?.length) return { handled: true, result: { status: 0, waitMs: 0, runMs: 0 }, completion, model, usage: spent };
         } else {
           body.reply = 'Impossible de lancer la demande d’effacement ici.';
           body.react = null;
         }
       }
       const result = await sendAct(body, signal);
-      return { handled: true, result, completion, model };
+      return { handled: true, result, completion, model, usage: spent };
     }
     return { handled: false };
   }
 
-  async function runCall(name, args, { generated, messages, signal, markMedia, remaining, model }) {
+  async function runCall(name, args, { generated, messages, signal, markMedia, remaining, model, addUsage }) {
     if (name === 'script') {
       if (!SCRIPTS.includes(args.name)) return 'script inconnu';
       // L'effacement de données est lancé par le pont (un seul embed) : jamais par le modèle.
@@ -421,7 +469,9 @@ function createAgent({
       if (generated.size >= MAX_GENERATED) return 'limite de 2 images atteinte';
       const prompt = String(args.prompt || '').trim().slice(0, 1500);
       if (!prompt) return 'description vide';
-      const body = await complete({ model: imageModel, modalities: ['image', 'text'], messages: [{ role: 'user', content: prompt }] }, { timeoutMs: Math.min(IMAGE_TIMEOUT_MS, Math.max(1_000, remaining())), signal });
+      if (imageQuota && !imageQuota.take()) return 'quota quotidien d’images atteint : dis simplement que tu ne peux plus en générer aujourd’hui';
+      const body = await complete({ model: imageModel, modalities: ['image', 'text'], usage: { include: true }, messages: [{ role: 'user', content: prompt }] }, { timeoutMs: Math.min(IMAGE_TIMEOUT_MS, Math.max(1_000, remaining())), signal });
+      addUsage?.(body.usage);
       const dataUrl = body.choices?.[0]?.message?.images?.[0]?.image_url?.url;
       const m = typeof dataUrl === 'string' && /^data:image\/(png|jpeg|webp);base64,(.+)$/s.exec(dataUrl);
       if (!m) return 'le modèle d’image n’a rien produit (refus ou erreur)';
@@ -438,4 +488,4 @@ function createAgent({
   return { run, ready: () => Boolean(apiKey && runTool) };
 }
 
-module.exports = { createAgent, cleanEmbedEcho, shrinkPayload, discordUrl, TOOLS, SCRIPTS, IMAGE_MODEL };
+module.exports = { createAgent, createImageQuota, unbackedClaim, cleanEmbedEcho, shrinkPayload, discordUrl, TOOLS, SCRIPTS, IMAGE_MODEL };
