@@ -193,6 +193,19 @@ for (const text of ['j’ai oublié mes clés', 'supprime ce truc', 'on a une bo
 }
 check(route.fullRouteReason(p({ content: 'ouvre a9' })) !== route.fullRouteReason(p({ content: 'ban ce type' })), 'different special rules give different indexes');
 check(route.fullRouteReason(p({ content: 'regarde la vidéo' })) === 'media', 'reason media');
+// Real messages sent to the bot on the server (see the routing review): tools needed → full, banter → fast.
+for (const text of [
+  '@cûm slayer ban untel stp', '@cûm slayer déconnecte gaëtan du vocal stp', '@cûm slayer tu peux me moove dans le channel en dessous stp',
+  '@cûm slayer eh tu sais enregistrer des skills toi ?', 'ok chaque fois que archive parle tu lui insultes sa race', 'génère moi en ia stp',
+  'gif de twerk dcp stp', '@cûm slayer envoi un dm a chaque membre du discord', 'Cbon je suis dans le classement ou pas mtn ?',
+  'je veux plus que tu parles à mes harceleurs', 'ta quoi sur moi ?', 'Je demande la suppression de mes données personnelles',
+  'how can i craft cannon powder ?', 'fais le en modifiant un peu la tete de léo', 'il marche sur une routine claude (je regardais le repo) ??',
+]) check(route.fullRouteReason(p({ content: text })) !== null, 'real request goes full: ' + text);
+for (const text of [
+  '@cûm slayer @ARCHIVE-9 Bite contre bite pendant la nuit de noce horrible', 'Calm down les gars, chill @ARCHIVE-9 @cûm slayer',
+  '@cûm slayer salut ça va', '@cûm slayer sale petite merde', '@cûm slayer j’ai win sur cs2 avec @Bluzzi', 'va te faire enculer pq tu mets 2 fois le même message',
+]) check(route.fullRouteReason(p({ content: text })) === null, 'real banter stays fast: ' + text);
+check(route.fullRouteReason(p({ content: 'ouvre a9' })) !== null && route.fullRouteReason(p({ content: 'demande à archive-9 de chercher' })) !== null, 'asking for a9 still goes full');
 const pic = { content: 'regarde', images: [{ url: 'u' }] };
 check(route.fullRouteReason(p({ content: 'lis le truc de bluzzi', recent: [pic, { content: 'a' }] })) === 'media', 'ask about a post with a photo in the last 4 messages goes full');
 check(route.fullRouteReason(p({ content: 'dis-moi ce qu’il a mis', recent: [pic] })) === 'media', 'what did he post + nearby photo goes full');

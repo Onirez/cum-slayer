@@ -12,18 +12,19 @@ const FULL_TRIGGERS = new Set(['daily_roast', 'slash_fiche', 'rafale_start']);
 // ("il s'est fait ban", "j'ai move mon salon"). They only count as a request
 // when the verb opens the message (after the bot's name or a mention), targets
 // a mention, or follows a request phrase ("tu peux", "il faut", "stp"...).
-const ADDRESS = String.raw`(?:(?:<@!?\d+>|@\S+|c[uû]m(?:\s+slayer)?|slayer)[\s,:;!-]*)?`;
+// The payload content carries resolved names ("@cûm slayer ban untel"), possibly several in a row.
+const ADDRESS = String.raw`(?:(?:<@!?\d+>|@c[uû]m(?:\s+slayer)?|@\S+|c[uû]m(?:\s+slayer)?|slayer)[\s,:;!-]*)*`;
 const REQUEST = String.raw`(?:tu\s+peux|peux[- ]tu|pouvez[- ]vous|vous\s+pouvez|pourrais[- ]tu|il\s+(?:faut|faudrait)|je\s+(?:veux|voudrais)|on\s+(?:doit|devrait)|j['’]aimerais|vas[- ]y|please|stp|s['’]il\s+(?:te|vous)\s+pla[iî]t)`;
 const MENTION = String.raw`(?:<@!?\d+>|@\w)`;
 function directed(verb, { tail = '', notBefore = '' } = {}) {
   return new RegExp(String.raw`(?:^\s*${ADDRESS}\b${verb}\b${notBefore}${tail}|\b${verb}\b[\s\S]{0,30}${MENTION}${tail}|\b${REQUEST}\b[\s\S]{0,30}\b${verb}\b${tail})`, 'iu');
 }
 const MOD_VERB = String.raw`(?:kick(?:er)?|ban(?:nir|nis)?|timeout|mute|unmute|expulse(?:r)?|exclure|deban)`;
-const VOICE_VERB = String.raw`(?:d[eé]connect(?:e|er)|d[eé]co|disconnect|move)`;
+const VOICE_VERB = String.raw`(?:d[eé]connect(?:e|er)|d[eé]co|disconnect|moo?ve)`;
 // "ban du serveur", "mute du micro", "timeout sur le jeu" at the start are nouns, not orders.
 const NOT_A_NOUN_USE = String.raw`(?!\s+(?:sur|du|de|des|d['’]|dans|pour|au|aux)\b)`;
 const MOD_RE = directed(MOD_VERB, { notBefore: NOT_A_NOUN_USE });
-const VOICE_RE = directed(VOICE_VERB, { tail: String.raw`[\s\S]{0,36}\b(?:vocal|voice|salon)\b` });
+const VOICE_RE = directed(VOICE_VERB, { tail: String.raw`[\s\S]{0,36}\b(?:vocal|voice|salon|channel|chan)\b` });
 // The logged keyword comes from these fixed verb lists, never from message text.
 const KEYWORD_RE = new Map([
   [MOD_RE, new RegExp(String.raw`\b${MOD_VERB}\b`, 'iu')],
@@ -44,8 +45,8 @@ const SPECIAL_RE = [
   /\b(?:m['’]?en|t['’]?en)\s+(?:colles?|envoies?|postes?|balances?)\s+une\b/iu,
   /\b(?:colles?|envoies?|envoie[- ]moi|postes?|balances?|montres?(?:[- ]moi)?|send(?:\s+me)?|show(?:\s+me)?|attache|joins?)\b[\s\S]{0,40}\b(?:une?\s+|la\s+|cette\s+|cet\s+|l['’])?(?:image|photo|illustration|visuel|dessin|picture|pics?|gif)s?\b/iu,
   // a9 / ARCHIVE-9
-  /(^|[^\p{L}\p{N}_])a9(?![\p{L}\p{N}_])/iu,
-  /\barchive[\s-]?9\b/iu,
+  /(^|[^\p{L}\p{N}_@])a9(?![\p{L}\p{N}_])/iu,
+  /(?<![@\p{L}\p{N}_])archive[\s-]?9\b/iu,
   // Send a file
   /\b(envoie[- ]moi|envoie|envoi|send(?:\s+me)?|attache|joins?)\b[\s\S]{0,48}\b(fichier|file|pdf|zip|document)\b/iu,
   /\b(fichier|file|pdf|zip|document)\b[\s\S]{0,40}\b(envoie|envoi|send|attache|join)\w*/iu,
@@ -63,7 +64,21 @@ const SPECIAL_RE = [
   /\bla fiche (?:de|d['’])\b/iu,
   /(?:^|[^\p{L}\p{N}_])\/fiche\b/iu,
   // Forget / erase my data (needs user.sh and the approval embed, never the short prompt)
-  /\b(?:oubli\w*|efface\w*|supprim\w*|vire\w*|retire\w*|reset\w*|r[eé]initialis\w*)\b[\s\S]{0,30}\b(?:m[eé]moire|donn[eé]es|historique|notes?|fiche|souvenirs?|rgpd)\b/iu,
+  /\b(?:oubli\w*|efface\w*|effacement|supprim\w*|suppression|vire\w*|retire\w*|reset\w*|r[eé]initialis\w*)\b[\s\S]{0,30}\b(?:m[eé]moire|donn[eé]es|historique|notes?|fiche|souvenirs?|rgpd)\b/iu,
+  // Skills and standing orders (skill_create / memory need the full routine)
+  /\b(?:enregistr\w*|cr[eé]e\w*|ajout\w*|apprend\w*|retiens?)\b[\s\S]{0,30}\b(?:skills?|r[eè]gles?)\b/iu,
+  /\b(?:tu\s+sais|sais[- ]tu)\s+(?:enregistrer|retenir|m[eé]moriser)\b/iu,
+  /\b(?:chaque\s+fois\s+que|[àa]\s+partir\s+de\s+maintenant|d[eé]sormais|dor[eé]navant)\b/iu,
+  // Image / media creation without the usual noun, and DMs to send
+  /\bg[eé]n[eè]r(?:e|er|ez)\b/iu,
+  /\b(?:fais|faites|fait)(?:[- ]moi|[- ]nous)?\s+(?:un|une)\s+(?:portrait|dessin|image|photo|avatar|logo|montage|meme|vid[eé]o|gif|ascii)\b/iu,
+  /\b(?:envoi\w*|envoie\w*|[eé]cris|balance|poste)\b[\s\S]{0,24}\b(?:dm|mp|messages?\s+priv[eé]s?|en\s+priv[eé])\b/iu,
+  // "déconnecte <name>" with no vocal/salon word
+  directed(String.raw`d[eé]connect(?:e|er)`),
+  // "gif de twerk", "vidéo de ..." opening a message is a creation request; "en IA" asks for generation
+  new RegExp(String.raw`^\s*${ADDRESS}\b(?:gif|vid[eé]o|image|photo|dessin)\s+(?:de|d['’]|du)\b`, 'iu'),
+  /\b(?:re)?fais(?:-le)?\b[\s\S]{0,40}\b(?:t[eê]te|visage|portrait)\b/iu,
+  /\b(?:en|par|avec)\s+(?:l['’])?ia\b/iu,
 ];
 
 // Pointing at a nearby photo/video/file (often in `recent`, not on the
@@ -85,7 +100,7 @@ const MEDIA_WHAT_RE = new RegExp(
 );
 // Asking about what someone posted without naming the media ("décrit le message de X",
 // "lis ça", "que dit…"): full route when a photo/video/file is among the last 4 messages.
-const MEDIA_REQUEST_RE = /\b(?:d[eé]cri\w*|lis|lit|lire|transcri\w*|traduis|messages?|que\s+(?:dit|montre|veut)|ce\s+qu['’](?:il|elle|ils)\s+(?:dit|montre|veut|a\s+(?:mis|post[eé]))|qu['’]est[- ]ce\s+qu['’](?:il|elle|ils)|c['’]est\s+quoi\s+(?:ça|ca))\b/iu;
+const MEDIA_REQUEST_RE = /\b(?:d[eé]cri\w*|lis|lit|lire|transcri\w*|traduis|messages?|avis|pens\w*\s+quoi|ressembl\w+|que\s+(?:dit|montre|veut)|ce\s+qu['’](?:il|elle|ils)\s+(?:dit|montre|veut|a\s+(?:mis|post[eé]))|qu['’]est[- ]ce\s+qu['’](?:il|elle|ils)|c['’]est\s+quoi\s+(?:ça|ca))\b/iu;
 const MEDIA_POINTING_RE = /\b(?:celle(?:-l[aà])?|celui(?:-l[aà])?|celles(?:-l[aà])?|ceux(?:-l[aà])?|that one|this one)\b/iu;
 
 function hasAny(arr) {
@@ -158,15 +173,15 @@ const DEEP_RE = [
   // Analysis and long-form work
   /\b(explique[rz]?|expliquer|d[eé]cri(?:s|t|re|vez)|analyse[rz]?|analyser|r[eé]sume[rz]?|r[eé]sumer|compare[rz]?|comparer|traduis|traduire|d[eé]taille[rz]?|d[eé]taillons|d[eé]veloppe[rz]?|argumente[rz]?|justifie[rz]?|d[eé]montre[rz]?|prouve[rz]?|r[eé]dige[rz]?)\b/iu,
   // Code and tech help
-  /\b(code|script|fonction|bug|erreur|stack\s?trace|regex|sql|json|python|javascript|typescript|nodejs|npm|docker|github|api|compile[rz]?|d[eé]ploie[rz]?)\b/iu,
+  /\b(code|script|fonction|bug|erreur|stack\s?trace|regex|sql|json|python|javascript|typescript|nodejs|npm|docker|github|api|compile[rz]?|d[eé]ploie[rz]?|prompt|repo|openrouter|deepseek|grok|claude|chatgpt|llm)\b/iu,
   // Look-ups and current facts
-  /\b(cherche|recherche|google|wikip[eé]dia|actualit[eé]s?|news|m[eé]t[eé]o|cours\s+(?:du|de|d['’])|combien\s+(?:co[uû]te|vaut)|prix\s+(?:du|de|d['’]))\b/iu,
+  /\b(cherche|recherche|google|wikip[eé]dia|actualit[eé]s?|news|m[eé]t[eé]o|cours\s+(?:du|de|d['’])|combien\s+(?:co[uû]te|vaut)|prix\s+(?:du|de|d['’])|classement|leaderboard|stats?|statistiques?|(?:heures?|temps)\s+(?:de\s+)?vocal)\b/iu,
   // Who is who and memory requests
-  /\b(c['’]est\s+qui|qui\s+est|que\s+sais[- ]tu|tu\s+(?:sais|connais)\s+quoi|souviens|rappelle[- ]toi|retiens|note\s+que|n['’]oublie\s+pas)\b/iu,
+  /\b(c['’]est\s+qui|qui\s+est|que\s+sais[- ]tu|(?:t['’]as|ta|tu\s+as)\s+quoi\s+sur|tu\s+(?:sais|connais)\s+quoi|souviens|rappelle[- ]toi|retiens|note\s+que|n['’]oublie\s+pas)\b/iu,
   // Advice and help
   /\b(conseils?|recommande|sugg[eè]re|aide[- ]moi|aider|besoin\s+d['’]aide|tuto(?:riel)?)\b/iu,
   // Polite requests ("tu peux...", "j'aimerais...")
-  /\b(tu\s+peux|peux[- ]tu|pouvez[- ]vous|pourrais[- ]tu|j['’]aimerais|je\s+voudrais|je\s+veux\s+que\s+tu)\b/iu,
+  /\b(tu\s+peux|peux[- ]tu|pouvez[- ]vous|pourrais[- ]tu|j['’]aimerais|je\s+voudrais|can\s+you|could\s+you|how\s+(?:can|do|to)|je\s+veux\s+(?:plus\s+)?que\s+tu|ne\s+(?:parle|r[eé]ponds)s?\s+plus)\b/iu,
 ];
 const QUESTION_WORD_RE = /\b(pourquoi|comment|combien|quand|quel(?:le)?s?|qu['’]est[- ]ce|lequel|laquelle|o[uù]\s+(?:est|sont|se|je|on))\b/iu;
 const LONG_CHARS = 160;

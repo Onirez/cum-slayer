@@ -394,8 +394,14 @@ async function checkAutoAndPersistence() {
     assert.equal(await sw.tryReply({ ...payload, message_id: 'full-1', content }), null, content);
   }
   assert.equal(await sw.tryReply({ ...payload, message_id: 'full-2', simple: false }), null);
+  // Bot authors stay on OpenRouter even for long/analysis text, unless they carry media.
+  const bot = { ...payload, author: { ...payload.author, id: 'a9', bot: true } };
+  assert.equal(await sw.tryReply({ ...bot, message_id: 'bot-1', content: 'explique-moi ' + 'x'.repeat(200) }), true);
+  assert.ok(logs.some((line) => /auto route=openrouter reason=bot/.test(line)));
+  assert.equal(await sw.tryReply({ ...bot, message_id: 'bot-2', simple: false }), null);
+  assert.equal(requests.length, 2);
   assert.ok(logs.some((line) => /auto route=grok reason=deep#0/.test(line)));
-  assert.equal(requests.length, 1, 'Grok-bound messages never call OpenRouter');
+  assert.equal(requests.length, 2, 'Grok-bound messages never call OpenRouter');
 
   // Every OpenRouter model failing falls back to Grok instead of silence.
   const failing = make({ fetchImpl: async () => { throw new Error('down'); } });
