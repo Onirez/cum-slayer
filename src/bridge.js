@@ -2440,7 +2440,7 @@ client.on('interactionCreate', async (interaction) => {
     }
     if (plan.requester_id !== clicker) {
       log(`plan click refused plan=${planId} clicker=${clicker} reason=not requester`);
-      fs.appendFileSync(config.MOD_LOG, `${localTs().slice(0, 19)} plan click refused ${planId} clicker=${clicker} action=${decision} not the requester\n`);
+      try { fs.appendFileSync(config.MOD_LOG, `${localTs().slice(0, 19)} plan click refused ${planId} clicker=${clicker} action=${decision} not the requester\n`); } catch { /* journal facultatif */ }
       await interaction.reply({ content: 'Pas touche : seul le demandeur de ce plan peut le confirmer ou l\'annuler.', flags: 64 }).catch(() => {});
       return;
     }
