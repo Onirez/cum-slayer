@@ -16,8 +16,8 @@ const { forgetRequest, modRequest } = require('./webhook_route');
 const PROMPT_PATH = path.join(__dirname, '..', 'prompts', 'ROUTINE_PROMPT.fr.md');
 const ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions';
 const IMAGES_ENDPOINT = 'https://openrouter.ai/api/v1/images';
-// recraft : ~0,007 $ et 1-2 s par image (mesuré) ; l'ancien gemini-3.1-flash-lite-image coûtait ~0,034 $.
-const IMAGE_MODEL = 'recraft/recraft-v4.1-flash';
+// flux.2-pro : ~0,03 $ et ~12 s par image (mesuré), meilleur rendu que recraft-v4.1-flash (~0,007 $) à prix proche de l'ancien gemini lite (~0,034 $).
+const IMAGE_MODEL = 'black-forest-labs/flux.2-pro';
 
 const MAX_STEPS = 8;
 const STEP_TIMEOUT_MS = 40_000;
