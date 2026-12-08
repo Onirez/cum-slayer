@@ -79,7 +79,7 @@ function loginUrl(destination, error) {
 }
 
 function createSite({ dataDir, health = null, version = null, memberInfo = null, demoMembers = [], viewerAccess = null,
-  historyForGuild = null, contextFor = null, isPinnedChannel = null, adminIds = [], readLogs = null, readStats = null, readHealth = null, log = () => {}, env = process.env } = {}) {
+  historyForGuild = null, contextFor = null, isPinnedChannel = null, adminIds = [], readLogs = null, readNames = null, readStats = null, readHealth = null, log = () => {}, env = process.env } = {}) {
   const admins = new Set(adminIds.map(String));
   const auth = createAuth(env);
   const historyRanking = auth.configured && !auth.demo ? historyForGuild?.(auth.guildId) : null;
@@ -244,12 +244,18 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
         lines = readLogs ? await readLogs({ limit, q, since }) : null;
         stats = readStats ? await readStats({ since }) : null;
       } catch { lines = []; log('site admin logs unreadable'); }
+      let names = {};
+      if (readNames && lines) {
+        const ids = new Set();
+        for (const line of lines) for (const m of line.matchAll(/\b\d{17,20}\b/g)) ids.add(m[0]);
+        try { names = readNames([...ids].slice(0, 400)) || {}; } catch { /* ignore */ }
+      }
       if (p === '/admin/logs/feed') {
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...SECURITY_HEADERS });
-        res.end(JSON.stringify(V.logFeed({ lines, stats, health, q })));
+        res.end(JSON.stringify(V.logFeed({ lines, stats, health, q, names })));
         return true;
       }
-      send(res, 200, V.adminLogs({ user, demo, lines, q, limit, period: t, stats, health }));
+      send(res, 200, V.adminLogs({ user, demo, lines, q, limit, period: t, stats, health, names }));
     } else if (p === '/guide') {
       send(res, 200, V.guide({ user, demo }));
     } else {

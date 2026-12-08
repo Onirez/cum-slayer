@@ -290,13 +290,13 @@ async function checkDurationLog() {
   const messageId = String(BigInt(Date.now() - 2_000 - 1_420_070_400_000) << 22n);
   assert.equal(await modelSwitch.tryReply({ ...payload, message_id: messageId }), true);
   const sent = logs.find((line) => line.startsWith('model-switch sent '));
-  assert.match(sent, new RegExp(`^model-switch sent model=${HY4} trigger=mention status=0 model_ms=\\d+ wait_ms=3 run_ms=41 reply_latency_ms=\\d+$`));
+  assert.match(sent, new RegExp(`^model-switch sent model=${HY4} trigger=mention status=0 model_ms=\\d+ wait_ms=3 run_ms=41 message=\\d+ reply_latency_ms=\\d+$`));
   assert.ok(Number(sent.match(/reply_latency_ms=(\d+)/)[1]) >= 2_000);
 
   // Without a Discord message id, the field is left out.
   logs.length = 0;
   assert.equal(await modelSwitch.tryReply(payload), true);
-  assert.match(logs.find((line) => line.startsWith('model-switch sent ')), /^model-switch sent .* run_ms=41$/);
+  assert.match(logs.find((line) => line.startsWith('model-switch sent ')), /^model-switch sent .* run_ms=41(?: message=\S+)?$/);
 }
 
 async function checkSwitchBudget() {
@@ -383,6 +383,7 @@ async function checkAutoAndPersistence() {
   assert.equal(sw.isActive(), true);
   assert.equal(fs.existsSync(stateFile), false);
   assert.equal(make().isActive(), false);
+  assert.ok(logs.includes('model-change from=grok to=auto persist=temporary source=switch'), 'a model change is logged on one greppable line');
 
   // Auto routing: simple messages to DeepSeek, everything else to Grok (null = webhook).
   assert.equal(await sw.tryReply({ ...payload, message_id: 'simple-1', content: 'ta gueule' }), true);
@@ -412,6 +413,9 @@ async function checkAutoAndPersistence() {
   assert.match(await command(sw, 'auto', { duree: 'durable' }), /Choix durable/);
   assert.deepEqual(JSON.parse(fs.readFileSync(stateFile, 'utf8')), { model: 'auto' });
   const restored = make();
+  assert.ok(logs.includes('model-change from=auto to=auto persist=durable source=switch'));
+  assert.ok(logs.includes('model-change from=grok to=auto persist=durable source=boot'), 'boot restore is logged too');
+  assert.deepEqual(restored.current(), { model: 'auto', persisted: 'auto' });
   assert.equal(restored.isActive(), true);
   assert.match(await command(restored, null), /Auto.*Au redémarrage : \*\*Auto/s);
   // A temporary switch keeps the durable boot default.

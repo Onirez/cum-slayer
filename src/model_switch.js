@@ -360,7 +360,7 @@ function createModelSwitch({
       if (apiKey && loadPrompt()) {
         selectedModel = saved;
         persistedModel = saved;
-        log(`model-switch restored durable choice ${saved}`);
+        log(`model-change from=${GROK} to=${saved} persist=durable source=boot`);
       } else {
         log(`model-switch durable choice ${saved} ignored: OpenRouter unavailable`);
       }
@@ -407,6 +407,7 @@ function createModelSwitch({
       return respond(`Modèle actif **${MODELS.get(selectedModel)}**. Au redémarrage : **${MODELS.get(persistedModel)}**.`);
     }
     if (!MODELS.has(selected)) return respond('Choisis un modèle dans la liste de /switch.');
+    const previous = selectedModel;
     if (selected === GROK) {
       selectedModel = GROK;
     } else {
@@ -418,7 +419,7 @@ function createModelSwitch({
       persistedModel = selectedModel;
       writeSaved(selectedModel);
     }
-    log(`model-switch selected ${selectedModel} ${durable ? 'durable' : 'temporary'}`);
+    log(`model-change from=${previous} to=${selectedModel} persist=${durable ? 'durable' : 'temporary'} source=switch`);
     let usage;
     if (selected === GROK) usage = 'Les réponses passent par la routine Grok.';
     else if (selected === AUTO) usage = 'Les messages simples passent par DeepSeek (OpenRouter), le reste par la routine Grok. Si OpenRouter échoue, Grok répond.';
@@ -449,7 +450,7 @@ function createModelSwitch({
     const fail = () => (auto ? null : false);
     if (auto) {
       const decision = autoRoute(payload);
-      log(`model-switch auto route=${decision.route} reason=${decision.reason} trigger=${payload.trigger}`);
+      log(`model-switch auto route=${decision.route} reason=${decision.reason} trigger=${payload.trigger}${payload.message_id ? ` message=${payload.message_id}` : ''}`);
       if (decision.route === 'grok') return null;
       model = AUTO_FAST_MODEL;
     }
@@ -594,7 +595,7 @@ function createModelSwitch({
           }, signal);
           if (result.skipped) return true;
           const latencyMs = replyLatencyMs(payload.message_id);
-          log(`model-switch sent model=${candidate} trigger=${payload.trigger} status=${result.status} model_ms=${modelMs} wait_ms=${result.waitMs} run_ms=${result.runMs}${latencyMs == null ? '' : ` reply_latency_ms=${latencyMs}`}`);
+          log(`model-switch sent model=${candidate} trigger=${payload.trigger} status=${result.status} model_ms=${modelMs} wait_ms=${result.waitMs} run_ms=${result.runMs}${payload.message_id ? ` message=${payload.message_id}` : ''}${latencyMs == null ? '' : ` reply_latency_ms=${latencyMs}`}`);
           if (result.status !== 0 || result.timedOut) log(`model-switch ${candidate} Discord send failed`);
           else if (action.reply !== null) {
             recordReply({
@@ -622,7 +623,10 @@ function createModelSwitch({
     }
   }
 
-  return { handleCommand, tryReply, isActive: () => selectedModel !== GROK };
+  return {
+    handleCommand, tryReply, isActive: () => selectedModel !== GROK,
+    current: () => ({ model: selectedModel, persisted: persistedModel }),
+  };
 }
 
 module.exports = {

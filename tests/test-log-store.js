@@ -50,6 +50,23 @@ async function main() {
   ok((await sstore.tail({ limit: 10 })).length === 6, 'without since every line is returned');
   const all5 = await sstore.stats({});
   ok(all5.full === 4 && all5.fast === 1, 'stats count routes');
+  // --- model changes and auto routing ---
+  const mstore = createLogStore({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'cs-logs-model-')), flushMs: 60_000 });
+  mstore.write([
+    stamp(7_200_000) + ' model-change from=grok to=auto persist=temporary source=switch',
+    stamp(600_000) + ' model-change from=auto to=deepseek/deepseek-v4.1-flash-1017 persist=durable source=switch',
+    stamp(300_000) + ' model-switch auto route=openrouter reason=simple trigger=mention',
+    stamp(200_000) + ' model-switch auto route=grok reason=deep#0 trigger=mention',
+    stamp(100_000) + ' model-switch auto route=openrouter reason=bot trigger=mention',
+  ].join('\n') + '\n');
+  const ms = await mstore.stats({});
+  ok(ms.lastChange && ms.lastChange.from === 'auto' && ms.lastChange.to.startsWith('deepseek/') && ms.lastChange.persist === 'durable', 'stats expose the latest model change');
+  ok(ms.auto.openrouter === 2 && ms.auto.grok === 1, 'stats count auto routes');
+  ok((await mstore.stats({ since: Date.now() - 3_600_000 })).lastChange.persist === 'durable' && (await sstore.stats({})).lastChange === null, 'stats: no change when none logged');
+  const V0 = require('../site/views');
+  const pillPage = V0.logFeed({ lines: [stamp(1000) + ' model-change from=grok to=auto persist=durable source=switch', stamp(900) + ' [debug] drop follow reason=x'], stats: { ...ms, full: 1, fast: 2, reasons: [], words: [], model: { model: 'auto', persisted: 'grok' } }, health: null, q: '' });
+  ok(pillPage.rows.includes('lv-model') && !pillPage.rows.includes('MODÈLE') && pillPage.rows.includes('lv-debug'), 'model-change rows get a subtle tint (no badge), debug rows dimmed');
+  ok(/pill model[^>]*>modèle <b>Auto<\/b>/.test(pillPage.stats) && pillPage.stats.includes('changé il y a') && pillPage.stats.includes('au redémarrage : <b>Grok</b>') && pillPage.stats.includes('OpenRouter ×2'), 'routing card shows the active model, recent change, boot model and auto counts');
   ok(all5.words[0][0] === 'ban' && all5.words[0][1] === 2 && all5.words[1][0] === 'move', 'stats rank match words');
   ok(all5.reasons.some(([r, n]) => r === 'special#12' && n === 2) && all5.reasons.some(([r]) => r === 'not_simple'), 'stats count reasons');
   const recent5 = await sstore.stats({ since: Date.now() - 3_600_000 });
@@ -156,6 +173,55 @@ async function main() {
     ok(bad.includes('300 lignes') && bad.includes('id="logbox"') && !/<span class="l[ "]/.test(bad), 'odd n falls back to 300 and q is capped');
   } finally {
     server.close();
+  }
+
+  // --- latency per path, slow replies, hourly history ---
+  {
+    const hdir = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-hist-'));
+    const historyFile = path.join(hdir, 'log_history.json');
+    const hs = createLogStore({ dir: hdir, historyFile });
+    const lines = [
+      'webhook POST route=fast status=200 duration_ms=300 message=111111111111111111',
+      'act-http /act tool=x done status=0 message=111111111111111111 reply_latency_ms=4000',
+      'webhook POST route=full status=200 duration_ms=900 message=222222222222222222',
+      'act-http /act tool=x done status=0 message=222222222222222222 reply_latency_ms=130000',
+      'model-switch sent model=deepseek/x trigger=mention status=0 message=333333333333333333 reply_latency_ms=2000',
+    ];
+    for (const l of lines) hs.write(l + '\n');
+    await hs.flush();
+    const st = await hs.stats({});
+    ok(st.latency.fast.p50 === 4000 && st.latency.full.p95 === 130000 && st.latency.openrouter.n === 1, 'latency p50/p95 are computed per path through message ids');
+    ok(st.slow === 1, 'replies of 120 s or more are counted as slow');
+    const today = st.history[st.history.length - 1];
+    ok(st.history.length === 7 && today.fast === 1 && today.full === 1 && today.slow === 1, 'hourly counters feed the 7-day history');
+    hs.stop();
+    const saved = JSON.parse(fs.readFileSync(historyFile, 'utf8'));
+    ok(Object.keys(saved.hours).length === 1, 'history is saved on stop');
+    const again = createLogStore({ dir: hdir, historyFile });
+    ok(again.history().at(-1).full === 1, 'history survives a restart');
+    again.stop();
+  }
+
+  // --- views: trace link, grouping, names, slow row ---
+  {
+    const V = require('../site/views');
+    const id = '123456789012345678';
+    const user = '987654321098765432';
+    const feed = V.logFeed({
+      lines: [
+        '2026-12-08T10:00:03Z act-http /act done message=' + id + ' reply_latency_ms=130000 user=' + user,
+        '2026-12-08T10:00:02Z same',
+        '2026-12-08T10:00:01Z same',
+        '2026-12-08T10:00:00Z webhook POST route=full status=200 duration_ms=900 message=' + id,
+      ],
+      q: '', stats: { full: 0, fast: 0, words: [], reasons: [], slow: 2 }, health: { gateway: { ready: true }, restarts: {} }, names: { [user]: 'Bob' },
+    });
+    ok(feed.rows.includes('class="lg-id" href="#" data-q="' + id + '"'), 'message ids are links that filter their trace');
+    ok(feed.rows.includes('<b class="rep"') && feed.rows.includes('×2'), 'identical consecutive lines are grouped with a count');
+    ok(feed.rows.includes('class="nm" title="Bob"'), 'known identifiers show their name on hover');
+    ok(feed.rows.includes('class="l lv-warn"') && feed.health.includes('2</b> réponses lentes'), 'slow replies are flagged in the row and in the health card');
+    const trace = V.logFeed({ lines: ['2026-12-08T10:00:00Z webhook POST route=full status=200 duration_ms=900 message=' + id, 'x act done message=' + id + ' reply_latency_ms=130000'], q: id, stats: null, health: null }).trace;
+    ok(trace.includes('route <b>complète</b>') && trace.includes('webhook <b>0.9 s</b>') && trace.includes('· lente'), 'trace banner summarises route, webhook duration and latency');
   }
 
   // A site without a log store says so instead of failing.

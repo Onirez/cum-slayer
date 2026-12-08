@@ -359,7 +359,9 @@ function start({ log = console.log, getReady = () => true, getHealth = null, onV
         if (!result.skipped) {
           // act.js prints reply_latency_ms (message to posted reply) on stdout.
           const latency = /reply_latency_ms=\d+/.exec(result.stdout)?.[0];
-          log(`act-http ${isAct ? '/act' : '/run'} tool=${tool} done status=${result.status} wait_ms=${result.waitMs} run_ms=${result.runMs}${latency ? ` ${latency}` : ''}`);
+          let sourceId = '';
+          if (isAct) { try { sourceId = String(JSON.parse(stdin)?.message_id || ''); } catch { /* not JSON */ } }
+          log(`act-http ${isAct ? '/act' : '/run'} tool=${tool} done status=${result.status} wait_ms=${result.waitMs} run_ms=${result.runMs}${sourceId ? ` message=${sourceId}` : ''}${latency ? ` ${latency}` : ''}`);
         }
         if (onToolResult && !dryRun && !result.skipped) {
           try { onToolResult({ tool, args, result, stdin }); }

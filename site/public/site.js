@@ -516,6 +516,14 @@ async function applyLogFilters(next) {
   return true;
 }
 
+// Un message=ID cliqué filtre tout son parcours ; « tout afficher » retire le filtre.
+document.addEventListener('click', (event) => {
+  const link = event.target.closest?.('.lg-id');
+  if (!link || !document.getElementById('logbox')) return;
+  event.preventDefault();
+  applyLogFilters({ ...logFilters(), q: link.dataset.q || '' });
+});
+
 // Capture : passe avant la navigation du site, qui ne doit pas remplacer toute la page.
 document.addEventListener('click', (event) => {
   const chip = event.target.closest?.('.lg-chips .chip');
@@ -578,6 +586,7 @@ async function pollLogs({ force = false } = {}) {
     }
     const set = (selector, html) => { const node = document.querySelector(selector); if (node && node.innerHTML !== html) node.innerHTML = html; };
     set('[data-live-count]', `${feed.count} · secrets masqués`);
+    set('[data-live-trace]', feed.trace || '');
     set('[data-live-stats]', feed.stats);
     set('[data-live-health]', feed.health);
     document.querySelector('[data-live-health]')?.classList.toggle('bad', Boolean(feed.bad));
