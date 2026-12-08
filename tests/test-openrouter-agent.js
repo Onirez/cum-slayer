@@ -1,7 +1,7 @@
 'use strict';
 // Agent OpenRouter : boucle d'outils, gardes d'URL, génération d'image, repli. Hors-ligne, faux fetch.
 const assert = require('node:assert/strict');
-const { createAgent, discordUrl, shrinkPayload, TOOLS, SCRIPTS } = require('../src/openrouter_agent');
+const { createAgent, cleanEmbedEcho, discordUrl, shrinkPayload, TOOLS, SCRIPTS } = require('../src/openrouter_agent');
 
 let pass = 0;
 const ok = (c, m) => { assert.ok(c, `FAIL ${m}`); pass += 1; console.log(`PASS ${m}`); };
@@ -164,6 +164,16 @@ async function main() {
   out = await h.agent.run({ payload: banPayload, context, models: ['weak'], sendAct: h.sendAct });
   ok(out.handled === false && h.acts.length === 0, 'no model gives actions: nothing is sent and the caller falls back to Grok');
   ok(h.requests[0].tools[0].function.parameters.properties.actions.items.properties.type.enum.includes('ban'), 'the act schema lists the server action types');
+
+  // --- recopie d'un embed du contexte dans l'intro ---
+  const echo = ['Demande postée, clique Valider. 👑', '', '**Actions**', '**1.** Effacer pour <@1> :', '• les notes', 'forget all · 8cf647c5', '', '**Rien n’est supprimé tant qu’Onirez n’a pas cliqué sur Valider.**'].join('\n');
+  ok(cleanEmbedEcho(echo) === 'Demande postée, clique Valider. 👑' && cleanEmbedEcho('Plan posté, clique Confirmer.') === 'Plan posté, clique Confirmer.', 'a pasted embed is cut from the intro, a normal sentence is kept');
+  h = harness({ steps: [call('act', { reply: echo, react: null })] });
+  await h.agent.run({ payload: { ...payload, content: 'oublie ma mémoire' }, context, models: ['m'], sendAct: h.sendAct });
+  ok(h.tools[0].args.at(-1) === 'Demande postée, clique Valider. 👑', 'the deletion embed intro is one sentence');
+  h = harness({ steps: [call('act', { reply: ['Plan posté.', '', '📋 Plan d’action', '**Actions**'].join('\n'), react: null, actions: [{ type: 'ban', user_id: '1' }] })] });
+  await h.agent.run({ payload: { ...payload, content: 'ban 1' }, context, models: ['m'], sendAct: h.sendAct });
+  ok(h.acts[0].reply === 'Plan posté.', 'a plan intro is cleaned the same way');
 
   // --- sans clé ---
   const noKey = createAgent({ apiKey: '', runTool: async () => ({}) });
