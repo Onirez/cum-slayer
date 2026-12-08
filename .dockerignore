@@ -25,6 +25,7 @@ tests
 docs
 prompts/*
 !prompts/ROUTINE_PROMPT.fast.fr.md
+!prompts/ROUTINE_PROMPT.fr.md
 assets/*
 !assets/avatar.jpg
 !assets/banner_v2.png
