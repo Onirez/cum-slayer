@@ -75,6 +75,22 @@ async function main() {
   assert.equal(quotaFile.used, 1);
   assert.match(JSON.stringify(r.requests[3].messages.at(-1)), /quota quotidien/, 'the model is told the daily image quota is reached');
 
+  // Commande act.sh recopiée en texte (après une image) : jamais envoyée, le modèle est relancé et l'image part avec l'act.
+  const text = (content) => ({ choices: [{ message: { content } }], usage: { cost: 0.0005 } });
+  r = await scenario({ content: 'génère une image de chat', steps: [call('generate_image', { prompt: 'un chat' }), imageReply, text("./scripts/act.sh << 'JSON'\n{\"reply\":\"voilà\"}\nJSON"), call('act', { reply: 'voilà', react: null, files: [{ generated: 'img1' }] })] });
+  assert.equal(r.sent.length, 1);
+  assert.equal(r.sent[0].reply, 'voilà');
+  assert.equal(r.sent[0].files.length, 1);
+  assert.match(r.requests[3].messages.at(-1).content, /Tu n’as pas de shell/);
+  // Texte simple après une image : l'image est jointe automatiquement.
+  r = await scenario({ content: 'génère une image de chat', steps: [call('generate_image', { prompt: 'un chat' }), imageReply, text('Tiens, ton chat.')] });
+  assert.equal(r.sent.length, 1);
+  assert.equal(r.sent[0].reply, 'Tiens, ton chat.');
+  assert.equal(r.sent[0].files[0].data, PNG.toString('base64'));
+  // Toujours une commande après la relance : rien n'est envoyé.
+  r = await scenario({ content: 'salut', steps: [text("./scripts/act.sh << 'JSON'\n{}\nJSON"), text("./scripts/act.sh << 'JSON'\n{}\nJSON")] });
+  assert.equal(r.sent.length, 0);
+
   // « Retenu » sans memory_append : renvoyé au modèle, puis envoyé avec la mémoire.
   r = await scenario({
     content: 'retiens que j’aime le foot',
