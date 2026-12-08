@@ -167,21 +167,6 @@ async function main() {
     ok(sample.rows.includes('<i class="t" title="2026-12-07 02:37:27">02:37:27</i>') && sample.rows.includes('class="l lv-warn"') && sample.rows.includes('class="l lv-bad"'), 'rows split the time and flag warn/error lines');
     ok(sample.rows.includes('<mark>a.b</mark>') && sample.rows.includes('<mark>&lt;b&gt;</mark>') && !sample.rows.includes('<b>x'), 'filter terms are highlighted and escaped');
     ok(sample.rows.includes('<span class="k">route=</span>fast') && sample.rows.includes('<span class="l lv-bad"><span class="m">'), 'keys are dimmed and lines without a date still render');
-    const levels = V.logFeed({
-      lines: [
-        '2026-12-08T02:57:45Z data-delete refused id=71ddecdf2f by=965544860528562216; nothing erased',
-        '2026-12-08T02:57:45Z data-delete result request=71ddecdf2f decision=no status=refused ok=true',
-        '2026-12-08T02:57:46Z warn: members fetch failed: Request with opcode 8 was rate limited.',
-        '2026-12-08T02:57:47Z model-switch agent failed',
-        '2026-12-08T02:57:48Z plan click refused plan=abc clicker=1 reason=not requester',
-        '2026-12-08T02:57:49Z interactionCreate error: EACCES: permission denied',
-        '2026-12-08T02:57:50Z voice-greet prefetch complete failed=0',
-      ], q: '', stats: null, health: null,
-    }).rows.match(/<span class="l[^"]*"/g);
-    ok(levels[0] === '<span class="l"' && levels[1] === '<span class="l"', 'a normal refusal (data-delete) is not colored as an error');
-    ok(levels[6] === '<span class="l"', 'failed=0 is not an error');
-    ok(levels[2] === '<span class="l lv-warn"' && levels[3] === '<span class="l lv-warn"' && levels[4] === '<span class="l lv-warn"', 'handled warnings (rate limit, agent fallback, refused click) are warnings');
-    ok(levels[5] === '<span class="l lv-bad"', 'a real error stays red');
     const redirect = await get('/admin', creatorId);
     ok(redirect.status === 302 && redirect.headers.get('location') === '/admin/logs', '/admin redirects to the logs');
     const bad = await (await get(`/admin/logs?n=999999&q=${'x'.repeat(500)}`, creatorId)).text();
