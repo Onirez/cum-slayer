@@ -623,8 +623,14 @@ const modelProvenance = modelProvenanceMod.createModelProvenance({
   file: path.join(DATA_DIR, 'model-provenance.sqlite'),
   log,
 });
+const openRouterAgent = require('./openrouter_agent').createAgent({
+  apiKey: process.env.OPENROUTER_API_KEY?.trim(),
+  runTool: (tool, args, stdin, signal) => require('./act_http').runQueuedTool(tool, args, stdin, { ACT_REMOTE_URL: '' }, silence, { signal }),
+  log,
+});
 const modelSwitch = modelSwitchMod.createModelSwitch({
   apiKey: process.env.OPENROUTER_API_KEY?.trim(),
+  agent: openRouterAgent,
   creatorId: CREATOR_USER_ID,
   sendAct: (action, signal) => require('./act_http').runQueuedTool('act', [], JSON.stringify(action), { ACT_REMOTE_URL: '' }, silence, { signal }),
   stateFile: path.join(DATA_DIR, 'model_switch.json'),
