@@ -362,6 +362,10 @@ function createAgent({
   async function runCall(name, args, { generated, messages, signal, markMedia, remaining, model }) {
     if (name === 'script') {
       if (!SCRIPTS.includes(args.name)) return 'script inconnu';
+      // L'effacement de données est lancé par le pont (un seul embed) : jamais par le modèle.
+      if (args.name === 'user' && ['forget', 'optout'].includes(String(Array.isArray(args.args) ? args.args[0] : ''))) {
+        return 'refusé : le pont lance lui-même la demande d’effacement avec l’embed d’approbation. Écris seulement ta phrase de réponse dans act.';
+      }
       const stdin = typeof args.stdin === 'string' ? args.stdin : '';
       const list = Array.isArray(args.args) ? args.args.map(String).slice(0, 20) : [];
       const r = await runTool(args.name, list, stdin, signal);
