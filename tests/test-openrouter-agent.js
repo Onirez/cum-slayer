@@ -19,12 +19,14 @@ const text = (content) => ({ choices: [{ message: { content } }], model: 'z-ai/g
 // Faux fetch : script de réponses OpenRouter + téléchargements.
 function harness({ steps, downloads = {} }) {
   const requests = [];
+  const urls = [];
   const fetched = [];
   const queue = [...steps];
   const fetchImpl = async (url, opts = {}) => {
     if (String(url).includes('openrouter.ai')) {
       const body = JSON.parse(opts.body);
       requests.push(body);
+      urls.push(String(url));
       const next = queue.shift();
       if (next instanceof Error) throw next;
       if (typeof next === 'function') return next(body);
@@ -43,7 +45,7 @@ function harness({ steps, downloads = {} }) {
     runTool: async (name, args, stdin) => { tools.push({ name, args, stdin }); return { status: 0, stdout: `sortie ${name}`, stderr: '' }; },
   });
   const sendAct = async (body) => { acts.push(body); return { status: 0, waitMs: 1, runMs: 2 }; };
-  return { agent, requests, fetched, tools, acts, sendAct, fetchImpl, logs };
+  return { agent, requests, fetched, tools, acts, sendAct, fetchImpl, logs, urls };
 }
 
 async function main() {
@@ -108,17 +110,17 @@ async function main() {
   ok(h.requests[1].messages.some((m) => Array.isArray(m.content) && m.content[1].video_url.url === 'https://cdn.discordapp.com/a/v.mp4'), 'video-capable models get the video URL');
 
   // --- génération d'image jointe à la réponse ---
-  const dataUrl = `data:image/png;base64,${PNG.toString('base64')}`;
   h = harness({
     steps: [
       call('generate_image', { prompt: 'un chat' }),
-      { choices: [{ message: { content: '', images: [{ image_url: { url: dataUrl } }] } }] },
+      { data: [{ b64_json: PNG.toString('base64'), media_type: 'image/png' }], usage: { cost: 0.007 } },
       call('act', { reply: 'voilà', react: null, files: [{ generated: 'img1' }, { generated: 'img9' }, { path: '/etc/passwd' }] }),
     ],
   });
   // L'ordre des requêtes : modèle (outil), modèle d'image, modèle (act).
   out = await h.agent.run({ payload, context, models: ['m'], sendAct: h.sendAct });
-  ok(h.requests[1].modalities.join(',') === 'image,text' && h.requests[1].model === 'google/gemini-3.1-flash-lite-image', 'the image model is called with image output');
+  ok(h.requests[1].model === 'recraft/recraft-v4.1-flash' && h.requests[1].prompt === 'un chat' && h.requests[1].response_format === 'b64_json' && !h.requests[1].messages, 'the image model is called through the images endpoint');
+  ok(h.urls[1] === 'https://openrouter.ai/api/v1/images' && h.urls[0].endsWith('/chat/completions'), 'images use /images, the agent keeps /chat/completions');
   ok(h.acts[0].files.length === 1 && h.acts[0].files[0].name === 'image.png' && h.acts[0].files[0].data === PNG.toString('base64'), 'a generated image is attached by id, never a model-provided path');
   ok(h.requests[2].messages.at(-1).content.includes('image_id=img1'), 'the model learns the image id');
 
