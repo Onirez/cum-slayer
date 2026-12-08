@@ -516,13 +516,13 @@ async function applyLogFilters(next) {
   return true;
 }
 
-// Un message=ID cliqué filtre tout son parcours ; « tout afficher » retire le filtre.
+// Un message=ID cliqué filtre tout son parcours ; « tout afficher » retire le filtre. En capture, comme les puces : sinon la navigation du site prend le clic.
 document.addEventListener('click', (event) => {
   const link = event.target.closest?.('.lg-id');
   if (!link || !document.getElementById('logbox')) return;
   event.preventDefault();
   applyLogFilters({ ...logFilters(), q: link.dataset.q || '' });
-});
+}, true);
 
 // Capture : passe avant la navigation du site, qui ne doit pas remplacer toute la page.
 document.addEventListener('click', (event) => {
