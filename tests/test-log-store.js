@@ -221,7 +221,7 @@ async function main() {
     ok(feed.rows.includes('class="nm" title="Bob"'), 'known identifiers show their name on hover');
     ok(feed.rows.includes('class="l lv-warn"') && feed.health.includes('2</b> réponses lentes'), 'slow replies are flagged in the row and in the health card');
     const trace = V.logFeed({ lines: ['2026-12-08T10:00:00Z webhook POST route=full status=200 duration_ms=900 message=' + id, 'x act done message=' + id + ' reply_latency_ms=130000'], q: id, stats: null, health: null }).trace;
-    ok(trace.includes('route <b>complète</b>') && trace.includes('webhook <b>0.9 s</b>') && trace.includes('(lente)'), 'trace banner summarises route, webhook duration and latency');
+    ok(trace.includes('route <b>complète</b>') && trace.includes('webhook <b>0.9 s</b>') && trace.includes('· lente'), 'trace banner summarises route, webhook duration and latency');
   }
 
   // A site without a log store says so instead of failing.
