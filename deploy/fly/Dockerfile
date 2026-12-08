@@ -11,7 +11,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 
 COPY src ./src
-COPY prompts/ROUTINE_PROMPT.fast.fr.md ./prompts/
+COPY prompts/ROUTINE_PROMPT.fast.fr.md prompts/ROUTINE_PROMPT.fr.md ./prompts/
 COPY scripts ./scripts
 COPY db ./db
 COPY fonts ./fonts
