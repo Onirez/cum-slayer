@@ -31,7 +31,9 @@ function lineTime(line) {
 // A reply slower than this counts as "slow" (stats, history and the admin page).
 const SLOW_REPLY_MS = 120_000;
 const HISTORY_KEEP_MS = 14 * 24 * 3_600_000;
-const ERROR_RE = /\b(error|fail|failed|refused|exception)\b(?!=0\b)/i;
+const ERROR_RE = /\b(error|fail|failed|exception|ECONNREFUSED)\b(?!=0\b)/i;
+// Warnings the bridge handled itself (rate limit, fallback) are not counted as errors.
+const WARNED_RE = /(?:^|\s)warn:|model-switch agent failed|trying next/i;
 
 function percentile(sorted, p) {
   if (!sorted.length) return null;
@@ -71,7 +73,7 @@ function createLogStore({ dir, maxBytes = 2 * 1024 * 1024, flushMs = 1000, maxLi
     if (auto) bump(auto[1]);
     const lat = /reply_latency_ms=(\d+)/.exec(line);
     if (lat && Number(lat[1]) >= SLOW_REPLY_MS) bump('slow');
-    if (ERROR_RE.test(line)) bump('errors');
+    if (ERROR_RE.test(line) && !WARNED_RE.test(line)) bump('errors');
   }
   function saveHistory({ sync = false } = {}) {
     if (!historyFile || !historyDirty) return;

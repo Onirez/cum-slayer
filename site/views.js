@@ -677,7 +677,7 @@ function notFound({ user, demo }) {
 const LOG_PRESETS = [
   ['Tout', ''], ['Routage', 'webhook POST'], ['Mots (match=)', 'match='], ['Blocages', 'event-loop stall'],
   ['Réponses', 'act-http /act'], ['Modèle', 'model-change'], ['Auto', 'auto route='], ['Vocal', 'voice-greet|auto-voice'],
-  ['Plans', 'plan created|plan expired|data-delete'], ['Erreurs', 'error:|warn:|failed:|refused|exception'],
+  ['Plans', 'plan created|plan expired|data-delete'], ['Erreurs', 'error:|warn:|failed:|exception|agent failed'],
 ];
 const LOG_LIMITS = [100, 300, 1000];
 
@@ -772,8 +772,11 @@ function healthSummary(health, slow = 0) {
 }
 
 const LOG_TIME_RE = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?\s+/;
-const LOG_LEVEL_BAD = /\b(error|fail|failed|refused|exception|uncaughtException|unhandledRejection)\b(?!=0\b)/i;
+// Une vraie erreur. « refused » seul n'en est pas une (refus normal d'un plan ou d'un effacement) ; « failed=0 » non plus.
+const LOG_LEVEL_BAD = /\b(error|fail|failed|exception|uncaughtException|unhandledRejection|ECONNREFUSED)\b(?!=0\b)/i;
 const LOG_LEVEL_WARN = /\b(warn|stall)\b/i;
+// Avertissements qui contiennent parfois « failed » : le pont a géré le cas (repli, refus de sécurité).
+const LOG_WARN_FIRST = /(?:^|\s)warn:|model-switch agent failed|trying next|plan click refused|plan REFUSED/i;
 const LOG_MODEL = /\bmodel-change\b/;
 
 // Texte d'une ligne : mots du filtre surlignés, clés « clé= » atténuées (tout est échappé).
@@ -808,7 +811,7 @@ function logRows(lines, q = '', names = {}) {
     else groups.push({ line, m, body, n: 1 });
   }
   return groups.map(({ line, m, body, n }) => {
-    const level = LOG_MODEL.test(line) ? ' lv-model' : (LOG_LEVEL_BAD.test(line) ? ' lv-bad' : (LOG_LEVEL_WARN.test(line) || isSlowLine(line) ? ' lv-warn' : (line.includes('[debug]') ? ' lv-debug' : '')));
+    const level = LOG_MODEL.test(line) ? ' lv-model' : (LOG_WARN_FIRST.test(line) ? ' lv-warn' : LOG_LEVEL_BAD.test(line) ? ' lv-bad' : (LOG_LEVEL_WARN.test(line) || isSlowLine(line) ? ' lv-warn' : (line.includes('[debug]') ? ' lv-debug' : '')));
     const times = n > 1 ? '<b class="rep" title="Ligne répétée ' + n + ' fois de suite">×' + n + '</b>' : '';
     if (!m) return '<span class="l' + level + '"><span class="m">' + logText(line, terms, names) + times + '</span></span>';
     return '<span class="l' + level + '"><i class="t" title="' + esc(m[1] + ' ' + m[2]) + '">' + esc(m[2]) + '</i><span class="m">' + logText(body, terms, names) + times + '</span></span>';
