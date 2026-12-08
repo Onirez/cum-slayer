@@ -21,6 +21,8 @@ En production, le site tourne dans le pont Discord. Le mode démo local utilise 
 
 Le pont copie sa sortie (stdout/stderr) dans `<DATA_DIR>/logs/current.log` et `previous.log` (2 Mio chacun, rotation) pour que la page `/admin/logs` dépasse les ~100 lignes gardées par Fly. Les jetons Discord, URL de webhook, `Bearer …` et valeurs `key/token/secret/password=…` sont masqués avant écriture. `LOG_STORE=off` désactive le stockage. Les logs contiennent des identifiants Discord : ils ne sont visibles que du créateur.
 
+Suivi : cliquer un `message=ID` filtre tout son parcours (route, durée du webhook, latence de la réponse). Les lignes identiques consécutives sont regroupées (×N), et le nom d’un identifiant connu s’affiche au survol (caches Discord, aucun appel API). La carte Modèle et routage montre la latence p50/p95 par chemin (rapide, OpenRouter, complet) et 7 jours d’activité ; une réponse de 120 s ou plus colore sa ligne et apparaît dans la carte Santé (signal sur le site seulement, jamais de DM). Les compteurs horaires sont gardés 14 jours dans `<DATA_DIR>/log_history.json`.
+
 ## Accès aux données
 
 - Les pages membres exigent une session Discord et l'appartenance au Royaume. Le pont revérifie l'appartenance au maximum toutes les 60 secondes et invalide ce cache dès qu'il reçoit le départ d'un membre. Une ancienne session doit être renouvelée après un retour sur le serveur.

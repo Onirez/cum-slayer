@@ -383,6 +383,7 @@ async function checkAutoAndPersistence() {
   assert.equal(sw.isActive(), true);
   assert.equal(fs.existsSync(stateFile), false);
   assert.equal(make().isActive(), false);
+  assert.ok(logs.includes('model-change from=grok to=auto persist=temporary source=switch'), 'a model change is logged on one greppable line');
 
   // Auto routing: simple messages to DeepSeek, everything else to Grok (null = webhook).
   assert.equal(await sw.tryReply({ ...payload, message_id: 'simple-1', content: 'ta gueule' }), true);
@@ -412,6 +413,9 @@ async function checkAutoAndPersistence() {
   assert.match(await command(sw, 'auto', { duree: 'durable' }), /Choix durable/);
   assert.deepEqual(JSON.parse(fs.readFileSync(stateFile, 'utf8')), { model: 'auto' });
   const restored = make();
+  assert.ok(logs.includes('model-change from=auto to=auto persist=durable source=switch'));
+  assert.ok(logs.includes('model-change from=grok to=auto persist=durable source=boot'), 'boot restore is logged too');
+  assert.deepEqual(restored.current(), { model: 'auto', persisted: 'auto' });
   assert.equal(restored.isActive(), true);
   assert.match(await command(restored, null), /Auto.*Au redémarrage : \*\*Auto/s);
   // A temporary switch keeps the durable boot default.

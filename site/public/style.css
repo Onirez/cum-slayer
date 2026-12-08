@@ -1413,7 +1413,7 @@ html:has(.context-media-viewer[open]) { overflow: hidden; }
   70%, 100% { box-shadow: 0 0 0 7px #94ebbc00; }
 }
 
-.lg-cards { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 10px; align-items: start; min-width: 0; }
+.lg-cards { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 10px; align-items: start; min-width: 0; }
 .lg-card {
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 8px 12px; min-width: 0; min-height: 50px; padding: 8px 8px 8px 14px;
   border: 1px solid var(--border); border-radius: 14px; background: linear-gradient(180deg, #221729, #1b1221);
@@ -1445,10 +1445,33 @@ html:has(.context-media-viewer[open]) { overflow: hidden; }
 .pill .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .pill.ok { color: var(--green); border-color: #2c4a3b; background: #15211c; }
 .pill.ok b { color: #d3f9e3; }
+.pill.model { color: #ffd1ea; border-color: #7a4a72; background: #3a2236; }
+.pill.model b { color: #fff; }
 .pill.warn { color: var(--gold); border-color: #5c4d27; background: #231d12; }
 .pill.warn b { color: #fff0c9; }
 .pill.bad { color: var(--red); border-color: #6b3445; background: #2a141c; }
 .pill.bad b { color: #ffd0d9; }
+
+.logs-stats .pd { flex-direction: column; align-items: stretch !important; gap: 8px !important; }
+.pg { display: grid; grid-template-columns: 4.6rem minmax(0, 1fr); align-items: center; gap: 6px; }
+.pg > .pill-label { padding: 0; }
+.pgv { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.hist { display: inline-flex; align-items: flex-end; gap: 7px; }
+.hc { display: flex; flex-direction: column; align-items: center; gap: 3px; width: 22px; }
+.hc small { color: #9a86a0; font: 700 .56rem/1 Inter, sans-serif; text-transform: uppercase; letter-spacing: .06em; }
+.hb { display: block; width: 100%; border-radius: 4px 4px 2px 2px; background: linear-gradient(180deg, var(--pink), #b86a95); opacity: .85; }
+.hb.warn { background: linear-gradient(180deg, var(--gold), #a9822f); }
+.hc:hover .hb { opacity: 1; }
+.lg-trace { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 4px 14px 4px 14px; border: 1px solid #62323f; border-radius: 14px; background: linear-gradient(180deg, #2b1822, #1f1219); }
+.lg-trace .lg-k { padding-top: 0; }
+.lg-trace .pm { flex: 1 1 0; }
+.lg-trace .lg-id { font: 700 .75rem/1 Inter, sans-serif; text-decoration: none; padding: 8px 4px; }
+.lg-trace .lg-id:hover { text-decoration: underline; }
+[data-live-trace]:empty { display: none; }
+.lg-id { color: var(--pink); text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
+.nm { border-bottom: 1px dotted #a58bab; cursor: help; }
+.l .m .rep { display: inline-block; margin-left: 8px; padding: 0 7px; border: 1px solid var(--border); border-radius: 999px; background: #19111e; color: var(--muted); font: 700 .66rem/1.5 Inter, sans-serif; vertical-align: 1px; }
+.l.lv-warn .m .rep { border-color: #5c4d27; color: var(--gold); }
 
 .lg-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-width: 0; }
 .lg-chips { flex: 0 1 auto; display: flex; gap: 6px; max-width: 100%; padding: 2px; overflow-x: auto; scrollbar-width: none; }
@@ -1497,6 +1520,9 @@ html:has(.context-media-viewer[open]) { overflow: hidden; }
 .l .t { color: #8d7a93; font-style: normal; font-variant-numeric: tabular-nums; user-select: none; }
 .l .k { color: #a58bab; }
 .l mark { padding: 0 2px; border-radius: 3px; background: #ffd88433; color: var(--gold); }
+.l.lv-model { border-left-color: var(--pink); background: #ff91c614; }
+.l.lv-model .m { color: #ffd1ea; }
+.l.lv-debug .m, .l.lv-debug .t { color: #6f5f75; }
 .l.lv-warn { border-left-color: var(--gold); background: #ffd88410; }
 .l.lv-warn .m { color: #ffe3a6; }
 .l.lv-bad { border-left-color: var(--red); background: #ff9aaf14; }
@@ -1534,6 +1560,9 @@ html:has(.context-media-viewer[open]) { overflow: hidden; }
   .lg-form select { padding-left: 11px; }
   .lg-go { display: none; }
   .logbox { min-height: 0; font-size: .7rem; }
+  .pg { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .lg-trace { padding: 6px 12px; }
+  .lg-trace .pm { flex-basis: 100%; }
   .l { grid-template-columns: 3.9rem minmax(0, 1fr); gap: 0 8px; padding: 3px 7px; }
 }
 
@@ -1541,3 +1570,4 @@ html:has(.context-media-viewer[open]) { overflow: hidden; }
   .l.new, .live-pill.on .dot { animation: none; }
   .chip, .live-pill, .pill, .lg-card { transition: none; }
 }
+
