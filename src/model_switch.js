@@ -274,6 +274,15 @@ function parseReply(choice) {
 }
 
 
+// Consommation réelle d'une réponse (tokens et coût $ renvoyés par OpenRouter), pour les logs.
+function costTail(u) {
+  if (!u) return '';
+  const cost = u.cost ?? null;
+  const tin = u.prompt_tokens ?? u.prompt;
+  const tout = u.completion_tokens ?? u.completion;
+  return `${tin == null ? '' : ` tokens=${tin}/${tout ?? 0}`}${cost == null ? '' : ` cost=${Number(cost).toFixed(6)}`}`;
+}
+
 /**
  * Fetch an OpenRouter completion with a hard timeout. Abort is signaled on
  * the request, but we do not wait for the hung fetch or body to settle:
@@ -520,7 +529,7 @@ function createModelSwitch({
         const result = out.result;
         if (result.skipped) return true;
         const latencyMs = replyLatencyMs(payload.message_id);
-        log(`model-switch sent model=${out.model} agent=1 trigger=${payload.trigger} status=${result.status} model_ms=${modelMs} wait_ms=${result.waitMs} run_ms=${result.runMs}${payload.message_id ? ` message=${payload.message_id}` : ''}${latencyMs == null ? '' : ` reply_latency_ms=${latencyMs}`}`);
+        log(`model-switch sent model=${out.model} agent=1 trigger=${payload.trigger} status=${result.status} model_ms=${modelMs} wait_ms=${result.waitMs} run_ms=${result.runMs}${costTail(out.usage)}${payload.message_id ? ` message=${payload.message_id}` : ''}${latencyMs == null ? '' : ` reply_latency_ms=${latencyMs}`}`);
         if (result.status !== 0 || result.timedOut) log(`model-switch ${out.model} Discord send failed`);
         else recordReply({ channelId: payload.channel_id, requestedModel: model, model: out.completion?.model, provider: out.completion?.provider, usage: out.completion?.usage, result });
         return true;
@@ -550,6 +559,7 @@ function createModelSwitch({
             model: candidate,
             max_tokens: 768,
             reasoning: MODEL_REASONING.get(candidate),
+            usage: { include: true },
             response_format: JSON_OBJECT_MODELS.has(candidate) ? { type: 'json_object' } : undefined,
             provider,
             messages: [
@@ -626,7 +636,7 @@ function createModelSwitch({
           }, signal);
           if (result.skipped) return true;
           const latencyMs = replyLatencyMs(payload.message_id);
-          log(`model-switch sent model=${candidate} trigger=${payload.trigger} status=${result.status} model_ms=${modelMs} wait_ms=${result.waitMs} run_ms=${result.runMs}${payload.message_id ? ` message=${payload.message_id}` : ''}${latencyMs == null ? '' : ` reply_latency_ms=${latencyMs}`}`);
+          log(`model-switch sent model=${candidate} trigger=${payload.trigger} status=${result.status} model_ms=${modelMs} wait_ms=${result.waitMs} run_ms=${result.runMs}${costTail(completion.usage)}${payload.message_id ? ` message=${payload.message_id}` : ''}${latencyMs == null ? '' : ` reply_latency_ms=${latencyMs}`}`);
           if (result.status !== 0 || result.timedOut) log(`model-switch ${candidate} Discord send failed`);
           else if (action.reply !== null) {
             recordReply({

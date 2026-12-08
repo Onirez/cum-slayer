@@ -185,12 +185,15 @@ async function main() {
       'act-http /act tool=x done status=0 message=111111111111111111 reply_latency_ms=4000',
       'webhook POST route=full status=200 duration_ms=900 message=222222222222222222',
       'act-http /act tool=x done status=0 message=222222222222222222 reply_latency_ms=130000',
-      'model-switch sent model=deepseek/x trigger=mention status=0 message=333333333333333333 reply_latency_ms=2000',
+      'model-switch sent model=deepseek/x trigger=mention status=0 tokens=900/80 cost=0.000400 message=333333333333333333 reply_latency_ms=2000',
+      'model-switch sent model=qwen/x agent=1 trigger=mention status=0 tokens=3000/200 cost=0.001200 message=444444444444444444 reply_latency_ms=9000',
+      'model-switch sent model=qwen/x agent=1 trigger=mention status=0 tokens=3000/200 cost=0.000800 message=555555555555555555 reply_latency_ms=7000',
     ];
     for (const l of lines) hs.write(l + '\n');
     await hs.flush();
     const st = await hs.stats({});
     ok(st.latency.fast.p50 === 4000 && st.latency.full.p95 === 130000 && st.latency.openrouter.n === 1, 'latency p50/p95 are computed per path through message ids');
+    ok(Math.abs(st.cost.openrouter.avg - 0.0004) < 1e-9 && st.cost.agent.n === 2 && Math.abs(st.cost.agent.avg - 0.001) < 1e-9 && Math.abs(st.cost.agent.total - 0.002) < 1e-9, 'real cost is averaged per path from the sent lines');
     ok(st.slow === 1, 'replies of 120 s or more are counted as slow');
     const today = st.history[st.history.length - 1];
     ok(st.history.length === 7 && today.fast === 1 && today.full === 1 && today.slow === 1, 'hourly counters feed the 7-day history');

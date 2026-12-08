@@ -728,6 +728,9 @@ function routingSummary(stats) {
   const sec = (ms) => (ms < 10_000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms / 1000)} s`);
   const latPills = [['fast', 'rapide'], ['openrouter', 'OpenRouter'], ['agent', 'agent'], ['full', 'complet']].filter(([k]) => lat[k]).map(([k, label]) => pill(`${label} : p50 <b>${sec(lat[k].p50)}</b> · p95 <b>${sec(lat[k].p95)}</b> (${lat[k].n})`, 'soft'));
   if (latPills.length) more.unshift(pg('latence', latPills.join('')));
+  const usd = (n) => `$${n < 0.01 ? n.toFixed(4) : n.toFixed(2)}`;
+  const costPills = [['openrouter', 'OpenRouter'], ['agent', 'agent']].filter(([k]) => stats.cost?.[k]).map(([k, label]) => pill(`${label} : <b>${usd(stats.cost[k].avg)}</b> / message · ${usd(stats.cost[k].total)} (${stats.cost[k].n})`, 'soft'));
+  if (costPills.length) more.unshift(pg('coût', costPills.join('')));
   if (stats.history) more.push(historyBars(stats.history));
   return pillBlocks([...mp.main, pill(`<b>${stats.full}</b> complet`), pill(`<b>${stats.fast}</b> rapide`)], [...(mp.more.length ? [pg('modèle', mp.more.join(''))] : []), ...more]);
 }

@@ -626,6 +626,8 @@ const modelProvenance = modelProvenanceMod.createModelProvenance({
 const openRouterAgent = require('./openrouter_agent').createAgent({
   apiKey: process.env.OPENROUTER_API_KEY?.trim(),
   runTool: (tool, args, stdin, signal) => require('./act_http').runQueuedTool(tool, args, stdin, { ACT_REMOTE_URL: '' }, silence, { signal }),
+  imageQuota: require('./openrouter_agent').createImageQuota({ file: path.join(DATA_DIR, 'agent_images.json'), perDay: config.AGENT_IMAGES_PER_DAY }),
+  debug: config.AGENT_DEBUG,
   log,
 });
 const modelSwitch = modelSwitchMod.createModelSwitch({
@@ -1318,10 +1320,10 @@ function agentsChannelSummary(c) {
   return out.join(', ') || 'none';
 }
 
-function onReady(c) {
-  if (client._bridgeReadyLogged) return;
-  client._bridgeReadyLogged = true;
-  const membersReady = Promise.all([...c.guilds.cache.values()].map((g) =>
+// Un seul fetch complet des membres par démarrage (Discord limite fortement le doublon), partagé entre onReady et l'export du site.
+let membersFetch = null;
+function fetchAllMembers(c) {
+  membersFetch ??= Promise.all([...c.guilds.cache.values()].map((g) =>
     g.members.fetch({ withPresences: true })
       .then((m) => {
         log(`members fetched guild=${g.id} n=${m.size}`);
@@ -1331,6 +1333,13 @@ function onReady(c) {
         log(`members fetch failed guild=${g.id}: ${e.message}`);
       }),
   ));
+  return membersFetch;
+}
+
+function onReady(c) {
+  if (client._bridgeReadyLogged) return;
+  client._bridgeReadyLogged = true;
+  const membersReady = fetchAllMembers(c);
   const user = c.user;
   const guildList = [...c.guilds.cache.values()]
     .map((g) => `${g.name}(${g.id})`)
@@ -1444,9 +1453,7 @@ function exportSiteMembers() {
 client.once('clientReady', async () => {
   if (!SITE_MEMBERS_EXPORT) return;
   // GUILD_MEMBERS (privileged, already enabled for this bot) allows one full fetch.
-  for (const gid of allowedGuilds) {
-    try { await client.guilds.cache.get(gid)?.members.fetch(); } catch (err) { log(`warn: members fetch failed: ${err.message}`); }
-  }
+  await fetchAllMembers(client);
   exportSiteMembers();
   setInterval(exportSiteMembers, 6 * 3600 * 1000).unref();
 });

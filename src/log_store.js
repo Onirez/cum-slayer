@@ -191,7 +191,7 @@ function createLogStore({ dir, maxBytes = 2 * 1024 * 1024, flushMs = 1000, maxLi
   async function stats({ since = 0 } = {}) {
     const out = { full: 0, fast: 0, reasons: new Map(), words: new Map(), auto: { openrouter: 0, grok: 0, agent: 0 }, lastChange: null, slow: 0 };
     const messages = new Map(); // message id -> { path, lat }
-    const entry = (id) => messages.get(id) || messages.set(id, { path: null, lat: null }).get(id);
+    const entry = (id) => messages.get(id) || messages.set(id, { path: null, lat: null, cost: null }).get(id);
     const bump = (map, key) => map.set(key, (map.get(key) || 0) + 1);
     for await (const line of linesNewestFirst()) {
       if (since && !(lineTime(line) >= since)) continue;
@@ -202,6 +202,11 @@ function createLogStore({ dir, maxBytes = 2 * 1024 * 1024, flushMs = 1000, maxLi
       }
       const auto = /model-switch auto route=(openrouter|grok|agent)/.exec(line);
       if (auto) { out.auto[auto[1]] += 1; continue; }
+      if (line.includes('model-switch sent')) {
+        const cost = /\bcost=(\d+(?:\.\d+)?)/.exec(line);
+        const cid = /\bmessage=(\d+)/.exec(line);
+        if (cost && cid) { const e = entry(cid[1]); e.cost = Number(cost[1]); e.costPath = line.includes(' agent=1') ? 'agent' : 'openrouter'; }
+      }
       const lat = /reply_latency_ms=(\d+)/.exec(line);
       if (lat) {
         const ms = Number(lat[1]);
@@ -228,13 +233,21 @@ function createLogStore({ dir, maxBytes = 2 * 1024 * 1024, flushMs = 1000, maxLi
     const top = (map) => [...map].sort((a, b) => b[1] - a[1]).slice(0, 8);
     const byPath = { fast: [], full: [], openrouter: [], agent: [] };
     for (const e of messages.values()) if (e.path && e.lat !== null) byPath[e.path].push(e.lat);
+    const costs = { agent: [], openrouter: [] };
+    for (const e of messages.values()) if (e.cost !== null) costs[e.costPath].push(e.cost);
+    const cost = {};
+    for (const [name, list] of Object.entries(costs)) {
+      if (!list.length) continue;
+      const total = list.reduce((a, b) => a + b, 0);
+      cost[name] = { n: list.length, total, avg: total / list.length };
+    }
     const latency = {};
     for (const [name, list] of Object.entries(byPath)) {
       if (!list.length) continue;
       const sorted = list.sort((a, b) => a - b);
       latency[name] = { n: sorted.length, p50: percentile(sorted, 50), p95: percentile(sorted, 95) };
     }
-    return { full: out.full, fast: out.fast, reasons: top(out.reasons), words: top(out.words), auto: out.auto, lastChange: out.lastChange, slow: out.slow, latency, history: historyFile ? history() : null };
+    return { full: out.full, fast: out.fast, reasons: top(out.reasons), words: top(out.words), auto: out.auto, lastChange: out.lastChange, slow: out.slow, latency, cost, history: historyFile ? history() : null };
   }
 
   return { write, flush, flushSync, start, stop, tail, stats, history };
