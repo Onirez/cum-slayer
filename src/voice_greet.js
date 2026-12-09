@@ -63,44 +63,33 @@ const TTS_TEST_PHRASE = 'Test audio. Un, deux, trois.';
 const GREETINGS = [
   'Salut gros con de {name}.',
   '{name}, ta mère te cherche.',
-  'Alerte, {name} s\'est connecté.',
   '{name}, t\'as l\'odeur qui précède.',
   'Ah merde, {name} a du réseau.',
   '{name}, déjà là, quelle plaie.',
   'Bonsoir {name}, sac à foutre.',
   '{name} ramène sa tronche de cake.',
   'Voilà {name}, la honte du serveur.',
-  '{name}, t\'es pas drôle, bienvenue.',
   'Tiens, {name} sort de sa cave.',
   '{name}, fils de pute de service.',
-  'Oh non, {name} a des opinions.',
   '{name}, ton daron regrette encore.',
-  'Regardez, {name} respire encore.',
   'Salut {name}, grosse loque.',
   '{name}, t\'as pas mieux à foutre ?',
   'Le chômeur {name} est parmi nous.',
   '{name}, vieille éponge à bière.',
   'Ça sent le {name} ici.',
-  'Bienvenue {name}, déchet ambulant.',
   '{name}, tu pues la défaite.',
   'Encore {name}, la lose en personne.',
   '{name}, gros nœud de service.',
   'Putain {name}, t\'es moche en vocal.',
   'Ah, {name}, le roi des cons.',
-  '{name}, ta vie est un crash.',
-  'Yo {name}, sous-merde de luxe.',
   '{name} entre, fermez les portes.',
   '{name}, ton micro sent la honte.',
   'Tiens, {name}, ce con magnifique.',
   'Salut {name}, grosse teub molle.',
   '{name}, bouffon de première classe.',
-  'Oh, {name} a trouvé le bouton.',
-  '{name}, t\'as fait honte à tous.',
   'Salut {name}, pauvre clochard digital.',
   '{name}, qui t\'a laissé sortir ?',
   'Ah ouais, {name}, le raté officiel.',
-  'Mes condoléances, {name} est là.',
-  '{name}, ferme ta gueule, bonsoir.',
 ];
 
 // Saluts plus durs du pool commun (personnes sans fiche). Jamais pour Onirez.
@@ -286,12 +275,8 @@ const NIGHT_GREETINGS = [
   'Encore debout, {name}, sale con.',
 ];
 const ABSENCE_GREETINGS = [
-  '{name}, t\'étais mort ou quoi ?',
   'Tiens, {name} sort de prison.',
-  '{name}, on t\'attendait pas.',
   'Le revenant {name}, quelle plaie.',
-  '{name}, t\'as perdu ton chemin ?',
-  'Ah, {name}, toujours pas crevé.',
 ];
 const NIGHT_START_H = 0;
 const NIGHT_END_H = 6; // exclu : de minuit à 5 h59, heure de Paris

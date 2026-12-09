@@ -238,7 +238,7 @@ ok(leaveDm.decide(other.oldState, other.newState, { random: () => 0, botId: BOT 
   const greetCount = greetBlock
     ? greetBlock[1].split('\n').filter((l) => /^\s*'/.test(l)).length
     : 0;
-  ok(greetCount === 40, `voice_greet still has 40 phrases (found ${greetCount})`);
+  ok(greetCount === 29, `voice_greet still has 29 phrases (found ${greetCount})`);
 
   console.log(`${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
