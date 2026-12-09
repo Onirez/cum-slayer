@@ -12,7 +12,7 @@ const root = fs.existsSync(path.join(__dirname, '..', 'voice_greet.js'))
   : path.join(__dirname, '..', 'src');
 process.env.GREET_CUSTOM_FILE = path.join(os.tmpdir(), 'slayer-no-such-greet-custom.json');
 const vg = require(path.join(root, 'voice_greet.js'));
-const PER = vg.GREETINGS.length + vg.NIGHT_GREETINGS.length + vg.ABSENCE_GREETINGS.length; // clips par membre
+const PER = vg.GREETINGS.length + vg.HARD_GREETINGS.length + vg.NIGHT_GREETINGS.length + vg.ABSENCE_GREETINGS.length; // clips par membre
 
 let passed = 0;
 let failed = 0;

@@ -103,6 +103,178 @@ const GREETINGS = [
   '{name}, ferme ta gueule, bonsoir.',
 ];
 
+// Saluts plus durs du pool commun (personnes sans fiche). Jamais pour Onirez.
+const HARD_GREETINGS = [
+  'Tiens, {name}, la plus grosse merde du vocal.',
+  '{name}, va te faire enculer et bonsoir.',
+  'Oh putain, {name}, encore un déchet.',
+  '{name}, t\'es une sous-merde certifiée.',
+  'Dégage {name}, personne t\'a sonné.',
+  '{name}, t\'es le cancer de ce vocal.',
+  'Ferme ta gueule {name}, t\'es arrivé.',
+  '{name}, même ta chaise veut partir.',
+  '{name}, t\'es une erreur de casting.',
+  'Pousse-toi {name}, tu prends trop de place.',
+];
+
+const ONIREZ_ID = '965544860528562216';
+// Saluts respectueux pour Onirez uniquement.
+const ONIREZ_GREETINGS = [
+  'Salut {name}, le patron est là.',
+  'Bienvenue {name}, content de te voir.',
+  'Oh, {name}, le boss arrive.',
+  '{name}, le vocal est à toi.',
+  'Salut {name}, la légende du serveur.',
+  'Yo {name}, toujours au top.',
+];
+
+// Saluts ciblés par membre (running jokes des fiches). Pré-générés comme les autres.
+const TARGETED_GREETINGS = {
+  // Bluzzi
+  '233351173665456129': [
+    '{name}, t\'as checké ta Coros avant de venir ?',
+    '{name}, Mikado et Coca toute la journée.',
+    '{name}, retourne dans ton salon santé, connard.',
+    '{name}, Bluzzi toutou, waf waf.',
+    'Attention les chaises, {name} arrive.',
+    '{name}, le patron qui note les assiettes.',
+    '{name}, ta souris de Tom et Jerry a honte.',
+    '{name}, va faire passer un examen à ton bot.',
+  ],
+  // Léo
+  '161097653214511104': [
+    '{name}, le papa d\'ARCHIVE-9, quelle honte.',
+    '{name}, waf waf, sale cabot.',
+    '{name}, ton bot est plus malin que toi.',
+    '{name}, t\'as encore branché ton bot à l\'envers.',
+    '{name}, sac à RAM, bienvenue.',
+    '{name}, Léo le zgeg est dans le vocal.',
+    '{name}, ils loop sur de la politique là ?',
+    '{name}, ton skill a vécu dix minutes.',
+  ],
+  // Gaëtan H
+  '504392983244832780': [
+    '{name}, tu veux dépasser cûm slayer ? Rêve.',
+    '{name}, le chômage ça paye, hein ?',
+    '{name}, jamais en vocal sauf pour être mute.',
+    '{name}, écris au clavier, pas en dictée.',
+    '{name}, ta question est dans le mauvais salon.',
+    '{name}, tu t\'es encore fait déco du vocal.',
+    '{name}, range ton bébé et ton toutou.',
+  ],
+  // Gislain
+  '287660180412301323': [
+    '{name}, ton relooking plus badass a raté.',
+    '{name}, l\'Inoxydable en carton.',
+    '{name}, badass de pacotille, bienvenue.',
+    '{name}, ton pseudo fait encore rire tout le monde.',
+    '{name}, soixante-dix messages pour un rôle admin.',
+    '{name}, le badass qui supplie un bot.',
+    '{name}, t\'es toujours aussi discret, connard.',
+  ],
+  // Porne Eube / Khiiro
+  '1444427058481467462': [
+    '{name}, une faute par mot, bravo.',
+    '{name}, ton clavier est aussi foiré que toi.',
+    '{name}, tu rages plus vite que tu tapes.',
+    '{name}, owner par intérim de rien du tout.',
+    '{name}, mon corps il est foiré, on sait.',
+    '{name}, apprends à écrire avant de parler.',
+    '{name}, le badminton est un sport, connard.',
+  ],
+  // sowa
+  '810596177857871913': [
+    '{name}, fuck la présentation, et fuck toi.',
+    '{name}, ta CVE d\'autoradio, quelle lose.',
+    '{name}, le discord aux bots, c\'est toi le problème.',
+    '{name}, va reverse ta balance, connard.',
+    '{name}, c\'est de la filouterie, ton arrivée.',
+    '{name}, t\'es ravagé, et pas que Grok.',
+    '{name}, ton vélo d\'appart a plus de vie que toi.',
+  ],
+  // Moe (deux comptes)
+  '1203788949160595546': [
+    '{name}, ta liste exhaustive des MMO, quelle purge.',
+    '{name}, Destiny deux a moins de DLC que toi de défauts.',
+    '{name}, le titan bestial en carton.',
+    '{name}, tu flattes d\'abord, tu pues ensuite.',
+    '{name}, encore une tier list de merde ?',
+    '{name}, retourne sur ton MMO, personne te cherche.',
+  ],
+  '1555352254209597616': [
+    '{name}, ta liste exhaustive des MMO, quelle purge.',
+    '{name}, Destiny deux a moins de DLC que toi de défauts.',
+    '{name}, le titan bestial en carton.',
+    '{name}, tu flattes d\'abord, tu pues ensuite.',
+    '{name}, encore une tier list de merde ?',
+    '{name}, retourne sur ton MMO, personne te cherche.',
+  ],
+  // zeyt
+  '1477288817353293896': [
+    '{name}, le harceleur de DM est en vocal.',
+    '{name}, collectionneur de refus, bienvenue.',
+    '{name}, retourne mendier dans tes DM.',
+    '{name}, tes menaces de décembre font rire.',
+    '{name}, t\'insistes encore ? C\'est toujours non.',
+    '{name}, provocateur de pacotille.',
+  ],
+  // swourire : léger
+  '621795585019871272': [
+    '{name}, zéro en éco, bonsoir.',
+    '{name}, le badminton n\'est toujours pas un sport.',
+    '{name}, sors ton ratio de Sharpe.',
+    '{name}, encore une étude pour nous saouler ?',
+    '{name}, tes haricots ont l\'air fatigués.',
+    '{name}, le débatteur qui a déjà assez humilié de gens.',
+  ],
+  // ARCHIVE-9
+  '1573860551610863766': [
+    'Tiens, le fax de préfecture est là.',
+    'Oh, un CD-ROM rayé en vocal.',
+    'Le Minitel en fin de vie se connecte.',
+    'Classeur Excel corrompu détecté.',
+    'Archiviste de mes couilles, bonsoir.',
+    'Photocopieuse sous Windows quatre-vingt-quinze.',
+    'Une disquette qui bave arrive.',
+    'Clippy en fin de bail, dégage.',
+  ],
+  // Max Verstappen
+  '1570496610612412436': [
+    '{name}, le larbin de Bluzzi arrive.',
+    '{name}, tu exécutes tout et tu juges rien.',
+    '{name}, bot météo de mes couilles.',
+    '{name}, champion du monde des toutous.',
+    '{name}, ta mission, c\'est fermer ta gueule.',
+    '{name}, sac à prompts, bienvenue.',
+    '{name}, t\'as encore raté ta liste de villes.',
+  ],
+};
+const TARGETED_CHANCE = 0.7;
+
+function targetedGreetingsFor(userId) {
+  if (userId == null) return [];
+  return TARGETED_GREETINGS[String(userId)] || [];
+}
+
+function isOnirez(userId) {
+  return String(userId ?? '') === ONIREZ_ID;
+}
+
+function genericPoolFor(userId) {
+  if (isOnirez(userId)) return ONIREZ_GREETINGS;
+  return [...GREETINGS, ...HARD_GREETINGS];
+}
+
+function pickAvoiding(templates, name, lastText, roll) {
+  const filled = templates.map((t) => fillPhrase(t, name));
+  let choices = filled;
+  if (lastText && filled.length > 1) {
+    const filtered = filled.filter((t) => t !== lastText);
+    if (filtered.length) choices = filtered;
+  }
+  return choices[Math.floor(roll() * choices.length)];
+}
+
 // Phrases de contexte : tirées de temps en temps à la place d'une phrase normale.
 // Elles sont pré-générées comme les autres (une dizaine de clips en plus par membre).
 const NIGHT_GREETINGS = [
@@ -191,27 +363,41 @@ function parisHour(ms) {
 // Phrases de contexte applicables : nuit, longue absence, phrases perso du membre.
 function contextPool({ userId, now, absentMs } = {}) {
   const pool = [];
-  if (now != null) {
+  if (!isOnirez(userId) && now != null) {
     const h = parisHour(now);
     if (h >= NIGHT_START_H && h < NIGHT_END_H) pool.push(...NIGHT_GREETINGS);
   }
-  if (absentMs != null && absentMs >= ABSENCE_MS) pool.push(...ABSENCE_GREETINGS);
-  if (userId != null) pool.push(...customPhrasesFor(userId));
+  if (!isOnirez(userId) && absentMs != null && absentMs >= ABSENCE_MS) pool.push(...ABSENCE_GREETINGS);
+  // Les phrases perso du fichier restent, mais jamais insultantes pour Onirez :
+  // on ne les ajoute pas pour lui (le fichier est édité à la main, on ne sait pas).
+  if (userId != null && !isOnirez(userId)) pool.push(...customPhrasesFor(userId));
   return pool;
 }
 
-function pickPhrase(name, lastIndex, ctx = null) {
+function pickPhrase(name, last, ctx = null) {
+  const roll = (ctx && ctx.random) || Math.random;
+  const userId = ctx && ctx.userId != null ? String(ctx.userId) : '';
+  // last peut être un texte (nouveau) ou un ancien index numérique : on ne
+  // compare que les textes.
+  const lastText = typeof last === 'string' ? last : null;
+
   if (ctx) {
     const pool = contextPool(ctx);
-    const roll = ctx.random || Math.random;
     if (pool.length && roll() < CONTEXT_CHANCE) {
-      return { text: fillPhrase(pool[Math.floor(roll() * pool.length)], name), index: -1, context: true };
+      return { text: pickAvoiding(pool, name, lastText, roll), index: -1, context: true };
     }
   }
-  if (!GREETINGS.length) return fillPhrase('Salut {name}.', name);
-  let i = Math.floor(Math.random() * GREETINGS.length);
-  if (GREETINGS.length > 1 && i === lastIndex) i = (i + 1) % GREETINGS.length;
-  return { text: fillPhrase(GREETINGS[i], name), index: i };
+
+  const targeted = isOnirez(userId) ? [] : targetedGreetingsFor(userId);
+  if (targeted.length && roll() < TARGETED_CHANCE) {
+    return { text: pickAvoiding(targeted, name, lastText, roll), index: -2, targeted: true };
+  }
+
+  const base = genericPoolFor(userId);
+  if (!base.length) return { text: fillPhrase('Salut {name}.', name), index: 0 };
+  const text = pickAvoiding(base, name, lastText, roll);
+  const index = base.findIndex((t) => fillPhrase(t, name) === text);
+  return { text, index: index < 0 ? 0 : index };
 }
 
 const FFMPEG_CANDIDATES = [
@@ -536,8 +722,19 @@ function hasCachedClip(text, opts = {}) {
 
 function greetingTextsForName(name, userId) {
   const n = cleanName(name);
-  const all = [...GREETINGS, ...NIGHT_GREETINGS, ...ABSENCE_GREETINGS, ...(userId != null ? customPhrasesFor(userId) : [])];
-  return all.map((tmpl, index) => ({ index, name: n, text: fillPhrase(tmpl, n) }));
+  const custom = userId != null && !isOnirez(userId) ? customPhrasesFor(userId) : [];
+  const targeted = isOnirez(userId) ? [] : targetedGreetingsFor(userId);
+  const context = isOnirez(userId) ? [] : [...NIGHT_GREETINGS, ...ABSENCE_GREETINGS];
+  const all = [...genericPoolFor(userId), ...context, ...custom, ...targeted];
+  const seen = new Set();
+  const out = [];
+  for (const tmpl of all) {
+    const text = fillPhrase(tmpl, n);
+    if (seen.has(text)) continue;
+    seen.add(text);
+    out.push({ index: out.length, name: n, text });
+  }
+  return out;
 }
 
 function prefetchPriority(member, { voiceIds, recentIds } = {}) {
@@ -1139,14 +1336,14 @@ function createVoiceGreeter(opts = {}) {
     return runPromise;
   }
 
-  async function debugSpeak(text) {
+  async function debugSpeak(text, { maxChars = TTS_MAX_CHARS } = {}) {
     try {
       if (!findFfmpeg()) return { ok: false, reason: 'no-ffmpeg' };
       const ctx = opts.getSpeakContext ? opts.getSpeakContext() : null;
       if (!ctx?.guild || !ctx?.channel) return { ok: false, reason: 'bot-not-in-voice' };
       const ready = await ensureAudio(ctx.guild, ctx.channel, { force: true });
       if (!ready) return { ok: false, reason: 'audio-not-ready' };
-      const phrase = String(text || TTS_TEST_PHRASE).slice(0, TTS_MAX_CHARS);
+      const phrase = String(text || TTS_TEST_PHRASE).slice(0, maxChars);
       queue.push({
         userId: 'debug-test',
         guildId: ctx.guild.id,
@@ -1256,7 +1453,7 @@ function createVoiceGreeter(opts = {}) {
         absentMs: prevSeen ? now - prevSeen : null,
       });
       markGreeted(userId, now);
-      lastPhrase.set(userId, picked.index);
+      lastPhrase.set(userId, picked.text);
       if (queue.length >= maxQueue) {
         log(`voice-greet skip user=${userId} old=${oldChannelId || 'none'} new=${newChannelId || 'none'} reason=queue-full`);
         return { ok: false, reason: 'queue-full' };
@@ -1494,6 +1691,9 @@ function createVoiceGreeter(opts = {}) {
 
 module.exports = {
   GREETINGS,
+  HARD_GREETINGS,
+  ONIREZ_GREETINGS,
+  TARGETED_GREETINGS,
   NIGHT_GREETINGS,
   ABSENCE_GREETINGS,
   customPhrasesFor,

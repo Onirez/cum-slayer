@@ -2758,6 +2758,7 @@ function startActHttp() {
         postgres: pgStore.isEnabled() ? 'on' : 'off',
       }),
       onVoiceTest: () => voiceGreeter.debugSpeak('Test audio. Un, deux, trois.'),
+      onVoiceSay: (text) => voiceGreeter.debugSpeak(text, { maxChars: 300 }),
       onToolResult: (packet) => {
         modelProvenance.recordTool(packet);
         if (packet.tool === 'act' && packet.result.status === 0) {
