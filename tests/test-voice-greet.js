@@ -26,7 +26,7 @@ function ok(cond, msg) {
   }
 }
 
-ok(vg.GREETINGS.length === 40, `40 phrases (${vg.GREETINGS.length})`);
+ok(vg.GREETINGS.length === 29, `29 phrases (${vg.GREETINGS.length})`);
 ok(vg.GREETINGS.every((p) => p.includes('{name}')), 'every phrase has {name}');
 ok(vg.GREETINGS.every((p) => p.length <= 40), 'phrases stay very short for fast TTS');
 ok(new Set(vg.GREETINGS).size === vg.GREETINGS.length, 'phrases are unique');
