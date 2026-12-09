@@ -38,7 +38,8 @@ const ALLOWED_TOOLS = Object.freeze({
   roast_now: 'roast_now.sh',
 });
 
-const MAX_BODY = 48 * 1024 * 1024; // 4 images × 8 MiB, base64 + JSON
+const MAX_BODY = 48 * 1024 * 1024;
+const VOICE_SAY_MAX_CHARS = 300; // 4 images × 8 MiB, base64 + JSON
 const RUN_TIMEOUT_MS = Number(process.env.ACT_HTTP_TIMEOUT_MS || 90_000);
 const config = require('./config');
 const DIR = config.SCRIPTS_DIR;
@@ -244,7 +245,7 @@ function requireActAuth(req, res) {
   return true;
 }
 
-function start({ log = console.log, getReady = () => true, getHealth = null, onVoiceTest = null, onToolResult = null, prefetchQueue = null, site = null, silence = null, signalForDelivery = null } = {}) {
+function start({ log = console.log, getReady = () => true, getHealth = null, onVoiceTest = null, onVoiceSay = null, onToolResult = null, prefetchQueue = null, site = null, silence = null, signalForDelivery = null } = {}) {
   const prefetchQ = prefetchQueue || mediaPrefetch.getQueue();
   if (!flagOn('ACT_HTTP')) return null;
   const siteTool = require('../site/bot_view').createSiteTool({ site });
@@ -294,6 +295,45 @@ function start({ log = console.log, getReady = () => true, getHealth = null, onV
         log('act-http /voice-test');
         const result = await onVoiceTest();
         json(res, result && result.ok ? 200 : 500, result && typeof result === 'object' ? result : { ok: false });
+        return;
+      }
+      if (req.method === 'POST' && url.pathname === '/voice-say') {
+        if (!process.env.ACT_SHARED_SECRET) {
+          json(res, 503, { ok: false, error: 'act endpoint not configured' });
+          return;
+        }
+        if (!authorize(req)) {
+          json(res, 401, { ok: false, error: 'unauthorized' });
+          return;
+        }
+        if (typeof onVoiceSay !== 'function') {
+          json(res, 503, { ok: false, error: 'voice say not available' });
+          return;
+        }
+        let raw;
+        try {
+          raw = await readBody(req, 16 * 1024);
+        } catch {
+          json(res, 413, { ok: false, error: 'payload too large' });
+          return;
+        }
+        let body;
+        try { body = JSON.parse(raw.toString('utf8')); } catch { body = null; }
+        const text = body && typeof body.text === 'string' ? body.text.replace(/\s+/g, ' ').trim() : '';
+        if (!text) {
+          json(res, 400, { ok: false, error: 'text required' });
+          return;
+        }
+        if (text.length > VOICE_SAY_MAX_CHARS) {
+          json(res, 400, { ok: false, error: `text too long (max ${VOICE_SAY_MAX_CHARS})` });
+          return;
+        }
+        // Never log the text itself, only its length.
+        log(`act-http /voice-say chars=${text.length}`);
+        const result = await onVoiceSay(text);
+        const okRes = Boolean(result && result.ok);
+        if (!okRes) log(`act-http /voice-say failed reason=${(result && result.reason) || 'unknown'}`);
+        json(res, okRes ? 200 : (result && result.reason === 'bot-not-in-voice' ? 409 : 500), result && typeof result === 'object' ? result : { ok: false });
         return;
       }
       if (req.method === 'POST' && (url.pathname === '/act' || url.pathname === '/run')) {
