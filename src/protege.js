@@ -8,7 +8,8 @@
  * ne peuvent pas le prendre pour cible d'un roast, d'une rafale ou d'une fiche rôtie.
  *
  * Qui peut s'en servir : Onirez (créateur), le propriétaire du serveur, les membres
- * avec la permission Administrateur. Jamais un bot. Un bot ne peut jamais être protégé.
+ * avec la permission Administrateur. Jamais un bot. On peut protéger
+ * un membre ou un autre bot, jamais cûm lui-même.
  * Réponses toujours éphémères.
  *
  * Stockage : data/protected.json (clé kv « protected.json » quand Postgres est actif),
@@ -31,7 +32,7 @@ const ADMINISTRATOR = 1n << 3n;
 const SNOWFLAKE = /^\d{5,25}$/;
 
 const REFUSAL = 'Non. Cette commande est réservée à Onirez et aux admins. Je suis gentil, pas con.';
-const NO_BOT = 'Un bot protégé ? Non. Les bots se débrouillent tout seuls, moi y compris.';
+const NO_SELF = 'Me protéger moi-même ? Je n\'ai besoin de personne.';
 const NO_CREATOR = 'Onirez n\'a pas besoin de protection, il a déjà un traitement de faveur.';
 const ROAST_REFUSAL = 'Lui, non. Il est sous ma protection : cherche une autre cible, ou un autre passe-temps.';
 const ROAST_REFUSALS = [
@@ -132,7 +133,7 @@ const mention = (id) => `<@${id}>`;
  * `file` : fichier de stockage (tests).
  */
 function handle({
-  userId, userBot, isGuildOwner, isAdmin, guildAllowed, sub, targetId, targetBot, selfId, creatorId = CREATOR_ID, now, file,
+  userId, userBot, isGuildOwner, isAdmin, guildAllowed, sub, targetId, selfId, creatorId = CREATOR_ID, now, file,
 } = {}) {
   const out = (reply, extra = {}) => ({ reply, ephemeral: true, changed: false, sub, ...extra });
   if (!guildAllowed) return out('Serveur non autorisé.');
@@ -151,7 +152,7 @@ function handle({
   targetId = String(targetId);
 
   if (sub === 'ajouter') {
-    if (targetBot || (selfId && targetId === String(selfId))) return out(NO_BOT, { reason: 'bot' });
+    if (selfId && targetId === String(selfId)) return out(NO_SELF, { reason: 'self' });
     if (targetId === String(creatorId)) return out(NO_CREATOR, { reason: 'creator' });
     const added = add(targetId, userId, now, file);
     return out(added
@@ -167,7 +168,7 @@ function handle({
 
 /**
  * Faut-il refuser un roast / une rafale / une fiche rôtie visant `targetId` ?
- * Seul le protégé lui-même (et Onirez) peut s'y référer. Un bot n'est jamais protégé.
+ * Seul le protégé lui-même (et Onirez) peut s'y référer.
  */
 function shouldRefuseTarget({ requesterId, targetId, file } = {}) {
   if (!targetId || !isProtected(targetId, file)) return false;
@@ -187,11 +188,11 @@ function refusalLine(rand = Math.random) {
  *    mentionné ou cité et il est protégé : gentil avec lui, et refus de le cibler.
  *  - protection_note: la consigne en clair, dès qu'un des deux champs est présent.
  */
-function payloadFields({ authorId, authorBot, targetIds = [], file } = {}) {
+function payloadFields({ authorId, targetIds = [], file } = {}) {
   const out = {};
   const doc = load(file);
   const has = (id) => id && String(id) !== CREATOR_ID && Object.prototype.hasOwnProperty.call(doc.users, String(id));
-  if (!authorBot && has(authorId)) out.author_protected = true;
+  if (has(authorId)) out.author_protected = true;
   const seen = new Set();
   const targets = [];
   for (const id of targetIds) {
@@ -209,7 +210,7 @@ function payloadFields({ authorId, authorBot, targetIds = [], file } = {}) {
 }
 
 module.exports = {
-  COMMAND_NAME, NOTE, CREATOR_ID, MAX_LIST, REFUSAL, NO_BOT, NO_CREATOR, ROAST_REFUSAL, ROAST_REFUSALS,
+  COMMAND_NAME, NOTE, CREATOR_ID, MAX_LIST, REFUSAL, NO_SELF, NO_CREATOR, ROAST_REFUSAL, ROAST_REFUSALS,
   protectedFile, load, save, isProtected, list, add, remove,
   commandPayload, hasAdminBit, canManage, handle, shouldRefuseTarget, refusalLine, payloadFields,
 };
