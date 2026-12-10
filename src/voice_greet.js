@@ -117,7 +117,7 @@ const ONIREZ_GREETINGS = [
   'Yo {name}, toujours au top.',
 ];
 
-// Saluts pour les membres protégés (/protege) : gentils, arrogants, jamais insultants.
+// Saluts pour les membres protégés (/protection) : gentils, arrogants, jamais insultants.
 const PROTEGE_GREETINGS = [
   'Salut {name}, tu as bien fait de venir, j\'avais raison de t\'attendre.',
   'Tiens, {name}. Le vocal devient enfin intéressant.',
@@ -259,7 +259,7 @@ function isOnirez(userId) {
   return String(userId ?? '') === ONIREZ_ID;
 }
 
-// Membre protégé par /protege : pas d'insulte, pas de phrase perso ni ciblée.
+// Membre protégé par /protection : pas d'insulte, pas de phrase perso ni ciblée.
 function isGentle(userId) {
   if (userId == null || isOnirez(userId)) return false;
   try { return require('./protege').isProtected(userId); } catch { return false; }
