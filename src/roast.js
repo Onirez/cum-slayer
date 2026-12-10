@@ -11,6 +11,7 @@
 const fs = require('fs');
 const path = require('path');
 const scope = require('./scope');
+const protege = require('./protege');
 
 const config = require('./config');
 const API = 'https://discord.com/api/v10';
@@ -106,7 +107,7 @@ async function pickTarget({ forcedId = null, rand = Math.random, now = Date.now(
   const contacts = loadContacts().users || {};
   const history = loadRoastState().history || [];
   let ids = forcedId ? [String(forcedId)] : Object.keys(contacts);
-  ids = ids.filter((id) => id !== CREATOR_ID && id !== BOT_ID);
+  ids = ids.filter((id) => id !== CREATOR_ID && id !== BOT_ID && !protege.isProtected(id));
   const recent = new Set(history.filter((h) => now - (h.at || 0) < AVOID_DAYS * 86400000).map((h) => h.user_id));
   const fresh = ids.filter((id) => !recent.has(id));
   const order = (arr) => arr.map((id) => [rand(), id]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);

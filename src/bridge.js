@@ -48,6 +48,7 @@ const dataIo = require('./data_io');
 const pgStore = require('./pg_store');
 const loopStall = require('./loop_stall');
 const voiceContext = require('./voice_context');
+const protegeMod = require('./protege');
 const { PRESENCE_TZ, parisDateKey, zonedTimeToUtc, parisDayNumber, msUntilNextParisMidnight, seededShuffle, pickOnlineStatus } = require('./paris_time');
 const CREATOR_USER_ID = config.CREATOR_ID;
 const followSessions = new followMod.FollowSessions({
@@ -280,6 +281,20 @@ function loadUserContext(message, botId, referenced, trigger) {
   } catch (err) {
     log(`warn: user context failed: ${err.message}`);
     return null;
+  }
+}
+
+/** Champs « protégé » du payload (author_protected / target_protected_gentle), voir src/protege.js. */
+function protegeFieldsFor(message, referenced) {
+  try {
+    return protegeMod.payloadFields({
+      authorId: message.author?.id,
+      authorBot: Boolean(message.author?.bot),
+      targetIds: [...collectMentionedUserIds(message, client.user?.id), referenced?.author_id],
+    });
+  } catch (err) {
+    log(`warn: protege fields failed: ${err.message}`);
+    return {};
   }
 }
 
@@ -1383,6 +1398,7 @@ async function registerSlashCommands(c) {
         restart.commandPayload(), slash.statsPayload(), slash.fichePayload(),
         rafaleMod.commandPayload(), modelSwitchMod.commandPayload(),
         modelProvenanceMod.commandPayload(), silenceMod.commandPayload(),
+        protegeMod.commandPayload(),
       ],
       log,
     });
@@ -1624,6 +1640,7 @@ async function fireFollow(message) {
       users: loadUserContext(message, client.user?.id, referenced, trigger),
       skills: loadActiveSkills(),
       trigger,
+      ...protegeFieldsFor(message, referenced),
     };
     // files + attachments_summary always (humans and bots). images/videos
     // stay gated on shouldAttachImages for the triggering message.
@@ -1937,6 +1954,7 @@ client.on('messageCreate', async (message) => {
       users: loadUserContext(message, client.user?.id, referenced, trigger),
       skills: loadActiveSkills(),
       trigger,
+      ...protegeFieldsFor(message, referenced),
     };
     if (rafaleRec) payload.rafale = rafaleState.payloadField(rafaleRec);
     // files + attachments_summary always (humans and bots). images/videos
@@ -2166,12 +2184,36 @@ async function fireRafaleStartOnce({ record, guild, channel, requester, member, 
     skills: loadActiveSkills(),
     users,
   });
+  if (requester?.id && !requester.bot && protegeMod.isProtected(requester.id)) payload.author_protected = true;
   const outgoing = webhookPayload.prepareOutgoing(payload, {
     applyFlags: (p) => mediaPrefetch.applyPayloadFlags(p),
   });
   log(`trigger=rafale_start channel=${record.channel_id} bot=${record.bot_id} started_by=${record.started_by} in_agents=${inAgents}`);
   logPayload(outgoing, startedAt, fetchedAt);
   return postWebhook(outgoing, undefined, record);
+}
+
+async function handleProtegeCommand(interaction) {
+  const sub = interaction.options.getSubcommand(false);
+  const targetUser = sub === 'ajouter' || sub === 'retirer' ? interaction.options.getUser('membre') : null;
+  const res = protegeMod.handle({
+    userId: interaction.user.id,
+    userBot: Boolean(interaction.user.bot),
+    isGuildOwner: Boolean(interaction.guild && interaction.guild.ownerId === interaction.user.id),
+    isAdmin: Boolean(interaction.memberPermissions?.has?.('Administrator')),
+    guildAllowed: slashAllowed(interaction),
+    sub,
+    targetId: targetUser?.id || null,
+    targetBot: Boolean(targetUser?.bot),
+    selfId: client.user?.id,
+    creatorId: CREATOR_USER_ID,
+  });
+  log(`slash /protege ${sub} user=${interaction.user.id} target=${targetUser?.id || '-'} result=${res.reason || 'ok'} changed=${res.changed ? 'yes' : 'no'}`);
+  await interaction.reply({
+    content: res.reply,
+    allowedMentions: { parse: [] },
+    flags: 64,
+  }).catch((err) => log(`slash /protege reply failed: ${err.message}`));
 }
 
 async function handleRafaleCommand(interaction) {
@@ -2183,6 +2225,12 @@ async function handleRafaleCommand(interaction) {
   const chosen = (sub === "on" || sub === "off") ? interaction.options.getChannel("salon") : null;
   const channelId = chosen?.id || interaction.channelId;
   const channelGuild = chosen?.guildId || interaction.guildId;
+  // Un membre protégé n'est jamais la cible d'une rafale lancée par quelqu'un d'autre.
+  if (sub === 'on' && botUser && protegeMod.shouldRefuseTarget({ requesterId: interaction.user.id, targetId: botUser.id })) {
+    log(`slash /rafale refused: protected target=${botUser.id} user=${interaction.user.id}`);
+    await interaction.reply({ content: protegeMod.refusalLine(), allowedMentions: { parse: [] }, flags: 64 }).catch(() => {});
+    return;
+  }
   const res = rafaleState.handle({
     userId: interaction.user.id,
     group,
@@ -2243,6 +2291,12 @@ async function handleFicheCommand(interaction) {
   const now = Date.now();
   const targetUser = interaction.options.getUser('membre');
   const targetMember = interaction.options.getMember('membre');
+  // Fiche / portrait rôti : refusé sur un membre protégé, sauf par lui-même ou Onirez.
+  if (targetUser && protegeMod.shouldRefuseTarget({ requesterId: userId, targetId: targetUser.id })) {
+    log(`slash /fiche refused: protected target=${targetUser.id} user=${userId}`);
+    await interaction.reply({ content: protegeMod.refusalLine(), allowedMentions: { parse: [] }, flags: 64 }).catch(() => {});
+    return;
+  }
   const memberInfo = slash.ficheMemberInfo(targetMember, targetUser);
   const target = targetUser ? {
     id: targetUser.id,
@@ -2408,6 +2462,10 @@ client.on('interactionCreate', async (interaction) => {
       }
       if (name === silenceMod.COMMAND_NAME) {
         await silenceMod.handleCommand(interaction, { guildAllowed: slashAllowed(interaction), creatorId: CREATOR_USER_ID, stop: stopConversation });
+        return;
+      }
+      if (name === protegeMod.COMMAND_NAME) {
+        await handleProtegeCommand(interaction);
         return;
       }
       if (name === slash.STATS) {

@@ -78,7 +78,7 @@ function scanDir(dir) {
     'skills.json', 'interactions.json', 'agents_contacts.json', 'daily_roast.json',
     'pending_plans.json', 'statuses.json', 'status_override.json', 'triggers.json',
     'triggers_consumed.json', 'lifetime.json', 'full_count.json', 'full_count.progress.json',
-    'slash-ix.json',
+    'slash-ix.json', 'protected.json',
   ];
   for (const name of rootJson) {
     const p = path.join(dir, name);
