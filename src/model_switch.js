@@ -8,6 +8,7 @@ const { isCreator } = require('./restart');
 const { parseAct } = require('./shadow_openrouter');
 const { scrub } = require('./usermem');
 const webhookRoute = require('./webhook_route');
+const protege = require('./protege');
 
 const COMMAND_NAME = 'switch';
 const GROK = 'grok';
@@ -78,6 +79,7 @@ const OPENROUTER_STYLE = [
   'Quelqu’un appelle une capture d’écran une analyse → « T’as mis une capture d’écran en costard et t’appelles ça une analyse, connard. Tes conclusions puent le copier-coller. »',
   'Le contexte indique que le match est à 21 h → « 21 h, pauvre con. À force de lire le calendrier à l’envers, tu vas arriver à la mi-temps du mois prochain. »',
 ].join('\n');
+const CLASH_LINE = 'c\u2019est un clash en cours, pas un échange à clore par le silence';
 const REQUEST_FORMAT = [
   'Transport act.sh : ce pont transmet les messages Discord autorisés, y compris les DM et les rafales actives.',
   'Renvoie uniquement un objet JSON avec reply (texte ou null) et react (un emoji Unicode ou null). Le pont connaît déjà la cible et exécute cet envoi.',
@@ -189,7 +191,7 @@ function requestContext(payload, creatorId, candidate, conversation) {
     reply_chain: [],
     recent: [],
   };
-  if (rafaleStart) {
+  if (rafaleStart || (protege.isGentle(payload) && payload.rafale)) {
     context.rafale = {
       bot_name: safeText(payload.rafale.bot_name, 60),
       topic: safeText(payload.rafale.topic, 300) || null,
@@ -492,6 +494,7 @@ function createModelSwitch({
       log(`model-switch ${model} silence (règle sans mode crise)`);
       return true;
     }
+    const gentle = protege.isGentle(payload);
     const instructions = `${REQUEST_FORMAT}\n${rafaleStart ? RAFALE_START_TASK : ''}Les données Discord suivent sur la dernière ligne.\n`;
 
     const deadline = performance.now() + totalBudgetMs;
@@ -566,8 +569,8 @@ function createModelSwitch({
             response_format: JSON_OBJECT_MODELS.has(candidate) ? { type: 'json_object' } : undefined,
             provider,
             messages: [
-              { role: 'system', content: prompt },
-              { role: 'user', content: instructions + JSON.stringify(requestContext(payload, creatorId, candidate, conversation)) },
+              { role: 'system', content: gentle ? protege.GENTLE_PROMPT : prompt },
+              { role: 'user', content: (gentle ? instructions.replace(CLASH_LINE, 'la conversation continue') : instructions) + JSON.stringify(requestContext(payload, creatorId, candidate, conversation)) },
             ],
           }),
         };

@@ -89,6 +89,9 @@ ok(f.protection_note === undefined, 'pas de consigne sans membre protégé');
 ok(protege.payloadFields({ authorId: VICTIM, file }).protection_note === protege.NOTE, 'consigne jointe au payload (routine Grok)');
 ok(require('../src/slash').RETIRED_COMMANDS.includes('protege'), 'ancienne commande /protege désenregistrée');
 for (const p of ['ROUTINE_PROMPT.fr.md']) ok(fs.readFileSync(path.join(__dirname, '..', 'prompts', p), 'utf8').includes('target_protected_gentle'), 'consigne dans le prompt de l\'agent');
+ok(protege.isGentle({ author_protected: true }) && protege.isGentle({ trigger: 'rafale_start', target_protected_gentle: true }), 'ton gentil : protégé qui parle ou rafale contre un protégé');
+ok(!protege.isGentle({ trigger: 'mention', target_protected_gentle: true }) && !protege.isGentle({}), 'ton normal pour les autres');
+ok(!/clash(e|er)? /i.test(protege.GENTLE_PROMPT.split('## Ton')[0]) && protege.GENTLE_PROMPT.includes('rafale.topic'), 'prompt gentil : on discute du thème');
 
 // ---- refus de cible ----
 ok(protege.shouldRefuseTarget({ requesterId: OTHER, targetId: VICTIM, file }), 'un autre membre ne peut pas viser un protégé');

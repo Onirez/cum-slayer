@@ -12,6 +12,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { MAX_CONTENT } = require('./lib');
 const { forgetRequest, modRequest } = require('./webhook_route');
+const protege = require('./protege');
 
 const PROMPT_PATH = path.join(__dirname, '..', 'prompts', 'ROUTINE_PROMPT.fr.md');
 const ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions';
@@ -290,7 +291,8 @@ function createAgent({
     const forget = payload.author?.id && payload.channel_id && !payload.author.bot ? forgetRequest(payload.content ?? context?.content) : null;
 
     for (const model of models) {
-      const messages = [{ role: 'system', content: prompt }, { role: 'user', content: user }];
+      const system = protege.isGentle(payload) ? `${prompt}\n\n${protege.GENTLE_PROMPT}` : prompt;
+      const messages = [{ role: 'system', content: system }, { role: 'user', content: user }];
       let mediaAdded = false;
       let modNudged = false;
       let modFailed = false;
