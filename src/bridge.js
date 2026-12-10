@@ -2184,6 +2184,7 @@ async function fireRafaleStartOnce({ record, guild, channel, requester, member, 
     users,
   });
   Object.assign(payload, protegeMod.payloadFields({ authorId: requester?.id, targetIds: [record.bot_id] }));
+  record.topic = payload.rafale?.topic;
   const outgoing = webhookPayload.prepareOutgoing(payload, {
     applyFlags: (p) => mediaPrefetch.applyPayloadFlags(p),
   });

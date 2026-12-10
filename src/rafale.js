@@ -301,6 +301,7 @@ function payloadField(rec) {
     channel_id: rec.channel_id,
     started_by: rec.started_by,
     started_by_name: rec.started_by_name || '',
+    ...(rec.topic ? { topic: rec.topic } : {}),
   };
 }
 
