@@ -65,6 +65,8 @@ const OPENROUTER_MODELS = [...MODELS.keys()].filter((id) => id !== GROK && id !=
 const AGENT_MODELS = [QWEN_FLASH, DEEPSEEK_FLASH, GLM_FLASH];
 const TIMEOUT_MS = 18_000;
 const FALLBACK_TIMEOUT_MS = 10_000;
+// En rafale, l'attente se voit : on change de fournisseur plus tôt (95 % des réponses arrivent en moins de 8 s).
+const RAFALE_TIMEOUT_MS = 10_000;
 const SWITCH_BUDGET_MS = 45_000;
 const MAX_IN_FLIGHT = 2;
 const MAX_WAITING = 8;
@@ -341,7 +343,7 @@ function fallbackOrder(selected) {
 
 function createModelSwitch({
   apiKey, creatorId, sendAct, agent = null, recordReply = () => {}, fetchImpl = fetch, log = () => {},
-  timeoutMs = TIMEOUT_MS, fallbackTimeoutMs = FALLBACK_TIMEOUT_MS, budgetMs = SWITCH_BUDGET_MS, stateFile = null,
+  timeoutMs = TIMEOUT_MS, rafaleTimeoutMs = RAFALE_TIMEOUT_MS, fallbackTimeoutMs = FALLBACK_TIMEOUT_MS, budgetMs = SWITCH_BUDGET_MS, stateFile = null,
 } = {}) {
   let selectedModel = GROK;
   let persistedModel = GROK; // model restored at boot (set by a durable /switch)
@@ -350,6 +352,7 @@ function createModelSwitch({
   const waiting = [];
   const firstTimeoutMs = Math.max(1, Number(timeoutMs) || TIMEOUT_MS);
   const retryTimeoutMs = Math.max(1, Number(fallbackTimeoutMs) || FALLBACK_TIMEOUT_MS);
+  const rafaleFirstMs = Math.min(firstTimeoutMs, Math.max(1, Number(rafaleTimeoutMs) || RAFALE_TIMEOUT_MS));
   const totalBudgetMs = Math.max(1, Number(budgetMs) || SWITCH_BUDGET_MS);
 
   function loadPrompt() {
@@ -579,7 +582,7 @@ function createModelSwitch({
         let modelMs;
         const remainingMs = Math.floor(deadline - performance.now());
         if (remainingMs <= 0) { budgetExpired(); return fail(); }
-        const attemptTimeoutMs = Math.min(i === 0 ? firstTimeoutMs : retryTimeoutMs, remainingMs);
+        const attemptTimeoutMs = Math.min(i > 0 ? retryTimeoutMs : payload.trigger.startsWith('rafale') ? rafaleFirstMs : firstTimeoutMs, remainingMs);
         log(`model-switch request model=${candidate} trigger=${payload.trigger} author_bot=${Boolean(payload.author.bot)}`);
         const requestedAt = performance.now();
         try {

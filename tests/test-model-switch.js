@@ -283,6 +283,20 @@ async function checkHungOpenRouterTimeout() {
   assert.match(await command(locker, null), /Hy4 Flash/);
 }
 
+async function checkRafaleTimeout() {
+  const logs = [];
+  let calls = 0;
+  const modelSwitch = createModelSwitch({
+    creatorId: CREATOR, apiKey: 'test-key', timeoutMs: 200, rafaleTimeoutMs: 20, fallbackTimeoutMs: 30,
+    log: (line) => logs.push(line),
+    fetchImpl: () => (++calls === 1 ? new Promise(() => {}) : completion({ reply: 'Secours', react: null })),
+    sendAct: async () => ({ status: 0 }),
+  });
+  assert.match(await command(modelSwitch, HY4), /Hy4 Flash/);
+  assert.equal(await modelSwitch.tryReply({ ...payload, trigger: 'rafale' }), true);
+  assert.ok(logs.includes(`model-switch timed out model=${HY4} after=20ms`), 'rafale : délai plus court au premier essai');
+}
+
 async function checkDurationLog() {
   const logs = [];
   const modelSwitch = createModelSwitch({
@@ -1029,6 +1043,7 @@ async function main() {
   assert.ok(!actions.some(({ message_id }) => message_id === 'canceled-handoff'));
 
   await checkHungOpenRouterTimeout();
+  await checkRafaleTimeout();
   await checkDurationLog();
   await checkSwitchBudget();
   await checkQueuedBudget();
