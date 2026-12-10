@@ -1,5 +1,5 @@
 'use strict';
-// /protege : payload, permissions, stockage, champs webhook, refus de cible,
+// /protection : payload, permissions, stockage, champs webhook, refus de cible,
 // roast du jour, voix. Hors ligne, sans Discord.
 const assert = require('assert');
 const fs = require('fs');
@@ -30,7 +30,7 @@ const run = (o) => protege.handle({ guildAllowed: true, selfId: SELF, file, now:
 
 // ---- commande ----
 const cmd = protege.commandPayload();
-ok(cmd.name === 'protege' && cmd.dm_permission === false, 'commande /protege, serveur seulement');
+ok(cmd.name === 'protection' && cmd.dm_permission === false, 'commande /protection, serveur seulement');
 ok(JSON.stringify(cmd.options.map((o) => o.name)) === JSON.stringify(['ajouter', 'retirer', 'liste']), 'sous-commandes ajouter, retirer, liste');
 ok(cmd.options[0].options[0].type === 6 && cmd.options[0].options[0].required, 'ajouter prend un membre obligatoire');
 ok(cmd.options.every((o) => o.type === 1), 'sous-commandes de type SUB_COMMAND');
@@ -85,6 +85,10 @@ f = protege.payloadFields({ authorId: OTHER, targetIds: [OTHER, RANDO], file });
 ok(Object.keys(f).length === 0, 'aucun champ si personne n\'est protégé');
 f = protege.payloadFields({ authorId: VICTIM, authorBot: true, targetIds: [], file });
 ok(!f.author_protected, 'jamais author_protected pour un bot');
+ok(f.protection_note === undefined, 'pas de consigne sans membre protégé');
+ok(protege.payloadFields({ authorId: VICTIM, file }).protection_note === protege.NOTE, 'consigne jointe au payload (routine Grok)');
+ok(require('../src/slash').RETIRED_COMMANDS.includes('protege'), 'ancienne commande /protege désenregistrée');
+for (const p of ['ROUTINE_PROMPT.fr.md']) ok(fs.readFileSync(path.join(__dirname, '..', 'prompts', p), 'utf8').includes('target_protected_gentle'), 'consigne dans le prompt de l\'agent');
 
 // ---- refus de cible ----
 ok(protege.shouldRefuseTarget({ requesterId: OTHER, targetId: VICTIM, file }), 'un autre membre ne peut pas viser un protégé');

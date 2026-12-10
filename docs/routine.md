@@ -9,6 +9,7 @@ Le fichier [`prompts/ROUTINE_PROMPT.fr.md`](../prompts/ROUTINE_PROMPT.fr.md) est
 - le démarrage rapide via un seul `scripts/act.sh` ;
 - mémoire, skills, style, réactions ;
 - le workflow des plans Confirmer / Annuler ;
+- le mode membre protégé (`/protection`, voir [`drafts/ROUTINE_ADDITION_protection.fr.md`](../drafts/ROUTINE_ADDITION_protection.fr.md)) ;
 - le roast du jour (une pique originale, sans annonce ni récapitulatif) ;
 - le suivi de conversation (`trigger: "follow"`) : ne répondre que si le message prolonge clairement l’échange, sinon silence total.
 

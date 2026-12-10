@@ -2184,7 +2184,7 @@ async function fireRafaleStartOnce({ record, guild, channel, requester, member, 
     skills: loadActiveSkills(),
     users,
   });
-  if (requester?.id && !requester.bot && protegeMod.isProtected(requester.id)) payload.author_protected = true;
+  Object.assign(payload, protegeMod.payloadFields({ authorId: requester?.id, authorBot: Boolean(requester?.bot) }));
   const outgoing = webhookPayload.prepareOutgoing(payload, {
     applyFlags: (p) => mediaPrefetch.applyPayloadFlags(p),
   });
@@ -2208,12 +2208,12 @@ async function handleProtegeCommand(interaction) {
     selfId: client.user?.id,
     creatorId: CREATOR_USER_ID,
   });
-  log(`slash /protege ${sub} user=${interaction.user.id} target=${targetUser?.id || '-'} result=${res.reason || 'ok'} changed=${res.changed ? 'yes' : 'no'}`);
+  log(`slash /protection ${sub} user=${interaction.user.id} target=${targetUser?.id || '-'} result=${res.reason || 'ok'} changed=${res.changed ? 'yes' : 'no'}`);
   await interaction.reply({
     content: res.reply,
     allowedMentions: { parse: [] },
     flags: 64,
-  }).catch((err) => log(`slash /protege reply failed: ${err.message}`));
+  }).catch((err) => log(`slash /protection reply failed: ${err.message}`));
 }
 
 async function handleRafaleCommand(interaction) {

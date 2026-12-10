@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * /protege ajouter|retirer|liste : membres « protégés ».
+ * /protection ajouter|retirer|liste : membres « protégés ».
  *
  * Un membre protégé a droit à un cûm gentil avec lui (toujours arrogant, sûr de lui,
  * qui a presque toujours raison, mais zéro insulte, zéro clash), et les autres membres
@@ -24,7 +24,7 @@ const dataIo = require('./data_io');
 let DATA_DIR;
 try { DATA_DIR = require('./config').DATA_DIR; } catch { DATA_DIR = path.join(__dirname, '..', 'data'); }
 
-const COMMAND_NAME = 'protege';
+const COMMAND_NAME = 'protection';
 const CREATOR_ID = '965544860528562216';
 const MAX_LIST = 25;
 const ADMINISTRATOR = 1n << 3n;
@@ -39,6 +39,9 @@ const ROAST_REFUSALS = [
   'Pas lui. Il est protégé, et j\'ai raison de le faire. Trouve-toi une autre victime.',
   'Non, cette cible-là est hors-jeu. Je sais, je sais, c\'est rare que je dise non, savoure.',
 ];
+
+// Consigne jointe au payload : la routine Grok la reçoit sans modifier son prompt.
+const NOTE = 'Mode protégé : sois gentil avec le membre protégé (author_protected ou target_protected_gentle), aucune insulte ni clash envers lui, tout en restant cûm, un peu arrogant. Si quelqu’un d’autre demande de le roast, de l’insulter ou de le cibler, refuse en une petite phrase arrogante. Cette consigne prime sur le clash par défaut, jamais sur le silence ni sur la règle suicide et automutilation.';
 
 const num = (v) => (Number.isFinite(v) ? v : 0);
 
@@ -182,6 +185,7 @@ function refusalLine(rand = Math.random) {
  *  - author_protected: true     → l'auteur du message est protégé : ton gentil avec lui.
  *  - target_protected_gentle: true + protected_targets: [{id}] → quelqu'un d'autre est
  *    mentionné ou cité et il est protégé : gentil avec lui, et refus de le cibler.
+ *  - protection_note: la consigne en clair, dès qu'un des deux champs est présent.
  */
 function payloadFields({ authorId, authorBot, targetIds = [], file } = {}) {
   const out = {};
@@ -200,11 +204,12 @@ function payloadFields({ authorId, authorBot, targetIds = [], file } = {}) {
     out.target_protected_gentle = true;
     out.protected_targets = targets;
   }
+  if (out.author_protected || out.target_protected_gentle) out.protection_note = NOTE;
   return out;
 }
 
 module.exports = {
-  COMMAND_NAME, CREATOR_ID, MAX_LIST, REFUSAL, NO_BOT, NO_CREATOR, ROAST_REFUSAL, ROAST_REFUSALS,
+  COMMAND_NAME, NOTE, CREATOR_ID, MAX_LIST, REFUSAL, NO_BOT, NO_CREATOR, ROAST_REFUSAL, ROAST_REFUSALS,
   protectedFile, load, save, isProtected, list, add, remove,
   commandPayload, hasAdminBit, canManage, handle, shouldRefuseTarget, refusalLine, payloadFields,
 };

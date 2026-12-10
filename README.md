@@ -63,7 +63,7 @@ Un seul processus gateway à la fois : Discord déconnecte le second s’il y en
 | **DM « Reviens fdp »** | Quand un membre quitte le vocal, 1 chance sur 50 de recevoir ce DM (exception approuvée par le créateur, voir `AGENTS.md`). |
 | **Présence** | Statuts rotatifs (`data/statuses.json`) dans le fuseau Europe/Paris. |
 | **Anti-boucle bots** | Au plus 5 réponses consécutives à des bots par salon, puis silence (pas d’appel à l’IA) jusqu’à ce qu’un humain écrive ou 20 s d’inactivité. |
-| **Commandes slash** | `/stats` : infographie calculée en direct sans IA (stock, messages lus depuis toujours, et total historique du serveur si un scan `full_count.json` est présent). `/fiche` : portrait via la routine. `/restart` et `/switch` sont réservés au créateur. |
+| **Commandes slash** | `/stats` : infographie calculée en direct sans IA (stock, messages lus depuis toujours, et total historique du serveur si un scan `full_count.json` est présent). `/fiche` : portrait via la routine. `/protection ajouter`, `retirer`, `liste` (Onirez, propriétaire, admins) : membre protégé, cûm reste gentil avec lui et ne le prend pas pour cible. `/restart` et `/switch` sont réservés au créateur. |
 | **Watchdog** | En local : superviseur + chien de garde + gardien qui se relancent entre eux. Sur Fly : healthcheck `/health`. |
 
 ## Démarrage rapide
