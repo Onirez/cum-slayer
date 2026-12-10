@@ -289,7 +289,6 @@ function protegeFieldsFor(message, referenced) {
   try {
     return protegeMod.payloadFields({
       authorId: message.author?.id,
-      authorBot: Boolean(message.author?.bot),
       targetIds: [...collectMentionedUserIds(message, client.user?.id), referenced?.author_id],
     });
   } catch (err) {
@@ -2184,7 +2183,7 @@ async function fireRafaleStartOnce({ record, guild, channel, requester, member, 
     skills: loadActiveSkills(),
     users,
   });
-  Object.assign(payload, protegeMod.payloadFields({ authorId: requester?.id, authorBot: Boolean(requester?.bot) }));
+  Object.assign(payload, protegeMod.payloadFields({ authorId: requester?.id, targetIds: [record.bot_id] }));
   const outgoing = webhookPayload.prepareOutgoing(payload, {
     applyFlags: (p) => mediaPrefetch.applyPayloadFlags(p),
   });
@@ -2204,7 +2203,6 @@ async function handleProtegeCommand(interaction) {
     guildAllowed: slashAllowed(interaction),
     sub,
     targetId: targetUser?.id || null,
-    targetBot: Boolean(targetUser?.bot),
     selfId: client.user?.id,
     creatorId: CREATOR_USER_ID,
   });
