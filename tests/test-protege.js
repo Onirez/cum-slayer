@@ -93,6 +93,12 @@ ok(protege.isGentle({ author_protected: true }) && protege.isGentle({ trigger: '
 ok(!protege.isGentle({ trigger: 'mention', target_protected_gentle: true }) && !protege.isGentle({}), 'ton normal pour les autres');
 ok(!/clash(e|er)? /i.test(protege.GENTLE_PROMPT.split('## Ton')[0]) && protege.GENTLE_PROMPT.includes('rafale.topic'), 'prompt gentil : on discute du thème');
 
+const namesOf = (id) => (id === VICTIM ? ['Éloïse (AFK)', 'machin_42', null] : ['Bob']);
+const named = (text) => protege.namedTargets(text, namesOf, file);
+ok(named('roast machin_42 stp')[0] === VICTIM && named('ELOISE (afk) est nulle')[0] === VICTIM, 'protégé reconnu par son nom, sans casse ni accents');
+ok(named('machin_420 et xmachin_42').length === 0 && named('salut Bob').length === 0 && named('').length === 0, 'nom partiel ou non protégé : rien');
+ok(protege.namedTargets('ab', () => ['ab'], file).length === 0, 'nom trop court ignoré');
+
 // ---- refus de cible ----
 ok(protege.shouldRefuseTarget({ requesterId: OTHER, targetId: VICTIM, file }), 'un autre membre ne peut pas viser un protégé');
 ok(!protege.shouldRefuseTarget({ requesterId: VICTIM, targetId: VICTIM, file }), 'le protégé peut se viser lui-même');
