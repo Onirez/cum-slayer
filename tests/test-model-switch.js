@@ -196,6 +196,14 @@ async function checkRafaleStart() {
   assert.equal(readContext(requests.at(-1)).rafale.topic, null);
   assert.equal(actions.length, 2);
 
+  // Bot protégé : prompt gentil à la place du prompt de clash.
+  assert.equal(await modelSwitch.tryReply({ ...opener(), target_protected_gentle: true }), true);
+  assert.equal(requests.at(-1).messages[0].content, require('../src/protege').GENTLE_PROMPT);
+  assert.doesNotMatch(requests.at(-1).messages[1].content, /clash en cours/);
+  assert.equal(actions.length, 3);
+  actions.pop();
+  traces.pop();
+
   const controller = new AbortController();
   const pending = Promise.withResolvers();
   answer = () => pending.promise;
