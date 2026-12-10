@@ -199,6 +199,23 @@ function refusalLine(rand = Math.random) {
   return ROAST_REFUSALS[Math.floor(rand() * ROAST_REFUSALS.length)];
 }
 
+const fold = (s) => String(s || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+/**
+ * Protégés désignés par leur nom, sans @. `namesOf(id)` donne les pseudos et noms
+ * d'affichage connus. Nom entier seulement, 3 caractères minimum.
+ */
+function namedTargets(content, namesOf, file) {
+  const text = fold(content);
+  if (!text) return [];
+  return Object.keys(load(file).users).filter((id) => (namesOf(id) || []).some((name) => {
+    const n = fold(name).trim();
+    if (n.length < 3) return false;
+    const escaped = n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`(?<![\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_])`, 'u').test(text);
+  }));
+}
+
 /**
  * Champs ajoutés au payload envoyé aux routines (uniquement quand ils sont vrais) :
  *  - author_protected: true     → l'auteur du message est protégé : ton gentil avec lui.
@@ -230,5 +247,5 @@ function payloadFields({ authorId, targetIds = [], file } = {}) {
 module.exports = {
   COMMAND_NAME, NOTE, GENTLE_PROMPT, isGentle, CREATOR_ID, MAX_LIST, REFUSAL, NO_SELF, NO_CREATOR, ROAST_REFUSAL, ROAST_REFUSALS,
   protectedFile, load, save, isProtected, list, add, remove,
-  commandPayload, hasAdminBit, canManage, handle, shouldRefuseTarget, refusalLine, payloadFields,
+  commandPayload, hasAdminBit, canManage, handle, shouldRefuseTarget, refusalLine, namedTargets, payloadFields,
 };
