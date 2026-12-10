@@ -117,6 +117,16 @@ const ONIREZ_GREETINGS = [
   'Yo {name}, toujours au top.',
 ];
 
+// Saluts pour les membres protégés (/protege) : gentils, arrogants, jamais insultants.
+const PROTEGE_GREETINGS = [
+  'Salut {name}, tu as bien fait de venir, j\'avais raison de t\'attendre.',
+  'Tiens, {name}. Le vocal devient enfin intéressant.',
+  'Bienvenue {name}. Je te dirais que j\'avais prévu ton arrivée, et ce serait vrai.',
+  '{name}, content de te voir. Évidemment que je le savais.',
+  'Salut {name}, installe-toi, je suis sûr que tu vas avoir raison aujourd\'hui. Presque autant que moi.',
+  'Ah, {name}. Là, tout de suite, la soirée s\'améliore.',
+];
+
 // Saluts ciblés par membre (running jokes des fiches). Pré-générés comme les autres.
 const TARGETED_GREETINGS = {
   // Bluzzi
@@ -249,8 +259,15 @@ function isOnirez(userId) {
   return String(userId ?? '') === ONIREZ_ID;
 }
 
+// Membre protégé par /protege : pas d'insulte, pas de phrase perso ni ciblée.
+function isGentle(userId) {
+  if (userId == null || isOnirez(userId)) return false;
+  try { return require('./protege').isProtected(userId); } catch { return false; }
+}
+
 function genericPoolFor(userId) {
   if (isOnirez(userId)) return ONIREZ_GREETINGS;
+  if (isGentle(userId)) return PROTEGE_GREETINGS;
   return [...GREETINGS, ...HARD_GREETINGS];
 }
 
@@ -348,6 +365,7 @@ function parisHour(ms) {
 // Phrases de contexte applicables : nuit, longue absence, phrases perso du membre.
 function contextPool({ userId, now, absentMs } = {}) {
   const pool = [];
+  if (isGentle(userId)) return pool;
   if (!isOnirez(userId) && now != null) {
     const h = parisHour(now);
     if (h >= NIGHT_START_H && h < NIGHT_END_H) pool.push(...NIGHT_GREETINGS);
@@ -373,7 +391,7 @@ function pickPhrase(name, last, ctx = null) {
     }
   }
 
-  const targeted = isOnirez(userId) ? [] : targetedGreetingsFor(userId);
+  const targeted = isOnirez(userId) || isGentle(userId) ? [] : targetedGreetingsFor(userId);
   if (targeted.length && roll() < TARGETED_CHANCE) {
     return { text: pickAvoiding(targeted, name, lastText, roll), index: -2, targeted: true };
   }
@@ -707,9 +725,10 @@ function hasCachedClip(text, opts = {}) {
 
 function greetingTextsForName(name, userId) {
   const n = cleanName(name);
-  const custom = userId != null && !isOnirez(userId) ? customPhrasesFor(userId) : [];
-  const targeted = isOnirez(userId) ? [] : targetedGreetingsFor(userId);
-  const context = isOnirez(userId) ? [] : [...NIGHT_GREETINGS, ...ABSENCE_GREETINGS];
+  const gentle = isGentle(userId);
+  const custom = userId != null && !isOnirez(userId) && !gentle ? customPhrasesFor(userId) : [];
+  const targeted = isOnirez(userId) || gentle ? [] : targetedGreetingsFor(userId);
+  const context = isOnirez(userId) || gentle ? [] : [...NIGHT_GREETINGS, ...ABSENCE_GREETINGS];
   const all = [...genericPoolFor(userId), ...context, ...custom, ...targeted];
   const seen = new Set();
   const out = [];
@@ -1678,6 +1697,7 @@ module.exports = {
   GREETINGS,
   HARD_GREETINGS,
   ONIREZ_GREETINGS,
+  PROTEGE_GREETINGS,
   TARGETED_GREETINGS,
   NIGHT_GREETINGS,
   ABSENCE_GREETINGS,

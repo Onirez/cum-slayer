@@ -84,6 +84,9 @@ function decide(oldState, newState, opts = {}) {
     return { ok: false, reason: 'left-guild' };
   }
 
+  // Membre protégé (/protege) : pas de « Reviens fdp ».
+  try { if (require('./protege').isProtected(userId)) return { ok: false, reason: 'protected' }; } catch { /* liste illisible : on ne bloque pas */ }
+
   const random = typeof opts.random === 'function' ? opts.random : defaultRandom;
   if (!rollHits(random())) return { ok: false, reason: 'miss' };
   return { ok: true, userId: String(userId), message: MESSAGE };

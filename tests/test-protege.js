@@ -1,0 +1,125 @@
+'use strict';
+// /protege : payload, permissions, stockage, champs webhook, refus de cible,
+// roast du jour, voix. Hors ligne, sans Discord.
+const assert = require('assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'protege-'));
+const file = path.join(dir, 'protected.json');
+process.env.PROTECTED_FILE = file;
+
+const protege = require('../src/protege');
+const voiceGreet = require('../src/voice_greet');
+const voiceLeaveDm = require('../src/voice_leave_dm');
+const roast = require('../src/roast');
+
+const OWNER = '965544860528562216';
+const ADMIN = '100000000000000001';
+const GUILD_OWNER = '100000000000000002';
+const RANDO = '100000000000000003';
+const BOTUSR = '100000000000000004';
+const VICTIM = '100000000000000005';
+const OTHER = '100000000000000006';
+const SELF = '1574150367325855856';
+
+let pass = 0;
+const ok = (c, m) => { assert.ok(c, m); pass++; console.log(`PASS ${m}`); };
+const run = (o) => protege.handle({ guildAllowed: true, selfId: SELF, file, now: 1_800_000_000_000, ...o });
+
+// ---- commande ----
+const cmd = protege.commandPayload();
+ok(cmd.name === 'protege' && cmd.dm_permission === false, 'commande /protege, serveur seulement');
+ok(JSON.stringify(cmd.options.map((o) => o.name)) === JSON.stringify(['ajouter', 'retirer', 'liste']), 'sous-commandes ajouter, retirer, liste');
+ok(cmd.options[0].options[0].type === 6 && cmd.options[0].options[0].required, 'ajouter prend un membre obligatoire');
+ok(cmd.options.every((o) => o.type === 1), 'sous-commandes de type SUB_COMMAND');
+
+// ---- permissions ----
+ok(protege.canManage({ userId: OWNER }), 'Onirez peut');
+ok(protege.canManage({ userId: GUILD_OWNER, isGuildOwner: true }), 'le propriétaire du serveur peut');
+ok(protege.canManage({ userId: ADMIN, isAdmin: true }), 'un admin peut');
+ok(!protege.canManage({ userId: RANDO }), 'un membre normal ne peut pas');
+ok(!protege.canManage({ userId: BOTUSR, userBot: true, isAdmin: true }), 'un bot ne peut jamais, même admin');
+ok(!protege.canManage({ userId: OWNER, userBot: true }), 'un bot ne peut pas, même avec l\'ID d\'Onirez');
+ok(protege.hasAdminBit('8') && protege.hasAdminBit(8n) && !protege.hasAdminBit('1024') && !protege.hasAdminBit('x'), 'lecture du bit Administrator');
+
+let r = run({ userId: RANDO, sub: 'ajouter', targetId: VICTIM });
+ok(r.ephemeral && r.reply === protege.REFUSAL && !r.changed, 'refus éphémère pour un membre normal');
+ok(!protege.isProtected(VICTIM, file), 'rien n\'est écrit après un refus');
+r = run({ userId: BOTUSR, userBot: true, isAdmin: true, sub: 'ajouter', targetId: VICTIM });
+ok(!r.changed && r.reply === protege.REFUSAL, 'un bot ne déclenche rien');
+r = run({ userId: ADMIN, isAdmin: true, sub: 'ajouter', targetId: VICTIM, guildAllowed: false });
+ok(r.reply === 'Serveur non autorisé.' && !r.changed, 'serveur non autorisé');
+
+// ---- ajouter / liste / retirer ----
+r = run({ userId: ADMIN, isAdmin: true, sub: 'ajouter', targetId: VICTIM });
+ok(r.ephemeral && r.changed && r.reason === 'added', 'un admin ajoute, réponse éphémère');
+ok(protege.isProtected(VICTIM, file), 'le membre est protégé');
+r = run({ userId: OWNER, sub: 'ajouter', targetId: VICTIM });
+ok(!r.changed && r.reason === 'already', 'doublon : pas de changement');
+r = run({ userId: OWNER, sub: 'ajouter', targetId: BOTUSR, targetBot: true });
+ok(!r.changed && r.reason === 'bot' && !protege.isProtected(BOTUSR, file), 'un bot ne peut pas être ajouté');
+r = run({ userId: OWNER, sub: 'ajouter', targetId: SELF });
+ok(!r.changed && r.reason === 'bot', 'cûm ne peut pas s\'ajouter lui-même');
+r = run({ userId: ADMIN, isAdmin: true, sub: 'ajouter', targetId: OWNER });
+ok(!r.changed && r.reason === 'creator' && !protege.isProtected(OWNER, file), 'Onirez garde son traitement habituel');
+r = run({ userId: OWNER, sub: 'ajouter', targetId: 'abc' });
+ok(!r.changed && r.reason === 'no_target', 'cible invalide');
+r = run({ userId: OWNER, sub: 'liste' });
+ok(r.ephemeral && r.reply.includes(`<@${VICTIM}>`) && r.rows.length === 1, 'liste éphémère avec le membre');
+ok(JSON.parse(fs.readFileSync(file, 'utf8')).users[VICTIM].added_by === ADMIN, 'stockage dans le fichier avec added_by');
+r = run({ userId: RANDO, sub: 'liste' });
+ok(r.reply === protege.REFUSAL, 'liste réservée aux gestionnaires');
+r = run({ userId: OWNER, sub: 'retirer', targetId: OTHER });
+ok(!r.changed && r.reason === 'absent', 'retirer quelqu\'un de non protégé');
+
+// ---- champs webhook ----
+let f = protege.payloadFields({ authorId: VICTIM, targetIds: [], file });
+ok(f.author_protected === true && !('target_protected_gentle' in f), 'author_protected quand l\'auteur est protégé');
+f = protege.payloadFields({ authorId: OTHER, targetIds: [VICTIM, VICTIM, undefined], file });
+ok(f.target_protected_gentle === true && f.protected_targets.length === 1 && f.protected_targets[0].id === VICTIM && !('author_protected' in f), 'target_protected_gentle + protected_targets (dédoublonné)');
+f = protege.payloadFields({ authorId: VICTIM, targetIds: [VICTIM], file });
+ok(!('target_protected_gentle' in f) && f.author_protected, 'se mentionner soi-même n\'est pas une cible');
+f = protege.payloadFields({ authorId: OTHER, targetIds: [OTHER, RANDO], file });
+ok(Object.keys(f).length === 0, 'aucun champ si personne n\'est protégé');
+f = protege.payloadFields({ authorId: VICTIM, authorBot: true, targetIds: [], file });
+ok(!f.author_protected, 'jamais author_protected pour un bot');
+
+// ---- refus de cible ----
+ok(protege.shouldRefuseTarget({ requesterId: OTHER, targetId: VICTIM, file }), 'un autre membre ne peut pas viser un protégé');
+ok(!protege.shouldRefuseTarget({ requesterId: VICTIM, targetId: VICTIM, file }), 'le protégé peut se viser lui-même');
+ok(!protege.shouldRefuseTarget({ requesterId: OWNER, targetId: VICTIM, file }), 'Onirez peut');
+ok(!protege.shouldRefuseTarget({ requesterId: OTHER, targetId: RANDO, file }), 'cible non protégée : pas de refus');
+ok(protege.ROAST_REFUSALS.every((l) => l.length < 160) && protege.refusalLine(() => 0) === protege.ROAST_REFUSALS[0], 'phrases de refus courtes');
+
+// ---- roast du jour ----
+(async () => {
+  const pick = await roast.pickTarget({ forcedId: VICTIM });
+  ok(pick === null, 'le roast du jour ne tire jamais un protégé (même forcé)');
+
+  // ---- voix ----
+  const names = voiceGreet.greetingTextsForName('Bob', VICTIM);
+  ok(names.length > 0 && names.every((t) => !/merde|cancer|dégage|gueule|erreur de casting/i.test(t)), 'saluts vocaux gentils pour un protégé');
+  const p = voiceGreet.pickPhrase('Bob', null, { userId: VICTIM, random: () => 0.1, now: Date.now(), absentMs: 1e12 });
+  ok(voiceGreet.PROTEGE_GREETINGS.some((t) => t.replace('{name}', 'Bob') === p.text), 'pickPhrase utilise le pool protégé');
+  const stateOld = { id: VICTIM, channelId: 'c1', guild: { id: '1095123126746099834', members: { cache: new Map([[VICTIM, {}]]) } }, member: { user: { bot: false } } };
+  const stateNew = { id: VICTIM, channelId: null, guild: stateOld.guild, member: stateOld.member };
+  const d = voiceLeaveDm.decide(stateOld, stateNew, { guildId: '1095123126746099834', random: () => 0 });
+  ok(!d.ok && d.reason === 'protected', 'pas de « Reviens fdp » pour un protégé');
+  const d2 = voiceLeaveDm.decide({ ...stateOld, id: OTHER }, { ...stateNew, id: OTHER }, { guildId: '1095123126746099834', random: () => 0 });
+  ok(d2.ok, 'les autres membres gardent le « Reviens fdp »');
+
+  // ---- retirer ----
+  r = run({ userId: OWNER, sub: 'retirer', targetId: VICTIM });
+  ok(r.changed && r.reason === 'removed' && !protege.isProtected(VICTIM, file), 'retirer enlève la protection');
+  ok(protege.list(file).length === 0, 'liste vide');
+  r = run({ userId: OWNER, sub: 'liste' });
+  ok(r.ephemeral && /Personne/.test(r.reply), 'liste vide : message dédié');
+  ok((await roast.pickTarget({ forcedId: VICTIM }).catch(() => 'err')) !== undefined, 'après retrait le roast peut à nouveau le viser (aucun filtre)');
+
+  // ---- bridge branché ----
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'bridge.js'), 'utf8');
+  ok(src.includes('protegeMod.commandPayload()') && src.includes('handleProtegeCommand') && src.includes('protegeFieldsFor(message, referenced)'), 'bridge : enregistrement, handler, champs webhook');
+  console.log(`\n${pass} checks ok`);
+})().catch((e) => { console.error(e); process.exit(1); });

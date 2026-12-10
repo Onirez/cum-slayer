@@ -28,6 +28,7 @@ const JSON_BASENAMES = new Set([
   'full_count.json',
   'full_count.progress.json',
   'slash-ix.json',
+  'protected.json',
   '_optout.json',
   '_throwback.json',
   'body.json',
