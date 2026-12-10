@@ -287,9 +287,18 @@ function loadUserContext(message, botId, referenced, trigger) {
 /** Champs « protégé » du payload (author_protected / target_protected_gentle), voir src/protege.js. */
 function protegeFieldsFor(message, referenced) {
   try {
+    const members = client.guilds.cache.get(message.guildId || [...allowedGuilds][0])?.members.cache;
+    const namesOf = (id) => {
+      const m = members?.get(id);
+      return m ? [m.displayName, m.user.username, m.user.globalName] : [];
+    };
     return protegeMod.payloadFields({
       authorId: message.author?.id,
-      targetIds: [...collectMentionedUserIds(message, client.user?.id), referenced?.author_id],
+      targetIds: [
+        ...collectMentionedUserIds(message, client.user?.id),
+        referenced?.author_id,
+        ...protegeMod.namedTargets(message.content, namesOf),
+      ],
     });
   } catch (err) {
     log(`warn: protege fields failed: ${err.message}`);
