@@ -35,7 +35,14 @@ check('counts boots per window and keeps the last problem', () => {
   assert.strictEqual(later.boots24h, 2);
 });
 
-check('a restart loop is flagged only at the threshold', () => {
+check('deploy boots alone never make a loop', () => {
+  for (let i = 0; i < LOOP_BOOTS_PER_HOUR + 2; i++) { t += 1000; h.record('boot'); }
+  assert.strictEqual(h.summary().loop, false);
+  t += 2 * 3600_000;
+});
+
+check('a restart loop is flagged only at the threshold, with a recent incident', () => {
+  t += 1000; h.record('watchdog', 'status=0');
   for (let i = 0; i < LOOP_BOOTS_PER_HOUR - 1; i++) { t += 1000; h.record('boot'); }
   assert.strictEqual(h.summary().loop, false);
   t += 1000; h.record('boot');

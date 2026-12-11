@@ -677,7 +677,7 @@ function notFound({ user, demo }) {
 const LOG_PRESETS = [
   ['Tout', ''], ['Routage', 'webhook POST'], ['Mots (match=)', 'match='], ['Blocages', 'event-loop stall'],
   ['Réponses', 'act-http /act'], ['Modèle', 'model-change'], ['Auto', 'auto route='], ['Vocal', 'voice-greet|auto-voice'],
-  ['Plans', 'plan created|plan expired|data-delete'], ['Erreurs', 'error:|warn:|failed:|refused|exception'],
+  ['Plans', 'plan created|plan expired|data-delete'], ['Erreurs', 'error:|warn:|failed:|exception'],
 ];
 const LOG_LIMITS = [100, 300, 1000];
 
