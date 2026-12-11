@@ -212,7 +212,8 @@ ok(images.annotateEmptyContent('', {
 const vidScript = fs.existsSync(path.join(root, 'vid.sh'))
   ? path.join(root, 'vid.sh')
   : path.join(root, 'scripts', 'vid.sh');
-const haveFfmpeg = spawnSync('ffmpeg', ['-version'], { encoding: 'utf8' }).status === 0;
+// vid.sh a besoin de ffmpeg et de flock (absent de Git Bash sous Windows) : sinon le test est ignoré.
+const haveFfmpeg = ['ffmpeg', 'flock'].every((b) => spawnSync(b, ['--version'], { encoding: 'utf8' }).status === 0);
 if (haveFfmpeg) {
   const localDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vid-local-'));
   const silent = path.join(localDir, 'silent.mp4');
@@ -235,7 +236,7 @@ if (haveFfmpeg) {
   }
   try { fs.rmSync(localDir, { recursive: true, force: true }); } catch { /* ignore */ }
 } else {
-  ok(true, 'skip local vid.sh tests (ffmpeg not installed)');
+  ok(true, 'skip local vid.sh tests (ffmpeg or flock not installed)');
 }
 
 
