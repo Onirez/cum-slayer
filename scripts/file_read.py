@@ -581,6 +581,8 @@ def _transcribe(path: Path, root: Path) -> list[str]:
             except subprocess.TimeoutExpired:
                 lines.append("transcription indisponible (délai dépassé)")
                 return lines
+            except OSError:
+                pass  # aud.sh non exécutable ici (Windows) : on passe au repli
         # Direct call if aud.sh could not find the venv from its own root.
         venv_py = Path(env.get("WHISPER_VENV", wroot / "tools" / "whisper-venv")) / "bin" / "python"
         script = wroot / "tools" / "transcribe.py"
@@ -864,6 +866,7 @@ def release_lock(fd: int) -> None:
 
 
 def main() -> None:
+    sys.stdout.reconfigure(encoding="utf-8")  # Windows : la console peut être en cp1252
     args = parse_args(sys.argv[1:])
     target = args.target
     local = bool(args.local or os.environ.get("FILE_ALLOW_LOCAL"))
