@@ -8,7 +8,7 @@ const path = require('path');
 
 const MAX_EVENTS = 60;
 const HOUR_MS = 3_600_000;
-const LOOP_BOOTS_PER_HOUR = 4; // un déploiement = 1 démarrage ; 4 en 1 h = anormal
+const LOOP_BOOTS_PER_HOUR = 4; // un déploiement = 1 démarrage ; 4 en 1 h avec un incident (watchdog, crash) = boucle
 
 function createHealthLog({ file, now = () => Date.now() } = {}) {
   function read() {
@@ -43,7 +43,7 @@ function createHealthLog({ file, now = () => Date.now() } = {}) {
       boots1h,
       boots24h: boots(24 * HOUR_MS),
       lastProblem,
-      loop: boots1h >= LOOP_BOOTS_PER_HOUR,
+      loop: boots1h >= LOOP_BOOTS_PER_HOUR && problems.some((e) => t - e.t < HOUR_MS),
     };
   }
 
