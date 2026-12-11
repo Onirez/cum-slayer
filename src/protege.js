@@ -203,13 +203,14 @@ const fold = (s) => String(s || '').normalize('NFD').replace(/\p{M}/gu, '').toLo
 
 /**
  * Protégés désignés par leur nom, sans @. `namesOf(id)` donne les pseudos et noms
- * d'affichage connus. Nom entier seulement, 3 caractères minimum.
+ * d'affichage connus. Nom entier (ou sans son numéro final : « ARCHIVE-9 » → « archive »),
+ * 3 caractères minimum.
  */
 function namedTargets(content, namesOf, file) {
   const text = fold(content);
   if (!text) return [];
-  return Object.keys(load(file).users).filter((id) => (namesOf(id) || []).some((name) => {
-    const n = fold(name).trim();
+  const short = (n) => [n, n.replace(/[-_ ]?\d+$/, '')];
+  return Object.keys(load(file).users).filter((id) => (namesOf(id) || []).flatMap((name) => short(fold(name).trim())).some((n) => {
     if (n.length < 3) return false;
     const escaped = n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     return new RegExp(`(?<![\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_])`, 'u').test(text);

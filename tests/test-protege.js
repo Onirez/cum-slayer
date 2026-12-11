@@ -99,6 +99,7 @@ const named = (text) => protege.namedTargets(text, namesOf, file);
 ok(named('roast machin_42 stp')[0] === VICTIM && named('ELOISE (afk) est nulle')[0] === VICTIM, 'protégé reconnu par son nom, sans casse ni accents');
 ok(named('machin_420 et xmachin_42').length === 0 && named('salut Bob').length === 0 && named('').length === 0, 'nom partiel ou non protégé : rien');
 ok(protege.namedTargets('ab', () => ['ab'], file).length === 0, 'nom trop court ignoré');
+ok(protege.namedTargets('parle moi de archive', () => ['ARCHIVE-9'], file).length > 0, 'nom sans son numéro final');
 
 // ---- refus de cible ----
 ok(protege.shouldRefuseTarget({ requesterId: OTHER, targetId: VICTIM, file }), 'un autre membre ne peut pas viser un protégé');
