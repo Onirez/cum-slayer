@@ -9,7 +9,7 @@
 const PAYLOAD_MAX_CHARS = 80_000;
 
 const PRIORITY_KEYS = [
-  'trigger', 'rafale',
+  'protection_note', 'trigger', 'rafale',
   'message_id', 'channel_id', 'guild_id', 'is_dm', 'in_agents',
   'author', 'content', 'recent', 'referenced', 'mentions',
   'memory', 'users', 'skills', 'guild',

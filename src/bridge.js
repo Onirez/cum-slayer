@@ -224,8 +224,8 @@ function loadActiveSkills() {
     if (!dataIo.exists(SKILLS_FILE)) return [];
     const doc = dataIo.readJson(SKILLS_FILE, { skills: [] });
     const skills = Array.isArray(doc.skills) ? doc.skills : [];
-    return skills
-      .filter((s) => s && !s.deletedAt)
+    return protegeMod.withoutProtectedSkills(skills
+      .filter((s) => s && !s.deletedAt))
       .map((s) => ({
         id: s.id,
         trigger: truncate(s.trigger || '', 120),
@@ -1626,6 +1626,7 @@ async function fireFollow(message) {
     // Referenced media (images/videos) stays available so a reply to an
     // earlier video can be analysed even if the current message has no media.
     const payload = {
+      ...protegeFieldsFor(message, referenced),
       guild_id: message.guildId || null,
       channel_id: message.channelId,
       message_id: message.id,
@@ -1648,7 +1649,6 @@ async function fireFollow(message) {
       users: loadUserContext(message, client.user?.id, referenced, trigger),
       skills: loadActiveSkills(),
       trigger,
-      ...protegeFieldsFor(message, referenced),
     };
     // files + attachments_summary always (humans and bots). images/videos
     // stay gated on shouldAttachImages for the triggering message.
@@ -1940,6 +1940,7 @@ client.on('messageCreate', async (message) => {
     // Referenced media (images/videos) stays available so a reply to an
     // earlier video can be analysed even if the current message has no media.
     const payload = {
+      ...protegeFieldsFor(message, referenced),
       guild_id: message.guildId || null,
       channel_id: message.channelId,
       message_id: message.id,
@@ -1962,7 +1963,6 @@ client.on('messageCreate', async (message) => {
       users: loadUserContext(message, client.user?.id, referenced, trigger),
       skills: loadActiveSkills(),
       trigger,
-      ...protegeFieldsFor(message, referenced),
     };
     if (rafaleRec) payload.rafale = rafaleState.payloadField(rafaleRec);
     // files + attachments_summary always (humans and bots). images/videos

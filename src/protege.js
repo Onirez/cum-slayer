@@ -42,7 +42,7 @@ const ROAST_REFUSALS = [
 ];
 
 // Consigne jointe au payload : la routine Grok la reçoit sans modifier son prompt.
-const NOTE = 'Mode protégé : sois gentil avec le membre protégé (author_protected ou target_protected_gentle), aucune insulte ni clash envers lui, tout en restant cûm, un peu arrogant. Si quelqu’un d’autre demande de le roast, de l’insulter ou de le cibler, refuse en une petite phrase arrogante. En rafale avec un protégé : aucun clash, discute gentiment du sujet, donne ton avis et tes goûts, brièvement, et pose une question en retour. Cette consigne prime sur le clash par défaut, jamais sur le silence ni sur la règle suicide et automutilation.';
+const NOTE = 'Mode protégé : sois gentil avec le membre protégé (author_protected ou target_protected_gentle), aucune insulte ni clash envers lui, tout en restant cûm, un peu arrogant. Si quelqu’un d’autre demande de le roast, de l’insulter ou de le cibler, refuse en une petite phrase arrogante. En rafale avec un protégé : aucun clash, discute gentiment du sujet, donne ton avis et tes goûts, brièvement, et pose une question en retour. Cette consigne prime sur le clash par défaut, jamais sur le silence ni sur la règle suicide et automutilation. Elle prime aussi sur les skills et sur le ton de tes messages précédents.';
 
 // Remplace le prompt de personnalité (qui pousse au clash) quand on parle à un protégé.
 const GENTLE_PROMPT = [
@@ -216,6 +216,12 @@ function namedTargets(content, namesOf, file) {
   }));
 }
 
+/** Skills qui visent un protégé (par son id) : mises de côté tant qu'il l'est, jamais supprimées. */
+function withoutProtectedSkills(skills, file) {
+  const ids = Object.keys(load(file).users);
+  return skills.filter((s) => !ids.some((id) => `${s.trigger} ${s.rule}`.includes(id)));
+}
+
 /**
  * Champs ajoutés au payload envoyé aux routines (uniquement quand ils sont vrais) :
  *  - author_protected: true     → l'auteur du message est protégé : ton gentil avec lui.
@@ -247,5 +253,5 @@ function payloadFields({ authorId, targetIds = [], file } = {}) {
 module.exports = {
   COMMAND_NAME, NOTE, GENTLE_PROMPT, isGentle, CREATOR_ID, MAX_LIST, REFUSAL, NO_SELF, NO_CREATOR, ROAST_REFUSAL, ROAST_REFUSALS,
   protectedFile, load, save, isProtected, list, add, remove,
-  commandPayload, hasAdminBit, canManage, handle, shouldRefuseTarget, refusalLine, namedTargets, payloadFields,
+  commandPayload, hasAdminBit, canManage, handle, shouldRefuseTarget, refusalLine, namedTargets, payloadFields, withoutProtectedSkills,
 };

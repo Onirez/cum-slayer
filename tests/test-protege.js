@@ -86,6 +86,7 @@ ok(!('target_protected_gentle' in f) && f.author_protected, 'se mentionner soi-m
 f = protege.payloadFields({ authorId: OTHER, targetIds: [OTHER, RANDO], file });
 ok(Object.keys(f).length === 0, 'aucun champ si personne n\'est protégé');
 ok(f.protection_note === undefined, 'pas de consigne sans membre protégé');
+ok(protege.withoutProtectedSkills([{ trigger: `quand ${VICTIM} poste`, rule: 'insulte' }, { trigger: 'x', rule: 'y' }], file).length === 1, 'skill visant un protégé écartée');
 ok(protege.payloadFields({ authorId: VICTIM, file }).protection_note === protege.NOTE, 'consigne jointe au payload (routine Grok)');
 ok(require('../src/slash').RETIRED_COMMANDS.includes('protege'), 'ancienne commande /protege désenregistrée');
 for (const p of ['ROUTINE_PROMPT.fr.md']) ok(fs.readFileSync(path.join(__dirname, '..', 'prompts', p), 'utf8').includes('target_protected_gentle'), 'consigne dans le prompt de l\'agent');
