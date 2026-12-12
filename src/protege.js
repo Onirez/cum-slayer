@@ -176,11 +176,15 @@ function handle({
     const hidden = hiddenSkills(skills, file);
     const shown = rows.slice(0, MAX_LIST).map((r) => {
       const until = r.until ? ` (jusqu'à <t:${Math.floor(r.until / 1000)}:f>)` : '';
-      const skillLines = (hidden[r.id] || []).map((s) => `  ↳ skill écartée : « ${clip(s.trigger, 60)} » → ${clip(s.rule, 110)}`.split(r.id).join(mention(r.id)));
-      return [`• ${mention(r.id)}${until}`, ...skillLines].join('\n');
+      const skills = hidden[r.id] || [];
+      const count = skills.length ? ` — ${skills.length} skill${skills.length > 1 ? 's écartées' : ' écartée'} :` : '';
+      const skillLines = skills.map((s) => `> – ${clip(String(s.rule ?? '').split(`(id ${r.id})`).join(''), 90).split(r.id).join(mention(r.id))}`);
+      return [`• ${mention(r.id)}${until}${count}`, ...skillLines].join('\n');
     }).join('\n');
     const more = rows.length > MAX_LIST ? `\n… et ${rows.length - MAX_LIST} autres.` : '';
-    return out(clip(`Membres protégés (${rows.length}) :\n${shown}${more}`, 1900), { rows });
+    const text = `**Membres protégés (${rows.length})**\n${shown}${more}`;
+    // pas clip() ici : il écraserait les retours à la ligne
+    return out(text.length > 1900 ? `${text.slice(0, 1899)}…` : text, { rows });
   }
 
   if (sub !== 'ajouter' && sub !== 'retirer') return out('Sous-commande inconnue.', { reason: 'unknown_sub' });
