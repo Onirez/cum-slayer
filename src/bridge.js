@@ -220,12 +220,16 @@ function readMemoryFile(userId) {
 }
 
 function loadActiveSkills() {
+  return protegeMod.withoutProtectedSkills(readActiveSkills());
+}
+
+function readActiveSkills() {
   try {
     if (!dataIo.exists(SKILLS_FILE)) return [];
     const doc = dataIo.readJson(SKILLS_FILE, { skills: [] });
     const skills = Array.isArray(doc.skills) ? doc.skills : [];
-    return protegeMod.withoutProtectedSkills(skills
-      .filter((s) => s && !s.deletedAt))
+    return skills
+      .filter((s) => s && !s.deletedAt)
       .map((s) => ({
         id: s.id,
         trigger: truncate(s.trigger || '', 120),
@@ -2215,6 +2219,8 @@ async function handleProtegeCommand(interaction) {
     targetId: targetUser?.id || null,
     selfId: client.user?.id,
     creatorId: CREATOR_USER_ID,
+    duree: sub === 'ajouter' ? interaction.options.getString('duree') : null,
+    skills: sub === 'liste' ? readActiveSkills() : [],
   });
   log(`slash /protection ${sub} user=${interaction.user.id} target=${targetUser?.id || '-'} result=${res.reason || 'ok'} changed=${res.changed ? 'yes' : 'no'}`);
   await interaction.reply({
