@@ -33,6 +33,7 @@ const cmd = protege.commandPayload();
 ok(cmd.name === 'protection' && cmd.dm_permission === false, 'commande /protection, serveur seulement');
 ok(JSON.stringify(cmd.options.map((o) => o.name)) === JSON.stringify(['ajouter', 'retirer', 'liste']), 'sous-commandes ajouter, retirer, liste');
 ok(cmd.options[0].options[0].type === 6 && cmd.options[0].options[0].required, 'ajouter prend un membre obligatoire');
+ok(cmd.options[0].options[1].name === 'duree' && !cmd.options[0].options[1].required && cmd.options[0].options[1].choices.length === 3, 'durée facultative : 1 heure, 24 heures, 7 jours');
 ok(cmd.options.every((o) => o.type === 1), 'sous-commandes de type SUB_COMMAND');
 
 // ---- permissions ----
@@ -132,6 +133,25 @@ ok(protege.ROAST_REFUSALS.every((l) => l.length < 160) && protege.refusalLine(()
   r = run({ userId: OWNER, sub: 'liste' });
   ok(r.ephemeral && /Personne/.test(r.reply), 'liste vide : message dédié');
   ok((await roast.pickTarget({ forcedId: VICTIM }).catch(() => 'err')) !== undefined, 'après retrait le roast peut à nouveau le viser (aucun filtre)');
+
+  // ---- protection temporaire et skills écartées ----
+  r = run({ userId: OWNER, sub: 'ajouter', targetId: VICTIM, duree: '24h' });
+  ok(r.changed && /pendant 24 heures/.test(r.reply) && protege.isProtected(VICTIM, file), 'ajouter avec durée : protégé, durée annoncée');
+  ok(protege.list(file)[0].until === 1_800_000_000_000 + 86_400_000, 'la fin de la protection est enregistrée');
+  r = run({ userId: OWNER, sub: 'ajouter', targetId: VICTIM });
+  ok(r.changed && protege.list(file)[0].until === null, 'ré-ajouter sans durée rend la protection permanente');
+  r = run({ userId: OWNER, sub: 'ajouter', targetId: VICTIM, duree: '1h' });
+  ok(!r.changed && r.reason === 'already' && protege.list(file)[0].until === null, 'une protection permanente n\'est jamais raccourcie');
+  protege.remove(VICTIM, file);
+  protege.add(VICTIM, OWNER, 1_000, file, 3_600_000); // terminée depuis longtemps
+  ok(!protege.isProtected(VICTIM, file) && protege.list(file).length === 0, 'protection temporaire terminée : ignorée');
+  ok(protege.add(VICTIM, OWNER, 1_800_000_000_000, file), 'on peut la reprotéger après la fin');
+  const sk = [{ trigger: `quand ${VICTIM} parle`, rule: `insulte ${VICTIM} sévèrement` }, { trigger: 'autre', rule: 'rien' }];
+  r = run({ userId: OWNER, sub: 'liste', skills: sk });
+  ok(r.reply.includes('skill écartée') && r.reply.includes(`<@${VICTIM}> parle`) && r.reply.includes('insulte') && !r.reply.includes('rien'), 'liste : détail des skills écartées, id remplacé par une mention');
+  r = run({ userId: OWNER, sub: 'liste', skills: Array.from({ length: 40 }, () => ({ trigger: `x ${VICTIM}`, rule: 'y'.repeat(300) })) });
+  ok(r.reply.length <= 1900, 'liste : reste sous la limite de Discord');
+  protege.remove(VICTIM, file);
 
   // ---- bridge branché ----
   const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'bridge.js'), 'utf8');
