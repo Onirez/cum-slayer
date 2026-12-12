@@ -148,7 +148,7 @@ ok(protege.ROAST_REFUSALS.every((l) => l.length < 160) && protege.refusalLine(()
   ok(protege.add(VICTIM, OWNER, 1_800_000_000_000, file), 'on peut la reprotéger après la fin');
   const sk = [{ trigger: `quand ${VICTIM} parle`, rule: `insulte ${VICTIM} sévèrement` }, { trigger: 'autre', rule: 'rien' }];
   r = run({ userId: OWNER, sub: 'liste', skills: sk });
-  ok(r.reply.includes('skill écartée') && r.reply.includes(`<@${VICTIM}> parle`) && r.reply.includes('insulte') && !r.reply.includes('rien'), 'liste : détail des skills écartées, id remplacé par une mention');
+  ok(r.reply.includes('1 skill écartée') && r.reply.includes(`\n> – insulte <@${VICTIM}> sévèrement`) && !r.reply.includes('rien'), 'liste : une ligne par skill écartée, id remplacé par une mention');
   r = run({ userId: OWNER, sub: 'liste', skills: Array.from({ length: 40 }, () => ({ trigger: `x ${VICTIM}`, rule: 'y'.repeat(300) })) });
   ok(r.reply.length <= 1900, 'liste : reste sous la limite de Discord');
   protege.remove(VICTIM, file);
