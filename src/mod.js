@@ -43,7 +43,7 @@ const DISCORD_EPOCH = 1420070400000n;
 
 const READ_ACTIONS = new Set([
   'list_members', 'list_roles', 'list_channels', 'member_info', 'list_bans',
-  'audit_log', 'list_emojis',
+  'audit_log', 'list_emojis', 'poll_info', 'poll_voters',
 ]);
 const OPEN_ACTIONS = new Set(['pin', 'unpin', 'create_thread', 'disconnect_voice']);
 const ADMIN_ACTIONS = new Set([
@@ -245,6 +245,26 @@ const handlers = {
       id: e.id, action_type: e.action_type, user_id: e.user_id, target_id: e.target_id, reason: e.reason || null,
       at: new Date(snowflakeTime(e.id)).toISOString(),
     }));
+  },
+  // Sondage natif (lecture seule). Discord interdit aux apps de voter : aucun handler de vote.
+  async poll_info(a) {
+    const ch = await guildChannel(a.channel_id);
+    const mid = sf(a.message_id, 'message_id');
+    const m = (await api('GET', `/channels/${ch.id}/messages/${mid}`)).data;
+    const poll = require('./poll');
+    const info = poll.collectPoll(m);
+    if (!info) throw new Error('this message has no native poll');
+    return { message_id: m.id, channel_id: ch.id, author_id: m.author?.id || null, poll: info, reactions: poll.collectReactions(m) };
+  },
+  async poll_voters(a) {
+    const ch = await guildChannel(a.channel_id);
+    const mid = sf(a.message_id, 'message_id');
+    const aid = Number(a.answer_id);
+    if (!Number.isInteger(aid) || aid < 1 || aid > 10) throw new Error('answer_id must be 1-10');
+    const limit = Math.max(1, Math.min(100, Number(a.limit) || 25));
+    const r = (await api('GET', `/channels/${ch.id}/polls/${mid}/answers/${aid}?limit=${limit}`)).data;
+    const users = Array.isArray(r && r.users) ? r.users : [];
+    return { message_id: mid, answer_id: aid, count: users.length, users: users.map((u) => ({ id: u.id, name: u.global_name || u.username || u.id })) };
   },
   async list_emojis() {
     const es = (await api('GET', `/guilds/${GUILD_ID}/emojis`)).data;

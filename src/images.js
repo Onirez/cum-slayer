@@ -1,5 +1,7 @@
 'use strict';
 
+const { collectPoll, withPoll, describePoll, withReactions } = require('./poll');
+
 /**
  * Collect image/video/file attachments and embed images, thumbnails and
  * video/gifv for a Discord message payload. Pure helpers, no I/O.
@@ -437,7 +439,7 @@ function describeSummary(summary) {
 function annotateEmptyContent(content, message) {
   const text = String(content || '');
   if (text.trim()) return text;
-  const parts = [describeEmbeds(message), describeSummary(attachmentsSummary(message))].filter(Boolean);
+  const parts = [describePoll(collectPoll(message)), describeEmbeds(message), describeSummary(attachmentsSummary(message))].filter(Boolean);
   if (parts.length) return parts.join(' ');
   return asList(message && message.embeds).length ? '[embed]' : text;
 }
@@ -710,6 +712,9 @@ function withMedia(target, message, include) {
   withLinks(target, message);
   // embeds (text + image URLs) are always forwarded, for humans and bots.
   withEmbeds(target, message);
+  // native poll (question, options, votes) and reactions (reaction polls): read-only, bots cannot vote
+  withPoll(target, message);
+  withReactions(target, message);
   withImages(target, message, include, { richEmbedImages: true });
   if (include) withVideos(target, message, true);
   return target;
