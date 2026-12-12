@@ -13,7 +13,8 @@
  * Réponses toujours éphémères.
  *
  * Stockage : data/protected.json (clé kv « protected.json » quand Postgres est actif),
- * { users: { "<id>": { added_by, added_at } } }.
+ * { users: { "<id>": { added_by, added_at, until? } } }. `until` (ms) = protection temporaire,
+ * ignorée une fois passée ; sans `until`, la protection est permanente.
  * Pas de Discord ici : le pont (bridge.js) applique les décisions.
  * Distinct du `target_protected` de la déconnexion vocale (refus pour créateur,
  * propriétaire, bot lui-même), qu'on ne touche pas.
@@ -28,6 +29,8 @@ try { DATA_DIR = require('./config').DATA_DIR; } catch { DATA_DIR = path.join(__
 const COMMAND_NAME = 'protection';
 const CREATOR_ID = '965544860528562216';
 const MAX_LIST = 25;
+const DURATIONS = { '1h': 3_600_000, '24h': 86_400_000, '7j': 604_800_000 };
+const DURATION_LABELS = { '1h': '1 heure', '24h': '24 heures', '7j': '7 jours' };
 const ADMINISTRATOR = 1n << 3n;
 const SNOWFLAKE = /^\d{5,25}$/;
 
@@ -73,7 +76,10 @@ function load(file = protectedFile()) {
   const users = doc && typeof doc === 'object' && doc.users && typeof doc.users === 'object' ? doc.users : {};
   const clean = {};
   for (const [id, v] of Object.entries(users)) {
-    if (SNOWFLAKE.test(id)) clean[id] = v && typeof v === 'object' ? v : {};
+    if (!SNOWFLAKE.test(id)) continue;
+    const entry = v && typeof v === 'object' ? v : {};
+    if (num(entry.until) && entry.until <= Date.now()) continue; // protection temporaire terminée
+    clean[id] = entry;
   }
   return { users: clean };
 }
@@ -91,15 +97,16 @@ function isProtected(userId, file) {
 
 function list(file) {
   return Object.entries(load(file).users)
-    .map(([id, v]) => ({ id, added_by: v.added_by || null, added_at: num(v.added_at) }))
+    .map(([id, v]) => ({ id, added_by: v.added_by || null, added_at: num(v.added_at), until: num(v.until) || null }))
     .sort((a, b) => a.added_at - b.added_at);
 }
 
-function add(id, by, now = Date.now(), file) {
+function add(id, by, now = Date.now(), file, durationMs = 0) {
   id = String(id);
   const doc = load(file);
-  if (Object.prototype.hasOwnProperty.call(doc.users, id)) return false;
-  doc.users[id] = { added_by: by ? String(by) : null, added_at: now };
+  const existing = doc.users[id];
+  if (existing && !num(existing.until)) return false; // déjà protégé pour toujours
+  doc.users[id] = { added_by: by ? String(by) : null, added_at: now, ...(durationMs ? { until: now + durationMs } : {}) };
   save(doc, file);
   return true;
 }
@@ -122,7 +129,13 @@ function commandPayload() {
     options: [
       {
         type: 1, name: 'ajouter', description: 'Protège un membre.',
-        options: [{ type: 6, name: 'membre', description: 'Le membre à protéger.', required: true }],
+        options: [
+          { type: 6, name: 'membre', description: 'Le membre à protéger.', required: true },
+          {
+            type: 3, name: 'duree', description: 'Combien de temps (par défaut : pour toujours).',
+            choices: Object.entries(DURATION_LABELS).map(([value, name]) => ({ name, value })),
+          },
+        ],
       },
       {
         type: 1, name: 'retirer', description: 'Retire la protection d\'un membre.',
@@ -151,7 +164,7 @@ const mention = (id) => `<@${id}>`;
  * `file` : fichier de stockage (tests).
  */
 function handle({
-  userId, userBot, isGuildOwner, isAdmin, guildAllowed, sub, targetId, selfId, creatorId = CREATOR_ID, now, file,
+  userId, userBot, isGuildOwner, isAdmin, guildAllowed, sub, targetId, selfId, creatorId = CREATOR_ID, now, file, duree, skills = [],
 } = {}) {
   const out = (reply, extra = {}) => ({ reply, ephemeral: true, changed: false, sub, ...extra });
   if (!guildAllowed) return out('Serveur non autorisé.');
@@ -160,9 +173,14 @@ function handle({
   if (sub === 'liste') {
     const rows = list(file);
     if (!rows.length) return out('Personne n\'est protégé pour l\'instant. Tout le monde peut encore se faire cuire.', { rows });
-    const shown = rows.slice(0, MAX_LIST).map((r) => `• ${mention(r.id)}`).join('\n');
+    const hidden = hiddenSkills(skills, file);
+    const shown = rows.slice(0, MAX_LIST).map((r) => {
+      const until = r.until ? ` (jusqu'à <t:${Math.floor(r.until / 1000)}:f>)` : '';
+      const skillLines = (hidden[r.id] || []).map((s) => `  ↳ skill écartée : « ${clip(s.trigger, 60)} » → ${clip(s.rule, 110)}`.split(r.id).join(mention(r.id)));
+      return [`• ${mention(r.id)}${until}`, ...skillLines].join('\n');
+    }).join('\n');
     const more = rows.length > MAX_LIST ? `\n… et ${rows.length - MAX_LIST} autres.` : '';
-    return out(`Membres protégés (${rows.length}) :\n${shown}${more}`, { rows });
+    return out(clip(`Membres protégés (${rows.length}) :\n${shown}${more}`, 1900), { rows });
   }
 
   if (sub !== 'ajouter' && sub !== 'retirer') return out('Sous-commande inconnue.', { reason: 'unknown_sub' });
@@ -172,9 +190,10 @@ function handle({
   if (sub === 'ajouter') {
     if (selfId && targetId === String(selfId)) return out(NO_SELF, { reason: 'self' });
     if (targetId === String(creatorId)) return out(NO_CREATOR, { reason: 'creator' });
-    const added = add(targetId, userId, now, file);
+    const added = add(targetId, userId, now, file, DURATIONS[duree] || 0);
+    const how = DURATION_LABELS[duree] ? ` pendant ${DURATION_LABELS[duree]}` : '';
     return out(added
-      ? `${mention(targetId)} est sous ma protection. Je serai gentil avec lui. Enfin, gentil à ma façon : j'aurai toujours raison.`
+      ? `${mention(targetId)} est sous ma protection${how}. Je serai gentil avec lui. Enfin, gentil à ma façon : j'aurai toujours raison.`
       : `${mention(targetId)} est déjà protégé. Je sais, j'ai l'air d'oublier, mais non.`, { changed: added, reason: added ? 'added' : 'already' });
   }
 
@@ -199,6 +218,8 @@ function refusalLine(rand = Math.random) {
   return ROAST_REFUSALS[Math.floor(rand() * ROAST_REFUSALS.length)];
 }
 
+const clip = (s, max) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); return t.length > max ? `${t.slice(0, max - 1)}…` : t; };
+
 const fold = (s) => String(s || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
 /**
@@ -221,6 +242,16 @@ function namedTargets(content, namesOf, file) {
 function withoutProtectedSkills(skills, file) {
   const ids = Object.keys(load(file).users);
   return skills.filter((s) => !ids.some((id) => `${s.trigger} ${s.rule}`.includes(id)));
+}
+
+/** Les skills écartées, par protégé : { id: [skill, …] }. */
+function hiddenSkills(skills, file) {
+  const out = {};
+  for (const id of Object.keys(load(file).users)) {
+    const hit = skills.filter((s) => `${s.trigger} ${s.rule}`.includes(id));
+    if (hit.length) out[id] = hit;
+  }
+  return out;
 }
 
 /**
@@ -254,5 +285,5 @@ function payloadFields({ authorId, targetIds = [], file } = {}) {
 module.exports = {
   COMMAND_NAME, NOTE, GENTLE_PROMPT, isGentle, CREATOR_ID, MAX_LIST, REFUSAL, NO_SELF, NO_CREATOR, ROAST_REFUSAL, ROAST_REFUSALS,
   protectedFile, load, save, isProtected, list, add, remove,
-  commandPayload, hasAdminBit, canManage, handle, shouldRefuseTarget, refusalLine, namedTargets, payloadFields, withoutProtectedSkills,
+  commandPayload, hasAdminBit, canManage, handle, shouldRefuseTarget, refusalLine, namedTargets, payloadFields, withoutProtectedSkills, hiddenSkills, DURATIONS,
 };
