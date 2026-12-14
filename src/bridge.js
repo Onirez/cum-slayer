@@ -49,6 +49,7 @@ const pgStore = require('./pg_store');
 const loopStall = require('./loop_stall');
 const voiceContext = require('./voice_context');
 const protegeMod = require('./protege');
+const rappelMod = require('./rappel');
 const { PRESENCE_TZ, parisDateKey, zonedTimeToUtc, parisDayNumber, msUntilNextParisMidnight, seededShuffle, pickOnlineStatus } = require('./paris_time');
 const CREATOR_USER_ID = config.CREATOR_ID;
 const followSessions = new followMod.FollowSessions({
@@ -1610,9 +1611,37 @@ function isSlashResponse(message) {
   return Boolean(message.interaction || message.interactionMetadata);
 }
 
+/** « rappelle-moi dans 2 h… » : traité par le code, sans modèle. Vrai si le message a été pris. */
+async function tryReminder(message) {
+  if (message.author.bot) return false;
+  const answer = rappelMod.handle({
+    content: message.content, userId: message.author.id, channelId: message.channelId, messageId: message.id,
+  });
+  if (!answer) return false;
+  log(`rappel user=${message.author.id} channel=${message.channelId} message=${message.id}`);
+  await message.reply({ content: answer, allowedMentions: { parse: [], repliedUser: false } })
+    .catch((err) => log(`rappel warn: reply failed: ${err.message}`));
+  return true;
+}
+
+async function sendDueReminders() {
+  if (!client.isReady()) return;
+  for (const r of rappelMod.takeDue()) {
+    try {
+      const channel = await client.channels.fetch(r.channel_id);
+      await channel.send(rappelMod.delivery(r));
+      log(`rappel sent user=${r.user_id} channel=${r.channel_id}`);
+    } catch (err) {
+      log(`rappel warn: send failed channel=${r.channel_id}: ${err.message}`);
+    }
+  }
+}
+setInterval(() => { sendDueReminders().catch((err) => log(`rappel warn: ${err.message}`)); }, 10_000).unref();
+
 async function fireFollow(message) {
   try {
     if (silence.isStale(message.channelId, message.id)) return;
+    if (await tryReminder(message)) return;
     if (!webhookConfigured() && !modelSwitch.isActive()) {
       log('skip webhook POST: ROUTINE_WEBHOOK_URL and/or ROUTINE_WEBHOOK_KEY missing');
       return;
@@ -1917,6 +1946,12 @@ client.on('messageCreate', async (message) => {
     log(
       `trigger=${trigger} user=${message.author.id} username=${message.author.username} channel=${message.channelId} message=${message.id} guild=${message.guildId || 'dm'} is_dm=${isDm} in_agents=${inAgents} author_bot=${authorIsBot}`,
     );
+
+    if (!rafaleRec && await tryReminder(message)) {
+      silence.resume(message.channelId);
+      recordTrigger(message, trigger);
+      return;
+    }
 
     if (!webhookConfigured() && !modelSwitch.isActive()) {
       recordTrigger(message, trigger, rafaleRec);
