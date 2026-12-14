@@ -1614,9 +1614,11 @@ function isSlashResponse(message) {
 
 /** Rappels et anniversaires : traités par le code, sans modèle. Vrai si le message a été pris. */
 async function tryReminder(message) {
-  if (message.author.bot) return false;
+  // Un bot ne peut que donner un anniversaire, et seulement s'il est dans ANNIV_BOT_IDS.
+  const isBot = Boolean(message.author.bot);
+  if (isBot && !config.ANNIV_BOT_IDS.includes(message.author.id)) return false;
   const ids = { content: message.content, userId: message.author.id, channelId: message.channelId, messageId: message.id };
-  const reminder = rappelMod.handle(ids);
+  const reminder = isBot ? null : rappelMod.handle(ids);
   const answer = reminder || annivMod.handle({ ...ids, botIds: message.mentions.users.filter((u) => u.bot).map((u) => u.id) });
   if (!answer) return false;
   log(`${reminder ? 'rappel' : 'anniv'} user=${message.author.id} channel=${message.channelId} message=${message.id}`);
@@ -1967,7 +1969,7 @@ client.on('messageCreate', async (message) => {
     );
 
     if (!rafaleRec && await tryReminder(message)) {
-      silence.resume(message.channelId);
+      if (!authorIsBot) silence.resume(message.channelId);
       recordTrigger(message, trigger);
       return;
     }

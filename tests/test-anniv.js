@@ -22,6 +22,10 @@ ok(/Seul Onirez/.test(h('anniversaire de <@111> le 3 mai', 'u')) && !fs.existsSy
 ok(/Un bot/.test(h('anniversaire de <@222> le 3 mai', 'boss', { botIds: ['222'] })), 'pas de bot');
 ok(h('mon anniv est le 15 décembre', 'u').includes('15 décembre') && h('anniversaire de <@111> le 29/02', 'boss').includes('<@111>'), 'enregistré');
 
+const bot = (content) => h(content, 'arch', { helperIds: ['arch'], botIds: ['222'] });
+ok(/je la garde/.test(bot('anniversaire de <@111> le 1/01')), 'bot autorisé : ne remplace jamais');
+ok(bot('anniversaire de <@333> le 1/01').startsWith('Noté') && /Un bot/.test(bot('anniversaire de <@222> le 1/01')), 'bot autorisé : ajoute un membre, pas un bot');
+
 const at = (y, mo, d, hh) => zonedTimeToUtc(y, mo, d, hh, 0);
 ok(anniv.takeDue(at(2026, 12, 15, 9), file).length === 0, 'pas avant 10 h');
 ok(anniv.takeDue(at(2026, 12, 15, 10), file)[0].userId === 'u' && anniv.takeDue(at(2026, 12, 15, 18), file).length === 0, 'une fois par an');

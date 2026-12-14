@@ -1,7 +1,8 @@
 'use strict';
 
 // Anniversaires : « cûm, mon anniversaire est le 12 mars » (le créateur peut aussi
-// enregistrer celui d'un membre : « l'anniversaire de @X est le 3/05 »). Souhaité une
+// enregistrer celui d'un membre : « l'anniversaire de @X est le 3/05 » ; les bots de
+// ANNIV_BOT_IDS aussi, sans jamais remplacer une date). Souhaité une
 // fois par an à partir de 10 h (heure de Paris), par le code, sans modèle.
 
 const path = require('node:path');
@@ -52,13 +53,17 @@ function load(file) {
 const save = (users, file) => dataIo.writeJsonAtomic(file, { users }, { space: 1 });
 
 /** Null si le message n'enregistre pas d'anniversaire, sinon la phrase à répondre. */
-function handle({ content, userId, channelId, botIds = [], creatorId = config.CREATOR_ID, file = annivFile() }) {
+function handle({
+  content, userId, channelId, botIds = [], creatorId = config.CREATOR_ID, helperIds = config.ANNIV_BOT_IDS, file = annivFile(),
+}) {
   const r = parse(content);
   if (!r) return null;
   const target = r.userId || userId;
-  if (target !== userId && userId !== creatorId) return 'Seul Onirez peut enregistrer l’anniversaire des autres. Le tien, je prends.';
+  const helper = helperIds.includes(userId);
+  if (target !== userId && userId !== creatorId && !helper) return 'Seul Onirez peut enregistrer l’anniversaire des autres. Le tien, je prends.';
   if (botIds.includes(target)) return 'Un bot n’a pas d’anniversaire. Juste une date de mise en prod.';
   const users = load(file);
+  if (helper && users[target]) return `J’ai déjà une date pour <@${target}>, je la garde.`;
   users[target] = { day: r.day, month: r.month, channel_id: channelId, last_year: users[target]?.last_year || null };
   save(users, file);
   const date = `${r.day === 1 ? '1er' : r.day} ${MONTHS[r.month - 1]}`;
