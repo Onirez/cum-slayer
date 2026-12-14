@@ -97,16 +97,30 @@ function isProtected(userId, file) {
 
 function list(file) {
   return Object.entries(load(file).users)
-    .map(([id, v]) => ({ id, added_by: v.added_by || null, added_at: num(v.added_at), until: num(v.until) || null }))
+    .map(([id, v]) => ({ id, added_by: v.added_by || null, added_at: num(v.added_at), until: num(v.until) || null, aliases: v.aliases || [] }))
     .sort((a, b) => a.added_at - b.added_at);
 }
 
-function add(id, by, now = Date.now(), file, durationMs = 0) {
+/** « gros tas, l'archiviste » → ['gros tas', "l'archiviste"] : 5 surnoms de 3 à 30 caractères. */
+function parseAliases(text) {
+  return [...new Set(String(text || '').split(',').map((s) => s.replace(/[@<>`*]/g, '').replace(/\s+/g, ' ').trim())
+    .filter((s) => s.length >= 3 && s.length <= 30))].slice(0, 5);
+}
+
+function add(id, by, now = Date.now(), file, durationMs = 0, aliases = []) {
   id = String(id);
   const doc = load(file);
   const existing = doc.users[id];
-  if (existing && !num(existing.until)) return false; // déjà protégé pour toujours
-  doc.users[id] = { added_by: by ? String(by) : null, added_at: now, ...(durationMs ? { until: now + durationMs } : {}) };
+  if (existing && !num(existing.until)) { // déjà protégé pour toujours : seuls les surnoms changent
+    if (!aliases.length) return false;
+    existing.aliases = aliases;
+  } else {
+    const kept = aliases.length ? aliases : existing?.aliases || [];
+    doc.users[id] = {
+      added_by: by ? String(by) : null, added_at: now,
+      ...(durationMs ? { until: now + durationMs } : {}), ...(kept.length ? { aliases: kept } : {}),
+    };
+  }
   save(doc, file);
   return true;
 }
@@ -135,6 +149,7 @@ function commandPayload() {
             type: 3, name: 'duree', description: 'Combien de temps (par défaut : pour toujours).',
             choices: Object.entries(DURATION_LABELS).map(([value, name]) => ({ name, value })),
           },
+          { type: 3, name: 'surnoms', description: 'Surnoms à reconnaître aussi, séparés par des virgules.' },
         ],
       },
       {
@@ -164,7 +179,7 @@ const mention = (id) => `<@${id}>`;
  * `file` : fichier de stockage (tests).
  */
 function handle({
-  userId, userBot, isGuildOwner, isAdmin, guildAllowed, sub, targetId, selfId, creatorId = CREATOR_ID, now, file, duree, skills = [],
+  userId, userBot, isGuildOwner, isAdmin, guildAllowed, sub, targetId, selfId, creatorId = CREATOR_ID, now, file, duree, surnoms, skills = [],
 } = {}) {
   const out = (reply, extra = {}) => ({ reply, ephemeral: true, changed: false, sub, ...extra });
   if (!guildAllowed) return out('Serveur non autorisé.');
@@ -179,7 +194,8 @@ function handle({
       const skills = hidden[r.id] || [];
       const count = skills.length ? ` — ${skills.length} skill${skills.length > 1 ? 's écartées' : ' écartée'} :` : '';
       const skillLines = skills.map((s) => `> – ${clip(String(s.rule ?? '').split(`(id ${r.id})`).join(''), 90).split(r.id).join(mention(r.id))}`);
-      return [`• ${mention(r.id)}${until}${count}`, ...skillLines].join('\n');
+      const aka = r.aliases.length ? ` (surnoms : ${r.aliases.join(', ')})` : '';
+      return [`• ${mention(r.id)}${aka}${until}${count}`, ...skillLines].join('\n');
     }).join('\n');
     const more = rows.length > MAX_LIST ? `\n… et ${rows.length - MAX_LIST} autres.` : '';
     const text = `**Membres protégés (${rows.length})**\n${shown}${more}`;
@@ -194,10 +210,12 @@ function handle({
   if (sub === 'ajouter') {
     if (selfId && targetId === String(selfId)) return out(NO_SELF, { reason: 'self' });
     if (targetId === String(creatorId)) return out(NO_CREATOR, { reason: 'creator' });
-    const added = add(targetId, userId, now, file, DURATIONS[duree] || 0);
+    const aliases = parseAliases(surnoms);
+    const added = add(targetId, userId, now, file, DURATIONS[duree] || 0, aliases);
+    const aka = aliases.length ? ` Surnoms reconnus : ${aliases.join(', ')}.` : '';
     const how = DURATION_LABELS[duree] ? ` pendant ${DURATION_LABELS[duree]}` : '';
     return out(added
-      ? `${mention(targetId)} est sous ma protection${how}. Je serai gentil avec lui. Enfin, gentil à ma façon : j'aurai toujours raison.`
+      ? `${mention(targetId)} est sous ma protection${how}. Je serai gentil avec lui. Enfin, gentil à ma façon : j'aurai toujours raison.${aka}`
       : `${mention(targetId)} est déjà protégé. Je sais, j'ai l'air d'oublier, mais non.`, { changed: added, reason: added ? 'added' : 'already' });
   }
 
@@ -235,7 +253,8 @@ function namedTargets(content, namesOf, file) {
   const text = fold(content);
   if (!text) return [];
   const short = (n) => [n, n.replace(/[-_ ]?\d+$/, '')];
-  return Object.keys(load(file).users).filter((id) => (namesOf(id) || []).flatMap((name) => short(fold(name).trim())).some((n) => {
+  const users = load(file).users;
+  return Object.keys(users).filter((id) => [...(namesOf(id) || []), ...(users[id].aliases || [])].flatMap((name) => short(fold(name).trim())).some((n) => {
     if (n.length < 3) return false;
     const escaped = n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     return new RegExp(`(?<![\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_])`, 'u').test(text);
