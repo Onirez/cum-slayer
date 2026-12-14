@@ -50,6 +50,7 @@ const loopStall = require('./loop_stall');
 const voiceContext = require('./voice_context');
 const protegeMod = require('./protege');
 const rappelMod = require('./rappel');
+const annivMod = require('./anniv');
 const { PRESENCE_TZ, parisDateKey, zonedTimeToUtc, parisDayNumber, msUntilNextParisMidnight, seededShuffle, pickOnlineStatus } = require('./paris_time');
 const CREATOR_USER_ID = config.CREATOR_ID;
 const followSessions = new followMod.FollowSessions({
@@ -1611,14 +1612,14 @@ function isSlashResponse(message) {
   return Boolean(message.interaction || message.interactionMetadata);
 }
 
-/** « rappelle-moi dans 2 h… » : traité par le code, sans modèle. Vrai si le message a été pris. */
+/** Rappels et anniversaires : traités par le code, sans modèle. Vrai si le message a été pris. */
 async function tryReminder(message) {
   if (message.author.bot) return false;
-  const answer = rappelMod.handle({
-    content: message.content, userId: message.author.id, channelId: message.channelId, messageId: message.id,
-  });
+  const ids = { content: message.content, userId: message.author.id, channelId: message.channelId, messageId: message.id };
+  const reminder = rappelMod.handle(ids);
+  const answer = reminder || annivMod.handle({ ...ids, botIds: message.mentions.users.filter((u) => u.bot).map((u) => u.id) });
   if (!answer) return false;
-  log(`rappel user=${message.author.id} channel=${message.channelId} message=${message.id}`);
+  log(`${reminder ? 'rappel' : 'anniv'} user=${message.author.id} channel=${message.channelId} message=${message.id}`);
   await message.reply({ content: answer, allowedMentions: { parse: [], repliedUser: false } })
     .catch((err) => log(`rappel warn: reply failed: ${err.message}`));
   return true;
@@ -1637,6 +1638,24 @@ async function sendDueReminders() {
   }
 }
 setInterval(() => { sendDueReminders().catch((err) => log(`rappel warn: ${err.message}`)); }, 10_000).unref();
+
+async function sendBirthdayWishes() {
+  if (!client.isReady()) return;
+  for (const a of annivMod.takeDue()) {
+    try {
+      const guild = client.guilds.cache.get([...allowedGuilds][0]);
+      if (!(await guild.members.fetch(a.userId).catch(() => null))) continue; // parti du serveur
+      // Message spontané : salons AGENTS uniquement.
+      const channelId = channelInAgents(guild, a.channelId) ? a.channelId : config.FALLBACK_CHANNEL_ID;
+      const channel = await client.channels.fetch(channelId);
+      await channel.send(annivMod.wish(a.userId));
+      log(`anniv sent user=${a.userId} channel=${channelId}`);
+    } catch (err) {
+      log(`anniv warn: send failed user=${a.userId}: ${err.message}`);
+    }
+  }
+}
+setInterval(() => { sendBirthdayWishes().catch((err) => log(`anniv warn: ${err.message}`)); }, 60_000).unref();
 
 async function fireFollow(message) {
   try {
@@ -2257,6 +2276,7 @@ async function handleProtegeCommand(interaction) {
     selfId: client.user?.id,
     creatorId: CREATOR_USER_ID,
     duree: sub === 'ajouter' ? interaction.options.getString('duree') : null,
+    surnoms: sub === 'ajouter' ? interaction.options.getString('surnoms') : null,
     skills: sub === 'liste' ? readActiveSkills() : [],
   });
   log(`slash /protection ${sub} user=${interaction.user.id} target=${targetUser?.id || '-'} result=${res.reason || 'ok'} changed=${res.changed ? 'yes' : 'no'}`);
