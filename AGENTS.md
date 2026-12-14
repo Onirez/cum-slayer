@@ -91,7 +91,7 @@ Demandé par le créateur le 14 déc. 2026 (`src/rappel.js`). Un humain qui s’
 
 ## Anniversaires
 
-Demandé par le créateur le 14 déc. 2026 (`src/anniv.js`). Chacun enregistre le sien ; seul le créateur peut enregistrer celui d'un autre membre (jamais un bot). Une fois par an à partir de 10 h (heure de Paris), message préécrit qui ne ping que la personne, dans le salon AGENTS de l'enregistrement, sinon `FALLBACK_CHANNEL_ID`. Rien si la personne a quitté le serveur.
+Demandé par le créateur le 14 déc. 2026 (`src/anniv.js`). Chacun enregistre le sien ; seul le créateur peut enregistrer celui d'un autre membre (jamais celui d'un bot). Exception approuvée le 14 déc. 2026 : ARCHIVE-9 (`ANNIV_BOT_IDS`) peut ajouter une date manquante pour un membre, jamais remplacer une date existante ; les autres bots sont ignorés. Une fois par an à partir de 10 h (heure de Paris), message préécrit qui ne ping que la personne, dans le salon AGENTS de l'enregistrement, sinon `FALLBACK_CHANNEL_ID`. Rien si la personne a quitté le serveur.
 
 ## Roast du jour (salons AGENTS uniquement)
 
