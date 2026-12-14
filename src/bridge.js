@@ -68,6 +68,8 @@ const logStore = String(process.env.LOG_STORE || 'on').trim().toLowerCase() === 
 if (logStore) {
   logStore.start();
   require('./log_store').teeStdio(logStore);
+  // process.exit (watchdog, crash) : sans ça les dernières lignes, dont la raison, sont perdues.
+  process.on('exit', () => logStore.stop());
 }
 const healthLog = require('./health_log').createHealthLog({ file: path.join(DATA_DIR, 'health_events.json') });
 const MEMORY_DIR = config.MEMORY_DIR;
@@ -2549,8 +2551,9 @@ client.on('interactionCreate', async (interaction) => {
 });
 
 // ---- health watchdog (in-process) + heartbeat file for the external one ----
-// After a box suspend/VM fork the websocket is dead; wall-clock jump and
-// gateway silence must force a restart on the first strike. A frozen box
+// After a box suspend/VM fork the websocket is dead: a wall-clock jump forces a
+// restart at once. Gateway problems must last WATCHDOG_FAILS_TO_EXIT ticks
+// (30 s), because a normal Discord reconnect takes about a second. A frozen box
 // itself cannot be prevented in-process: nothing runs until it thaws.
 const HEARTBEAT_FILE = path.join(DATA_DIR, 'heartbeat');
 const WATCHDOG_INTERVAL_MS = Number(process.env.WATCHDOG_INTERVAL_MS || 5_000);
@@ -2558,7 +2561,7 @@ const WATCHDOG_ACTIVITY_MAX_MS = Number(process.env.WATCHDOG_ACTIVITY_MAX_MS || 
 const WATCHDOG_CLOCK_JUMP_MS = Number(process.env.WATCHDOG_CLOCK_JUMP_MS || 30_000);
 const WATCHDOG_PING_MAX_MS = 15_000;
 const WATCHDOG_STARTUP_GRACE_MS = Number(process.env.WATCHDOG_STARTUP_GRACE_MS || 120_000);
-const WATCHDOG_FAILS_TO_EXIT = Number(process.env.WATCHDOG_FAILS_TO_EXIT || 1);
+const WATCHDOG_FAILS_TO_EXIT = Number(process.env.WATCHDOG_FAILS_TO_EXIT || 6);
 const WATCHDOG_BADPING_TO_EXIT = 4;
 const processStartedAt = Date.now();
 let lastDispatchAt = 0;
