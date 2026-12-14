@@ -65,6 +65,7 @@ Un seul processus gateway à la fois : Discord déconnecte le second s’il y en
 | **Anti-boucle bots** | Au plus 5 réponses consécutives à des bots par salon, puis silence (pas d’appel à l’IA) jusqu’à ce qu’un humain écrive ou 20 s d’inactivité. |
 | **Commandes slash** | `/stats` : infographie calculée en direct sans IA (stock, messages lus depuis toujours, et total historique du serveur si un scan `full_count.json` est présent). `/fiche` : portrait via la routine. `/protection ajouter` (pour toujours, ou 1 heure, 24 heures, 7 jours), `retirer`, `liste` (avec les skills écartées) (Onirez, propriétaire, admins) : membre protégé, cûm reste gentil avec lui et ne le prend pas pour cible. `/restart` et `/switch` sont réservés au créateur. |
 | **Rappels** | « cûm, rappelle-moi dans 2 h de lancer la game » ou « rappelle-moi demain à 18h30 » (heure de Paris, 30 jours max, 10 par personne). Il te ping dans le même salon, sans IA. |
+| **Anniversaires** | « cûm, mon anniversaire est le 12 mars » (le créateur peut enregistrer celui d'un membre : « l'anniversaire de @X est le 3/05 »). Souhaité chaque année à partir de 10 h dans un salon AGENTS. |
 | **Watchdog** | En local : superviseur + chien de garde + gardien qui se relancent entre eux. Sur Fly : healthcheck `/health`. |
 
 ## Démarrage rapide

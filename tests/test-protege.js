@@ -134,6 +134,15 @@ ok(protege.ROAST_REFUSALS.every((l) => l.length < 160) && protege.refusalLine(()
   ok(r.ephemeral && /Personne/.test(r.reply), 'liste vide : message dédié');
   ok((await roast.pickTarget({ forcedId: VICTIM }).catch(() => 'err')) !== undefined, 'après retrait le roast peut à nouveau le viser (aucun filtre)');
 
+  // ---- surnoms ----
+  run({ userId: OWNER, sub: 'ajouter', targetId: VICTIM });
+  r = run({ userId: OWNER, sub: 'ajouter', targetId: VICTIM, surnoms: 'Le Gros Tas, ab, <@1>' });
+  ok(r.changed && r.reply.includes('Le Gros Tas'), 'surnom ajouté à un protégé déjà présent');
+  ok(protege.namedTargets('salut le gros tas', () => [], file)[0] === VICTIM && protege.namedTargets('ab ovo', () => [], file).length === 0, 'reconnu par son surnom, pas les trop courts');
+  r = run({ userId: OWNER, sub: 'liste' });
+  ok(r.reply.includes('surnoms : Le Gros Tas'), 'liste : surnoms');
+  protege.remove(VICTIM, file);
+
   // ---- protection temporaire et skills écartées ----
   r = run({ userId: OWNER, sub: 'ajouter', targetId: VICTIM, duree: '24h' });
   ok(r.changed && /pendant 24 heures/.test(r.reply) && protege.isProtected(VICTIM, file), 'ajouter avec durée : protégé, durée annoncée');
