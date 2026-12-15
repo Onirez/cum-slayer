@@ -1,6 +1,7 @@
 'use strict';
 
 // Rappels : « cûm, rappelle-moi dans 2 h de lancer la game » / « rappelle-moi demain à 18h30 ».
+// Pour quelqu'un d'autre : « rappelle à @X de se lever dans 6h » (le rappel ping @X et cite le demandeur).
 // Tout est fait par le code (aucun modèle), stocké sur le volume, envoyé dans le salon d'origine.
 
 const path = require('node:path');
@@ -12,8 +13,11 @@ const MAX_PER_USER = 10;
 const MAX_DELAY_MS = 30 * 86_400_000;
 const MIN_DELAY_MS = 10_000;
 const MAX_TEXT = 200;
+const MAX_PER_TARGET = 10;
 
 const ASK = /\brap{1,2}el{1,2}e?s?[- ]moi\b/i;
+// « rappel(le) à @X », « rappelle @X », « rappel pour @X » (mention utilisateur seulement, jamais @everyone ni rôle).
+const ASK_OTHER = /\brap{1,2}el{1,2}e?s?(?:\s+(?:à|a|pour))?\s*<@!?(\d{5,25})>/i;
 const IN = /\bdans\s+(\d{1,4}|une?)\s*(secondes?|sec|s|minutes?|mins?|mn|heures?|h|jours?|j)(?:\s*(\d{1,2})(?:\s*(?:minutes?|mins?|mn))?)?(?![\p{L}\d])/iu;
 const AT = /(?<![\p{L}\d])(demain\s+)?(?:à|a)\s+(\d{1,2})\s*(?:h|:|heures?)\s*(\d{2})?(?![\p{L}\d])(\s+demain)?/iu;
 // « rappelle-moi ce qu'on disait… » est une question, pas un rappel.
@@ -43,8 +47,11 @@ function atTime(m, now) {
 }
 
 /** { at, text } si le message demande un rappel daté, sinon null (le message suit son chemin normal). */
-function parse(content, now = Date.now()) {
-  const raw = String(content || '')
+function parse(content, now = Date.now(), opts = {}) {
+  let target = null;
+  const otherM = ASK_OTHER.exec(String(content || ''));
+  if (otherM && otherM[1] !== opts.botId) target = otherM[1];
+  const raw = (target ? String(content).replace(otherM[0], ' rappelle-moi ') : String(content || ''))
     .replace(/<@[!&]?\d+>/g, ' ')
     .replace(/^\s*(?:c[ûu]m(?:\s+slayer)?|slayer)\b[\s,:!]*/i, '')
     .replace(/\s+/g, ' ')
@@ -69,7 +76,7 @@ function parse(content, now = Date.now()) {
     .replace(/^[\s,:.!?-]+|[\s,:.!?-]+$/g, '')
     .replace(/^(?:de\s+|d['’]|que\s+|qu['’]|pour\s+)/i, '')
     .slice(0, MAX_TEXT);
-  return QUESTION.test(text) ? null : { at, text };
+  return QUESTION.test(text) ? null : { at, text, target };
 }
 
 function rappelFile() {
@@ -87,17 +94,23 @@ const save = (reminders, file) => dataIo.writeJsonAtomic(file, { reminders }, { 
  * Traite un message adressé au bot. Retourne null si ce n'est pas un rappel,
  * sinon la phrase à répondre (rappel enregistré ou refusé).
  */
-function handle({ content, userId, channelId, messageId, now = Date.now(), file = rappelFile() }) {
-  const r = parse(content, now);
+function handle({ content, userId, channelId, messageId, botId, now = Date.now(), file = rappelFile() }) {
+  const r = parse(content, now, { botId });
   if (!r) return null;
   if (r.at - now < MIN_DELAY_MS) return 'Trop court : compte jusqu’à dix, tu y arriveras.';
   if (r.at - now > MAX_DELAY_MS) return 'Plus de 30 jours ? Non. Note-le quelque part comme un adulte.';
   const all = load(file);
-  if (all.filter((x) => x.user_id === userId).length >= MAX_PER_USER) return `Tu as déjà ${MAX_PER_USER} rappels en attente. Je ne suis pas ta secrétaire.`;
-  all.push({ user_id: userId, channel_id: channelId, message_id: messageId, at: r.at, text: r.text });
+  const forOther = Boolean(r.target) && r.target !== userId;
+  if (all.filter((x) => (x.by || x.user_id) === userId).length >= MAX_PER_USER) return `Tu as déjà ${MAX_PER_USER} rappels en attente. Je ne suis pas ta secrétaire.`;
+  if (forOther && all.filter((x) => x.user_id === r.target).length >= MAX_PER_TARGET) return 'Il a déjà assez de rappels en attente, laisse-le respirer.';
+  const entry = { user_id: forOther ? r.target : userId, channel_id: channelId, message_id: messageId, at: r.at, text: r.text };
+  if (forOther) entry.by = userId;
+  all.push(entry);
   save(all, file);
   const s = Math.floor(r.at / 1000);
-  return `Noté. Je te ping <t:${s}:R> (<t:${s}:f>).`;
+  return forOther
+    ? `Noté, je ping <@${r.target}> <t:${s}:R> (<t:${s}:f>).`
+    : `Noté. Je te ping <t:${s}:R> (<t:${s}:f>).`;
 }
 
 /** Retire et retourne les rappels arrivés à échéance. */
@@ -108,13 +121,14 @@ function takeDue(now = Date.now(), file = rappelFile()) {
   return due;
 }
 
-/** Message à envoyer : seul l'auteur du rappel peut être pingé. */
+/** Message à envoyer : seule la personne rappelée est pingée (jamais le demandeur, ni @everyone). */
 function delivery(r) {
+  const from = r.by && r.by !== r.user_id ? ` (demandé par <@${r.by}>)` : '';
   return {
-    content: `<@${r.user_id}> ⏰ Rappel${r.text ? ` : ${r.text}` : ' !'}`,
+    content: `<@${r.user_id}> ⏰ Rappel${from}${r.text ? ` : ${r.text}` : ' !'}`,
     allowedMentions: { users: [r.user_id], repliedUser: false },
     reply: { messageReference: r.message_id, failIfNotExists: false },
   };
 }
 
-module.exports = { parse, handle, takeDue, delivery, MAX_PER_USER };
+module.exports = { parse, handle, takeDue, delivery, MAX_PER_USER, MAX_PER_TARGET };
