@@ -60,4 +60,5 @@ for (let i = 0; i < rappel.MAX_PER_USER; i += 1) h2(`rappel à <@${BL}> de x dan
 ok(/déjà/.test(h2(`rappel à <@${BL}> de x dans 2h`)), 'plafond par demandeur');
 ok(/assez/.test(h2(`rappel à <@${BL}> de x dans 2h`, 'u2')), 'plafond par cible');
 
+ok(!('reply' in rappel.delivery({ user_id: 'u9', message_id: null, text: 'x' })), 'sans message d’origine : pas de reply');
 console.log(`test-rappel ok (${n} vérifications)`);

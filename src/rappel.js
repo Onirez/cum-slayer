@@ -127,7 +127,7 @@ function delivery(r) {
   return {
     content: `<@${r.user_id}> ⏰ Rappel${from}${r.text ? ` : ${r.text}` : ' !'}`,
     allowedMentions: { users: [r.user_id], repliedUser: false },
-    reply: { messageReference: r.message_id, failIfNotExists: false },
+    ...(r.message_id ? { reply: { messageReference: r.message_id, failIfNotExists: false } } : {}),
   };
 }
 
