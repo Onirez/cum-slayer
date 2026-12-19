@@ -39,6 +39,10 @@ check(!route.wantsFastWebhook(p({ content: "Colles-en une, je te la détaille, e
 check(!route.wantsFastWebhook(p({ content: "envoie-m'en une", trigger: 'reply_to_bot' })), "envoie-m'en une is full");
 check(!route.wantsFastWebhook(p({ content: "si tu m'en colles une je te la détaille", trigger: 'reply_to_bot' })), "si tu m'en colles une is full");
 check(!route.wantsFastWebhook(p({ content: 'balance une image', trigger: 'reply_to_bot' })), 'balance une image is full');
+check(!route.wantsFastWebhook(p({ content: 'fais un embed avec les stats' })), 'embed request is full');
+check(!route.wantsFastWebhook(p({ content: 'envoie des EMBEDS stp', trigger: 'reply_to_bot' })), 'embeds (case-insensitive) is full');
+check(route.resolveWebhookTarget({ fastConfigured: true, payload: p({ content: 'mets ça en Embed' }) }) === 'full', 'embed is routed to the full routine');
+check(route.wantsFastWebhook(p({ content: 'embedded systems lol' })), 'embedded (no word boundary) stays fast');
 check(!route.wantsFastWebhook(p({ content: 'poste une photo de toi', trigger: 'reply_to_bot' })), 'poste une photo is full');
 check(route.wantsFastWebhook(p({ content: '149 images dont 141 décrites', trigger: 'reply_to_bot' })), 'mention of image count stays fast');
 check(!route.wantsFastWebhook(p({ content: 'utilise GenerateImage' })), 'GenerateImage name is full');
