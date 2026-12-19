@@ -44,6 +44,8 @@ const SPECIAL_RE = [
   /\b(?:colles?|envoies?|envoie[- ]moi|postes?|balances?|montres?(?:[- ]moi)?|send(?:\s+me)?|show(?:\s+me)?)\s*(?:[- ]m['’]?en|[- ]en)\s+une\b/iu,
   /\b(?:m['’]?en|t['’]?en)\s+(?:colles?|envoies?|postes?|balances?)\s+une\b/iu,
   /\b(?:colles?|envoies?|envoie[- ]moi|postes?|balances?|montres?(?:[- ]moi)?|send(?:\s+me)?|show(?:\s+me)?|attache|joins?)\b[\s\S]{0,40}\b(?:une?\s+|la\s+|cette\s+|cet\s+|l['’])?(?:image|photo|illustration|visuel|dessin|picture|pics?|gif)s?\b/iu,
+  // Discord embed requests (fast path cannot send embeds)
+  /\bembeds?\b/iu,
   // a9 / ARCHIVE-9
   /(^|[^\p{L}\p{N}_@])a9(?![\p{L}\p{N}_])/iu,
   /(?<![@\p{L}\p{N}_])archive[\s-]?9\b/iu,
