@@ -20,7 +20,7 @@ const { sanitizeMassMentions } = require('./lib');
 const webhookPayload = require('./webhook_payload');
 
 const COMMAND_NAME = 'rafale';
-// /massacre: même mécanique que /rafale, mais la cible est un membre humain qu'on démolit.
+// /massacre: même mécanique que /rafale, mais la cible est un membre ou un bot qu'on démolit.
 const MASSACRE_NAME = 'massacre';
 const OWNER_ID = '965544860528562216';
 const MAX_TOPIC_LENGTH = 300;
@@ -88,12 +88,12 @@ function massacreCommandPayload() {
   const salon = { type: 7, name: 'salon', description: 'Le salon (par défaut : ici).', required: false, channel_types: [0, 5, 11, 12] };
   return {
     name: MASSACRE_NAME,
-    description: 'Démolit un membre : insultes sans fin tant qu\'il répond (Onirez et liste blanche).',
+    description: 'Démolit un membre ou un bot : insultes sans fin tant qu\'il répond (Onirez et liste blanche).',
     type: 1,
     dm_permission: false,
     options: [
       {
-        type: 1, name: 'on', description: 'Lance le massacre contre un membre.',
+        type: 1, name: 'on', description: 'Lance le massacre contre un membre ou un bot.',
         options: [{ type: 6, name: 'membre', description: 'La victime.', required: true }, salon],
       },
       { type: 1, name: 'off', description: 'Arrête le massacre.', options: [salon] },
@@ -313,7 +313,7 @@ class Rafale {
     return { reply: STOP_REASONS.manual, ephemeral: true, stopped };
   }
 
-  /** /massacre on|off (permissions déjà vérifiées par handle). Cible : un humain, jamais le créateur, le propriétaire du serveur ni le bot. */
+  /** /massacre on|off (permissions déjà vérifiées par handle). Cible : un membre ou un bot, jamais le créateur, le propriétaire du serveur ni le bot. */
   _massacre({ userId, sub, target, startedByName, channelId, selfId, guildOwnerId }, now) {
     if (sub === 'off') {
       const cur = this.get(channelId);
@@ -321,7 +321,6 @@ class Rafale {
       return { reply: MASSACRE_STOP, ephemeral: true, stopped: this.stop(channelId, 'manual') };
     }
     if (!target || !target.id) return { reply: 'Il me faut une victime.', ephemeral: true };
-    if (target.bot) return { reply: 'Un massacre, ça se fait sur un humain. Les bots, c\'est /rafale.', ephemeral: true };
     if (selfId && String(target.id) === String(selfId)) return { reply: 'Je vais pas me massacrer moi-même. Pas encore.', ephemeral: true };
     if (String(target.id) === OWNER_ID) return { reply: 'Onirez ? Jamais.', ephemeral: true };
     if (guildOwnerId && String(target.id) === String(guildOwnerId)) return { reply: 'Le propriétaire du serveur, non.', ephemeral: true };
