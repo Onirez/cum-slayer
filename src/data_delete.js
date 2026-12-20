@@ -24,7 +24,7 @@ const fs = require('fs');
 const path = require('path');
 const config = require('./config');
 const scope = require('./scope');
-const { sanitizeMassMentions, MAX_CONTENT } = require('./lib');
+const { sanitizeMassMentions } = require('./lib');
 
 const CREATOR_ID = config.CREATOR_ID;
 const GUILD_ID = config.GUILD_ID;

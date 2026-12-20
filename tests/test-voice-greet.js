@@ -1,11 +1,9 @@
 'use strict';
 
-const { EventEmitter } = require('events');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const crypto = require('crypto');
-const assert = require('assert');
 
 const root = fs.existsSync(path.join(__dirname, '..', 'voice_greet.js'))
   ? path.join(__dirname, '..')

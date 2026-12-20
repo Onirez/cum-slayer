@@ -108,7 +108,6 @@ async function sendReply(channelId, messageId, text, dryRun, files = []) {
 }
 
 async function sendStandalone(channelId, text, dryRun, files = []) {
-  const clean = sanitizeMassMentions(text || '');
   // Normally ping explicit <@id> (max 3). In a rafale channel: the target bot only, at most once.
   const pings = rafaleMod.standalonePings(text, channelId);
   const contentChunks = contentChunksForPost(text, files.length > 0);
