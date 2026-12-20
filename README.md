@@ -70,6 +70,8 @@ Un seul processus gateway à la fois : Discord déconnecte le second s’il y en
 
 ## Démarrage rapide
 
+Prérequis : Node.js ≥ 24 et npm. Pour les outils de lecture de médias et de fichiers (et donc `npm test` en entier) : `ffmpeg`, `poppler-utils` (`pdftotext`), `python3` avec Pillow (`python3-pil` sur Debian/Ubuntu). L'image Fly installe `ffmpeg` elle-même. Sous Windows, `python3` doit exister dans le PATH (copie de `python.exe` en `python3.exe`).
+
 ```bash
 git clone <url-du-depot> cum-slayer
 cd cum-slayer

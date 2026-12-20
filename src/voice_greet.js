@@ -1331,6 +1331,7 @@ function createVoiceGreeter(opts = {}) {
         }
       } finally {
         runPromise = null;
+        // eslint-disable-next-line no-unsafe-finally -- enchaîne volontairement le travail suivant de la file
         if (queue.length) return runQueue();
         if (typeof opts.onQueueIdle === 'function') {
           try { opts.onQueueIdle(); } catch { /* ignore */ }

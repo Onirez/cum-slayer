@@ -21,7 +21,7 @@ Ce fichier s’impose à tout agent (IA ou développeur) qui fait tourner, modif
 
 - **Node.js ≥ 24**, CommonJS, **discord.js v14**.
 - **npm** est le gestionnaire de paquets du projet.
-- Après une modification : `npm run check` (syntaxe + caractères de contrôle laissés par un script shell, `scripts/check-source.js`) puis `npm test` (`scripts/run-tests.js` : toute la chaîne `test:chain` tourne sans s’arrêter au premier échec). Tous les échecs doivent être corrigés.
+- Après une modification : `npm run check` (ESLint sur tous les `.js`, donc syntaxe et variables non définies, + caractères de contrôle laissés par un script shell, `scripts/check-source.js`) puis `npm test` (`scripts/run-tests.js` : toute la chaîne `test:chain` tourne sans s’arrêter au premier échec). Tous les échecs doivent être corrigés.
 - Les identifiants de serveur, de catégorie, de créateur et de salon se configurent via l’environnement (`src/config.js`, voir `.env.example`). Pas d’identifiants magiques ajoutés dans le code métier.
 
 ## Structure
