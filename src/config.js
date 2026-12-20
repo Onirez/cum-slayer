@@ -97,6 +97,7 @@ const config = {
   BOT_LOOP_IDLE_MS: Number(process.env.BOT_LOOP_IDLE_MS || process.env.BOT_LOOP_WINDOW_MS || 20_000),
   BOT_AUTHOR_COOLDOWN_MS: Number(process.env.BOT_AUTHOR_COOLDOWN_MS || 5_000),
   AGENT_IMAGES_PER_DAY: Number(process.env.AGENT_IMAGES_PER_DAY || 10),
+  AGENT_IMAGES_PER_USER_PER_DAY: Number(process.env.AGENT_IMAGES_PER_USER_PER_DAY || 3),
   AGENT_DEBUG: flagOn('AGENT_DEBUG', 'off'),
   FOLLOW: flagOn('FOLLOW', 'on'),
   FOLLOW_WINDOW_MS: Number(process.env.FOLLOW_WINDOW_MS || 120_000),
