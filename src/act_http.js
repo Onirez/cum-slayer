@@ -63,11 +63,30 @@ function timingSafeEqualStr(a, b) {
   return crypto.timingSafeEqual(ba, bb);
 }
 
+// Failed auth attempts per client: after AUTH_MAX_FAILS in AUTH_WINDOW_MS, that client is refused for the rest of the window.
+const AUTH_MAX_FAILS = 10;
+const AUTH_WINDOW_MS = 60_000;
+const authFails = new Map();
+
+function clientKey(req) {
+  return String(req.headers['fly-client-ip'] || req.socket?.remoteAddress || '?');
+}
+
 function authorize(req) {
   const secret = process.env.ACT_SHARED_SECRET || '';
   if (!secret) return false;
+  const key = clientKey(req);
+  const now = Date.now();
+  const entry = authFails.get(key);
+  if (entry && now - entry.since > AUTH_WINDOW_MS) authFails.delete(key);
+  const cur = authFails.get(key);
+  if (cur && cur.count >= AUTH_MAX_FAILS) return false;
   const hdr = String(req.headers.authorization || '');
-  return timingSafeEqualStr(hdr, `Bearer ${secret}`);
+  if (timingSafeEqualStr(hdr, `Bearer ${secret}`)) return true;
+  if (authFails.size > 1000) authFails.clear();
+  if (cur) cur.count++;
+  else authFails.set(key, { count: 1, since: now });
+  return false;
 }
 
 function readBody(req, limit) {
@@ -216,6 +235,22 @@ function runTool(tool, args, stdin, extraEnv, signal) {
 }
 
 const IMPORT_MAX = 20 * 1024 * 1024;
+const IMPORT_UNPACKED_MAX = 200 * 1024 * 1024;
+
+// Before extracting: only regular files and directories, no absolute or ".." paths, bounded unpacked size.
+function checkArchive(tgz) {
+  const bad = () => Object.assign(new Error('invalid archive'), { code: 'BAD_ARCHIVE' });
+  const listed = spawnSync('tar', ['--force-local', '-tvzf', tgz], { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 });
+  if (listed.status !== 0) throw bad();
+  let total = 0;
+  for (const line of listed.stdout.split('\n').filter(Boolean)) {
+    const m = /^(\S)\S+\s+\S+\s+(\d+)\s+\S+\s+\S+\s+(.*)$/.exec(line);
+    if (!m || (m[1] !== '-' && m[1] !== 'd')) throw bad();
+    if (m[3].startsWith('/') || /(^|\/)\.\.(\/|$)/.test(m[3])) throw bad();
+    total += Number(m[2]);
+  }
+  if (total > IMPORT_UNPACKED_MAX) throw bad();
+}
 
 async function importFlyJsonArchive(buf, { verifyOnly = false } = {}) {
   const store = require('./pg_store');
@@ -234,8 +269,9 @@ async function importFlyJsonArchive(buf, { verifyOnly = false } = {}) {
     const dest = path.join(tmp, 'data');
     fs.writeFileSync(tgz, buf);
     fs.mkdirSync(dest);
+    checkArchive(tgz);
     const extracted = spawnSync('tar', [
-      '-xzf', tgz, '-C', dest,
+      '--force-local', '-xzf', tgz, '-C', dest, '--no-same-owner',
       '--exclude=a9.session', '--exclude=*.session', '--exclude=.act_secret',
       '--exclude=.swapfile', '--exclude=tts-cache',
     ], { encoding: 'utf8' });
@@ -524,4 +560,4 @@ function start({ log = console.log, getReady = () => true, getHealth = null, onV
   return server;
 }
 
-module.exports = { start, flagOn, authorize, runTool, runQueuedTool, enqueue, ALLOWED_TOOLS, timingSafeEqualStr, MAX_BODY };
+module.exports = { start, flagOn, authorize, runTool, runQueuedTool, enqueue, checkArchive, ALLOWED_TOOLS, timingSafeEqualStr, MAX_BODY };
