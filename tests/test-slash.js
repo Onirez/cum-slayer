@@ -317,7 +317,7 @@ ok(slash.RETIRED_COMMANDS.includes('memoire') && slash.RETIRED_COMMANDS.includes
 }
 
 // followUpFiche dry-run redacts
-const fu = awaitOrNot();
+awaitOrNot();
 async function awaitOrNot() { return true; }
 
 (async () => {

@@ -6,7 +6,6 @@
  */
 
 const path = require('path');
-const assert = require('assert');
 
 function src(file) {
   const root = path.join(__dirname, '..', 'src', file);
