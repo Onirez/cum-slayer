@@ -641,7 +641,7 @@ const modelProvenance = modelProvenanceMod.createModelProvenance({
 const openRouterAgent = require('./openrouter_agent').createAgent({
   apiKey: process.env.OPENROUTER_API_KEY?.trim(),
   runTool: (tool, args, stdin, signal) => require('./act_http').runQueuedTool(tool, args, stdin, { ACT_REMOTE_URL: '' }, silence, { signal }),
-  imageQuota: require('./openrouter_agent').createImageQuota({ file: path.join(DATA_DIR, 'agent_images.json'), perDay: config.AGENT_IMAGES_PER_DAY }),
+  imageQuota: require('./openrouter_agent').createImageQuota({ file: path.join(DATA_DIR, 'agent_images.json'), perDay: config.AGENT_IMAGES_PER_DAY, perUser: config.AGENT_IMAGES_PER_USER_PER_DAY, exemptIds: [CREATOR_USER_ID] }),
   debug: config.AGENT_DEBUG,
   log,
 });

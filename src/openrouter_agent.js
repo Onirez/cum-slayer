@@ -189,17 +189,25 @@ function shrinkPayload(payload) {
 }
 
 // Plafond quotidien d'images générées (jour de Paris), compté dans un petit fichier du volume.
-function createImageQuota({ file, perDay, now = Date.now } = {}) {
+// Plafond d'images par jour : global (perDay) et par personne (perUser, sauf exemptIds) pour qu'un seul membre ne vide pas
+// le quota. take(userId) renvoie true, ou 'global' / 'user' si c'est refusé.
+function createImageQuota({ file, perDay, perUser = 0, exemptIds = [], now = Date.now } = {}) {
   const day = () => new Date(now()).toLocaleDateString('en-CA', { timeZone: 'Europe/Paris' });
   return {
-    take() {
-      if (!(perDay > 0)) return true;
+    take(userId) {
+      if (!(perDay > 0) && !(perUser > 0)) return true;
       const { readJson, writeJsonAtomic } = require('./data_io');
       const state = readJson(file, null);
       const today = day();
-      const used = state?.day === today ? Number(state.used) || 0 : 0;
-      if (used >= perDay) return false;
-      writeJsonAtomic(file, { day: today, used: used + 1 });
+      const fresh = state?.day === today;
+      const used = fresh ? Number(state.used) || 0 : 0;
+      const users = fresh && state.users && typeof state.users === 'object' ? { ...state.users } : {};
+      const id = userId ? String(userId) : null;
+      if (perDay > 0 && used >= perDay) return 'global';
+      const limited = id && perUser > 0 && !exemptIds.map(String).includes(id);
+      if (limited && (Number(users[id]) || 0) >= perUser) return 'user';
+      if (id) users[id] = (Number(users[id]) || 0) + 1;
+      writeJsonAtomic(file, { day: today, used: used + 1, users });
       return true;
     },
   };
@@ -388,7 +396,7 @@ function createAgent({
           } else {
             if (name === 'script' && ['memory', 'user', 'skills'].includes(args.name)) wrote = true;
             try {
-              output = await runCall(name, args, { generated, messages, signal, deadline, markMedia: () => { mediaAdded = true; }, remaining: () => deadline - performance.now(), model, addUsage });
+              output = await runCall(name, args, { generated, messages, signal, deadline, markMedia: () => { mediaAdded = true; }, remaining: () => deadline - performance.now(), model, addUsage, authorId: payload.author?.id });
             } catch (err) {
               output = `erreur : ${String(err?.message || err).slice(0, 200)}`;
             }
@@ -433,7 +441,7 @@ function createAgent({
     return { handled: false };
   }
 
-  async function runCall(name, args, { generated, messages, signal, markMedia, remaining, model, addUsage }) {
+  async function runCall(name, args, { generated, messages, signal, markMedia, remaining, model, addUsage, authorId }) {
     if (name === 'script') {
       if (!SCRIPTS.includes(args.name)) return 'script inconnu';
       // L'effacement de données est lancé par le pont (un seul embed) : jamais par le modèle.
@@ -485,7 +493,9 @@ function createAgent({
       if (generated.size >= MAX_GENERATED) return 'limite de 2 images atteinte';
       const prompt = String(args.prompt || '').trim().slice(0, 1500);
       if (!prompt) return 'description vide';
-      if (imageQuota && !imageQuota.take()) return 'quota quotidien d’images atteint : dis simplement que tu ne peux plus en générer aujourd’hui';
+      const taken = imageQuota ? imageQuota.take(authorId) : true;
+      if (taken === 'user') return 'cette personne a atteint sa limite d’images pour aujourd’hui : dis-le lui simplement, elle pourra en redemander demain';
+      if (taken !== true) return 'quota quotidien d’images atteint : dis simplement que tu ne peux plus en générer aujourd’hui';
       const body = await complete({ model: imageModel, prompt, response_format: 'b64_json' }, { endpoint: IMAGES_ENDPOINT, timeoutMs: Math.min(IMAGE_TIMEOUT_MS, Math.max(1_000, remaining())), signal });
       addUsage?.(body.usage);
       const b64 = body.data?.[0]?.b64_json;
