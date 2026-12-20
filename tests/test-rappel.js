@@ -61,4 +61,33 @@ ok(/déjà/.test(h2(`rappel à <@${BL}> de x dans 2h`)), 'plafond par demandeur'
 ok(/assez/.test(h2(`rappel à <@${BL}> de x dans 2h`, 'u2')), 'plafond par cible');
 
 ok(!('reply' in rappel.delivery({ user_id: 'u9', message_id: null, text: 'x' })), 'sans message d’origine : pas de reply');
+// Rappels récurrents
+const rec = (s) => rappel.parse(s, now, { botId: BOT });
+let rc = rec('cûm rappelle-moi tous les lundis à 18h de lancer la game');
+ok(rc.every === 1 && rc.at === zonedTimeToUtc(2026, 12, 21, 18, 0) && rc.text === 'lancer la game', 'tous les lundis à 18h : lundi suivant (aujourd’hui lundi, 18h déjà passée)');
+rc = rec('rappelle-moi chaque jour à 9h30 de boire');
+ok(rc.every === 'day' && rc.at === zonedTimeToUtc(2026, 12, 15, 9, 30) && rc.text === 'boire', 'chaque jour : demain 9h30');
+ok(rec('rappelle-moi tous les jours à 21h').at === zonedTimeToUtc(2026, 12, 14, 21, 0), 'tous les jours à 21h : ce soir');
+ok(rec('rappelle-moi tous les dimanches à 21h').at === zonedTimeToUtc(2026, 12, 20, 21, 0) && rec('rappelle-moi chaque vendredi à 8h').every === 5, 'dimanche = 0, vendredi = 5');
+ok(/heure/.test(rec('rappelle-moi tous les lundis').error) && /heure/.test(rec('rappelle-moi tous les lundis à 99h').error), 'sans heure valable : message d’aide');
+ok(/toi seulement/.test(rec(`rappelle à <@${BL}> de bosser tous les lundis à 18h`).error), 'récurrent pour un autre : refusé');
+ok(rec('rappelle-moi tous les lundis à 18h ce qu’on disait') === null, 'question : pas un rappel');
+const file3 = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'rappel-')), 'reminders.json');
+const h3 = (content, userId = 'u1', t = now) => rappel.handle({ content, userId, channelId: 'c', messageId: 'm', botId: BOT, now: t, file: file3 });
+ok(/Tous les lundis à 18h00/.test(h3('rappelle-moi tous les lundis à 18h de x')) && /Tous les jours à 9h30/.test(h3('rappelle-moi chaque jour à 9h30')), 'confirmation lisible');
+h3('rappelle-moi tous les mardis à 10h');
+ok(/3 rappels récurrents/.test(h3('rappelle-moi tous les mercredis à 10h')) && h3('rappelle-moi tous les mercredis à 10h', 'u2').startsWith('Noté'), 'plafond de 3 récurrents par personne');
+const lundi = zonedTimeToUtc(2026, 12, 21, 18, 0);
+const fired = rappel.takeDue(lundi, file3);
+const lun = fired.filter((x) => x.every === 1);
+ok(lun.length === 1 && lun[0].text === 'x' && fired.some((x) => x.every === 'day'), 'le rappel du lundi part, avec le quotidien en retard (une seule occurrence chacun)');
+const again = rappel.takeDue(lundi + 3_600_000, file3);
+ok(again.length === 0, 'et rien ne repart tout de suite');
+ok(rappel.takeDue(zonedTimeToUtc(2026, 12, 28, 18, 0), file3).some((x) => x.every === 1), 'il revient le lundi suivant');
+ok(rappel.takeDue(zonedTimeToUtc(2027, 1, 20, 18, 0), file3).some((x) => x.every === 1), 'et après un long arrêt, une seule occurrence est envoyée');
+ok(!('reply' in rappel.delivery({ ...lun[0] })), 'récurrent : pas de reply sur le message d’origine');
+// Annulation
+ok(/Fait, \d+ rappels supprimés/.test(h3('cûm annule mes rappels')) && /aucun rappel/.test(h3('annule mes rappels')), 'annule mes rappels');
+ok(JSON.parse(fs.readFileSync(file3, 'utf8')).reminders.every((x) => x.user_id === 'u2') && JSON.parse(fs.readFileSync(file3, 'utf8')).reminders.length === 1, 'les rappels des autres ne sont pas touchés par l’annulation');
+
 console.log(`test-rappel ok (${n} vérifications)`);
