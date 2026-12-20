@@ -143,7 +143,33 @@ function collectImages(message, { richEmbedsOnly = false } = {}) {
     if (embed.thumbnail) add(embed.thumbnail, false);
   }
 
+  if (!richEmbedsOnly) for (const sticker of asList(message.stickers || message.stickerItems || message.sticker_items)) {
+    const url = stickerUrl(sticker);
+    if (url) add({ url, filename: (sticker.name || sticker.id) + (url.endsWith('.gif') ? '.gif' : '.png'), content_type: url.endsWith('.gif') ? 'image/gif' : 'image/png' }, false);
+  }
+
   return out;
+}
+
+/** CDN URL of a sticker image (PNG/APNG/GIF); null for Lottie (format 3) or unknown. */
+function stickerUrl(sticker) {
+  if (!sticker || typeof sticker !== 'object' || !sticker.id) return null;
+  const format = Number(sticker.format_type ?? sticker.formatType ?? sticker.format);
+  if (format === 4) return 'https://media.discordapp.net/stickers/' + sticker.id + '.gif';
+  if (format === 1 || format === 2) return 'https://media.discordapp.net/stickers/' + sticker.id + '.png';
+  return null;
+}
+
+/** "[sticker: A ; sticker: B]" for a message's stickers, or ''. */
+function describeStickers(message) {
+  const names = asList(message && (message.stickers || message.stickerItems || message.sticker_items))
+    .filter((s) => s && typeof s === 'object').map((s) => 'sticker: ' + (s.name || s.id || 'sticker'));
+  return names.length ? '[' + names.join(' ; ') + ']' : '';
+}
+
+/** Custom emoji markup <:name:id> / <a:name:id> -> :name: so the text is readable. */
+function readableEmojis(text) {
+  return String(text || '').replace(/<a?:([\w~-]+):\d+>/g, ':$1:');
 }
 
 /**
@@ -437,8 +463,12 @@ function describeSummary(summary) {
 
 /** If the text is empty, replace it with a short media/embed annotation so the payload is not "blank". */
 function annotateEmptyContent(content, message) {
-  const text = String(content || '');
-  if (text.trim()) return text;
+  const text = readableEmojis(content);
+  if (text.trim()) {
+    // Stickers are never in content: always mention them, even next to text/emoji.
+    const stickers = describeStickers(message);
+    return stickers ? text + ' ' + stickers : text;
+  }
   const parts = [describePoll(collectPoll(message)), describeEmbeds(message), describeSummary(attachmentsSummary(message))].filter(Boolean);
   if (parts.length) return parts.join(' ');
   return asList(message && message.embeds).length ? '[embed]' : text;
@@ -748,6 +778,9 @@ module.exports = {
   withLinks,
   withMedia,
   attachmentsSummary,
+  stickerUrl,
+  describeStickers,
+  readableEmojis,
   annotateEmptyContent,
   describeSummary,
 };
