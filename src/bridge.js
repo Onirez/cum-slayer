@@ -45,6 +45,7 @@ const config = require('./config');
 const dataIo = require('./data_io');
 const pgStore = require('./pg_store');
 const loopStall = require('./loop_stall');
+const memLog = require('./mem_log');
 const voiceContext = require('./voice_context');
 const protegeMod = require('./protege');
 const rappelMod = require('./rappel');
@@ -1388,6 +1389,7 @@ const { processStartedAt } = require('./watchdog').startWatchdog({
   },
 });
 loopStall.startLoopStallLogger({ log });
+memLog.startMemoryLogger({ log });
 
 process.on('unhandledRejection', (err) => {
   const msg = err && err.stack ? err.stack : String(err);
