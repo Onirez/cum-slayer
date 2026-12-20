@@ -74,6 +74,10 @@ const SPECIAL_RE = [
   // Image / media creation without the usual noun, and DMs to send
   /\bg[eé]n[eè]r(?:e|er|ez)\b/iu,
   /\b(?:fais|faites|fait)(?:[- ]moi|[- ]nous)?\s+(?:un|une)\s+(?:portrait|dessin|image|photo|avatar|logo|montage|meme|vid[eé]o|gif|ascii)\b/iu,
+  // GitHub pull requests: "ouvre une pr", "fais une pull request", "crée une pr sur github"
+  /\b(?:pull[\s-]?requests?|merge[\s-]?requests?)\b/iu,
+  /\b(?:pr|prs)\b[\s\S]{0,40}\bgit(?:hub|lab)?\b|\bgit(?:hub|lab)?\b[\s\S]{0,40}\b(?:pr|prs)\b/iu,
+  /\b(?:ouvr\w*|fai[st]\w*|cr[eé]\w*|envoi\w*|balanc\w*|pouss\w*|open|make|create|send|submit)\b[\s\S]{0,20}\b(?:une|un|des|ta|ma|a|an)?\s*pr\b/iu,
   // Video generation / animation: "transforme en vidéo", "make a video"
   /\b(?:transform\w*|convert\w*|turn)\b[\s\S]{0,40}\b(?:en|into|in)\s+(?:une?\s+|a\s+)?(?:vid[eé]o|gif|clip|animation)s?\b/iu,
   /\b(?:make|create|generate|render)\b[\s\S]{0,12}\b(?:a\s+)?(?:video|clip|animation)s?\b/iu,
