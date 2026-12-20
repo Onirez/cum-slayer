@@ -1,5 +1,5 @@
 'use strict';
-// /massacre: même état que /rafale, cible humaine, refus ciblés, payload. Offline, sans Discord.
+// /massacre: même état que /rafale, cible humaine ou bot, refus ciblés, payload. Offline, sans Discord.
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -32,8 +32,7 @@ assert.strictEqual(cmd.options[0].options[0].name, 'membre');
 assert.strictEqual(on(VICTIME, humain).reply, REFUSAL, 'hors liste : refusé');
 assert.strictEqual(r.list().length, 0);
 
-// cibles interdites
-assert.ok(/humain/.test(on(OWNER_ID, { id: BOT, bot: true, name: 'A9' }).reply), 'bot refusé');
+// cibles interdites (un bot est une cible valide, voir plus bas)
 assert.ok(/moi-même/.test(on(OWNER_ID, { id: SELF, bot: false, name: 'cum' }).reply), 'le bot lui-même refusé');
 assert.ok(/Jamais/.test(on(OWNER_ID, { id: OWNER_ID, bot: false, name: 'Onirez' }).reply), 'le créateur refusé');
 assert.ok(/propriétaire/.test(on(OWNER_ID, { id: PROPRIO, bot: false, name: 'Proprio' }, { guildOwnerId: PROPRIO }).reply), 'le propriétaire refusé');
@@ -58,6 +57,12 @@ assert.ok(m.fire && m.delayMs === 0, 'la cible déclenche tout de suite');
 
 // status lisible
 assert.ok(/massacre de <@100000000000000009>/.test(r.handle({ userId: LEO, sub: 'status', guildAllowed: true }).reply));
+
+// un bot peut être la cible : ses messages déclenchent comme ceux d'un humain
+const rb = new Rafale({ file: path.join(dir, 'bot.json') });
+const resBot = rb.handle({ userId: OWNER_ID, kind: MASSACRE_NAME, sub: 'on', target: { id: BOT, bot: true, name: 'A9' }, channelId: CH, selfId: SELF, guildAllowed: true, now: T0 });
+assert.ok(resBot.started && resBot.started.kind === MASSACRE_NAME, 'massacre sur un bot accepté');
+assert.ok(rb.onBotMessage(CH, BOT, T0 + 1000).fire, 'un message du bot cible déclenche');
 
 // off : ne touche qu'un massacre
 assert.ok(/ramasser/.test(on(LEO, humain, { sub: 'off' }).reply), 'off arrête le massacre');
