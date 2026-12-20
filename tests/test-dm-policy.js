@@ -71,7 +71,7 @@ ok(scope.dmReplyAllowed({ type: 1, recipients: [{ id: KNOWN }] }, 'other-dm', {
   ok(refused, 'assertMaySpeakIn still refuses a DM with no inbound contact (no unsolicited DM)');
 
   const srcRoot = fs.existsSync(path.join(root, 'bridge.js')) ? root : path.join(root, 'src');
-  const bridgeSrc = fs.readFileSync(path.join(srcRoot, 'bridge.js'), 'utf8');
+  const bridgeSrc = fs.readFileSync(path.join(srcRoot, 'bridge.js'), 'utf8') + fs.readFileSync(path.join(srcRoot, 'message_handler.js'), 'utf8');
   ok(!/userSharesAllowedGuild/.test(bridgeSrc), 'bridge no longer filters inbound DMs by guild membership');
   ok(/recordInteraction\(message\.author\.id, 'dm'\)/.test(bridgeSrc), 'an inbound DM is recorded as an interaction before the webhook');
   ok(/Partials\.Channel/.test(bridgeSrc) && /Partials\.Message/.test(bridgeSrc), 'Channel and Message partials are set so uncached DMs arrive');

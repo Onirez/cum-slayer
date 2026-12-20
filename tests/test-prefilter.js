@@ -6,7 +6,7 @@ const path = require('path');
 const root = path.join(__dirname, '..');
 const scope = require(path.join(root, 'src', 'scope.js'));
 const follow = require(path.join(root, 'src', 'follow.js'));
-const bridgeSrc = fs.readFileSync(path.join(root, 'src', 'bridge.js'), 'utf8');
+const bridgeSrc = fs.readFileSync(path.join(root, 'src', 'bridge.js'), 'utf8') + fs.readFileSync(path.join(root, 'src', 'message_handler.js'), 'utf8');
 
 let fail = 0;
 const ok = (c, m) => { if (c) console.log(`PASS ${m}`); else { fail++; console.log(`FAIL ${m}`); } };

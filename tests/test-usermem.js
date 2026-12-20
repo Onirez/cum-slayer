@@ -153,7 +153,7 @@ function fakeMessage(i, { author = U, guild = '1095123126746099834', content = `
   ok(!um.substantive('😂😂 🔥') && !um.substantive('https://x.y/z') && !um.substantive('mdr ok'), 'emoji/link/short messages are not substantive');
 
   // bridge wiring (static)
-  const bridgeSrc = fs.readFileSync(src('bridge.js'), 'utf8');
+  const bridgeSrc = fs.readFileSync(src('bridge.js'), 'utf8') + fs.readFileSync(src('message_handler.js'), 'utf8');
   ok(/users: loadUserContext\(/.test(bridgeSrc) && /USERMEM_HINT/.test(bridgeSrc), 'payload carries users block with usage hint');
   ok(/if \(!isDm && USERMEM_ENABLED\)/.test(bridgeSrc), 'logging is guild-only');
   ok(/usermem self append failed/.test(bridgeSrc) && /author\.id === client\.user\.id/.test(bridgeSrc), 'own guild messages are counted, then the handler returns without triggering');

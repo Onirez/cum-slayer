@@ -70,7 +70,7 @@ const g6 = new scope.BotLoopGuard();
 ok(g6.max === 5 && g6.idleMs === 20_000 && g6.cooldown === 5_000, 'constructor defaults are 5 / 20 s / 5 s');
 
 // bridge wiring: cap is checked in the bridge, silently, before the webhook
-const src = fs.readFileSync(bridgePath, 'utf8');
+const src = fs.readFileSync(bridgePath, 'utf8') + fs.readFileSync(path.join(path.dirname(bridgePath), 'message_handler.js'), 'utf8');
 ok(/botLoopGuard\.isCapped\(message\.channelId\)/.test(src), 'bridge silently skips bot authors once the channel is capped');
 ok(/skip bot-loop trigger=capped/.test(src), 'capped skips are logged as skip bot-loop, no webhook');
 ok(/noteHuman\(message\.channelId\)/.test(src) && /!authorIsBot/.test(src), 'human messages reset the guard; bot authors do not');
