@@ -37,7 +37,11 @@ function startWatchdog({ client, log, healthLog, cleanup }) {
   });
   client.on('shardDisconnect', (ev, id) => log(`shard disconnect id=${id} code=${ev?.code}`));
   client.on('shardReconnecting', (id) => log(`shard reconnecting id=${id}`));
-  client.on('invalidated', () => { log('session invalidated, exiting for restart'); process.exit(1); });
+  client.on('invalidated', () => {
+    log('session invalidated, exiting for restart');
+    healthLog.record('crash', 'session invalidated');
+    process.exit(1);
+  });
 
   function writeHeartbeat(h, gw) {
     try {

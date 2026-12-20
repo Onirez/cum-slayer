@@ -731,6 +731,7 @@ async function postWebhookOnce(payload, signal) {
 
 if (!process.env.DISCORD_BOT_TOKEN && !GATEWAY_OFF) {
   log('error: DISCORD_BOT_TOKEN is not set; exiting');
+  healthLog.record('crash', 'DISCORD_BOT_TOKEN missing');
   process.exit(1);
 }
 if (GATEWAY_OFF) {
@@ -1349,6 +1350,7 @@ function startDailyRoast() {
 require('./slash_handlers').createSlash({
   client,
   log,
+  healthLog,
   allowedGuilds,
   rafaleState,
   webhookConfigured,
@@ -1562,6 +1564,7 @@ function startActHttp() {
 
 async function shutdown(signal) {
   log(`received ${signal}, shutting down`);
+  healthLog.record('stop', signal);
   try { await flushStores(); } catch { /* ignore */ }
   stopAllTypingLoops();
   autoVoice.stopAutoVoice();
@@ -1585,7 +1588,10 @@ async function boot() {
     if (r.enabled) log('postgres store ready');
   } catch (err) {
     log(`postgres init failed: ${err.message}`);
-    if (process.env.DATABASE_URL) process.exit(1);
+    if (process.env.DATABASE_URL) {
+      healthLog.record('crash', `postgres init failed: ${err.message}`);
+      process.exit(1);
+    }
   }
   if (HALL_OF_FAME) hallOfFame = getHallStore();
   startActHttp();
@@ -1595,11 +1601,13 @@ async function boot() {
   }
   client.login(process.env.DISCORD_BOT_TOKEN).catch((err) => {
     log(`login failed: ${err.message}`);
+    healthLog.record('crash', `login failed: ${err.message}`);
     process.exit(1);
   });
 }
 
 boot().catch((err) => {
   log(`boot failed: ${err.message}`);
+  healthLog.record('crash', `boot failed: ${err.message}`);
   process.exit(1);
 });

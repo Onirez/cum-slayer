@@ -6,7 +6,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const MAX_EVENTS = 60;
+const MAX_EVENTS = 120; // un arrêt + un démarrage par cycle : le double d'avant pour garder la même profondeur
 const HOUR_MS = 3_600_000;
 const LOOP_BOOTS_PER_HOUR = 4; // un déploiement = 1 démarrage ; 4 en 1 h avec un incident (watchdog, crash) = boucle
 
@@ -20,7 +20,7 @@ function createHealthLog({ file, now = () => Date.now() } = {}) {
     }
   }
 
-  // kind: 'boot' | 'watchdog' | 'crash'. Synchrone : appelé juste avant un process.exit.
+  // kind: 'boot' | 'stop' (arrêt demandé : signal, /restart) | 'watchdog' | 'crash'. Synchrone : appelé juste avant un process.exit.
   function record(kind, reason = '') {
     try {
       const events = read();
@@ -36,7 +36,8 @@ function createHealthLog({ file, now = () => Date.now() } = {}) {
     const t = now();
     const events = read();
     const boots = (ms) => events.filter((e) => e.kind === 'boot' && t - e.t < ms).length;
-    const problems = events.filter((e) => e.kind !== 'boot');
+    // Un arrêt demandé (déploiement, /restart) n'est pas un incident : il ne compte ni comme problème ni dans une boucle.
+    const problems = events.filter((e) => e.kind !== 'boot' && e.kind !== 'stop');
     const lastProblem = problems.length ? problems[problems.length - 1] : null;
     const boots1h = boots(HOUR_MS);
     return {
