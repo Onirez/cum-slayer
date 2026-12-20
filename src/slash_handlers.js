@@ -173,7 +173,7 @@ function createSlash(deps) {
         const author = userMem.contextFor(requester.id, { limit: USERMEM_AUTHOR_LIMIT, max: 220, role: "author" });
         const others = [];
         if (record.bot_id) {
-          const botCtx = userMem.contextFor(record.bot_id, { limit: USERMEM_OTHER_LIMIT, max: 160, role: "rafale_bot" });
+          const botCtx = userMem.contextFor(record.bot_id, { limit: USERMEM_OTHER_LIMIT, max: 160, role: record.kind === rafaleMod.MASSACRE_NAME ? "massacre_target" : "rafale_bot" });
           if (botCtx.notes.length || botCtx.recent.length) others.push(botCtx);
         }
         users = { usage: USERMEM_HINT, author, others };
@@ -235,7 +235,8 @@ function createSlash(deps) {
   async function handleRafaleCommand(interaction) {
     const group = interaction.options.getSubcommandGroup(false) || null;
     const sub = interaction.options.getSubcommand(false);
-    const botUser = sub === "on" ? interaction.options.getUser("bot") : null;
+    const massacre = interaction.commandName === rafaleMod.MASSACRE_NAME;
+    const botUser = sub === "on" ? interaction.options.getUser(massacre ? "membre" : "bot") : null;
     const topic = sub === "on" ? interaction.options.getString("sujet") : null;
     const targetUser = group === "whitelist" ? interaction.options.getUser("membre") : null;
     const chosen = (sub === "on" || sub === "off") ? interaction.options.getChannel("salon") : null;
@@ -243,7 +244,7 @@ function createSlash(deps) {
     const channelGuild = chosen?.guildId || interaction.guildId;
     // Un membre protégé n'est jamais la cible d'une rafale lancée par quelqu'un d'autre.
     if (sub === 'on' && botUser && protegeMod.shouldRefuseTarget({ requesterId: interaction.user.id, targetId: botUser.id })) {
-      log(`slash /rafale refused: protected target=${botUser.id} user=${interaction.user.id}`);
+      log(`slash /${interaction.commandName} refused: protected target=${botUser.id} user=${interaction.user.id}`);
       await interaction.reply({ content: protegeMod.refusalLine(), allowedMentions: { parse: [] }, flags: 64 }).catch(() => {});
       return;
     }
@@ -251,7 +252,12 @@ function createSlash(deps) {
       userId: interaction.user.id,
       group,
       sub,
-      bot: botUser ? { id: botUser.id, bot: Boolean(botUser.bot), name: botUser.globalName || botUser.username } : null,
+      ...(massacre ? {
+        kind: rafaleMod.MASSACRE_NAME,
+        target: botUser ? { id: botUser.id, bot: Boolean(botUser.bot), name: botUser.globalName || botUser.username } : null,
+        guildOwnerId: interaction.guild?.ownerId || null,
+      } : {}),
+      bot: botUser && !massacre ? { id: botUser.id, bot: Boolean(botUser.bot), name: botUser.globalName || botUser.username } : null,
       startedByName: interaction.member?.displayName || interaction.user.globalName || interaction.user.username,
       targetId: targetUser?.id || null,
       targetIsBot: Boolean(targetUser?.bot),
@@ -259,11 +265,11 @@ function createSlash(deps) {
       selfId: client.user?.id,
       guildAllowed: slashAllowed(interaction) && allowedGuilds.has(channelGuild),
     });
-    log(`slash /rafale ${group ? group + " " : ""}${sub} user=${interaction.user.id} channel=${channelId} started=${res.started ? "yes" : "no"}`);
+    log(`slash /${interaction.commandName} ${group ? group + " " : ""}${sub} user=${interaction.user.id} channel=${channelId} started=${res.started ? "yes" : "no"}`);
     if (res.started) {
       silence.resume(channelId);
       const here = channelId === interaction.channelId;
-      const reply = here ? res.reply : `C'est lancé dans <#${channelId}>. J'arrive avec un sujet.`;
+      const reply = here ? res.reply : `C'est lancé dans <#${channelId}>. ${massacre ? 'Il va regretter.' : "J'arrive avec un sujet."}`;
       await interaction.reply({ content: reply, flags: 64, allowedMentions: { parse: [] } }).catch((err) => log(`slash /rafale reply failed: ${err.message}`));
       const ch = chosen || interaction.channel;
       const guild = (ch && ch.guild) || interaction.guild;
@@ -271,7 +277,7 @@ function createSlash(deps) {
         () => fireRafaleStart({ record: res.started, guild, channel: ch, requester: interaction.user, member: interaction.member, topic }),
         log,
       );
-      log(`slash /rafale start ${ok ? "handled" : "failed"} channel=${channelId} bot=${res.started.bot_id}`);
+      log(`slash /${interaction.commandName} start ${ok ? "handled" : "failed"} channel=${channelId} bot=${res.started.bot_id}`);
       return;
     }
     const here = channelId === interaction.channelId;
@@ -492,7 +498,7 @@ function createSlash(deps) {
           await handleFicheCommand(interaction);
           return;
         }
-        if (name === rafaleMod.COMMAND_NAME) {
+        if (name === rafaleMod.COMMAND_NAME || name === rafaleMod.MASSACRE_NAME) {
           await handleRafaleCommand(interaction);
           return;
         }

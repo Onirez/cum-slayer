@@ -1281,7 +1281,7 @@ async function registerSlashCommands(c) {
       guildIds: [...allowedGuilds],
       commands: [
         restart.commandPayload(), slash.statsPayload(), slash.fichePayload(),
-        rafaleMod.commandPayload(), modelSwitchMod.commandPayload(),
+        rafaleMod.commandPayload(), rafaleMod.massacreCommandPayload(), modelSwitchMod.commandPayload(),
         modelProvenanceMod.commandPayload(), silenceMod.commandPayload(),
         protegeMod.commandPayload(),
       ],
@@ -1744,8 +1744,9 @@ client.on('messageCreate', async (message) => {
     // triggers the routine (no mention needed, bot-loop cap bypassed), with a
     // minimum gap between triggers. Limits (2 h / 300 msgs / 10 min silence)
     // end it silently (log only: no channel message, no stop webhook).
+    // /massacre: same mechanics, the target is a human (the record only matches its own target id).
     let rafaleRec = null;
-    if (authorIsBot && !isDm) {
+    if (!isDm) {
       const rf = rafaleState.onBotMessage(message.channelId, message.author.id);
       if (rf.stopped) {
         log(`rafale auto-stop channel=${message.channelId} bot=${message.author.id} reason=${rf.stopped.reason} messages=${rf.stopped.record.bot_messages}`);
@@ -1757,6 +1758,13 @@ client.on('messageCreate', async (message) => {
         if (rf.delayMs > 0) await new Promise((r) => setTimeout(r, rf.delayMs));
         rafaleRec = rafaleState.get(message.channelId);
         if (rafaleRec !== rf.record) return; // stopped or restarted while waiting
+        // La cible d'un massacre devenue protégée entre-temps : on arrête net.
+        if (rafaleRec.kind === rafaleMod.MASSACRE_NAME
+          && protegeMod.shouldRefuseTarget({ requesterId: rafaleRec.started_by, targetId: rafaleRec.bot_id })) {
+          rafaleState.stop(message.channelId, 'manual');
+          log(`massacre auto-stop channel=${message.channelId} target=${message.author.id} reason=protected`);
+          return;
+        }
       }
     }
 

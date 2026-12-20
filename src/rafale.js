@@ -20,6 +20,8 @@ const { sanitizeMassMentions } = require('./lib');
 const webhookPayload = require('./webhook_payload');
 
 const COMMAND_NAME = 'rafale';
+// /massacre: même mécanique que /rafale, mais la cible est un membre humain qu'on démolit.
+const MASSACRE_NAME = 'massacre';
 const OWNER_ID = '965544860528562216';
 const MAX_TOPIC_LENGTH = 300;
 const TOPIC_OPENER = 'Prends rafale.topic comme thème de discussion. '
@@ -42,6 +44,7 @@ function defaultLimits() {
 
 const REFUSAL = "Non. T'es pas sur la liste d'Onirez. Circule.";
 const OWNER_ONLY = 'La liste, c\'est Onirez et personne d\'autre. Circule.';
+const MASSACRE_STOP = 'Massacre terminé. Il peut ramasser ses dents.';
 const STOP_REASONS = {
   manual: 'Rafale terminée. Chacun rentre dans sa boîte.',
   max_ms: 'Deux heures de rafale, j\'arrête. Même les boîtes de conserve ont besoin de dormir.',
@@ -77,6 +80,23 @@ function commandPayload() {
           { type: 1, name: 'list', description: 'Montre la liste.' },
         ],
       },
+    ],
+  };
+}
+
+function massacreCommandPayload() {
+  const salon = { type: 7, name: 'salon', description: 'Le salon (par défaut : ici).', required: false, channel_types: [0, 5, 11, 12] };
+  return {
+    name: MASSACRE_NAME,
+    description: 'Démolit un membre : insultes sans fin tant qu\'il répond (Onirez et liste blanche).',
+    type: 1,
+    dm_permission: false,
+    options: [
+      {
+        type: 1, name: 'on', description: 'Lance le massacre contre un membre.',
+        options: [{ type: 6, name: 'membre', description: 'La victime.', required: true }, salon],
+      },
+      { type: 1, name: 'off', description: 'Arrête le massacre.', options: [salon] },
     ],
   };
 }
@@ -152,7 +172,7 @@ class Rafale {
     return matches ? this.signalFor(record) : AbortSignal.abort();
   }
 
-  start({ channelId, botId, botName, startedBy, startedByName, now = Date.now() }) {
+  start({ channelId, botId, botName, startedBy, startedByName, kind, now = Date.now() }) {
     channelId = String(channelId); botId = String(botId);
     const cur = this.get(channelId);
     if (cur) return { ok: false, reason: cur.bot_id === botId ? 'already' : 'busy', record: cur };
@@ -160,6 +180,7 @@ class Rafale {
       channel_id: channelId, bot_id: botId, bot_name: cleanName(botName) || '',
       started_by: String(startedBy), started_by_name: cleanName(startedByName) || '',
       started_at: now, last_bot_at: now, bot_messages: 0, last_trigger_at: 0,
+      ...(kind === MASSACRE_NAME ? { kind } : {}),
     };
     this.state.active[channelId] = rec;
     this.save();
@@ -259,7 +280,7 @@ class Rafale {
       if (!list.length) return { reply: 'Aucune rafale en cours.', ephemeral: true };
       const lines = list.map((r) => {
         const left = Math.max(0, this.limits.maxMs - (now - r.started_at));
-        return `<#${r.channel_id}> avec <@${r.bot_id}> : ${r.bot_messages}/${this.limits.maxMessages} messages, encore ${Math.ceil(left / 60000)} min (lancée par <@${r.started_by}>).`;
+        return `<#${r.channel_id}> ${r.kind === MASSACRE_NAME ? 'massacre de' : 'avec'} <@${r.bot_id}> : ${r.bot_messages}/${this.limits.maxMessages} messages, encore ${Math.ceil(left / 60000)} min (lancée par <@${r.started_by}>).`;
       });
       return { reply: lines.join('\n'), ephemeral: true };
     }
@@ -267,6 +288,7 @@ class Rafale {
     if (!this.canToggle(userId)) return { reply: REFUSAL, ephemeral: true };
     const channelId = String(input.channelId || '');
     if (!channelId) return { reply: 'Il me faut un salon.', ephemeral: true };
+    if (input.kind === MASSACRE_NAME) return this._massacre(input, now);
     if (sub === 'on') {
       const bot = input.bot;
       if (!bot || !bot.id || !bot.bot) return { reply: 'Une rafale, ça se fait avec un bot. Les humains, je les rôtis autrement.', ephemeral: true };
@@ -290,12 +312,33 @@ class Rafale {
     // and no webhook is sent (auto-stops are silent too).
     return { reply: STOP_REASONS.manual, ephemeral: true, stopped };
   }
+
+  /** /massacre on|off (permissions déjà vérifiées par handle). Cible : un humain, jamais le créateur, le propriétaire du serveur ni le bot. */
+  _massacre({ userId, sub, target, startedByName, channelId, selfId, guildOwnerId }, now) {
+    if (sub === 'off') {
+      const cur = this.get(channelId);
+      if (!cur || cur.kind !== MASSACRE_NAME) return { reply: 'Pas de massacre dans ce salon.', ephemeral: true };
+      return { reply: MASSACRE_STOP, ephemeral: true, stopped: this.stop(channelId, 'manual') };
+    }
+    if (!target || !target.id) return { reply: 'Il me faut une victime.', ephemeral: true };
+    if (target.bot) return { reply: 'Un massacre, ça se fait sur un humain. Les bots, c\'est /rafale.', ephemeral: true };
+    if (selfId && String(target.id) === String(selfId)) return { reply: 'Je vais pas me massacrer moi-même. Pas encore.', ephemeral: true };
+    if (String(target.id) === OWNER_ID) return { reply: 'Onirez ? Jamais.', ephemeral: true };
+    if (guildOwnerId && String(target.id) === String(guildOwnerId)) return { reply: 'Le propriétaire du serveur, non.', ephemeral: true };
+    const res = this.start({
+      channelId, botId: target.id, botName: target.name,
+      startedBy: userId, startedByName, kind: MASSACRE_NAME, now,
+    });
+    if (!res.ok) return { reply: 'Un massacre ou une rafale tourne déjà dans ce salon. Une à la fois.', ephemeral: true };
+    return { reply: 'C\'est lancé. Il va regretter d\'être né.', ephemeral: true, started: res.record };
+  }
 }
 
 
 function payloadField(rec) {
   return {
     active: true,
+    ...(rec.kind === MASSACRE_NAME ? { mode: MASSACRE_NAME } : {}),
     bot_id: rec.bot_id,
     bot_name: rec.bot_name || '',
     channel_id: rec.channel_id,
@@ -395,4 +438,4 @@ function standalonePings(text, channelId, opts = {}) {
 }
 
 
-module.exports = { Rafale, commandPayload, stopText, activeIn, isReplyStopped, standalonePings, payloadField, buildStartPayload, assembleRafaleStartPayload, postStartSafely, COMMAND_NAME, OWNER_ID, REFUSAL, OWNER_ONLY, STOP_REASONS, defaultLimits };
+module.exports = { Rafale, commandPayload, massacreCommandPayload, MASSACRE_NAME, stopText, activeIn, isReplyStopped, standalonePings, payloadField, buildStartPayload, assembleRafaleStartPayload, postStartSafely, COMMAND_NAME, OWNER_ID, REFUSAL, OWNER_ONLY, STOP_REASONS, defaultLimits };
