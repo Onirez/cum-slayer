@@ -89,7 +89,7 @@ Tous les contrôles sont dans le code ; le prompt de la routine ne fait que les 
 
 ## Rappels
 
-Demandé par le créateur le 14 déc. 2026 (`src/rappel.js`). Un humain qui s’adresse au bot avec « rappelle-moi dans … / à … » reçoit plus tard un message dans le même salon (ou DM), en réponse à sa demande, qui ne peut pinger que lui. Traité par le code, sans modèle ; les bots ne peuvent pas en créer. 30 jours et 10 rappels en attente par personne au maximum.
+Demandé par le créateur le 14 déc. 2026 (`src/rappel.js`). Un humain qui s’adresse au bot avec « rappelle-moi dans … / à … » reçoit plus tard un message dans le même salon (ou DM), en réponse à sa demande, qui ne peut pinger que lui. Traité par le code, sans modèle ; les bots ne peuvent pas en créer. 30 jours et 10 rappels en attente par personne au maximum. Rappels récurrents (« tous les lundis à 18h », « chaque jour à 9h », pour soi seulement, jamais pour un autre membre) : 3 par personne, « annule mes rappels » retire tout.
 
 ## Anniversaires
 
