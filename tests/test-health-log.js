@@ -41,6 +41,17 @@ check('deploy boots alone never make a loop', () => {
   t += 2 * 3600_000;
 });
 
+check('a requested stop is neither a problem nor part of a loop', () => {
+  const f2 = path.join(dir, 'stop', 'h.json');
+  let t2 = Date.parse('2026-12-07T12:00:00Z');
+  const h2 = createHealthLog({ file: f2, now: () => t2 });
+  for (let i = 0; i < LOOP_BOOTS_PER_HOUR + 2; i++) { t2 += 1000; h2.record('stop', 'SIGINT'); t2 += 1000; h2.record('boot'); }
+  const s = h2.summary();
+  assert.strictEqual(s.lastProblem, null, 'stop is not an incident');
+  assert.strictEqual(s.loop, false);
+  assert.deepStrictEqual(h2.read().find((e) => e.kind === 'stop').reason, 'SIGINT', 'the cause is kept');
+});
+
 check('a restart loop is flagged only at the threshold, with a recent incident', () => {
   t += 1000; h.record('watchdog', 'status=0');
   for (let i = 0; i < LOOP_BOOTS_PER_HOUR - 1; i++) { t += 1000; h.record('boot'); }
