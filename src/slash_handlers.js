@@ -25,6 +25,7 @@ function createSlash(deps) {
   const {
     client,
     log,
+    healthLog,
     allowedGuilds,
     rafaleState,
     webhookConfigured,
@@ -431,6 +432,7 @@ function createSlash(deps) {
       return;
     }
     lastRestartAt = Date.now();
+    healthLog.record('stop', `/restart par ${userId}`);
     await interaction.reply({ content: decision.reply, flags: 64 }).catch((err) => {
       log(`slash /restart reply failed: ${err.message}`);
     });
