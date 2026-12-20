@@ -32,6 +32,10 @@ check(!route.wantsFastWebhook(p({ trigger: 'rafale_start', content: '' })), 'raf
 check(route.resolveWebhookTarget({ fastConfigured: true, payload: p({ trigger: 'rafale_start' }) }) === 'full', 'rafale_start is routed to the full routine');
 
 check(!route.wantsFastWebhook(p({ content: 'génère une image de chat' })), 'generate image is full');
+check(!route.wantsFastWebhook(p({ content: 'transforme en vidéo' })), 'transforme en vidéo is full');
+check(!route.wantsFastWebhook(p({ content: 'make a video of a cat' })), 'make a video is full');
+check(!route.wantsFastWebhook(p({ content: 'anime cette image' })), 'anime cette image is full');
+check(!route.wantsFastWebhook(p({ content: 'crée une vidéo de chat' })), 'crée une vidéo is full');
 check(!route.wantsFastWebhook(p({ content: 'generate an image of a car' })), 'generate an image is full');
 check(!route.wantsFastWebhook(p({ content: 'dessine-moi un dragon' })), 'dessine-moi is full');
 check(!route.wantsFastWebhook(p({ content: 'fais-moi une photo de moi en pirate' })), 'fais-moi une photo is full');
