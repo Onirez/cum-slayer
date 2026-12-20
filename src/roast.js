@@ -8,7 +8,6 @@
  * read from the environment only and never printed.
  */
 
-const fs = require('fs');
 const path = require('path');
 const scope = require('./scope');
 const protege = require('./protege');

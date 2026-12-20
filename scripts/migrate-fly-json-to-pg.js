@@ -123,7 +123,6 @@ async function importScan(scan) {
 
 function compare(file, db) {
   const gaps = [];
-  const keys = ['user_messages', 'user_log_files', 'user_notes_docs', 'user_memory'];
   // db uses user_log_users for distinct users with messages
   if (file.user_messages !== db.user_messages) {
     gaps.push({ field: 'user_messages', file: file.user_messages, db: db.user_messages });
@@ -191,13 +190,6 @@ async function main() {
   } else {
     console.log('verify OK');
   }
-
-  try {
-    const { Pool } = require('pg');
-    // Record the run only on a real pg server (skip if counts() already used the store).
-    // Use a direct insert via a second init is messy; do it through setJson on a meta key
-    // plus migration_runs when we can query. Best-effort: ignore failures.
-  } catch { /* optional */ }
 
   await store.close();
   process.exit(gaps.length ? 1 : 0);

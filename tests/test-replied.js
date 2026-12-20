@@ -56,7 +56,7 @@ const r2 = run({ channel_id: '1455708291731820627', message_id: SRC, react: 'ðŸ‘
 assert.strictEqual(r2.status, 0);
 assert.ok(/skipped reaction/.test(r2.stdout), 'reaction-only act after a posted reply is refused');
 // dry-run never claims.
-const dry = spawnSync(process.execPath, [path.join(__dirname, '..', 'src', 'act.js'), '--dry-run'], {
+spawnSync(process.execPath, [path.join(__dirname, '..', 'src', 'act.js'), '--dry-run'], {
   input: JSON.stringify({ channel_id: '1455708291731820627', message_id: '1577829999999999999', reply: 'x' }),
   encoding: 'utf8',
   env: { PATH: process.env.PATH, REPLIED_FILE: seeded, DATA_DIR: dir },

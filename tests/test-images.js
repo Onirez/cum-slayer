@@ -212,7 +212,7 @@ ok(!fs.existsSync(stale) && fs.existsSync(fresh), 'img.sh deletes cache files ol
 
 
 // --- collectFiles: every attachment, with URL, humans and bots ---
-const { collectFiles, withFiles, withMedia, FILE_MAX_COUNT, describeSummary, attachmentsSummary } = images;
+const { collectFiles, withFiles, withMedia, describeSummary } = images;
 
 const WAV = {
   id: 'att-wav',

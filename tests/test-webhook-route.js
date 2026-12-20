@@ -1,6 +1,5 @@
 'use strict';
 
-const assert = require('assert');
 const route = require('../src/webhook_route');
 
 let failed = 0;
@@ -286,8 +285,6 @@ check(route.fullRouteWord(p({ content: 'tu peux me dire ça' })) === 'tu_peux', 
 check(route.fullRouteWord(p({ content: 'pourquoi le serveur est aussi nul que toi depuis hier soir' })) === 'pourquoi', 'question keyword is the interrogative word');
 check(route.fullRouteWord(p({ content: 'a'.repeat(200) })) === null, 'long messages log no keyword');
 
-const logs = [];
-const origLog = console.log;
 // The module itself must not print URLs if a test payload contained one.
 route.resolveWebhookTarget({
   fastConfigured: true,

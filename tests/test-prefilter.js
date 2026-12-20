@@ -13,7 +13,6 @@ const ok = (c, m) => { if (c) console.log(`PASS ${m}`); else { fail++; console.l
 
 const CUM = '1574150367325855856';
 const A9 = '1573860551610863766';
-const LEO = '777777777777777777';
 const CH = '1571542249051783228';
 const CH2 = '222222222222222222';
 

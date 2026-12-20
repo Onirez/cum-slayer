@@ -116,11 +116,6 @@ function json(res, status, body) {
   res.end(data);
 }
 
-function text(res, status, body) {
-  res.writeHead(status, { 'content-type': 'text/plain; charset=utf-8' });
-  res.end(body);
-}
-
 // Jobs of the same lane (one per channel) run in order; lanes run in parallel, at most MAX_PARALLEL at once.
 // Tools without a channel (memory, user, skills, mod...) share one lane: they write shared data files.
 const MAX_PARALLEL = Math.max(1, Number(process.env.ACT_HTTP_PARALLEL || 4));

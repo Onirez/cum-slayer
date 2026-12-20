@@ -82,7 +82,6 @@ const TYPING_INTERVAL_MS = 8_000;
 const TYPING_MAX_MS = 180_000;
 const RECENT_LIMIT = 10;
 const CONTENT_TRUNCATE = 1_500;
-const PAYLOAD_MAX_CHARS = 80_000;
 const USERMEM_ENABLED = !['0', 'false', 'no', 'off'].includes(
   String(process.env.USERMEM ?? 'on').trim().toLowerCase(),
 );
