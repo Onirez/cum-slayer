@@ -18,14 +18,12 @@ const modelProvenanceMod = require('./model_provenance');
 // because a TLS hang on the dev box plus the library's retry loop were
 // suspected in a past freeze. Greetings now use @discordjs/voice, with a
 // short connect timeout and a silent op-4 fallback if audio cannot start.
-const fs = require('fs');
 const path = require('path');
 // Discord Agent Rules (AGENTS.md): scope, explicit mentions, DM interactions.
 const scope = require('./scope');
 const { AGENTS_CATEGORY_ID } = scope;
 const roast = require('./roast');
 const userMem = require('./usermem');
-const dataDelete = require('./data_delete');
 // Hall of Fame (site): scored from members' reactions/replies to the bot's messages. Off by default.
 const HALL_OF_FAME = ['1', 'on', 'true'].includes(String(process.env.HALL_OF_FAME || 'off').toLowerCase());
 const SITE_MEMBERS_EXPORT = ['1', 'on', 'true'].includes(String(process.env.SITE_MEMBERS_EXPORT || 'off').toLowerCase());
@@ -34,7 +32,6 @@ const restart = require('./restart');
 const silenceMod = require('./silence');
 const slash = require('./slash');
 const lifetime = require('./lifetime');
-const statsRender = require('./stats_render');
 const followMod = require('./follow');
 const repliedMod = require('./replied');
 const rafaleMod = require('./rafale');
@@ -137,7 +134,6 @@ function getHallStore() {
 const botAliases = config.BOT_ALIASES.slice();
 
 const userCooldowns = new Map(); // userId -> last trigger ts
-let lastRestartAt = 0;
 const botLoopGuard = new scope.BotLoopGuard({
   maxPerWindow: config.BOT_LOOP_MAX,
   idleMs: config.BOT_LOOP_IDLE_MS,
@@ -1980,504 +1976,32 @@ function startDailyRoast() {
   setTimeout(() => { dailyRoastTick(); }, 15_000);
 }
 
-// ---- plan confirmation buttons (Discord Agent Rules, deterministic) ----
-// The AI never executes mutating actions: act.sh posts a plan with
-// Confirmer/Annuler buttons; only here, on a click by the original requester,
-// does the bridge re-verify permissions and execute exactly the stored plan.
-const PLAN_BUTTON_RE = /^plan:(confirm|cancel):([a-f0-9]{6,16})$/;
-let modLib = null;
-function mod() {
-  if (!modLib) modLib = require('./mod');
-  return modLib;
-}
-
-function slashAuthor(interaction) {
-  return {
-    id: interaction.user.id,
-    username: interaction.user.username,
-    display_name: interaction.member?.displayName || interaction.user.globalName || interaction.user.username,
-    bot: Boolean(interaction.user.bot),
-  };
-}
-
-function slashAllowed(interaction) {
-  if (!interaction.guildId) return false;
-  return allowedGuilds.has(interaction.guildId);
-}
-
-let statsRendering = false;
-
-async function handleStatsCommand(interaction) {
-  if (!slashAllowed(interaction)) {
-    await interaction.reply({ content: 'Serveur non autorisé.', flags: 64 }).catch(() => {});
-    return;
-  }
-  const userId = interaction.user.id;
-  const now = Date.now();
-  const cd = slash.checkCooldown(slash.STATS, userId, slash.STATS_COOLDOWN_MS, now);
-  if (!cd.ok) {
-    await interaction.reply({ content: slash.COOLDOWN_STATS, flags: 64 }).catch(() => {});
-    return;
-  }
-  // One render at a time on the 256 MB machine: refuse instead of queueing.
-  if (statsRendering) {
-    await interaction.reply({ content: slash.STATS_BUSY, flags: 64 }).catch(() => {});
-    return;
-  }
-  slash.markCooldown(slash.STATS, userId, now);
-  statsRendering = true;
-  const t0 = Date.now();
-  try {
-    await interaction.deferReply();
-    try { lifetime.bumpStats(); } catch (err) { log(`warn: lifetime stats bump failed: ${err.message}`); }
-    const out = await statsRender.renderFresh({ selfId: client.user?.id, now: Date.now() });
-    const rss = (process.memoryUsage.rss() / 1048576).toFixed(1);
-    log(`slash /stats user=${userId} bytes=${out.bytes} ms=${Date.now() - t0} messages=${out.stats.messages} rss_mb=${rss}`);
-    await interaction.editReply({
-      files: [{ attachment: out.buffer, name: 'cum-slayer-stats.png' }],
-      allowedMentions: { parse: [] },
-    });
-  } catch (err) {
-    log(`slash /stats failed: ${err.message}`);
-    try {
-      if (interaction.deferred || interaction.replied) {
-        await interaction.deleteReply().catch(() => {});
-        await interaction.followUp({ content: slash.STATS_ERROR, flags: 64 });
-      } else {
-        await interaction.reply({ content: slash.STATS_ERROR, flags: 64 });
-      }
-    } catch { /* ignore */ }
-  } finally {
-    statsRendering = false;
-  }
-}
-
-// ---- /rafale: endless exchange with one bot (see src/rafale.js) ----
-async function rafaleAnnounce(channelId, text) {
-  try {
-    const ch = client.channels.cache.get(channelId) || await client.channels.fetch(channelId);
-    if (ch && typeof ch.send === 'function') await ch.send({ content: text, allowedMentions: { parse: [] } });
-  } catch (err) {
-    log(`rafale announce failed channel=${channelId}: ${err.message}`);
-  }
-}
-
-async function recentInChannel(channel, limit = RECENT_LIMIT) {
-  if (!channel || typeof channel.messages?.fetch !== "function") return [];
-  try {
-    const fetched = await channel.messages.fetch({ limit });
-    return [...fetched.values()]
-      .sort((a, b) => a.createdTimestamp - b.createdTimestamp)
-      .map(toRecentItem);
-  } catch (err) {
-    log(`warn: failed to fetch recent messages for rafale_start in ${channel.id}: ${err.message}`);
-    return [];
-  }
-}
-
-async function fireRafaleStart(options) {
-  try {
-    return await fireRafaleStartOnce(options);
-  } catch (err) {
-    log(`rafale_start failed: ${err.message}`);
-    return false;
-  }
-}
-
-async function fireRafaleStartOnce({ record, guild, channel, requester, member, topic }) {
-  if (rafaleState.get(record.channel_id) !== record) return false;
-  if (!modelSwitch.isActive() && !webhookConfigured()) {
-    log("skip rafale_start: no response provider configured");
-    return false;
-  }
-  const startedAt = Date.now();
-  if (channel) startTypingLoop(channel);
-  const inAgents = Boolean(guild && channelInAgents(guild, record.channel_id));
-  const recent = await recentInChannel(channel);
-  const fetchedAt = Date.now();
-  if (rafaleState.get(record.channel_id) !== record) return false;
-  const display = member?.displayName || requester?.globalName || requester?.username || record.started_by_name || null;
-  let users;
-  if (USERMEM_ENABLED && requester?.id) {
-    try {
-      const author = userMem.contextFor(requester.id, { limit: USERMEM_AUTHOR_LIMIT, max: 220, role: "author" });
-      const others = [];
-      if (record.bot_id) {
-        const botCtx = userMem.contextFor(record.bot_id, { limit: USERMEM_OTHER_LIMIT, max: 160, role: "rafale_bot" });
-        if (botCtx.notes.length || botCtx.recent.length) others.push(botCtx);
-      }
-      users = { usage: USERMEM_HINT, author, others };
-    } catch (err) {
-      log(`warn: rafale_start user context failed: ${err.message}`);
-    }
-  }
-  const payload = rafaleMod.assembleRafaleStartPayload({
-    record,
-    topic,
-    inAgents,
-    recent,
-    guild: compactGuildInfo(guild?.id || [...allowedGuilds][0]),
-    guildId: guild?.id || null,
-    author: requester ? {
-      id: requester.id,
-      username: requester.username,
-      display_name: display,
-      bot: Boolean(requester.bot),
-    } : undefined,
-    skills: loadActiveSkills(),
-    users,
-  });
-  Object.assign(payload, protegeMod.payloadFields({ authorId: requester?.id, targetIds: [record.bot_id] }));
-  record.topic = payload.rafale?.topic;
-  const outgoing = webhookPayload.prepareOutgoing(payload, {
-    applyFlags: (p) => mediaPrefetch.applyPayloadFlags(p),
-  });
-  log(`trigger=rafale_start channel=${record.channel_id} bot=${record.bot_id} started_by=${record.started_by} in_agents=${inAgents}`);
-  logPayload(outgoing, startedAt, fetchedAt);
-  return postWebhook(outgoing, undefined, record);
-}
-
-async function handleProtegeCommand(interaction) {
-  const sub = interaction.options.getSubcommand(false);
-  const targetUser = sub === 'ajouter' || sub === 'retirer' ? interaction.options.getUser('membre') : null;
-  const res = protegeMod.handle({
-    userId: interaction.user.id,
-    userBot: Boolean(interaction.user.bot),
-    isGuildOwner: Boolean(interaction.guild && interaction.guild.ownerId === interaction.user.id),
-    isAdmin: Boolean(interaction.memberPermissions?.has?.('Administrator')),
-    guildAllowed: slashAllowed(interaction),
-    sub,
-    targetId: targetUser?.id || null,
-    selfId: client.user?.id,
-    creatorId: CREATOR_USER_ID,
-    duree: sub === 'ajouter' ? interaction.options.getString('duree') : null,
-    surnoms: sub === 'ajouter' ? interaction.options.getString('surnoms') : null,
-    skills: sub === 'liste' ? readActiveSkills() : [],
-  });
-  log(`slash /protection ${sub} user=${interaction.user.id} target=${targetUser?.id || '-'} result=${res.reason || 'ok'} changed=${res.changed ? 'yes' : 'no'}`);
-  await interaction.reply({
-    content: res.reply,
-    allowedMentions: { parse: [] },
-    flags: 64,
-  }).catch((err) => log(`slash /protection reply failed: ${err.message}`));
-}
-
-async function handleRafaleCommand(interaction) {
-  const group = interaction.options.getSubcommandGroup(false) || null;
-  const sub = interaction.options.getSubcommand(false);
-  const botUser = sub === "on" ? interaction.options.getUser("bot") : null;
-  const topic = sub === "on" ? interaction.options.getString("sujet") : null;
-  const targetUser = group === "whitelist" ? interaction.options.getUser("membre") : null;
-  const chosen = (sub === "on" || sub === "off") ? interaction.options.getChannel("salon") : null;
-  const channelId = chosen?.id || interaction.channelId;
-  const channelGuild = chosen?.guildId || interaction.guildId;
-  // Un membre protégé n'est jamais la cible d'une rafale lancée par quelqu'un d'autre.
-  if (sub === 'on' && botUser && protegeMod.shouldRefuseTarget({ requesterId: interaction.user.id, targetId: botUser.id })) {
-    log(`slash /rafale refused: protected target=${botUser.id} user=${interaction.user.id}`);
-    await interaction.reply({ content: protegeMod.refusalLine(), allowedMentions: { parse: [] }, flags: 64 }).catch(() => {});
-    return;
-  }
-  const res = rafaleState.handle({
-    userId: interaction.user.id,
-    group,
-    sub,
-    bot: botUser ? { id: botUser.id, bot: Boolean(botUser.bot), name: botUser.globalName || botUser.username } : null,
-    startedByName: interaction.member?.displayName || interaction.user.globalName || interaction.user.username,
-    targetId: targetUser?.id || null,
-    targetIsBot: Boolean(targetUser?.bot),
-    channelId,
-    selfId: client.user?.id,
-    guildAllowed: slashAllowed(interaction) && allowedGuilds.has(channelGuild),
-  });
-  log(`slash /rafale ${group ? group + " " : ""}${sub} user=${interaction.user.id} channel=${channelId} started=${res.started ? "yes" : "no"}`);
-  if (res.started) {
-    silence.resume(channelId);
-    const here = channelId === interaction.channelId;
-    const reply = here ? res.reply : `C'est lancé dans <#${channelId}>. J'arrive avec un sujet.`;
-    await interaction.reply({ content: reply, flags: 64, allowedMentions: { parse: [] } }).catch((err) => log(`slash /rafale reply failed: ${err.message}`));
-    const ch = chosen || interaction.channel;
-    const guild = (ch && ch.guild) || interaction.guild;
-    const ok = await rafaleMod.postStartSafely(
-      () => fireRafaleStart({ record: res.started, guild, channel: ch, requester: interaction.user, member: interaction.member, topic }),
-      log,
-    );
-    log(`slash /rafale start ${ok ? "handled" : "failed"} channel=${channelId} bot=${res.started.bot_id}`);
-    return;
-  }
-  const here = channelId === interaction.channelId;
-  if (res.announce && !here) {
-    await interaction.reply({ content: `Fait, dans <#${channelId}>.`, flags: 64 }).catch(() => {});
-    await rafaleAnnounce(channelId, res.announce.text);
-    return;
-  }
-  await interaction.reply({
-    content: res.reply,
-    allowedMentions: { parse: [] },
-    ...(res.ephemeral ? { flags: 64 } : {}),
-  }).catch((err) => log(`slash /rafale reply failed: ${err.message}`));
-}
-
-async function rafaleTick() {
-  try {
-    for (const st of rafaleState.tick()) {
-      log(`rafale auto-stop channel=${st.record.channel_id} bot=${st.record.bot_id} reason=${st.reason} messages=${st.record.bot_messages}`);
-    }
-  } catch (err) {
-    log(`rafale tick error: ${err.message}`);
-  }
-}
-setInterval(rafaleTick, 30_000).unref();
-
-async function handleFicheCommand(interaction) {
-  if (!slashAllowed(interaction)) {
-    await interaction.reply({ content: 'Serveur non autorisé.', flags: 64 }).catch(() => {});
-    return;
-  }
-  const userId = interaction.user.id;
-  const now = Date.now();
-  const targetUser = interaction.options.getUser('membre');
-  const targetMember = interaction.options.getMember('membre');
-  // Fiche / portrait rôti : refusé sur un membre protégé, sauf par lui-même ou Onirez.
-  if (targetUser && protegeMod.shouldRefuseTarget({ requesterId: userId, targetId: targetUser.id })) {
-    log(`slash /fiche refused: protected target=${targetUser.id} user=${userId}`);
-    await interaction.reply({ content: protegeMod.refusalLine(), allowedMentions: { parse: [] }, flags: 64 }).catch(() => {});
-    return;
-  }
-  const memberInfo = slash.ficheMemberInfo(targetMember, targetUser);
-  const target = targetUser ? {
-    id: targetUser.id,
-    username: targetUser.username,
-    display_name: targetMember?.displayName || targetUser.globalName || targetUser.username,
-    bot: Boolean(targetUser.bot),
-  } : null;
-  const context = (target && !userMem.isOptedOut(target.id))
-    ? userMem.contextFor(target.id, { limit: USERMEM_AUTHOR_LIMIT, max: 220, role: 'target' })
-    : undefined;
-  let rank = null;
-  if (target && slash.storedFicheReply(target.id, target.display_name)) {
-    try {
-      const board = userMem.leaderboard({ period: 'tout', limit: 200, selfId: client.user?.id });
-      const idx = (board.rows || []).findIndex((r) => r.id === target.id);
-      if (idx >= 0) rank = idx + 1;
-    } catch { /* rank is optional */ }
-  }
-  const plan = slash.planFicheCommand({
-    target,
-    selfId: client.user?.id,
-    isOptedOut: (id) => userMem.isOptedOut(id),
-    stored: (id, name, opts) => slash.storedFicheReply(id, name, opts),
-    member: memberInfo,
-    context,
-    rank,
-    cooldown: slash.checkCooldown(slash.FICHE, userId, slash.FICHE_COOLDOWN_MS, now),
-    hourly: slash.checkFicheHourly(now),
-    webhookConfigured: webhookConfigured(),
-  });
-  // Instant stored fiche: no AI, no defer, no quota.
-  if (plan.mode === 'stored') {
-    log(`slash /fiche stored user=${userId} target=${target.id} bot=${target.bot ? 'yes' : 'no'}`);
-    await interaction.reply(plan.reply).catch((err) => log(`slash /fiche stored reply failed: ${err.message}`));
-    return;
-  }
-  if (plan.mode === 'local') {
-    log(`slash /fiche local user=${userId} target=${target && target.id} reason=${plan.reason}`);
-    await interaction.reply(plan.reply).catch(() => {});
-    return;
-  }
-
-  // AI portrait path for members (and bots) without a stored fiche.
-  // plan.pending is fully built by the planner — never reads a `present`
-  // variable from the stored-fiche branch (v94 regression: "present is not defined").
-  slash.markCooldown(slash.FICHE, userId, now);
-  await interaction.deferReply();
-  slash.markFicheHourly(now);
-  const applicationId = interaction.applicationId || client.application?.id || BOT_APP_ID;
-  slash.savePending({
-    id: interaction.id,
-    applicationId,
-    token: interaction.token,
-    channelId: interaction.channelId,
-    guildId: interaction.guildId,
-    userId,
-    targetId: plan.pending.targetId,
-    targetName: plan.pending.targetName,
-    targetAvatar: plan.pending.targetAvatar,
-    targetColor: plan.pending.targetColor,
-    targetStats: plan.pending.targetStats,
-    now,
-  });
-  const inAgents = channelInAgents(interaction.guild, interaction.channelId);
-  const payload = slash.buildFichePayload({
-    guildId: interaction.guildId,
-    channelId: interaction.channelId,
-    inAgents,
-    requester: slashAuthor(interaction),
-    target,
-    targetContext: plan.context,
-    interactionId: interaction.id,
-    member: memberInfo,
-  });
-  if (slash.payloadContainsSecret(payload, interaction.token)) {
-    log('slash /fiche aborted: payload would have included the interaction token');
-    try {
-      await slash.followUpFiche({ applicationId, token: interaction.token, content: 'J\'ai merdé, réessaie.' });
-    } catch (err) {
-      log(`slash /fiche token-guard follow-up failed: ${err.message}`);
-    }
-    slash.deletePending(interaction.id);
-    return;
-  }
-  log(`slash /fiche user=${userId} target=${target.id} bot=${target.bot ? 'yes' : 'no'} interaction=${interaction.id} in_agents=${inAgents}`);
-  const ok = await postWebhook(shrinkPayload(payload) || payload);
-  if (!ok) {
-    log(`slash /fiche webhook failed interaction=${interaction.id}`);
-    try {
-      await slash.followUpFiche({ applicationId, token: interaction.token, content: 'J\'ai merdé, réessaie.' });
-    } catch (err) {
-      log(`slash /fiche failure follow-up failed: ${err.message}`);
-    }
-    slash.deletePending(interaction.id);
-  }
-}
-
-async function handleRestartCommand(interaction) {
-  const userId = interaction.user?.id;
-  const decision = restart.decideRestart({
-    userId,
-    creatorId: CREATOR_USER_ID,
-    now: Date.now(),
-    lastAt: lastRestartAt,
-  });
-  // Never trust a username: only interaction.user.id is checked.
-  if (!decision.ok) {
-    log(`slash /restart refused user=${userId} reason=${decision.reason}`);
-    await interaction.reply({ content: decision.reply, flags: 64 }).catch(() => {});
-    return;
-  }
-  lastRestartAt = Date.now();
-  await interaction.reply({ content: decision.reply, flags: 64 }).catch((err) => {
-    log(`slash /restart reply failed: ${err.message}`);
-  });
-  setTimeout(() => process.exit(1), 3000).unref();
-  await restart.performRestart({
-    userId,
-    log,
-    destroy: () => client.destroy(),
-    exit: (code) => process.exit(code),
-  });
-}
-
-// ---- data-protection confirmation (src/data_delete.js) ----
-// forget / optout never run on a chat ask or a routine call: they post an embed
-// that mentions the creator. Only a click by the creator executes the request.
-async function handleDataDeleteButton(interaction, decision, requestId) {
-  const clicker = interaction.user.id;
-  if (interaction.guildId && !allowedGuilds.has(interaction.guildId)) {
-    await interaction.reply({ content: 'Serveur non autorisé.', flags: 64 }).catch(() => {});
-    return;
-  }
-  if (clicker !== config.CREATOR_ID) {
-    log(`data-delete click refused request=${requestId} clicker=${clicker} reason=not creator`);
-    dataDelete.handleButton({ requestId, decision, clickerId: clicker, messageId: interaction.message?.id }).catch(() => {});
-    await interaction.reply({ content: 'Seul Onirez peut valider ou refuser cette demande.', flags: 64 }).catch(() => {});
-    return;
-  }
-  await interaction.deferUpdate();
-  log(`data-delete click request=${requestId} decision=${decision} clicker=${clicker}`);
-  const res = await dataDelete.handleButton({ requestId, decision, clickerId: clicker, messageId: interaction.message?.id });
-  if (!res.ok && res.ephemeral) await interaction.followUp({ content: res.ephemeral, flags: 64 }).catch(() => {});
-  log(`data-delete result request=${requestId} decision=${decision} status=${res.request?.status || 'n/a'} ok=${res.ok}`);
-}
-
-setInterval(() => {
-  dataDelete.sweepExpired().catch((err) => log(`data-delete sweep error: ${err.message}`));
-}, 30_000).unref();
-setTimeout(() => { dataDelete.sweepExpired().catch(() => {}); }, 10_000).unref();
-// Same for action plans: grey out the embed and disable the buttons when the countdown ends.
-setInterval(() => {
-  require('./mod').sweepExpiredPlans().catch((err) => log(`plan sweep error: ${err.message}`));
-}, 30_000).unref();
-
-client.on('interactionCreate', async (interaction) => {
-  try {
-    if (interaction.isChatInputCommand()) {
-      const name = interaction.commandName;
-      if (name === restart.COMMAND_NAME) {
-        await handleRestartCommand(interaction);
-        return;
-      }
-      if (name === silenceMod.COMMAND_NAME) {
-        await silenceMod.handleCommand(interaction, { guildAllowed: slashAllowed(interaction), creatorId: CREATOR_USER_ID, stop: stopConversation });
-        return;
-      }
-      if (name === protegeMod.COMMAND_NAME) {
-        await handleProtegeCommand(interaction);
-        return;
-      }
-      if (name === slash.STATS) {
-        await handleStatsCommand(interaction);
-        return;
-      }
-      if (name === slash.FICHE) {
-        await handleFicheCommand(interaction);
-        return;
-      }
-      if (name === rafaleMod.COMMAND_NAME) {
-        await handleRafaleCommand(interaction);
-        return;
-      }
-      if (name === modelSwitchMod.COMMAND_NAME) {
-        await modelSwitch.handleCommand(interaction, slashAllowed(interaction));
-        return;
-      }
-      if (name === modelProvenanceMod.COMMAND_NAME) {
-        await modelProvenance.handleCommand(interaction, slashAllowed(interaction));
-        return;
-      }
-    }
-    if (!interaction.isButton()) return;
-    const dd = dataDelete.BUTTON_RE.exec(interaction.customId || '');
-    if (dd) {
-      await handleDataDeleteButton(interaction, dd[1], dd[2]);
-      return;
-    }
-    const m = PLAN_BUTTON_RE.exec(interaction.customId || '');
-    if (!m) return;
-    const [, decision, planId] = m;
-    const clicker = interaction.user.id;
-    const inAllowed = interaction.guildId ? allowedGuilds.has(interaction.guildId) : true;
-    if (!inAllowed) {
-      await interaction.reply({ content: 'Serveur non autorisé.', flags: 64 }).catch(() => {});
-      return;
-    }
-    const plan = mod().getPlan(planId);
-    if (!plan) {
-      await interaction.reply({ content: 'Plan introuvable.', flags: 64 }).catch(() => {});
-      return;
-    }
-    if (plan.requester_id !== clicker) {
-      log(`plan click refused plan=${planId} clicker=${clicker} reason=not requester`);
-      try { fs.appendFileSync(config.MOD_LOG, `${localTs().slice(0, 19)} plan click refused ${planId} clicker=${clicker} action=${decision} not the requester\n`); } catch { /* journal facultatif */ }
-      await interaction.reply({ content: 'Pas touche : seul le demandeur de ce plan peut le confirmer ou l\'annuler.', flags: 64 }).catch(() => {});
-      return;
-    }
-    await interaction.deferUpdate();
-    log(`plan click plan=${planId} decision=${decision} clicker=${clicker}`);
-    const res = decision === 'confirm'
-      ? await mod().executePlan(planId, clicker, interaction.message?.id)
-      : await mod().cancelPlan(planId, clicker, interaction.message?.id);
-    if (!res.ok && res.ephemeral) {
-      await interaction.followUp({ content: res.ephemeral, flags: 64 }).catch(() => {});
-    }
-    log(`plan result plan=${planId} decision=${decision} status=${res.plan?.status || 'n/a'} ok=${res.ok}`);
-  } catch (err) {
-    log(`interactionCreate error: ${err.message}`);
-    try {
-      const msg = interaction.isChatInputCommand?.() ? 'Erreur pendant la commande.' : 'Erreur pendant le traitement du plan.';
-      if (interaction.deferred || interaction.replied) await interaction.followUp({ content: msg, flags: 64 });
-      else await interaction.reply({ content: msg, flags: 64 });
-    } catch { /* ignore */ }
-  }
+// ---- slash commands, plan and data-delete buttons (src/slash_handlers.js) ----
+require('./slash_handlers').createSlash({
+  client,
+  log,
+  allowedGuilds,
+  rafaleState,
+  webhookConfigured,
+  postWebhook,
+  modelSwitch,
+  channelInAgents,
+  USERMEM_AUTHOR_LIMIT,
+  USERMEM_OTHER_LIMIT,
+  USERMEM_HINT,
+  USERMEM_ENABLED,
+  RECENT_LIMIT,
+  toRecentItem,
+  stopConversation,
+  startTypingLoop,
+  silence,
+  shrinkPayload,
+  readActiveSkills,
+  modelProvenance,
+  logPayload,
+  localTs,
+  loadActiveSkills,
+  compactGuildInfo,
 });
 
 // ---- health watchdog (src/watchdog.js) ----

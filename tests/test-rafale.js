@@ -212,7 +212,7 @@ assert.deepStrictEqual(p.options[3].options.map((o) => o.name), ['add', 'remove'
 const onOptions = p.options[0].options;
 assert.deepStrictEqual(onOptions.map((o) => `${o.name}:${o.type}:${o.required}`), ['bot:6:true', 'salon:7:false', 'sujet:3:false']);
 assert.strictEqual(onOptions[2].max_length, 300);
-const bridge = fs.readFileSync(path.join(__dirname, '..', 'src', 'bridge.js'), 'utf8');
+const bridge = fs.readFileSync(path.join(__dirname, '..', 'src', 'bridge.js'), 'utf8') + fs.readFileSync(path.join(__dirname, '..', 'src', 'slash_handlers.js'), 'utf8');
 assert.match(bridge, /commands:\s*\[[^\]]*\brafaleMod\.commandPayload\(\)/, '/rafale registered with the other guild commands');
 assert.ok(/name === rafaleMod\.COMMAND_NAME/.test(bridge), '/rafale dispatched');
 assert.ok(/payload\.rafale = rafaleState\.payloadField\(rafaleRec\)/.test(bridge), 'payload carries rafale');
