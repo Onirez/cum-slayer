@@ -225,7 +225,7 @@ const patches = () => calls.filter((c) => c.method === 'PATCH');
   ok(many.filter((m) => m.pending).length <= 5 , 'pending requests are capped');
 
   // ---- wiring (static) ----
-  const bridgeSrc = fs.readFileSync(path.join(root, 'src', 'bridge.js'), 'utf8');
+  const bridgeSrc = fs.readFileSync(path.join(root, 'src', 'bridge.js'), 'utf8') + fs.readFileSync(path.join(root, 'src', 'slash_handlers.js'), 'utf8');
   ok(/BUTTON_RE\.exec/.test(bridgeSrc) && /handleDataDeleteButton/.test(bridgeSrc) && /sweepExpired/.test(bridgeSrc), 'bridge handles the buttons and the expiry sweep');
   const userSrc = fs.readFileSync(path.join(root, 'src', 'user.js'), 'utf8');
   ok(!/um\.forget\(rest\[0\], what, \{ dryRun, legacyMemoryDir \}\)/.test(userSrc) && !/setOptout\(rest\[0\], cmd/.test(userSrc) && /setOptout\(rest\[0\], false\)/.test(userSrc), 'user.js never erases / opts out directly; optin only resumes');
