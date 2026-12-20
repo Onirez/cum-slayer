@@ -14,7 +14,15 @@ function readJson(file, fallback) {
   if (store.isEnabled() && store.isCanonical(file)) {
     return store.getJsonForFile(file, fallback);
   }
-  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; }
+  let raw;
+  try { raw = fs.readFileSync(file, 'utf8'); } catch { return fallback; }
+  try { return JSON.parse(raw); } catch (e) {
+    // Corrupted: keep the file aside, so the next write does not overwrite it with the fallback.
+    const aside = `${file}.corrompu-${Date.now()}`;
+    try { fs.renameSync(file, aside); } catch { /* keep going with the fallback */ }
+    console.error(`data_io: JSON illisible (${e.message}), mis de côté: ${path.basename(aside)}`);
+    return fallback;
+  }
 }
 
 function writeJsonAtomic(file, value, { space = 1 } = {}) {

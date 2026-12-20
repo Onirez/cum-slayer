@@ -102,10 +102,30 @@ function text(res, status, body) {
   res.end(body);
 }
 
-let runChain = Promise.resolve();
-function enqueue(fn) {
-  const run = runChain.then(fn, fn);
-  runChain = run.catch(() => {});
+// Jobs of the same lane (one per channel) run in order; lanes run in parallel, at most MAX_PARALLEL at once.
+// Tools without a channel (memory, user, skills, mod...) share one lane: they write shared data files.
+const MAX_PARALLEL = Math.max(1, Number(process.env.ACT_HTTP_PARALLEL || 4));
+const lanes = new Map();
+const waiting = [];
+let running = 0;
+
+async function withSlot(fn) {
+  if (running >= MAX_PARALLEL) await new Promise((resolve) => waiting.push(resolve));
+  else running++;
+  try {
+    return await fn();
+  } finally {
+    const next = waiting.shift();
+    if (next) next();
+    else running--;
+  }
+}
+
+function enqueue(fn, lane = 'global') {
+  const run = (lanes.get(lane) || Promise.resolve()).then(() => withSlot(fn));
+  const tail = run.catch(() => {});
+  lanes.set(lane, tail);
+  tail.then(() => { if (lanes.get(lane) === tail) lanes.delete(lane); });
   return run;
 }
 
@@ -114,7 +134,9 @@ function silencedResult() {
 }
 
 function runQueuedTool(tool, args, stdin, extraEnv, silence, { signal, signalForDelivery } = {}) {
-  const target = (silence || signalForDelivery) && toolTarget(tool, args || [], stdin);
+  const channelTarget = toolTarget(tool, args || [], stdin);
+  const lane = channelTarget?.channelId || 'global';
+  const target = (silence || signalForDelivery) && channelTarget;
   const deliverySignal = target && signalForDelivery?.(target);
   if (signal?.aborted || deliverySignal?.aborted || (target && silence?.blocksDelivery(target.channelId, target.sourceId))) {
     return Promise.resolve(silencedResult());
@@ -132,7 +154,7 @@ function runQueuedTool(tool, args, stdin, extraEnv, silence, { signal, signalFor
       waitMs: Math.round(startedAt - queuedAt),
       runMs: Math.round(performance.now() - startedAt),
     });
-  }).finally(job?.finish);
+  }, lane).finally(job?.finish);
 }
 
 function runTool(tool, args, stdin, extraEnv, signal) {
@@ -502,4 +524,4 @@ function start({ log = console.log, getReady = () => true, getHealth = null, onV
   return server;
 }
 
-module.exports = { start, flagOn, authorize, runTool, runQueuedTool, ALLOWED_TOOLS, timingSafeEqualStr, MAX_BODY };
+module.exports = { start, flagOn, authorize, runTool, runQueuedTool, enqueue, ALLOWED_TOOLS, timingSafeEqualStr, MAX_BODY };
