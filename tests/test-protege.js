@@ -163,7 +163,7 @@ ok(protege.ROAST_REFUSALS.every((l) => l.length < 160) && protege.refusalLine(()
   protege.remove(VICTIM, file);
 
   // ---- bridge branché ----
-  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'bridge.js'), 'utf8');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'bridge.js'), 'utf8') + fs.readFileSync(path.join(__dirname, '..', 'src', 'slash_handlers.js'), 'utf8');
   ok(src.includes('protegeMod.commandPayload()') && src.includes('handleProtegeCommand') && src.includes('protegeFieldsFor(message, referenced)'), 'bridge : enregistrement, handler, champs webhook');
   console.log(`\n${pass} checks ok`);
 })().catch((e) => { console.error(e); process.exit(1); });
