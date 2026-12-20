@@ -308,7 +308,7 @@ ok(missing.status !== 0 && /unknown or expired/i.test(`${missing.stderr || ''}${
 ok(typeof slash.memoirePayload === 'undefined' && typeof slash.memoireViewReply === 'undefined' && slash.MEMOIRE === undefined, '/memoire is gone from slash.js');
 ok(slash.RETIRED_COMMANDS.includes('memoire') && slash.RETIRED_COMMANDS.includes('classement'), '/memoire is unregistered at startup like /classement');
 {
-  const bridgeSrc = require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'bridge.js'), 'utf8');
+  const bridgeSrc = require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'bridge.js'), 'utf8') + require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'slash_handlers.js'), 'utf8');
   ok(!/handleMemoireCommand|memoirePayload|slash\.MEMOIRE/.test(bridgeSrc), 'bridge no longer registers or handles /memoire');
   ok(/planFicheCommand/.test(bridgeSrc) && /plan\.pending\.targetAvatar/.test(bridgeSrc), '/fiche AI path uses the planner pending fields, not a present variable from the stored branch');
   ok(!/targetAvatar: present\./.test(bridgeSrc), 'v94 regression: present is not referenced on the AI path');
