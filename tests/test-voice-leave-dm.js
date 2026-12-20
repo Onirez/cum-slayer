@@ -232,13 +232,13 @@ ok(leaveDm.decide(other.oldState, other.newState, { random: () => 0, botId: BOT 
   ok(bridgeSrc.includes("handleUserLeftVoice(guild, 'voiceStateUpdate')"),
     'existing handleUserLeftVoice path is unchanged');
 
-  const greetSrc = fs.readFileSync(path.join(srcRoot, 'voice_greet.js'), 'utf8');
+  const greetSrc = fs.readFileSync(path.join(srcRoot, 'voice_phrases.js'), 'utf8');
   const greetBlock = greetSrc.match(/const GREETINGS = \[([\s\S]*?)\];/);
-  ok(Boolean(greetBlock), 'voice_greet still has a GREETINGS array');
+  ok(Boolean(greetBlock), 'voice_phrases still has a GREETINGS array');
   const greetCount = greetBlock
     ? greetBlock[1].split('\n').filter((l) => /^\s*'/.test(l)).length
     : 0;
-  ok(greetCount === 29, `voice_greet still has 29 phrases (found ${greetCount})`);
+  ok(greetCount === 29, `voice_phrases still has 29 phrases (found ${greetCount})`);
 
   console.log(`${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
