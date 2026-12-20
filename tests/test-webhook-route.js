@@ -176,6 +176,10 @@ check(
   'ok reply to the bot stays fast even if a nearby photo is in recent',
 );
 
+for (const c of ['@cûm slayer envoie une pr un peu funny sur le github', 'ouvre une pr', 'fais une pull request', 'crée une pr sur github', 'open a PR']) {
+  check(route.resolveWebhookTarget({ fastConfigured: true, payload: p({ content: c }) }) === 'full', 'github PR request is full: ' + c);
+}
+check(route.resolveWebhookTarget({ fastConfigured: true, payload: p({ content: 'pratique ce truc' }) }) === 'fast', 'pr-like word stays fast');
 check(route.resolveWebhookTarget({ fastConfigured: false, payload: p() }) === 'full', 'unset fast falls back to full');
 check(route.resolveWebhookTarget({ fastConfigured: true, payload: p() }) === 'fast', 'configured fast used for simple');
 check(
