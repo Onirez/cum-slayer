@@ -74,6 +74,9 @@ const SPECIAL_RE = [
   // Image / media creation without the usual noun, and DMs to send
   /\bg[eé]n[eè]r(?:e|er|ez)\b/iu,
   /\b(?:fais|faites|fait)(?:[- ]moi|[- ]nous)?\s+(?:un|une)\s+(?:portrait|dessin|image|photo|avatar|logo|montage|meme|vid[eé]o|gif|ascii)\b/iu,
+  // Video generation / animation: "transforme en vidéo", "make a video"
+  /\b(?:transform\w*|convert\w*|turn)\b[\s\S]{0,40}\b(?:en|into|in)\s+(?:une?\s+|a\s+)?(?:vid[eé]o|gif|clip|animation)s?\b/iu,
+  /\b(?:make|create|generate|render)\b[\s\S]{0,12}\b(?:a\s+)?(?:video|clip|animation)s?\b/iu,
   /\b(?:envoi\w*|envoie\w*|[eé]cris|balance|poste)\b[\s\S]{0,24}\b(?:dm|mp|messages?\s+priv[eé]s?|en\s+priv[eé])\b/iu,
   // "déconnecte <name>" with no vocal/salon word
   directed(String.raw`d[eé]connect(?:e|er)`),
