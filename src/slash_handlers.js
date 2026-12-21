@@ -352,6 +352,7 @@ function createSlash(deps) {
     await moveDuelToBottom(g, interaction.message, duel.afterMove(res));
   }
 
+  // Contrôle des délais toutes les 500 ms (la table des parties en cours est minuscule) : le message réagit dès la fin du décompte.
   setInterval(() => {
     for (const item of duel.sweep()) {
       log(`duel ${item.kind} id=${item.game.id}`);
@@ -359,7 +360,7 @@ function createSlash(deps) {
       if (item.kind === 'forfeit') moveDuelToBottom(item.game, m, duel.sweepMessage(item)).catch(() => {});
       else if (m) m.edit(duelOpts(duel.sweepMessage(item))).catch((err) => log(`duel sweep edit failed: ${err.message}`));
     }
-  }, 10_000).unref();
+  }, 500).unref();
 
   async function handleRafaleCommand(interaction) {
     const group = interaction.options.getSubcommandGroup(false) || null;
