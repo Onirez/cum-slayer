@@ -165,12 +165,11 @@ const mention = (id) => `<@${id}>`;
 const eloText = (p) => `${p.elo} Elo`;
 const tag = (r) => `${r.emoji} ${r.name}`;
 const NO_PING = { parse: [] };
-const COLOR = { challenge: 0xed4245, round: 0x5865f2, win: 0x57f287, grey: 0x4f545c, gold: 0xfee75c };
+const COLOR = { challenge: 0xed4245, round: 0x5865f2, waiting: 0xfaa61a, win: 0x57f287, grey: 0x4f545c, gold: 0xfee75c };
 // Dans le duel on écrit les noms en gras (une seule mention par message, celle du défi) ; repli sur la mention.
 const who = (g, id) => (g.names && g.names[id] ? `**${g.names[id]}**` : mention(id));
 const plain = (g, id) => (g.names && g.names[id]) || mention(id);
 const unix = (ms) => Math.floor(ms / 1000);
-const pips = (n) => '🟥'.repeat(n) + '⬛'.repeat(Math.max(0, WIN_ROUNDS - n));
 const MEDALS = ['🥇', '🥈', '🥉'];
 
 // Barre de progression vers le rang suivant.
@@ -213,29 +212,33 @@ function challengeMessage(g) {
   };
 }
 
-function historyField(g) {
-  if (!g.history.length) return null;
+// Manches déjà jouées, une par ligne (la dernière manche est mise en avant dans la description pendant la partie).
+function historyField(g, name = '📜 Manches jouées', list = g.history, from = 0) {
+  if (!list.length) return null;
   return {
-    name: '📜 Manches jouées',
-    value: g.history.map((h, i) => `\`${i + 1}\` ${MOVES[h[g.a]].emoji} ${plain(g, g.a)} · ${plain(g, g.b)} ${MOVES[h[g.b]].emoji} → ${h.w ? `**${plain(g, h.w)}**` : 'égalité'}`).join('\n'),
+    name,
+    value: list.map((h, i) => `\`${from + i + 1}\` ${MOVES[h[g.a]].emoji} ${plain(g, g.a)} · ${plain(g, g.b)} ${MOVES[h[g.b]].emoji} → ${h.w ? `**${plain(g, h.w)}**` : 'égalité'}`).join('\n'),
   };
 }
-const playerField = (g, id) => ({
-  name: `${plain(g, id)}`,
-  value: `${pips(g.score[id])}\n${g.moves[id] ? '✅ A joué' : '⏳ Réfléchit…'}`,
-  inline: true,
-});
+const scoreBoard = (g) => `**${plain(g, g.a)}**  \`${g.score[g.a]}\` – \`${g.score[g.b]}\`  **${plain(g, g.b)}**`;
+const status = (g, id) => (g.moves[id] ? `✅ **${plain(g, id)}** a joué` : `⏳ **${plain(g, id)}** n'a pas encore joué`);
 
-// Une manche en cours. note = commentaire du bot sur la manche précédente.
+// Une manche en cours. note = ce qui vient de se passer à la manche précédente (coups révélés + commentaire).
 function roundMessage(g, note = '') {
-  const fields = [playerField(g, g.a), { name: '​', value: '**VS**', inline: true }, playerField(g, g.b)];
-  const hist = historyField(g);
-  if (hist) fields.push(hist);
+  const played = [g.a, g.b].filter((id) => g.moves[id]);
+  const waiting = [g.a, g.b].find((id) => !g.moves[id]);
+  const title = played.length === 1 ? `⚔️ Manche ${g.rounds} · on attend ${plain(g, waiting)}` : `⚔️ Manche ${g.rounds} · à vous de jouer`;
+  const last = g.history[g.history.length - 1];
+  const lastLine = last ? `**Dernière manche**\n> ${MOVES[last[g.a]].emoji} ${plain(g, g.a)} vs ${plain(g, g.b)} ${MOVES[last[g.b]].emoji}\n> ${note}\n\n` : '';
+  const fields = [];
+  const earlier = historyField(g, '📜 Manches précédentes', g.history.slice(0, -1));
+  if (earlier) fields.push(earlier);
   return msg({
-    color: COLOR.round,
-    title: `⚔️ Manche ${g.rounds}`,
-    description: `${note ? `${note}\n\n` : ''}Choisis ton coup avec les boutons : **personne ne le voit**.\n⏱️ Fin de la manche <t:${unix(g.deadline)}:R>`,
+    color: played.length === 1 ? COLOR.waiting : COLOR.round,
+    title,
+    description: `${scoreBoard(g)}\n\n${lastLine}${status(g, g.a)}\n${status(g, g.b)}\n\nChoisis ton coup avec les boutons, **personne ne le voit**.\n⏱️ Fin de la manche <t:${unix(g.deadline)}:R>`,
     fields,
+    footer: { text: `Premier à ${WIN_ROUNDS} manches · égalité = on rejoue` },
   }, moveButtons(g));
 }
 
@@ -256,11 +259,7 @@ function afterMove(res, rand = Math.random) {
 function doneMessage(g, res, pool, rand = Math.random) {
   const vars = { w: who(g, res.winner), l: who(g, res.loser) };
   const r = res.result;
-  const fields = [
-    { name: plain(g, g.a), value: pips(g.score[g.a]), inline: true },
-    { name: '​', value: '**–**', inline: true },
-    { name: plain(g, g.b), value: pips(g.score[g.b]), inline: true },
-  ];
+  const fields = [];
   const hist = historyField(g); if (hist) fields.push(hist);
   if (r && r.ranked) {
     const line = (id, p, d, before, after) => `${d}\n**${eloText(p)}** · ${tag(after)}${after.name !== before.name ? ` (était ${tag(before)})` : ''}\n${rankBar(p.elo)}`;
@@ -275,7 +274,7 @@ function doneMessage(g, res, pool, rand = Math.random) {
   return msg({
     color: COLOR.win,
     title: `🏁 ${plain(g, res.winner)} remporte le duel`,
-    description: `${phrases.fill(phrases.pick(pool, rand), vars)}${unranked}`,
+    description: `${scoreBoard(g)}\n\n${phrases.fill(phrases.pick(pool, rand), vars)}${unranked}`,
     fields,
   });
 }

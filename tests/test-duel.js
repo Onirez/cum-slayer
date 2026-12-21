@@ -96,7 +96,7 @@ const chId = ch.components[0].components[0].custom_id.split(':')[2];
 duel.accept(chId, B, NOW + 1e9);
 const rm = duel.roundMessage(duel.get(chId));
 ok(rm.content === '' && rm.embeds[0].title.includes('Manche 1') && rm.components[0].components.length === 3, 'après acceptation : le ping est retiré, manche 1 avec trois coups');
-ok(T(rm).includes('Réfléchit') && !T(rm).includes('A joué'), 'statut des joueurs : réfléchit');
+ok(T(rm).includes('pas encore joué') && !T(rm).includes('a joué'), 'statut des joueurs : personne n\'a joué');
 duel.sweep(NOW + 2e9);
 
 // Noms en gras, historique des manches visible, une seule mention (le défi)
@@ -104,7 +104,7 @@ const gn = duel.challenge({ channelId: '5', a: A, b: B, names: { [A]: 'Alice', [
 duel.accept(gn.id, B, NOW + 3e9);
 let rn = play(gn, 'p', 'c', NOW + 3e9);
 let txt = T(duel.afterMove(rn));
-ok(txt.includes('Manches jouées') && txt.includes('Alice') && txt.includes('Bob') && !txt.includes('<@'), 'manche 1 : historique, noms, aucune mention');
+ok(txt.includes('Dernière manche') && txt.includes('Alice') && txt.includes('Bob') && !txt.includes('<@'), 'manche 1 : historique, noms, aucune mention');
 rn = play(gn, 'f', 'p', NOW + 3e9);
 txt = T(duel.afterMove(rn));
 ok(rn.status === 'done' && txt.includes('remporte le duel') && txt.includes('`1`') && txt.includes('`2`') && !txt.includes('<@'), 'fin : les deux manches sont listées, aucune mention');
@@ -116,7 +116,7 @@ ok(T(duel.profileMessage('999999999999999999')).includes('Aucun duel classé'), 
 const gs = duel.challenge({ channelId: '5', a: A, b: C, now: NOW + 5e9 }).game;
 duel.accept(gs.id, C, NOW + 5e9); duel.move(gs.id, A, 'p', NOW + 5e9);
 const st = T(duel.roundMessage(gs));
-ok(st.includes('A joué') && st.includes('Réfléchit') && !st.includes('Pierre'), "un seul a joué : statut visible, coup secret");
+ok(st.includes('a joué') && st.includes('pas encore joué') && st.includes('on attend') && !st.includes('Pierre'), "un seul a joué : statut visible, coup secret");
 duel.sweep(NOW + 6e9);
 g = start(A, C);
 const ids = [...duel.roundMessage(g).components[0].components.map((x) => x.custom_id), ...duel.challengeMessage(g).components[0].components.map((x) => x.custom_id)];
