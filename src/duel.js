@@ -42,7 +42,7 @@ const CHAMPION = { name: 'Champion', key: 'rang_champion' };
 const FALLBACK = {
   duel_pierre: '🪨', duel_feuille: '📄', duel_ciseaux: '✂️',
   rang_bronze: '🥉', rang_argent: '🥈', rang_or: '🥇', rang_platine: '🔷', rang_diamant: '💎', rang_champion: '👑',
-  bar_plein: '🟦', bar_vide: '⬜', duel_epees: '⚔️', duel_vs: '🆚',
+  bar_plein: '🟨', bar_vide: '⬜', duel_epees: '⚔️', duel_vs: '🆚', elo_hausse: '🔺', elo_baisse: '🔻',
 };
 const EMOJI_KEYS = Object.keys(FALLBACK);
 const custom = new Map(); // clé -> { id, name, animated }
@@ -285,8 +285,8 @@ function doneMessage(g, res, pool, rand = Math.random) {
   const parts = [scoreBoard(g), phrases.fill(phrases.pick(pool, rand), vars), historyBlock(g, 'Manches jouées')];
   if (r && r.ranked) {
     const line = (icon, id, p, d, before, after) => `${icon} **${plain(g, id)}** ${d}\n**${eloText(p)}** · ${tag(after)}${after.name !== before.name ? ` (était ${tag(before)})` : ''}\n${rankBar(p.elo)}`;
-    parts.push(line('📈', res.winner, r.winner, `**+${r.gain}**`, r.before.w, r.after.w));
-    parts.push(line('📉', res.loser, r.loser, r.loss ? `**-${r.loss}**` : '**±0**', r.before.l, r.after.l));
+    parts.push(line(emoji('elo_hausse'), res.winner, r.winner, `**+${r.gain}**`, r.before.w, r.after.w));
+    parts.push(line(r.loss ? emoji('elo_baisse') : '➖', res.loser, r.loser, r.loss ? `**-${r.loss}**` : '**±0**', r.before.l, r.after.l));
     const ups = [];
     if (r.after.w.name !== r.before.w.name) ups.push(`🎉 ${who(g, res.winner)} passe ${tag(r.after.w)} !`);
     if (r.after.l.name !== r.before.l.name) ups.push(`🔻 ${who(g, res.loser)} tombe ${tag(r.after.l)}.`);

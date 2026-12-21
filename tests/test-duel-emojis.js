@@ -8,7 +8,7 @@ let fail = 0;
 const ok = (c, m) => { if (c) console.log(`PASS ${m}`); else { fail++; console.log(`FAIL ${m}`); } };
 const dir = path.join(__dirname, '..', 'assets', 'duel-emojis');
 
-ok(duel.EMOJI_KEYS.length === 13, '13 emojis');
+ok(duel.EMOJI_KEYS.length === 15, '15 emojis');
 for (const k of duel.EMOJI_KEYS) {
   const f = path.join(dir, `${k}.png`);
   const png = fs.existsSync(f) ? fs.readFileSync(f) : null;
@@ -18,7 +18,7 @@ for (const k of duel.EMOJI_KEYS) {
 
 // Sans emoji d'application : emojis standard
 duel.setEmojis([]);
-ok(duel.emoji('duel_pierre') === '🪨' && duel.emoji('bar_plein') === '🟦', 'repli : emojis standard');
+ok(duel.emoji('duel_pierre') === '🪨' && duel.emoji('bar_plein') === '🟨', 'repli : emojis standard');
 const g = duel.challenge({ channelId: '1', a: '111111111111111111', b: '222222222222222222', names: { '111111111111111111': 'A', '222222222222222222': 'B' } }).game;
 duel.accept(g.id, '222222222222222222');
 let btn = duel.roundMessage(g).components[0].components;
