@@ -50,6 +50,7 @@ check('a requested stop is neither a problem nor part of a loop', () => {
   assert.strictEqual(s.lastProblem, null, 'stop is not an incident');
   assert.strictEqual(s.loop, false);
   assert.deepStrictEqual(h2.read().find((e) => e.kind === 'stop').reason, 'SIGINT', 'the cause is kept');
+  assert.strictEqual(s.lastStop.reason, 'SIGINT', 'lastStop exposes the latest stop cause');
 });
 
 check('a restart loop is flagged only at the threshold, with a recent incident', () => {

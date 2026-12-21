@@ -39,8 +39,10 @@ function createHealthLog({ file, now = () => Date.now() } = {}) {
     // Un arrêt demandé (déploiement, /restart) n'est pas un incident : il ne compte ni comme problème ni dans une boucle.
     const problems = events.filter((e) => e.kind !== 'boot' && e.kind !== 'stop');
     const lastProblem = problems.length ? problems[problems.length - 1] : null;
+    const stops = events.filter((e) => e.kind === 'stop');
     const boots1h = boots(HOUR_MS);
     return {
+      lastStop: stops.length ? stops[stops.length - 1] : null,
       boots1h,
       boots24h: boots(24 * HOUR_MS),
       lastProblem,

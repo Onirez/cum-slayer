@@ -17,6 +17,7 @@ const statsRender = require('./stats_render');
 const rafaleMod = require('./rafale');
 const webhookPayload = require('./webhook_payload');
 const protegeMod = require('./protege');
+const mesDonnees = require('./mesdonnees');
 
 const CREATOR_USER_ID = config.CREATOR_ID;
 const BOT_APP_ID = config.BOT_APP_ID;
@@ -231,6 +232,37 @@ function createSlash(deps) {
       allowedMentions: { parse: [] },
       flags: 64,
     }).catch((err) => log(`slash /protection reply failed: ${err.message}`));
+  }
+
+  async function handleMesDonneesCommand(interaction) {
+    if (!slashAllowed(interaction)) {
+      await interaction.reply({ content: 'Serveur non autorisé.', flags: 64 }).catch(() => {});
+      return;
+    }
+    const userId = interaction.user.id;
+    const cd = slash.checkCooldown(mesDonnees.COMMAND_NAME, userId, mesDonnees.COOLDOWN_MS);
+    if (!cd.ok) {
+      await interaction.reply({ content: 'Doucement, réessaie dans une minute.', flags: 64 }).catch(() => {});
+      return;
+    }
+    slash.markCooldown(mesDonnees.COMMAND_NAME, userId);
+    let exp;
+    try { exp = mesDonnees.buildExport(userId); } catch (err) {
+      log(`slash /mesdonnees failed user=${userId}: ${err.message}`);
+      await interaction.reply({ content: 'Impossible de lire tes données pour le moment.', flags: 64 }).catch(() => {});
+      return;
+    }
+    log(`slash /mesdonnees user=${userId} stored=${exp ? 'yes' : 'no'}${exp ? ` messages=${exp.entries} notes=${exp.notes} truncated=${exp.truncated}` : ''}`);
+    if (!exp) {
+      await interaction.reply({ content: "Je n'ai rien d'enregistré sur toi.", flags: 64 }).catch(() => {});
+      return;
+    }
+    const cut = exp.truncated ? ` (fichier trop gros : les ${exp.truncated} plus anciens messages ne sont pas inclus)` : '';
+    await interaction.reply({
+      content: `Voilà tout ce que j'ai sur toi : ${exp.entries} message${exp.entries > 1 ? 's' : ''} et ${exp.notes} note${exp.notes > 1 ? 's' : ''}${cut}. Pour effacer, demande-le-moi, Onirez valide.`,
+      files: [{ attachment: Buffer.from(exp.json, 'utf8'), name: `mes-donnees-${userId}.json` }],
+      flags: 64,
+    }).catch((err) => log(`slash /mesdonnees reply failed: ${err.message}`));
   }
 
   async function handleRafaleCommand(interaction) {
@@ -490,6 +522,10 @@ function createSlash(deps) {
         }
         if (name === protegeMod.COMMAND_NAME) {
           await handleProtegeCommand(interaction);
+          return;
+        }
+        if (name === mesDonnees.COMMAND_NAME) {
+          await handleMesDonneesCommand(interaction);
           return;
         }
         if (name === slash.STATS) {

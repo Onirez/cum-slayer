@@ -767,6 +767,10 @@ function healthSummary(health, slow = 0) {
   if (slow) main.push(pill(`<b>${slow}</b> réponse${slow > 1 ? 's' : ''} lente${slow > 1 ? 's' : ''} (≥ 2 min)`, 'warn'));
   if (g.uptimeS != null) more.push(pill(`en ligne depuis ${g.uptimeS >= 3600 ? `${Math.floor(g.uptimeS / 3600)} h ${Math.floor((g.uptimeS % 3600) / 60)} min` : `${Math.floor(g.uptimeS / 60)} min`}`));
   more.push(pill(`démarrages : ${r.boots1h || 0} (1 h) · ${r.boots24h || 0} (24 h)`));
+  if (r.lastStop) {
+    const when = new Date(r.lastStop.t).toLocaleString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    more.push(pill(`dernier arrêt ${esc(r.lastStop.reason || 'demandé')} le ${when}`));
+  }
   if (r.lastProblem) {
     const when = new Date(r.lastProblem.t).toLocaleString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
     more.push(pill(`dernier incident ${esc(r.lastProblem.kind)} le ${when}`, 'warn'));
