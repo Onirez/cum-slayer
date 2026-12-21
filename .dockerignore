@@ -29,6 +29,8 @@ prompts/*
 assets/*
 !assets/avatar.jpg
 !assets/banner_v2.png
+!assets/duel-emojis
+!assets/duel-emojis/*.png
 site/demo
 site/bridge
 site/README.md
