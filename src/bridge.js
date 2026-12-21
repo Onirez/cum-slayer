@@ -920,7 +920,20 @@ function onReady(c) {
   registerSlashCommands(c);
 }
 
+// Emojis d'application du duel (assets/duel-emojis, publiés avec scripts/duel_emojis.js) : chargés au démarrage, puis rafraîchis.
+async function refreshDuelEmojis(c) {
+  try {
+    const list = await c.application.emojis.fetch();
+    duel.setEmojis([...list.values()].map((e) => ({ id: e.id, name: e.name, animated: e.animated })));
+    log(`duel emojis loaded=${list.size}`);
+  } catch (err) {
+    log(`duel emojis fetch failed: ${err.message}`);
+  }
+}
+
 async function registerSlashCommands(c) {
+  refreshDuelEmojis(c);
+  setInterval(() => refreshDuelEmojis(c), 30 * 60_000).unref();
   try {
     await slash.registerGuildCommands({
       applicationCommands: c.application.commands,

@@ -1,0 +1,47 @@
+#!/usr/bin/env node
+'use strict';
+// Publie les emojis d'application du /duel (assets/duel-emojis/*.png) sur l'application Discord du bot.
+// À lancer à la main, une fois (sur la box : flyctl ssh console -C "node scripts/duel_emojis.js"). Les emojis déjà publiés
+// sont laissés tels quels ; --force supprime puis recrée ceux qui existent (changement de design).
+// Le jeton vient de DISCORD_BOT_TOKEN et n'est jamais affiché.
+const fs = require('fs');
+const path = require('path');
+const config = require('../src/config');
+const duel = require('../src/duel');
+
+const DIR = path.join(__dirname, '..', 'assets', 'duel-emojis');
+const API = 'https://discord.com/api/v10';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function call(method, route, body) {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const res = await fetch(`${API}${route}`, {
+      method,
+      headers: { Authorization: `Bot ${process.env.DISCORD_BOT_TOKEN}`, 'Content-Type': 'application/json' },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (res.status === 429) { const j = await res.json().catch(() => ({})); await sleep(((j.retry_after || 1) + 0.2) * 1000); continue; }
+    if (!res.ok) throw new Error(`${method} ${route.replace(/\d{5,}/g, '…')} → HTTP ${res.status} ${String(await res.text()).slice(0, 160)}`);
+    return res.status === 204 ? null : res.json();
+  }
+  throw new Error('trop de tentatives (rate limit)');
+}
+
+async function main() {
+  if (!process.env.DISCORD_BOT_TOKEN) throw new Error('DISCORD_BOT_TOKEN manquant');
+  const force = process.argv.includes('--force');
+  const app = config.BOT_APP_ID;
+  const existing = new Map(((await call('GET', `/applications/${app}/emojis`)).items || []).map((e) => [e.name, e]));
+  for (const key of duel.EMOJI_KEYS) {
+    const file = path.join(DIR, `${key}.png`);
+    if (!fs.existsSync(file)) { console.log(`manquant   ${key} (pas de fichier)`); continue; }
+    if (existing.has(key) && !force) { console.log(`déjà là    ${key}`); continue; }
+    if (existing.has(key)) await call('DELETE', `/applications/${app}/emojis/${existing.get(key).id}`);
+    const image = `data:image/png;base64,${fs.readFileSync(file).toString('base64')}`;
+    const made = await call('POST', `/applications/${app}/emojis`, { name: key, image });
+    console.log(`créé       ${key} → ${made.id}`);
+    await sleep(500);
+  }
+}
+
+main().catch((err) => { console.error(`erreur : ${err.message}`); process.exit(1); });

@@ -303,6 +303,23 @@ function createSlash(deps) {
     }
   }
 
+  // La partie reste en bas du salon : à chaque étape, on poste le nouveau message tout en bas et on supprime l'ancien
+  // (un message modifié reste là où il est et remonte avec la discussion). Repli : modification sur place.
+  async function moveDuelToBottom(g, oldMessage, payload) {
+    try {
+      const channel = await client.channels.fetch(g.channelId);
+      const sent = await channel.send(duelOpts(payload));
+      g.message = sent;
+      if (oldMessage) await oldMessage.delete().catch(() => {});
+    } catch (err) {
+      log(`duel repost failed channel=${g.channelId}: ${err.message}`);
+      if (oldMessage) {
+        await oldMessage.edit(duelOpts(payload)).catch(() => {});
+        g.message = oldMessage;
+      }
+    }
+  }
+
   async function handleDuelButton(interaction, action, id, moveKey) {
     const clicker = interaction.user.id;
     const priv = (content) => interaction.reply({ content, flags: 64 }).catch(() => {});
@@ -318,31 +335,32 @@ function createSlash(deps) {
       const res = duel.accept(id, clicker);
       if (!res.ok) { await priv('Ce duel est terminé ou expiré.'); return; }
       log(`duel accepted id=${id} a=${g.a} b=${g.b}`);
-      await interaction.update(duelOpts(duel.roundMessage(g))).catch((err) => log(`duel accept update failed: ${err.message}`));
-      g.message = interaction.message;
+      await interaction.deferUpdate().catch((err) => log(`duel accept defer failed: ${err.message}`));
+      await moveDuelToBottom(g, interaction.message, duel.roundMessage(g));
       return;
     }
     if (clicker !== g.a && clicker !== g.b) { await priv('Ce duel ne te concerne pas.'); return; }
     const res = duel.move(id, clicker, moveKey);
     if (!res.ok) { await priv(res.reason === 'already' ? 'Tu as déjà joué cette manche, attends l\'autre.' : 'Ce duel est terminé ou expiré.'); return; }
     if (res.status === 'waiting') {
-      await priv(`Tu as choisi **${duel.MOVES[moveKey].label}**. J'attends l'autre, personne ne le sait.`);
-      // Le salon voit « ✅ A joué » à côté de ton nom, sans ton coup.
-      interaction.message.edit(duelOpts(duel.roundMessage(g))).catch((err) => log(`duel status edit failed: ${err.message}`));
+      // Pas de message privé : le clic met simplement à jour la partie, le salon voit « ✅ a joué » à côté de ton nom, sans ton coup.
+      await interaction.update(duelOpts(duel.roundMessage(g))).catch((err) => log(`duel status update failed: ${err.message}`));
       return;
     }
     if (res.status === 'done') log(`duel done id=${id} winner=${res.winner} ranked=${res.result && res.result.ranked ? 'yes' : 'no'}`);
-    await interaction.update(duelOpts(duel.afterMove(res))).catch((err) => log(`duel update failed: ${err.message}`));
-    g.message = interaction.message;
+    await interaction.deferUpdate().catch((err) => log(`duel defer failed: ${err.message}`));
+    await moveDuelToBottom(g, interaction.message, duel.afterMove(res));
   }
 
+  // Contrôle des délais toutes les 500 ms (la table des parties en cours est minuscule) : le message réagit dès la fin du décompte.
   setInterval(() => {
     for (const item of duel.sweep()) {
       log(`duel ${item.kind} id=${item.game.id}`);
       const m = item.game.message;
-      if (m) m.edit(duelOpts(duel.sweepMessage(item))).catch((err) => log(`duel sweep edit failed: ${err.message}`));
+      if (item.kind === 'forfeit') moveDuelToBottom(item.game, m, duel.sweepMessage(item)).catch(() => {});
+      else if (m) m.edit(duelOpts(duel.sweepMessage(item))).catch((err) => log(`duel sweep edit failed: ${err.message}`));
     }
-  }, 10_000).unref();
+  }, 500).unref();
 
   async function handleRafaleCommand(interaction) {
     const group = interaction.options.getSubcommandGroup(false) || null;
