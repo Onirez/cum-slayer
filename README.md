@@ -144,7 +144,6 @@ Le créateur peut utiliser `/silence` dans le salon pour arrêter la saisie, le 
 ├── deploy/fly/               # Fly.io (Dockerfile, fly.toml, deploy-fly.sh)
 ├── docs/                     # Explications détaillées
 ├── prompts/ROUTINE_PROMPT.fr.md
-├── drafts/                   # Textes à ajouter au prompt de la routine
 ├── data/                     # État runtime (exemples fournis, pas de données perso)
 ├── fonts/                    # Noto Sans + Outfit (rendu /stats)
 ├── assets/                   # Avatar et bannières

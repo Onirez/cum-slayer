@@ -236,7 +236,7 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
       const periods = { '1h': 3_600_000, '24h': 86_400_000 };
       const t = Object.hasOwn(periods, url.searchParams.get('t')) ? url.searchParams.get('t') : 'all';
       const since = t === 'all' ? 0 : Date.now() - periods[t];
-      let lines = null;
+      let lines;
       let stats = null;
       let health = null;
       try { health = readHealth ? readHealth() : null; } catch { /* ignore */ }

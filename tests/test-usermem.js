@@ -99,7 +99,7 @@ function fakeMessage(i, { author = U, guild = '1095123126746099834', content = `
   ok(r.code === 0 && r.json.items.every((i) => i.c.includes('msg 11')), 'history search filter');
   r = cli('unnote', U, '1');
   ok(r.json && r.json.removed, 'unnote removes note');
-  r = cli('note', U, U, 'note gardée');
+  cli('note', U, U, 'note gardée');
   r = cli('list');
   ok(r.json && r.json.users.some((u) => u.id === U), 'list shows user');
 
