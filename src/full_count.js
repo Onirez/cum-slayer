@@ -185,7 +185,7 @@ function createScanner(opts = {}) {
         nextOkAt = now() + Math.ceil(resetAfter * 1000) + 50;
       }
       if (res.status === 429) {
-        let retry = 1000;
+        let retry;
         try {
           const body = await res.json();
           retry = Math.ceil((Number(body.retry_after) || Number(res.headers.get('Retry-After')) || 1) * 1000);

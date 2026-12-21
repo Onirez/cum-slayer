@@ -83,7 +83,7 @@ async function api(method, p, { body, reason, dryRun = false, raw = false } = {}
     const text = await res.text();
     if (!res.ok) throw new ApiError(res.status, String(text).replace(/\s+/g, ' ').slice(0, 300));
     if (raw) return { data: text };
-    let data = null;
+    let data;
     try { data = text ? JSON.parse(text) : null; } catch { data = text; }
     return { data };
   }

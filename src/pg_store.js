@@ -220,7 +220,7 @@ function unlinkWal(kind, key) {
 
 async function replayWal() {
   const dir = walDir();
-  let files = [];
+  let files;
   try { files = fs.readdirSync(dir).filter((f) => f.endsWith('.json')); } catch { return 0; }
   let n = 0;
   for (const f of files) {
@@ -349,6 +349,8 @@ async function init(opts = {}) {
   } catch (err) {
     enabled = false;
     ready = false;
+    // pas de `cause` : l'erreur d'origine peut contenir l'URL de la base (redact la masque)
+    // eslint-disable-next-line preserve-caught-error
     throw new Error(redact(err));
   }
 }

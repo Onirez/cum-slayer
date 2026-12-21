@@ -98,7 +98,7 @@ function build(dir = path.join(os.tmpdir(), 'cum-slayer-site-demo')) {
   const sampleBotLog = [
     { m: String(mid++), t: now - 60_000, ch, cn, n: 'Exemple_Automate', b: 1, c: 'Rappel de démo pour le tournoi.' },
     { m: String(mid++), t: now - 30_000, ch: restrictedCh, cn: restrictedName, n: 'Exemple_Automate', b: 1, c: 'Message de démo du salon restreint.' },
-    { m: String(mid++), t: now, ch, cn, n: 'Exemple_Automate', b: 1 },
+    { m: String(mid), t: now, ch, cn, n: 'Exemple_Automate', b: 1 },
   ];
   fs.writeFileSync(path.join(users, `${EXAMPLE_BOT_ID}.log.jsonl`), sampleBotLog.map((entry) => JSON.stringify(entry)).join('\n') + '\n');
   fs.writeFileSync(path.join(users, `${NOTES_BOT_ID}.notes.json`), JSON.stringify({

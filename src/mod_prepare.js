@@ -45,7 +45,7 @@ async function prepare(type, a, requesterId) {
   const botMember = await member(BOT_ID);
   const G = GUILD_ID;
   const days = (secs) => `${Math.round((secs / 86400) * 10) / 10} j`;
-  let need = []; let permCh = null; const requests = []; const later = [];
+  let need; let permCh = null; const requests = []; const later = [];
   const req = (method, route, human) => requests.push({ method, route, human });
 
   if (PROTECTED_FROM.has(type) && a.user_id && a.user_id !== '@me') {

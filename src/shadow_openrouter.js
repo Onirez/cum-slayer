@@ -100,7 +100,7 @@ function providerRouting(slug) {
 let wrapperCache;
 function loadWrapper(dir = path.join(__dirname, 'shadow')) {
   if (wrapperCache !== undefined && dir === path.join(__dirname, 'shadow')) return wrapperCache;
-  let w = null;
+  let w;
   try { w = JSON.parse(fs.readFileSync(path.join(dir, 'wrapper.json'), 'utf8')); } catch { w = null; }
   if (dir === path.join(__dirname, 'shadow')) wrapperCache = w;
   return w;

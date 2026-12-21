@@ -71,7 +71,7 @@ async function discordRequest({ method, path, body, form, dryRun }) {
   }
   const res = await fetch(url, { method, headers, body: payload });
   const text = await res.text();
-  let data = null;
+  let data;
   try { data = text ? JSON.parse(text) : null; } catch { data = text; }
   if (!res.ok) {
     const snippet = String(text).replace(/\s+/g, ' ').slice(0, 400);

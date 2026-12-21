@@ -362,7 +362,7 @@ function createAgent({
         }
         for (const call of calls) {
           const name = call.function?.name;
-          let args = {};
+          let args;
           try { args = JSON.parse(call.function?.arguments || '{}'); } catch { args = null; }
           let output;
           log(`agent tool=${name}${name === 'script' && args ? ` script=${args.name}` : ''}`);
