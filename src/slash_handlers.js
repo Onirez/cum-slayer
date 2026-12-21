@@ -268,7 +268,7 @@ function createSlash(deps) {
 
   // ---- /duel : pierre-feuille-ciseaux classé (src/duel.js) ----
   // Les messages de duel.js sont au format API ; discord.js veut `allowedMentions`.
-  const duelOpts = (m) => ({ content: m.content, embeds: m.embeds || [], components: m.components, allowedMentions: m.allowed_mentions });
+  const duelOpts = (m) => ({ content: m.content ?? '', embeds: m.embeds || [], components: m.components, allowedMentions: m.allowed_mentions });
 
   async function handleDuelCommand(interaction) {
     if (!slashAllowed(interaction)) {
@@ -278,8 +278,8 @@ function createSlash(deps) {
     const sub = interaction.options.getSubcommand();
     if (sub === 'classement' || sub === 'profil') {
       const target = sub === 'profil' ? (interaction.options.getUser('membre') || interaction.user) : null;
-      const content = sub === 'classement' ? duel.leaderboardText() : duel.profileText(target.id);
-      await interaction.reply({ content, allowedMentions: { parse: [] } }).catch((err) => log(`slash /duel ${sub} reply failed: ${err.message}`));
+      const m = sub === 'classement' ? duel.leaderboardMessage() : duel.profileMessage(target.id, target.displayAvatarURL ? target.displayAvatarURL({ size: 128 }) : null);
+      await interaction.reply(duelOpts(m)).catch((err) => log(`slash /duel ${sub} reply failed: ${err.message}`));
       return;
     }
     const userId = interaction.user.id;
@@ -289,7 +289,9 @@ function createSlash(deps) {
     if (target.bot) { await refuse('Je ne duelle pas contre les bots. Trouve un humain.'); return; }
     const cd = slash.checkCooldown(duel.COMMAND_NAME, userId, duel.COOLDOWN_MS);
     if (!cd.ok) { await refuse('Doucement, laisse-moi respirer entre deux duels.'); return; }
-    const res = duel.challenge({ channelId: interaction.channelId, a: userId, b: target.id });
+    const nameOf = (u, m) => String((m && m.displayName) || u.globalName || u.username).replace(/[*_`~|>\\]/g, '').slice(0, 32) || 'joueur';
+    const names = { [userId]: nameOf(interaction.user, interaction.member), [target.id]: nameOf(target, interaction.options.getMember('membre')) };
+    const res = duel.challenge({ channelId: interaction.channelId, a: userId, b: target.id, names });
     if (!res.ok) { await refuse('Toi ou lui avez déjà un duel en cours. Finissez-le d\'abord.'); return; }
     slash.markCooldown(duel.COMMAND_NAME, userId);
     log(`slash /duel defier user=${userId} target=${target.id} channel=${interaction.channelId} id=${res.game.id}`);
@@ -325,6 +327,8 @@ function createSlash(deps) {
     if (!res.ok) { await priv(res.reason === 'already' ? 'Tu as déjà joué cette manche, attends l\'autre.' : 'Ce duel est terminé ou expiré.'); return; }
     if (res.status === 'waiting') {
       await priv(`Tu as choisi **${duel.MOVES[moveKey].label}**. J'attends l'autre, personne ne le sait.`);
+      // Le salon voit « ✅ A joué » à côté de ton nom, sans ton coup.
+      interaction.message.edit(duelOpts(duel.roundMessage(g))).catch((err) => log(`duel status edit failed: ${err.message}`));
       return;
     }
     if (res.status === 'done') log(`duel done id=${id} winner=${res.winner} ranked=${res.result && res.result.ranked ? 'yes' : 'no'}`);
