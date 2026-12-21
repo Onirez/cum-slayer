@@ -22,7 +22,7 @@ const webhookPayload = require('./webhook_payload');
 const COMMAND_NAME = 'rafale';
 // /massacre: même mécanique que /rafale, mais la cible est un membre ou un bot qu'on démolit.
 const MASSACRE_NAME = 'massacre';
-const OWNER_ID = '965544860528562216';
+const OWNER_ID = config.CREATOR_ID;
 const MAX_TOPIC_LENGTH = 300;
 const TOPIC_OPENER = 'Prends rafale.topic comme thème de discussion. '
   + 'Développe-le en deux ou trois phrases avec du contexte et un angle concret. '

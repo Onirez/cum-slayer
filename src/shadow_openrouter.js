@@ -10,6 +10,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const CREATOR_ID = require('./config').CREATOR_ID;
 
 const ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions';
 const DEFAULT_MODEL = 'deepseek/deepseek-v4.1-flash';
@@ -134,7 +135,7 @@ function computeHints(payload) {
     const theirs = recent.filter((r) => r.author_id === p.author.id).length;
     lines.push(`- échange avec un bot : tu as déjà posté ${mine} message(s) dans recent, ce bot ${theirs + 1} (en comptant celui-ci)`);
   }
-  if (p.author && p.author.id === '965544860528562216') lines.push('- l\'auteur est ton créateur (chef/patron)');
+  if (p.author && p.author.id === CREATOR_ID) lines.push('- l\'auteur est ton créateur (chef/patron)');
   return `Indices (comptés par le pont, à titre d'aide) :\n${lines.join('\n')}\n\n`;
 }
 
