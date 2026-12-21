@@ -172,13 +172,16 @@ const plain = (g, id) => (g.names && g.names[id]) || mention(id);
 const unix = (ms) => Math.floor(ms / 1000);
 const MEDALS = ['🥇', '🥈', '🥉'];
 
-// Barre de progression vers le rang suivant.
+// Barre de progression vers le rang suivant. Carrés emoji : plein et vide ont exactement la même largeur
+// (les caractères ▰/▱ n'en ont pas, la barre changeait de taille selon le remplissage).
+const BAR_FULL = '🟦';
+const BAR_EMPTY = '⬜';
 function rankBar(elo) {
   const i = RANKS.findIndex((r) => elo >= r.min);
-  if (i <= 0) return '▰▰▰▰▰▰▰▰▰▰ rang max';
+  if (i <= 0) return `${BAR_FULL.repeat(10)}\nrang max`;
   const lo = RANKS[i].min; const hi = RANKS[i - 1].min;
   const filled = Math.max(0, Math.min(10, Math.floor(((elo - lo) / (hi - lo)) * 10)));
-  return `${'▰'.repeat(filled)}${'▱'.repeat(10 - filled)} ${elo}/${hi} → ${tag(RANKS[i - 1])}`;
+  return `${BAR_FULL.repeat(filled)}${BAR_EMPTY.repeat(10 - filled)}\n${elo}/${hi} → ${tag(RANKS[i - 1])}`;
 }
 
 const msg = (embed, components = [], allowed = NO_PING) => ({ content: '', embeds: [embed], components, allowed_mentions: allowed });

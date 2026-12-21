@@ -110,6 +110,12 @@ txt = T(duel.afterMove(rn));
 ok(rn.status === 'done' && txt.includes('remporte le duel') && txt.includes('`1`') && txt.includes('`2`') && !txt.includes('<@'), 'fin : les deux manches sont listées, aucune mention');
 duel.sweep(NOW + 4e9);
 
+// La barre de progression garde la même largeur quel que soit le remplissage
+const barRow = (elo) => duel.profileMessage('777777777777777777', null, { players: { '777777777777777777': { elo, wins: 1, losses: 0, games: 11, streak: 1 } }, pairs: {} }).embeds[0].fields.find((f) => f.name === 'Progression').value.split('\n')[0];
+const rowLen = (elo) => [...barRow(elo)].length;
+ok(rowLen(0) === 10 && rowLen(24) === 10 && rowLen(99) === 10 && rowLen(300) === 10, 'barre : toujours 10 cases, vide ou pleine');
+ok(!/[▰▱]/.test(barRow(50)), 'barre : carrés emoji de même largeur');
+
 // Classement / profil / boutons / commande
 ok(T(duel.leaderboardMessage()).includes(`<@${A}>`) && T(duel.profileMessage(A)).includes('Progression'), 'classement et profil');
 ok(T(duel.profileMessage('999999999999999999')).includes('Aucun duel classé'), 'profil sans duel');
