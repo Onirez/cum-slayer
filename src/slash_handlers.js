@@ -18,6 +18,7 @@ const rafaleMod = require('./rafale');
 const webhookPayload = require('./webhook_payload');
 const protegeMod = require('./protege');
 const mesDonnees = require('./mesdonnees');
+const duel = require('./duel');
 
 const CREATOR_USER_ID = config.CREATOR_ID;
 const BOT_APP_ID = config.BOT_APP_ID;
@@ -264,6 +265,80 @@ function createSlash(deps) {
       flags: 64,
     }).catch((err) => log(`slash /mesdonnees reply failed: ${err.message}`));
   }
+
+  // ---- /duel : pierre-feuille-ciseaux classé (src/duel.js) ----
+  // Les messages de duel.js sont au format API ; discord.js veut `allowedMentions`.
+  const duelOpts = (m) => ({ content: m.content, embeds: m.embeds || [], components: m.components, allowedMentions: m.allowed_mentions });
+
+  async function handleDuelCommand(interaction) {
+    if (!slashAllowed(interaction)) {
+      await interaction.reply({ content: 'Serveur non autorisé.', flags: 64 }).catch(() => {});
+      return;
+    }
+    const sub = interaction.options.getSubcommand();
+    if (sub === 'classement' || sub === 'profil') {
+      const target = sub === 'profil' ? (interaction.options.getUser('membre') || interaction.user) : null;
+      const content = sub === 'classement' ? duel.leaderboardText() : duel.profileText(target.id);
+      await interaction.reply({ content, allowedMentions: { parse: [] } }).catch((err) => log(`slash /duel ${sub} reply failed: ${err.message}`));
+      return;
+    }
+    const userId = interaction.user.id;
+    const target = interaction.options.getUser('membre');
+    const refuse = (content) => interaction.reply({ content, flags: 64 }).catch(() => {});
+    if (!target || target.id === userId) { await refuse('Te battre contre toi-même, très fort. Choisis quelqu\'un d\'autre.'); return; }
+    if (target.bot) { await refuse('Je ne duelle pas contre les bots. Trouve un humain.'); return; }
+    const cd = slash.checkCooldown(duel.COMMAND_NAME, userId, duel.COOLDOWN_MS);
+    if (!cd.ok) { await refuse('Doucement, laisse-moi respirer entre deux duels.'); return; }
+    const res = duel.challenge({ channelId: interaction.channelId, a: userId, b: target.id });
+    if (!res.ok) { await refuse('Toi ou lui avez déjà un duel en cours. Finissez-le d\'abord.'); return; }
+    slash.markCooldown(duel.COMMAND_NAME, userId);
+    log(`slash /duel defier user=${userId} target=${target.id} channel=${interaction.channelId} id=${res.game.id}`);
+    try {
+      await interaction.reply(duelOpts(duel.challengeMessage(res.game)));
+      res.game.message = await interaction.fetchReply();
+    } catch (err) {
+      log(`slash /duel reply failed: ${err.message}`);
+    }
+  }
+
+  async function handleDuelButton(interaction, action, id, moveKey) {
+    const clicker = interaction.user.id;
+    const priv = (content) => interaction.reply({ content, flags: 64 }).catch(() => {});
+    const g = duel.get(id);
+    if (!g) { await priv('Ce duel est terminé ou expiré.'); return; }
+    if (action === 'acc' || action === 'ref') {
+      if (clicker !== g.b) { await priv('Pas touche : seul le défié peut répondre.'); return; }
+      if (action === 'ref') {
+        duel.refuse(id, clicker);
+        await interaction.update(duelOpts(duel.declinedMessage(g))).catch((err) => log(`duel refuse update failed: ${err.message}`));
+        return;
+      }
+      const res = duel.accept(id, clicker);
+      if (!res.ok) { await priv('Ce duel est terminé ou expiré.'); return; }
+      log(`duel accepted id=${id} a=${g.a} b=${g.b}`);
+      await interaction.update(duelOpts(duel.roundMessage(g))).catch((err) => log(`duel accept update failed: ${err.message}`));
+      g.message = interaction.message;
+      return;
+    }
+    if (clicker !== g.a && clicker !== g.b) { await priv('Ce duel ne te concerne pas.'); return; }
+    const res = duel.move(id, clicker, moveKey);
+    if (!res.ok) { await priv(res.reason === 'already' ? 'Tu as déjà joué cette manche, attends l\'autre.' : 'Ce duel est terminé ou expiré.'); return; }
+    if (res.status === 'waiting') {
+      await priv(`Tu as choisi **${duel.MOVES[moveKey].label}**. J'attends l'autre, personne ne le sait.`);
+      return;
+    }
+    if (res.status === 'done') log(`duel done id=${id} winner=${res.winner} ranked=${res.result && res.result.ranked ? 'yes' : 'no'}`);
+    await interaction.update(duelOpts(duel.afterMove(res))).catch((err) => log(`duel update failed: ${err.message}`));
+    g.message = interaction.message;
+  }
+
+  setInterval(() => {
+    for (const item of duel.sweep()) {
+      log(`duel ${item.kind} id=${item.game.id}`);
+      const m = item.game.message;
+      if (m) m.edit(duelOpts(duel.sweepMessage(item))).catch((err) => log(`duel sweep edit failed: ${err.message}`));
+    }
+  }, 10_000).unref();
 
   async function handleRafaleCommand(interaction) {
     const group = interaction.options.getSubcommandGroup(false) || null;
@@ -524,6 +599,10 @@ function createSlash(deps) {
           await handleProtegeCommand(interaction);
           return;
         }
+        if (name === duel.COMMAND_NAME) {
+          await handleDuelCommand(interaction);
+          return;
+        }
         if (name === mesDonnees.COMMAND_NAME) {
           await handleMesDonneesCommand(interaction);
           return;
@@ -550,6 +629,11 @@ function createSlash(deps) {
         }
       }
       if (!interaction.isButton()) return;
+      const dl = duel.BUTTON_RE.exec(interaction.customId || '');
+      if (dl) {
+        await handleDuelButton(interaction, dl[1], dl[2], dl[3]);
+        return;
+      }
       const dd = dataDelete.BUTTON_RE.exec(interaction.customId || '');
       if (dd) {
         await handleDataDeleteButton(interaction, dd[1], dd[2]);
