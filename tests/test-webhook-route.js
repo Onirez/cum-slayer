@@ -180,6 +180,14 @@ for (const c of ['@cûm slayer envoie une pr un peu funny sur le github', 'ouvre
   check(route.resolveWebhookTarget({ fastConfigured: true, payload: p({ content: c }) }) === 'full', 'github PR request is full: ' + c);
 }
 check(route.resolveWebhookTarget({ fastConfigured: true, payload: p({ content: 'pratique ce truc' }) }) === 'fast', 'pr-like word stays fast');
+for (const c of ['@cûm slayer tu peux créer une ISSUE complète pour chaque truc manquant de la TASK 06', 'ouvre des issues sur Steellgold/pixel-siege', 'fork le repo et fais une branche', 'commit ça sur ton fork', 'review la pr de gaëtan', 'relis le code de cette PR', 'regarde https://github.com/Steellgold/pixel-siege/issues/3', 'crée une release', 'ajoute un label bug', 'fais un gist', 'mets ça sur gh', 'crée un milestone', 'merge la branche']) {
+  const pl = p({ content: c });
+  pl.author = { id: '111111111111111111', username: 'gaetanh' };
+  check(route.resolveWebhookTarget({ fastConfigured: true, payload: pl }) === 'full', 'github action is full for any member: ' + c);
+}
+for (const c of ['je suis au repos ce soir', 'on se fait une soirée', 'branche ton micro frérot', 'pratique ce truc', 't es nul', 'quel temps fait il']) {
+  check(route.resolveWebhookTarget({ fastConfigured: true, payload: p({ content: c }) }) === 'fast', 'non github stays fast: ' + c);
+}
 check(route.resolveWebhookTarget({ fastConfigured: false, payload: p() }) === 'full', 'unset fast falls back to full');
 check(route.resolveWebhookTarget({ fastConfigured: true, payload: p() }) === 'fast', 'configured fast used for simple');
 check(

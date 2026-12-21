@@ -74,6 +74,11 @@ const SPECIAL_RE = [
   // Image / media creation without the usual noun, and DMs to send
   /\bg[eé]n[eè]r(?:e|er|ez)\b/iu,
   /\b(?:fais|faites|fait)(?:[- ]moi|[- ]nous)?\s+(?:un|une)\s+(?:portrait|dessin|image|photo|avatar|logo|montage|meme|vid[eé]o|gif|ascii)\b/iu,
+  // Any GitHub action (issues, PRs, forks, commits, reviews, releases...) needs the full routine, for any member
+  /\b(?:git\s?hub|gh|issues?|forks?|forker|fork[eé]\w*|commits?|commiter|commit[eé]\w*|gists?|milestones?)\b|github\.com\//iu,
+  /\b(?:ouvr\w*|fai[st]\w*|cr[eé]\w*|envoi\w*|balanc\w*|pouss\w*|ajout\w*|ferm\w*|[eé]dit\w*|commente\w*|open|make|create|send|submit|add|close|push)\b[\s\S]{0,25}\b(?:une|un|des|ta|ma|la|le|les|the|a|an)?\s*(?:pr|prs|tickets?|branche?s?|repos?|d[eé]p[oô]ts?|depots?|releases?|labels?|reviews?)\b/iu,
+  /\b(?:review\w*|reli[rs]e?|merge\w*|diff)\b[\s\S]{0,25}\b(?:pr|prs|code|diff|commits?|branche?s?|repos?|d[eé]p[oô]ts?|depots?)\b/iu,
+  /\b(?:pr|prs|tickets?|branche?s?|repos?|d[eé]p[oô]ts?|depots?|releases?|labels?|reviews?|merge|diff)\b[\s\S]{0,40}\b(?:git(?:hub|lab)?)\b/iu,
   // GitHub pull requests: "ouvre une pr", "fais une pull request", "crée une pr sur github"
   /\b(?:pull[\s-]?requests?|merge[\s-]?requests?)\b/iu,
   /\b(?:pr|prs)\b[\s\S]{0,40}\bgit(?:hub|lab)?\b|\bgit(?:hub|lab)?\b[\s\S]{0,40}\b(?:pr|prs)\b/iu,
