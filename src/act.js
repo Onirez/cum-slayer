@@ -181,7 +181,6 @@ async function main() {
     console.error(`error: invalid JSON: ${err.message}`);
     process.exit(2);
   }
-  raw = '';
 
   const files = loadRequestFiles(body, cliFiles);
   const channelId = body.channel_id ? String(body.channel_id) : '';

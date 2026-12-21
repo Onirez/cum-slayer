@@ -202,11 +202,11 @@ function collectStoredMessageIds(dir) {
   const ids = [];
   const seen = new Set();
   let entries = 0;
-  let files = [];
+  let files;
   try { files = fs.readdirSync(dir); } catch { return { ids, entries, unique: 0 }; }
   for (const f of files) {
     if (!f.endsWith('.log.jsonl')) continue;
-    let raw = '';
+    let raw;
     try { raw = fs.readFileSync(path.join(dir, f), 'utf8'); } catch { continue; }
     for (const line of raw.split('\n')) {
       if (!line) continue;

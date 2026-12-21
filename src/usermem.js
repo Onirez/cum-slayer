@@ -393,7 +393,7 @@ function leaderboard({ period = '7j', channelId = null, limit = 10, now = Date.n
   const window = PERIOD_MS[key];
   const since = window == null ? null : now - window;
   const ch = channelId ? String(channelId) : null;
-  let files = [];
+  let files;
   try { files = dataIo.readdir(usersDir()); } catch { return { period: key, since, channel_id: ch, rows: [] }; }
   const ids = new Set();
   for (const f of files) {
@@ -439,7 +439,7 @@ function leaderboard({ period = '7j', channelId = null, limit = 10, now = Date.n
 }
 
 function listUsers(limit = 30) {
-  let files = [];
+  let files;
   try { files = dataIo.readdir(usersDir()); } catch { return []; }
   const ids = new Set();
   for (const f of files) { const m = f.match(/^(\d{5,30})\.(log\.jsonl|notes\.json)$/); if (m) ids.add(m[1]); }

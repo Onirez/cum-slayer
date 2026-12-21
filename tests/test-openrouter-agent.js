@@ -59,7 +59,7 @@ async function main() {
 
   // --- script : outil d'un script autorisé, puis act ---
   h = harness({ steps: [call('script', { name: 'context', args: ['C1', 'M1', '5'] }), call('act', { reply: 'ok', react: null })] });
-  out = await h.agent.run({ payload, context, models: ['m'], sendAct: h.sendAct });
+  await h.agent.run({ payload, context, models: ['m'], sendAct: h.sendAct });
   ok(h.tools.length === 1 && h.tools[0].name === 'context' && h.tools[0].args.join(',') === 'C1,M1,5', 'script runs the allowed tool with its arguments');
   ok(h.requests[1].messages.at(-1).role === 'tool' && h.requests[1].messages.at(-1).content === 'sortie context', 'the tool output goes back to the model');
   h = harness({ steps: [call('script', { name: 'roast_now', args: [] }), call('script', { name: 'act', args: [] }), call('act', { reply: 'ok', react: null })] });
@@ -68,7 +68,7 @@ async function main() {
 
   // --- texte libre = réponse ---
   h = harness({ steps: [text('  tu rêves  ')] });
-  out = await h.agent.run({ payload, context, models: ['m'], sendAct: h.sendAct });
+  await h.agent.run({ payload, context, models: ['m'], sendAct: h.sendAct });
   ok(h.acts[0].reply === 'tu rêves' && h.acts[0].react === null, 'plain text becomes the reply');
 
   // --- silence ---
@@ -82,7 +82,7 @@ async function main() {
   // --- images : CDN Discord seulement, envoyées en data URL ---
   ok(discordUrl('https://cdn.discordapp.com/a/b.png') && !discordUrl('http://cdn.discordapp.com/a.png') && !discordUrl('https://evil.test/a.png') && !discordUrl('https://cdn.discordapp.com.evil.test/a.png') && !discordUrl('https://u:p@cdn.discordapp.com/a.png') && !discordUrl('https://cdn.discordapp.com:8443/a.png'), 'only https Discord CDN URLs are accepted');
   h = harness({ steps: [call('view_image', { url: 'https://evil.test/a.png' }), call('view_image', { url: 'https://cdn.discordapp.com/a/b.png' }), call('act', { reply: 'une image', react: null })], downloads: { 'https://cdn.discordapp.com/a/b.png': PNG } });
-  out = await h.agent.run({ payload, context, models: ['m'], sendAct: h.sendAct });
+  await h.agent.run({ payload, context, models: ['m'], sendAct: h.sendAct });
   ok(h.fetched.length === 1 && h.fetched[0] === 'https://cdn.discordapp.com/a/b.png', 'a non-Discord URL is never downloaded');
   const media = h.requests.at(-1).messages.find((m) => Array.isArray(m.content));
   ok(media && media.content[1].image_url.url.startsWith('data:image/png;base64,') && !('__media' in media), 'the image reaches the model as a data URL without internal fields');
@@ -118,7 +118,7 @@ async function main() {
     ],
   });
   // L'ordre des requêtes : modèle (outil), modèle d'image, modèle (act).
-  out = await h.agent.run({ payload, context, models: ['m'], sendAct: h.sendAct });
+  await h.agent.run({ payload, context, models: ['m'], sendAct: h.sendAct });
   ok(h.requests[1].model === 'black-forest-labs/flux.2-pro' && h.requests[1].prompt === 'un chat' && h.requests[1].response_format === 'b64_json' && !h.requests[1].messages, 'the image model is called through the images endpoint');
   ok(h.urls[1] === 'https://openrouter.ai/api/v1/images' && h.urls[0].endsWith('/chat/completions'), 'images use /images, the agent keeps /chat/completions');
   ok(h.acts[0].files.length === 1 && h.acts[0].files[0].name === 'image.png' && h.acts[0].files[0].data === PNG.toString('base64'), 'a generated image is attached by id, never a model-provided path');
@@ -157,7 +157,7 @@ async function main() {
   // --- ordre de modération : pas de « plan posté » sans actions ---
   const banPayload = { ...payload, content: '@cûm slayer ban 264465246113103872 stp' };
   h = harness({ steps: [call('act', { reply: 'Plan posté, clique Confirmer.', react: null }), call('act', { reply: 'Plan posté.', react: null, actions: [{ type: 'ban', user_id: '264465246113103872' }] })] });
-  out = await h.agent.run({ payload: banPayload, context, models: ['m'], sendAct: h.sendAct });
+  await h.agent.run({ payload: banPayload, context, models: ['m'], sendAct: h.sendAct });
   ok(h.acts.length === 1 && h.acts[0].actions[0].type === 'ban', 'an act without actions for a ban order is sent back to the model, then sent with its actions');
   ok(h.requests[1].messages.at(-1).content.startsWith('refusé : cette demande est une action serveur'), 'the model is told no plan exists without actions');
   // Toujours sans actions après la relance : ce modèle est écarté, le suivant prend le relais.

@@ -30,7 +30,7 @@ function withLock(file, fn) {
     } catch (e) {
       if (e.code !== 'EEXIST') throw e;
       try { if (Date.now() - fs.statSync(lock).mtimeMs > 10_000) { fs.unlinkSync(lock); continue; } } catch { /* raced */ }
-      if (Date.now() - start > 5_000) throw new Error('replied lock timeout');
+      if (Date.now() - start > 5_000) throw new Error('replied lock timeout', { cause: e });
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
     }
   }

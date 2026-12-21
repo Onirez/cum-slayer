@@ -24,7 +24,7 @@ function discordHistoryApi(rest) {
       if (error.status === 403 || error.status === 404) return { ok: false, status: error.status };
       if (error.code === 50024) return { ok: false, status: 403 }; // Channel type doesn't support this endpoint.
       // Don't let an incomplete discovery replace the set of indexed channels.
-      throw new Error('Discord history request failed');
+      throw new Error('Discord history request failed', { cause: error });
     }
   };
 }

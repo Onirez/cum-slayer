@@ -321,7 +321,7 @@ function cachedOggPath(text, { cacheDir, voiceTag } = {}) {
 // enough to play. Keeps the ~3000 stat calls off the event loop at boot.
 async function scanCacheDir(dir) {
   const out = { bytes: 0, files: 0, ok: new Set() };
-  let names = [];
+  let names;
   try { names = await fs.promises.readdir(dir); } catch { return out; }
   const wanted = names.filter((n) => n.endsWith('.ogg') || n.endsWith('.mp3') || n.endsWith('.pcm'));
   for (let i = 0; i < wanted.length; i += 64) {

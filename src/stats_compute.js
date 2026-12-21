@@ -115,7 +115,7 @@ function isBot(uid, entries, selfId) {
 
 function listUserLogs(dir) {
   const paths = new Map();
-  let files = [];
+  let files;
   try { files = dataIo.readdir(dir); } catch { return paths; }
   for (const f of files) {
     const m = f.match(/^(\d{5,30})\.log\.jsonl$/);
@@ -127,7 +127,7 @@ function listUserLogs(dir) {
 
 function countNotes(dir) {
   let n = 0;
-  let files = [];
+  let files;
   try { files = dataIo.readdir(dir); } catch { return 0; }
   for (const f of files) {
     if (!f.endsWith('.notes.json')) continue;
@@ -139,7 +139,7 @@ function countNotes(dir) {
 
 function countMemory(dir) {
   let n = 0;
-  let files = [];
+  let files;
   try { files = dataIo.readdir(dir); } catch { return 0; }
   for (const f of files) {
     if (!f.endsWith('.json')) continue;
