@@ -51,7 +51,7 @@ const HARD_GREETINGS = [
   'Pousse-toi {name}, tu prends trop de place.',
 ];
 
-const ONIREZ_ID = '965544860528562216';
+const ONIREZ_ID = require('./config').CREATOR_ID;
 // Saluts respectueux pour Onirez uniquement.
 const ONIREZ_GREETINGS = [
   'Salut {name}, le patron est là.',
