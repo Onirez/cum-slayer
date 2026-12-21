@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128"><defs><linearGradient id="s" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f4f7fb"/><stop offset="1" stop-color="#aab4c2"/></linearGradient></defs><ellipse cx="64" cy="116" rx="38" ry="6" fill="#000" opacity=".22"/>
+<line x1="82" y1="82" x2="40" y2="16" stroke="#6b7482" stroke-width="15" stroke-linecap="round"/>
+<line x1="82" y1="82" x2="40" y2="16" stroke="url(#s)" stroke-width="10" stroke-linecap="round"/>
+<line x1="46" y1="82" x2="88" y2="16" stroke="#6b7482" stroke-width="15" stroke-linecap="round"/>
+<line x1="46" y1="82" x2="88" y2="16" stroke="url(#s)" stroke-width="10" stroke-linecap="round"/>
+<circle cx="86" cy="100" r="15" fill="none" stroke="#7f1d1d" stroke-width="13"/><circle cx="86" cy="100" r="15" fill="none" stroke="#f0545b" stroke-width="9"/>
+<circle cx="42" cy="100" r="15" fill="none" stroke="#7f1d1d" stroke-width="13"/><circle cx="42" cy="100" r="15" fill="none" stroke="#f0545b" stroke-width="9"/>
+<circle cx="64" cy="55" r="6" fill="#ffd24a" stroke="#8a6a0a" stroke-width="2.5"/></svg>

@@ -22,15 +22,37 @@ const ROUND_MS = 90_000;
 const COOLDOWN_MS = 20_000;
 const TOP = 10;
 
-const MOVES = { p: { label: 'Pierre', emoji: '🪨', beats: 'c' }, f: { label: 'Feuille', emoji: '📄', beats: 'p' }, c: { label: 'Ciseaux', emoji: '✂️', beats: 'f' } };
+const MOVES = {
+  p: { label: 'Pierre', key: 'duel_pierre', beats: 'c' },
+  f: { label: 'Feuille', key: 'duel_feuille', beats: 'p' },
+  c: { label: 'Ciseaux', key: 'duel_ciseaux', beats: 'f' },
+};
 const RANKS = [
-  { name: 'Diamant', min: 800, emoji: '💎' },
-  { name: 'Platine', min: 500, emoji: '🔷' },
-  { name: 'Or', min: 250, emoji: '🥇' },
-  { name: 'Argent', min: 100, emoji: '🥈' },
-  { name: 'Bronze', min: 0, emoji: '🥉' },
+  { name: 'Diamant', min: 800, key: 'rang_diamant' },
+  { name: 'Platine', min: 500, key: 'rang_platine' },
+  { name: 'Or', min: 250, key: 'rang_or' },
+  { name: 'Argent', min: 100, key: 'rang_argent' },
+  { name: 'Bronze', min: 0, key: 'rang_bronze' },
 ];
-const CHAMPION = { name: 'Champion', emoji: '👑' };
+const CHAMPION = { name: 'Champion', key: 'rang_champion' };
+
+// ---------- emojis d'application ----------
+// Les images sont dans assets/duel-emojis/<clé>.png et publiées une fois sur l'application avec scripts/duel_emojis.js.
+// Le pont charge la liste au démarrage (setEmojis) ; sans emoji d'application, on retombe sur les emojis standard.
+const FALLBACK = {
+  duel_pierre: '🪨', duel_feuille: '📄', duel_ciseaux: '✂️',
+  rang_bronze: '🥉', rang_argent: '🥈', rang_or: '🥇', rang_platine: '🔷', rang_diamant: '💎', rang_champion: '👑',
+  bar_plein: '🟦', bar_vide: '⬜', duel_epees: '⚔️', duel_vs: '🆚',
+};
+const EMOJI_KEYS = Object.keys(FALLBACK);
+const custom = new Map(); // clé -> { id, name, animated }
+function setEmojis(list) {
+  custom.clear();
+  for (const e of list || []) if (e && FALLBACK[e.name] && e.id) custom.set(e.name, { id: String(e.id), name: e.name, animated: Boolean(e.animated) });
+}
+const emoji = (key) => { const e = custom.get(key); return e ? `<${e.animated ? 'a' : ''}:${e.name}:${e.id}>` : FALLBACK[key]; };
+// Emoji d'un bouton : objet { id, name } ou { name } (emoji standard).
+const buttonEmoji = (key) => { const e = custom.get(key); return e ? { id: e.id, name: e.name, animated: e.animated } : { name: FALLBACK[key] }; };
 
 function duelFile() { return process.env.DUEL_FILE || path.join(config.DATA_DIR, 'duel.json'); }
 
@@ -163,7 +185,7 @@ function sweep(now = Date.now()) {
 // ---------- messages (embeds) ----------
 const mention = (id) => `<@${id}>`;
 const eloText = (p) => `${p.elo} Elo`;
-const tag = (r) => `${r.emoji} ${r.name}`;
+const tag = (r) => `${emoji(r.key)} ${r.name}`;
 const NO_PING = { parse: [] };
 const COLOR = { challenge: 0xed4245, round: 0x5865f2, waiting: 0xfaa61a, win: 0x57f287, grey: 0x4f545c, gold: 0xfee75c };
 // Dans le duel on écrit les noms en gras (une seule mention par message, celle du défi) ; repli sur la mention.
@@ -174,14 +196,12 @@ const MEDALS = ['🥇', '🥈', '🥉'];
 
 // Barre de progression vers le rang suivant. Carrés emoji : plein et vide ont exactement la même largeur
 // (les caractères ▰/▱ n'en ont pas, la barre changeait de taille selon le remplissage).
-const BAR_FULL = '🟦';
-const BAR_EMPTY = '⬜';
 function rankBar(elo) {
   const i = RANKS.findIndex((r) => elo >= r.min);
-  if (i <= 0) return `${BAR_FULL.repeat(10)}\nrang max`;
+  if (i <= 0) return `${emoji('bar_plein').repeat(10)}\nrang max`;
   const lo = RANKS[i].min; const hi = RANKS[i - 1].min;
   const filled = Math.max(0, Math.min(10, Math.floor(((elo - lo) / (hi - lo)) * 10)));
-  return `${BAR_FULL.repeat(filled)}${BAR_EMPTY.repeat(10 - filled)}\n${elo}/${hi} → ${tag(RANKS[i - 1])}`;
+  return `${emoji('bar_plein').repeat(filled)}${emoji('bar_vide').repeat(10 - filled)}\n${elo}/${hi} → ${tag(RANKS[i - 1])}`;
 }
 
 // Blocs séparés par une ligne vide (les champs d'embed étaient trop serrés).
@@ -190,7 +210,7 @@ const msg = (embed, components = [], allowed = NO_PING) => ({ content: '', embed
 
 function moveButtons(g, off = false) {
   return [{ type: 1, components: Object.entries(MOVES).map(([k, v]) => ({
-    type: 2, style: 2, label: v.label, emoji: { name: v.emoji }, custom_id: `duel:mv:${g.id}:${k}`, disabled: off,
+    type: 2, style: 2, label: v.label, emoji: buttonEmoji(v.key), custom_id: `duel:mv:${g.id}:${k}`, disabled: off,
   })) }];
 }
 
@@ -208,7 +228,7 @@ function challengeMessage(g) {
       ),
     }],
     components: [{ type: 1, components: [
-      { type: 2, style: 3, label: 'Accepter', emoji: { name: '⚔️' }, custom_id: `duel:acc:${g.id}` },
+      { type: 2, style: 3, label: 'Accepter', emoji: buttonEmoji('duel_epees'), custom_id: `duel:acc:${g.id}` },
       { type: 2, style: 4, label: 'Refuser', emoji: { name: '🏳️' }, custom_id: `duel:ref:${g.id}` },
     ] }],
     allowed_mentions: { users: [g.b] },
@@ -219,7 +239,7 @@ function challengeMessage(g) {
 function historyBlock(g, title, list = g.history) {
   if (!list.length) return '';
   const from = g.history.length - list.length;
-  return `**${title}**\n${list.map((h, i) => `\`${from + i + 1}\` ${MOVES[h[g.a]].emoji} ${plain(g, g.a)} · ${plain(g, g.b)} ${MOVES[h[g.b]].emoji} → ${h.w ? `**${plain(g, h.w)}**` : 'égalité'}`).join('\n')}`;
+  return `**${title}**\n${list.map((h, i) => `\`${from + i + 1}\` ${emoji(MOVES[h[g.a]].key)} ${plain(g, g.a)} ${emoji('duel_vs')} ${plain(g, g.b)} ${emoji(MOVES[h[g.b]].key)} → ${h.w ? `**${plain(g, h.w)}**` : 'égalité'}`).join('\n')}`;
 }
 const scoreBoard = (g) => `**${plain(g, g.a)}**  \`${g.score[g.a]}\` – \`${g.score[g.b]}\`  **${plain(g, g.b)}**`;
 const status = (g, id) => (g.moves[id] ? `✅ **${plain(g, id)}** a joué` : `⏳ **${plain(g, id)}** n'a pas encore joué`);
@@ -231,7 +251,7 @@ function roundMessage(g, note = g.lastNote || '') {
   const waiting = [g.a, g.b].find((id) => !g.moves[id]);
   const title = played.length === 1 ? `⚔️ Manche ${g.rounds} · on attend ${plain(g, waiting)}` : `⚔️ Manche ${g.rounds} · à vous de jouer`;
   const last = g.history[g.history.length - 1];
-  const lastBlock = last ? `**Dernière manche**\n> ${MOVES[last[g.a]].emoji} ${plain(g, g.a)} vs ${plain(g, g.b)} ${MOVES[last[g.b]].emoji}\n> ${note}` : '';
+  const lastBlock = last ? `**Dernière manche**\n> ${emoji(MOVES[last[g.a]].key)} ${plain(g, g.a)} ${emoji('duel_vs')} ${plain(g, g.b)} ${emoji(MOVES[last[g.b]].key)}\n> ${note}` : '';
   return msg({
     color: played.length === 1 ? COLOR.waiting : COLOR.round,
     title,
@@ -330,7 +350,7 @@ function commandPayload() {
 
 module.exports = {
   COMMAND_NAME, BUTTON_RE, COOLDOWN_MS, ELO_START, K, K_PLACEMENT, PLACEMENT_GAMES, PAIR_RANKED_PER_DAY, MAX_ROUNDS, MOVES, RANKS,
-  expected, eloChange, rankFor, load, ladder, recordResult,
+  EMOJI_KEYS, setEmojis, emoji, expected, eloChange, rankFor, load, ladder, recordResult,
   challenge, get, accept, refuse, move, sweep, busy, resetForTests,
   challengeMessage, roundMessage, afterMove, sweepMessage, declinedMessage, leaderboardMessage, profileMessage, commandPayload, moveButtons,
 };
