@@ -289,7 +289,9 @@ function createSlash(deps) {
     if (target.bot) { await refuse('Je ne duelle pas contre les bots. Trouve un humain.'); return; }
     const cd = slash.checkCooldown(duel.COMMAND_NAME, userId, duel.COOLDOWN_MS);
     if (!cd.ok) { await refuse('Doucement, laisse-moi respirer entre deux duels.'); return; }
-    const res = duel.challenge({ channelId: interaction.channelId, a: userId, b: target.id });
+    const nameOf = (u, m) => String((m && m.displayName) || u.globalName || u.username).replace(/[*_`~|>\\]/g, '').slice(0, 32) || 'joueur';
+    const names = { [userId]: nameOf(interaction.user, interaction.member), [target.id]: nameOf(target, interaction.options.getMember('membre')) };
+    const res = duel.challenge({ channelId: interaction.channelId, a: userId, b: target.id, names });
     if (!res.ok) { await refuse('Toi ou lui avez déjà un duel en cours. Finissez-le d\'abord.'); return; }
     slash.markCooldown(duel.COMMAND_NAME, userId);
     log(`slash /duel defier user=${userId} target=${target.id} channel=${interaction.channelId} id=${res.game.id}`);

@@ -93,6 +93,17 @@ ok(ch.allowed_mentions.users.length === 1 && ch.allowed_mentions.users[0] === B,
 ok(duel.roundMessage(duel.get(ch.components[0].components[0].custom_id.split(':')[2])).embeds.length === 0, 'après acceptation, l\'embed est retiré');
 duel.sweep(NOW + 2e9);
 
+// Noms en gras, historique des manches visible, une seule mention (le défi)
+const gn = duel.challenge({ channelId: '5', a: A, b: B, names: { [A]: 'Alice', [B]: 'Bob' }, now: NOW + 3e9 }).game;
+duel.accept(gn.id, B, NOW + 3e9);
+let rn = play(gn, 'p', 'c', NOW + 3e9);
+let txt = duel.afterMove(rn).content;
+ok(txt.includes('Manche 1') && txt.includes('**Alice**') && !txt.includes(`<@${A}>`), 'manche 1 : noms en gras, pas de mention');
+rn = play(gn, 'f', 'p', NOW + 3e9);
+txt = duel.afterMove(rn).content;
+ok(rn.status === 'done' && txt.includes('Manche 1') && txt.includes('Manche 2') && !txt.includes('<@'), 'fin : les deux manches sont listées, aucune mention');
+duel.sweep(NOW + 4e9);
+
 // Classement / profil / boutons / commande
 ok(duel.leaderboardText().includes(`<@${A}>`) && duel.profileText(A).includes('Elo'), 'classement et profil');
 ok(duel.profileText('999999999999999999').includes('0 Elo'), 'profil sans duel : 0 Elo');

@@ -94,10 +94,10 @@ const newId = () => (Date.now().toString(16) + (seq++).toString(16)).slice(-8).p
 function resetForTests() { games.clear(); seq = 0; }
 function busy(userId) { return [...games.values()].some((g) => g.a === userId || g.b === userId); }
 
-function challenge({ channelId, a, b, now = Date.now() }) {
+function challenge({ channelId, a, b, names = null, now = Date.now() }) {
   if (a === b) return { ok: false, reason: 'self' };
   if (busy(a) || busy(b)) return { ok: false, reason: 'busy' };
-  const g = { id: newId(), channelId, a, b, state: 'pending', score: { [a]: 0, [b]: 0 }, rounds: 0, moves: {}, deadline: now + CHALLENGE_MS, message: null, last: null };
+  const g = { id: newId(), channelId, a, b, state: 'pending', score: { [a]: 0, [b]: 0 }, rounds: 0, moves: {}, history: [], names, deadline: now + CHALLENGE_MS, message: null };
   games.set(g.id, g);
   return { ok: true, game: g };
 }
@@ -128,10 +128,10 @@ function move(id, userId, m, now = Date.now(), rand = Math.random) {
   g.moves[userId] = m;
   if (!g.moves[g.a] || !g.moves[g.b]) return { ok: true, status: 'waiting', game: g };
   const ma = g.moves[g.a]; const mb = g.moves[g.b];
-  g.last = { [g.a]: ma, [g.b]: mb };
   g.moves = {};
   let roundWinner = null;
   if (ma !== mb) roundWinner = MOVES[ma].beats === mb ? g.a : g.b;
+  g.history.push({ [g.a]: ma, [g.b]: mb, w: roundWinner });
   if (roundWinner) g.score[roundWinner] += 1;
   const winner = [g.a, g.b].find((u) => g.score[u] >= WIN_ROUNDS) || null;
   if (winner) return { ok: true, status: 'done', game: g, roundWinner, winner, loser: winner === g.a ? g.b : g.a, ...finish(g, winner, now) };
@@ -165,6 +165,8 @@ const mention = (id) => `<@${id}>`;
 const eloText = (p) => `${p.elo} Elo`;
 const tag = (r) => `${r.emoji} ${r.name}`;
 const NO_PING = { parse: [] };
+// Dans le duel on écrit les noms en gras (une seule mention par message, celle du défi) ; repli sur la mention.
+const who = (g, id) => (g.names && g.names[id] ? `**${g.names[id]}**` : mention(id));
 
 function moveButtons(g, off = false) {
   return [{ type: 1, components: Object.entries(MOVES).map(([k, v]) => ({
@@ -188,44 +190,47 @@ function challengeMessage(g) {
     allowed_mentions: { users: [g.b] },
   };
 }
-function scoreLine(g) { return `${mention(g.a)} **${g.score[g.a]}** – **${g.score[g.b]}** ${mention(g.b)}`; }
+function scoreLine(g) { return `${who(g, g.a)} **${g.score[g.a]}** – **${g.score[g.b]}** ${who(g, g.b)}`; }
 function roundMessage(g, note = '') {
   return {
     content: `${note ? `${note}\n` : ''}⚔️ ${scoreLine(g)}\n**Manche ${g.rounds}** : choisissez, personne ne voit votre coup (90 s).`,
     embeds: [], components: moveButtons(g), allowed_mentions: NO_PING,
   };
 }
-function revealLine(g) { return `${MOVES[g.last[g.a]].emoji} ${mention(g.a)} vs ${mention(g.b)} ${MOVES[g.last[g.b]].emoji}`; }
+// Toutes les manches jouées, pour que chacun voie ce qui a compté (le message est remplacé à chaque manche).
+function revealLine(g) {
+  return g.history.map((h, i) => `Manche ${i + 1} : ${MOVES[h[g.a]].emoji} ${who(g, g.a)} vs ${who(g, g.b)} ${MOVES[h[g.b]].emoji} → ${h.w ? `point ${who(g, h.w)}` : 'égalité'}`).join('\n');
+}
 function afterMove(res, rand = Math.random) {
   const g = res.game;
   if (res.status === 'tie') return roundMessage(g, `${revealLine(g)}\n${phrases.pick(phrases.TIE, rand)}`);
   if (res.status === 'round') {
     const w = res.roundWinner; const l = w === g.a ? g.b : g.a;
-    return roundMessage(g, `${revealLine(g)}\n${phrases.fill(phrases.pick(phrases.ROUND_WIN, rand), { w: mention(w), l: mention(l) })}`);
+    return roundMessage(g, `${revealLine(g)}\n${phrases.fill(phrases.pick(phrases.ROUND_WIN, rand), { w: who(g, w), l: who(g, l) })}`);
   }
   if (res.status === 'draw') return { content: `${revealLine(g)}\nTrop de manches nulles, duel annulé. Aucun point en jeu.`, embeds: [], components: [], allowed_mentions: NO_PING };
   return doneMessage(g, res, `${revealLine(g)}\n`, phrases.MATCH_WIN, rand);
 }
 function doneMessage(g, res, intro, pool, rand = Math.random) {
-  const vars = { w: mention(res.winner), l: mention(res.loser) };
+  const vars = { w: who(g, res.winner), l: who(g, res.loser) };
   let text = `${intro}🏁 ${phrases.fill(phrases.pick(pool, rand), vars)} (${scoreLine(g)})`;
   const r = res.result;
   if (r && r.ranked) {
-    text += `\n📈 ${mention(res.winner)} **+${r.gain}** → ${eloText(r.winner)} (${tag(r.after.w)})`;
-    text += `\n📉 ${mention(res.loser)} **${r.loss ? `-${r.loss}` : '±0'}** → ${eloText(r.loser)} (${tag(r.after.l)})`;
-    if (r.after.w.name !== r.before.w.name) text += `\n🎉 ${mention(res.winner)} passe ${tag(r.after.w)} !`;
-    if (r.after.l.name !== r.before.l.name) text += `\n🔻 ${mention(res.loser)} tombe ${tag(r.after.l)}.`;
+    text += `\n📈 ${who(g, res.winner)} **+${r.gain}** → ${eloText(r.winner)} (${tag(r.after.w)})`;
+    text += `\n📉 ${who(g, res.loser)} **${r.loss ? `-${r.loss}` : '±0'}** → ${eloText(r.loser)} (${tag(r.after.l)})`;
+    if (r.after.w.name !== r.before.w.name) text += `\n🎉 ${who(g, res.winner)} passe ${tag(r.after.w)} !`;
+    if (r.after.l.name !== r.before.l.name) text += `\n🔻 ${who(g, res.loser)} tombe ${tag(r.after.l)}.`;
   } else if (r) text += `\n(Ce duo a déjà fait ${PAIR_RANKED_PER_DAY} duels classés aujourd'hui : celui-ci ne compte pas.)`;
   return { content: text, embeds: [], components: [], allowed_mentions: NO_PING };
 }
 function sweepMessage(item, rand = Math.random) {
   const g = item.game;
-  if (item.kind === 'expired') return { content: phrases.fill(phrases.pick(phrases.EXPIRED, rand), { t: mention(g.b), c: mention(g.a) }), embeds: [], components: [], allowed_mentions: NO_PING };
+  if (item.kind === 'expired') return { content: phrases.fill(phrases.pick(phrases.EXPIRED, rand), { t: who(g, g.b), c: who(g, g.a) }), embeds: [], components: [], allowed_mentions: NO_PING };
   if (item.kind === 'cancelled') return { content: phrases.NO_FIGHT, embeds: [], components: [], allowed_mentions: NO_PING };
-  return doneMessage(g, item, '', phrases.FORFEIT, rand);
+  return doneMessage(g, item, g.history.length ? `${revealLine(g)}\n` : '', phrases.FORFEIT, rand);
 }
 function declinedMessage(g, rand = Math.random) {
-  return { content: phrases.fill(phrases.pick(phrases.DECLINED, rand), { t: mention(g.b), c: mention(g.a) }), embeds: [], components: [], allowed_mentions: NO_PING };
+  return { content: phrases.fill(phrases.pick(phrases.DECLINED, rand), { t: who(g, g.b), c: who(g, g.a) }), embeds: [], components: [], allowed_mentions: NO_PING };
 }
 
 function leaderboardText(doc = load()) {
