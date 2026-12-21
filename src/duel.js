@@ -160,90 +160,164 @@ function sweep(now = Date.now()) {
   return out;
 }
 
-// ---------- messages ----------
+// ---------- messages (embeds) ----------
 const mention = (id) => `<@${id}>`;
 const eloText = (p) => `${p.elo} Elo`;
 const tag = (r) => `${r.emoji} ${r.name}`;
 const NO_PING = { parse: [] };
+const COLOR = { challenge: 0xed4245, round: 0x5865f2, win: 0x57f287, grey: 0x4f545c, gold: 0xfee75c };
 // Dans le duel on écrit les noms en gras (une seule mention par message, celle du défi) ; repli sur la mention.
 const who = (g, id) => (g.names && g.names[id] ? `**${g.names[id]}**` : mention(id));
+const plain = (g, id) => (g.names && g.names[id]) || mention(id);
+const unix = (ms) => Math.floor(ms / 1000);
+const pips = (n) => '🟥'.repeat(n) + '⬛'.repeat(Math.max(0, WIN_ROUNDS - n));
+const MEDALS = ['🥇', '🥈', '🥉'];
+
+// Barre de progression vers le rang suivant.
+function rankBar(elo) {
+  const i = RANKS.findIndex((r) => elo >= r.min);
+  if (i <= 0) return '▰▰▰▰▰▰▰▰▰▰ rang max';
+  const lo = RANKS[i].min; const hi = RANKS[i - 1].min;
+  const filled = Math.max(0, Math.min(10, Math.floor(((elo - lo) / (hi - lo)) * 10)));
+  return `${'▰'.repeat(filled)}${'▱'.repeat(10 - filled)} ${elo}/${hi} → ${tag(RANKS[i - 1])}`;
+}
+
+const msg = (embed, components = [], allowed = NO_PING) => ({ content: '', embeds: [embed], components, allowed_mentions: allowed });
 
 function moveButtons(g, off = false) {
   return [{ type: 1, components: Object.entries(MOVES).map(([k, v]) => ({
     type: 2, style: 2, label: v.label, emoji: { name: v.emoji }, custom_id: `duel:mv:${g.id}:${k}`, disabled: off,
   })) }];
 }
+
+// Défi : la mention du défié est dans le contenu (c'est elle qui le notifie), l'embed attend sa réponse.
 function challengeMessage(g) {
-  // Le contenu mentionne le défié (c'est lui qui est notifié) ; l'embed porte le défi et attend sa réponse.
   return {
     content: `${mention(g.b)}, on te défie !`,
     embeds: [{
+      color: COLOR.challenge,
       title: '⚔️ Défi de duel',
-      description: `${mention(g.a)} défie ${mention(g.b)} au pierre-feuille-ciseaux.\nPremier à 2 manches, classé à l'Elo.\n\n${mention(g.b)}, accepte ou dégonfle-toi avec les boutons ci-dessous.`,
-      color: 0xed4245,
-      footer: { text: 'Sans réponse sous 2 minutes, le défi expire' },
+      description: `${who(g, g.a)} défie ${who(g, g.b)} au **pierre-feuille-ciseaux**.`,
+      fields: [
+        { name: '🎯 Format', value: `Premier à **${WIN_ROUNDS}** manches`, inline: true },
+        { name: '📈 Enjeu', value: 'Points **Elo** (classé)', inline: true },
+        { name: '⏱️ Réponse', value: `<t:${unix(g.deadline)}:R>`, inline: true },
+      ],
+      footer: { text: `${plain(g, g.b)}, accepte ou dégonfle-toi avec les boutons.` },
     }],
     components: [{ type: 1, components: [
-      { type: 2, style: 3, label: 'Accepter', custom_id: `duel:acc:${g.id}` },
-      { type: 2, style: 4, label: 'Refuser', custom_id: `duel:ref:${g.id}` },
+      { type: 2, style: 3, label: 'Accepter', emoji: { name: '⚔️' }, custom_id: `duel:acc:${g.id}` },
+      { type: 2, style: 4, label: 'Refuser', emoji: { name: '🏳️' }, custom_id: `duel:ref:${g.id}` },
     ] }],
     allowed_mentions: { users: [g.b] },
   };
 }
-function scoreLine(g) { return `${who(g, g.a)} **${g.score[g.a]}** – **${g.score[g.b]}** ${who(g, g.b)}`; }
-function roundMessage(g, note = '') {
+
+function historyField(g) {
+  if (!g.history.length) return null;
   return {
-    content: `${note ? `${note}\n` : ''}⚔️ ${scoreLine(g)}\n**Manche ${g.rounds}** : choisissez, personne ne voit votre coup (90 s).`,
-    embeds: [], components: moveButtons(g), allowed_mentions: NO_PING,
+    name: '📜 Manches jouées',
+    value: g.history.map((h, i) => `\`${i + 1}\` ${MOVES[h[g.a]].emoji} ${plain(g, g.a)} · ${plain(g, g.b)} ${MOVES[h[g.b]].emoji} → ${h.w ? `**${plain(g, h.w)}**` : 'égalité'}`).join('\n'),
   };
 }
-// Toutes les manches jouées, pour que chacun voie ce qui a compté (le message est remplacé à chaque manche).
-function revealLine(g) {
-  return g.history.map((h, i) => `Manche ${i + 1} : ${MOVES[h[g.a]].emoji} ${who(g, g.a)} vs ${who(g, g.b)} ${MOVES[h[g.b]].emoji} → ${h.w ? `point ${who(g, h.w)}` : 'égalité'}`).join('\n');
-}
-function afterMove(res, rand = Math.random) {
-  const g = res.game;
-  if (res.status === 'tie') return roundMessage(g, `${revealLine(g)}\n${phrases.pick(phrases.TIE, rand)}`);
-  if (res.status === 'round') {
-    const w = res.roundWinner; const l = w === g.a ? g.b : g.a;
-    return roundMessage(g, `${revealLine(g)}\n${phrases.fill(phrases.pick(phrases.ROUND_WIN, rand), { w: who(g, w), l: who(g, l) })}`);
-  }
-  if (res.status === 'draw') return { content: `${revealLine(g)}\nTrop de manches nulles, duel annulé. Aucun point en jeu.`, embeds: [], components: [], allowed_mentions: NO_PING };
-  return doneMessage(g, res, `${revealLine(g)}\n`, phrases.MATCH_WIN, rand);
-}
-function doneMessage(g, res, intro, pool, rand = Math.random) {
-  const vars = { w: who(g, res.winner), l: who(g, res.loser) };
-  let text = `${intro}🏁 ${phrases.fill(phrases.pick(pool, rand), vars)} (${scoreLine(g)})`;
-  const r = res.result;
-  if (r && r.ranked) {
-    text += `\n📈 ${who(g, res.winner)} **+${r.gain}** → ${eloText(r.winner)} (${tag(r.after.w)})`;
-    text += `\n📉 ${who(g, res.loser)} **${r.loss ? `-${r.loss}` : '±0'}** → ${eloText(r.loser)} (${tag(r.after.l)})`;
-    if (r.after.w.name !== r.before.w.name) text += `\n🎉 ${who(g, res.winner)} passe ${tag(r.after.w)} !`;
-    if (r.after.l.name !== r.before.l.name) text += `\n🔻 ${who(g, res.loser)} tombe ${tag(r.after.l)}.`;
-  } else if (r) text += `\n(Ce duo a déjà fait ${PAIR_RANKED_PER_DAY} duels classés aujourd'hui : celui-ci ne compte pas.)`;
-  return { content: text, embeds: [], components: [], allowed_mentions: NO_PING };
-}
-function sweepMessage(item, rand = Math.random) {
-  const g = item.game;
-  if (item.kind === 'expired') return { content: phrases.fill(phrases.pick(phrases.EXPIRED, rand), { t: who(g, g.b), c: who(g, g.a) }), embeds: [], components: [], allowed_mentions: NO_PING };
-  if (item.kind === 'cancelled') return { content: phrases.NO_FIGHT, embeds: [], components: [], allowed_mentions: NO_PING };
-  return doneMessage(g, item, g.history.length ? `${revealLine(g)}\n` : '', phrases.FORFEIT, rand);
-}
-function declinedMessage(g, rand = Math.random) {
-  return { content: phrases.fill(phrases.pick(phrases.DECLINED, rand), { t: who(g, g.b), c: who(g, g.a) }), embeds: [], components: [], allowed_mentions: NO_PING };
+const playerField = (g, id) => ({
+  name: `${plain(g, id)}`,
+  value: `${pips(g.score[id])}\n${g.moves[id] ? '✅ A joué' : '⏳ Réfléchit…'}`,
+  inline: true,
+});
+
+// Une manche en cours. note = commentaire du bot sur la manche précédente.
+function roundMessage(g, note = '') {
+  const fields = [playerField(g, g.a), { name: '​', value: '**VS**', inline: true }, playerField(g, g.b)];
+  const hist = historyField(g);
+  if (hist) fields.push(hist);
+  return msg({
+    color: COLOR.round,
+    title: `⚔️ Manche ${g.rounds}`,
+    description: `${note ? `${note}\n\n` : ''}Choisis ton coup avec les boutons : **personne ne le voit**.\n⏱️ Fin de la manche <t:${unix(g.deadline)}:R>`,
+    fields,
+  }, moveButtons(g));
 }
 
-function leaderboardText(doc = load()) {
-  const rows = ladder(doc).slice(0, TOP);
-  if (!rows.length) return 'Aucun duel classé pour le moment. `/duel defier` pour ouvrir le bal.';
-  return `🏆 **Classement des duels**\n${rows.map((p, i) => `${i + 1}. ${tag(rankFor(p.elo, i + 1))} ${mention(p.id)} : ${eloText(p)} (${p.wins}V/${p.losses}D)`).join('\n')}`;
+function afterMove(res, rand = Math.random) {
+  const g = res.game;
+  if (res.status === 'tie') return roundMessage(g, `🤝 ${phrases.pick(phrases.TIE, rand)}`);
+  if (res.status === 'round') {
+    const w = res.roundWinner; const l = w === g.a ? g.b : g.a;
+    return roundMessage(g, `🔥 ${phrases.fill(phrases.pick(phrases.ROUND_WIN, rand), { w: who(g, w), l: who(g, l) })}`);
+  }
+  if (res.status === 'draw') {
+    const fields = []; const hist = historyField(g); if (hist) fields.push(hist);
+    return msg({ color: COLOR.grey, title: '🤝 Duel annulé', description: 'Trop de manches nulles. Aucun point en jeu.', fields });
+  }
+  return doneMessage(g, res, phrases.MATCH_WIN, rand);
 }
-function profileText(userId, doc = load()) {
+
+function doneMessage(g, res, pool, rand = Math.random) {
+  const vars = { w: who(g, res.winner), l: who(g, res.loser) };
+  const r = res.result;
+  const fields = [
+    { name: plain(g, g.a), value: pips(g.score[g.a]), inline: true },
+    { name: '​', value: '**–**', inline: true },
+    { name: plain(g, g.b), value: pips(g.score[g.b]), inline: true },
+  ];
+  const hist = historyField(g); if (hist) fields.push(hist);
+  if (r && r.ranked) {
+    const line = (id, p, d, before, after) => `${d}\n**${eloText(p)}** · ${tag(after)}${after.name !== before.name ? ` (était ${tag(before)})` : ''}\n${rankBar(p.elo)}`;
+    fields.push({ name: `📈 ${plain(g, res.winner)}`, value: line(res.winner, r.winner, `**+${r.gain}**`, r.before.w, r.after.w), inline: true });
+    fields.push({ name: `📉 ${plain(g, res.loser)}`, value: line(res.loser, r.loser, r.loss ? `**-${r.loss}**` : '**±0**', r.before.l, r.after.l), inline: true });
+    const ups = [];
+    if (r.after.w.name !== r.before.w.name) ups.push(`🎉 ${who(g, res.winner)} passe ${tag(r.after.w)} !`);
+    if (r.after.l.name !== r.before.l.name) ups.push(`🔻 ${who(g, res.loser)} tombe ${tag(r.after.l)}.`);
+    if (ups.length) fields.push({ name: '​', value: ups.join('\n') });
+  }
+  const unranked = r && !r.ranked ? `\n\n_Ce duo a déjà fait ${PAIR_RANKED_PER_DAY} duels classés aujourd'hui : celui-ci ne compte pas._` : '';
+  return msg({
+    color: COLOR.win,
+    title: `🏁 ${plain(g, res.winner)} remporte le duel`,
+    description: `${phrases.fill(phrases.pick(pool, rand), vars)}${unranked}`,
+    fields,
+  });
+}
+
+function sweepMessage(item, rand = Math.random) {
+  const g = item.game;
+  const vars = { t: who(g, g.b), c: who(g, g.a) };
+  if (item.kind === 'expired') return msg({ color: COLOR.grey, title: '⌛ Défi expiré', description: phrases.fill(phrases.pick(phrases.EXPIRED, rand), vars) });
+  if (item.kind === 'cancelled') return msg({ color: COLOR.grey, title: '⌛ Duel annulé', description: phrases.NO_FIGHT });
+  return doneMessage(g, item, phrases.FORFEIT, rand);
+}
+function declinedMessage(g, rand = Math.random) {
+  return msg({ color: COLOR.grey, title: '🏳️ Défi refusé', description: phrases.fill(phrases.pick(phrases.DECLINED, rand), { t: who(g, g.b), c: who(g, g.a) }) });
+}
+
+function leaderboardMessage(doc = load()) {
+  const rows = ladder(doc).slice(0, TOP);
+  const description = rows.length
+    ? rows.map((p, i) => `${MEDALS[i] || `\`${String(i + 1).padStart(2, ' ')}.\``} ${tag(rankFor(p.elo, i + 1))} ${mention(p.id)}\n┗ **${eloText(p)}** · ${p.wins}V/${p.losses}D`).join('\n')
+    : 'Aucun duel classé pour le moment. `/duel defier` pour ouvrir le bal.';
+  return msg({ color: COLOR.gold, title: '🏆 Classement des duels', description, footer: { text: `Top ${TOP} · Elo de départ ${ELO_START}` } });
+}
+
+function profileMessage(userId, avatarUrl = null, doc = load()) {
   const p = doc.players[userId];
-  if (!p) return `${mention(userId)} n'a encore fait aucun duel classé : 0 Elo, ${tag(RANKS[RANKS.length - 1])}.`;
+  const embed = { color: COLOR.round, title: '📊 Profil de duelliste', description: mention(userId), ...(avatarUrl ? { thumbnail: { url: avatarUrl } } : {}) };
+  if (!p) return msg({ ...embed, fields: [{ name: 'Rang', value: tag(RANKS[RANKS.length - 1]), inline: true }, { name: 'Elo', value: '0', inline: true }], footer: { text: 'Aucun duel classé pour le moment.' } });
   const pos = position(doc, userId);
   const left = PLACEMENT_GAMES - p.games;
-  return `${tag(rankFor(p.elo, pos))} ${mention(userId)} : ${eloText(p)}, #${pos} au classement, ${p.wins}V/${p.losses}D, série de ${p.streak} victoire${p.streak > 1 ? 's' : ''}.${left > 0 ? ` Placement : encore ${left} duel${left > 1 ? 's' : ''} (gains boostés).` : ''}`;
+  return msg({
+    ...embed,
+    fields: [
+      { name: 'Rang', value: tag(rankFor(p.elo, pos)), inline: true },
+      { name: 'Elo', value: String(p.elo), inline: true },
+      { name: 'Classement', value: `#${pos}`, inline: true },
+      { name: 'Victoires / Défaites', value: `${p.wins}V · ${p.losses}D`, inline: true },
+      { name: 'Série', value: `${p.streak} 🔥`, inline: true },
+      { name: 'Duels', value: String(p.games), inline: true },
+      { name: 'Progression', value: rankBar(p.elo) },
+    ],
+    ...(left > 0 ? { footer: { text: `Placement : encore ${left} duel${left > 1 ? 's' : ''} (gains boostés)` } } : {}),
+  });
 }
 
 function commandPayload() {
@@ -263,5 +337,5 @@ module.exports = {
   COMMAND_NAME, BUTTON_RE, COOLDOWN_MS, ELO_START, K, K_PLACEMENT, PLACEMENT_GAMES, PAIR_RANKED_PER_DAY, MAX_ROUNDS, MOVES, RANKS,
   expected, eloChange, rankFor, load, ladder, recordResult,
   challenge, get, accept, refuse, move, sweep, busy, resetForTests,
-  challengeMessage, roundMessage, afterMove, sweepMessage, declinedMessage, leaderboardText, profileText, commandPayload, moveButtons,
+  challengeMessage, roundMessage, afterMove, sweepMessage, declinedMessage, leaderboardMessage, profileMessage, commandPayload, moveButtons,
 };

@@ -10,6 +10,7 @@ const duel = require('../src/duel');
 
 let fail = 0;
 const ok = (c, m) => { if (c) console.log(`PASS ${m}`); else { fail++; console.log(`FAIL ${m}`); } };
+const T = (m) => `${m.content}\n${JSON.stringify(m.embeds)}`;
 const A = '111111111111111111'; const B = '222222222222222222'; const C = '333333333333333333';
 const NOW = Date.parse('2026-12-22T12:00:00Z');
 const play = (g, ma, mb, now = NOW) => { duel.move(g.id, g.a, ma, now); return duel.move(g.id, g.b, mb, now); };
@@ -44,7 +45,7 @@ ok(r.status === 'done' && r.winner === A && r.loser === B, 'A gagne 2-0');
 ok(r.result.ranked && r.result.gain === 24 && r.result.loss === 0 && r.result.winner.elo === 24 && r.result.loser.elo === 0, 'Elo : +24, le perdant reste à 0 (jamais négatif)');
 ok(!duel.busy(A) && !duel.busy(B), 'joueurs libérés');
 const msg = duel.afterMove(r);
-ok(msg.content.includes('+24') && msg.components.length === 0 && msg.allowed_mentions.parse.length === 0, 'message final : gain affiché, sans ping');
+ok(T(msg).includes('+24') && msg.embeds.length === 1 && msg.content === '' && msg.components.length === 0 && msg.allowed_mentions.parse.length === 0, 'message final : embed avec le gain, sans ping');
 
 // Égalité : on rejoue, puis B gagne 2-1
 g = start(B, A);
@@ -76,7 +77,7 @@ duel.challenge({ channelId: '5', a: A, b: C, now: NOW });
 ok(duel.sweep(NOW + 1000).length === 0, 'défi encore valide');
 let s = duel.sweep(NOW + 121_000);
 ok(s.length === 1 && s[0].kind === 'expired' && !duel.busy(A), 'défi sans réponse : expire');
-ok(duel.sweepMessage(s[0]).content.includes(`<@${C}>`), 'message de défi expiré');
+ok(T(duel.sweepMessage(s[0])).includes(`<@${C}>`) && duel.sweepMessage(s[0]).content === '', 'message de défi expiré');
 
 // Délai de manche : forfait, ou annulation si personne ne joue
 g = start(A, C);
@@ -89,24 +90,34 @@ ok(s.length === 1 && s[0].kind === 'cancelled', 'personne ne joue : annulé');
 
 const ch = duel.challengeMessage(duel.challenge({ channelId: '5', a: C, b: B, now: NOW + 1e9 }).game);
 ok(ch.embeds.length === 1 && ch.embeds[0].description.includes(`<@${B}>`) && ch.content.includes(`<@${B}>`), 'le défi est un embed et mentionne le défié');
+ok(ch.embeds[0].fields.length === 3 && ch.components[0].components.length === 2, 'défi : format, enjeu, délai + boutons Accepter/Refuser');
 ok(ch.allowed_mentions.users.length === 1 && ch.allowed_mentions.users[0] === B, 'seul le défié est notifié');
-ok(duel.roundMessage(duel.get(ch.components[0].components[0].custom_id.split(':')[2])).embeds.length === 0, 'après acceptation, l\'embed est retiré');
+const chId = ch.components[0].components[0].custom_id.split(':')[2];
+duel.accept(chId, B, NOW + 1e9);
+const rm = duel.roundMessage(duel.get(chId));
+ok(rm.content === '' && rm.embeds[0].title.includes('Manche 1') && rm.components[0].components.length === 3, 'après acceptation : le ping est retiré, manche 1 avec trois coups');
+ok(T(rm).includes('Réfléchit') && !T(rm).includes('A joué'), 'statut des joueurs : réfléchit');
 duel.sweep(NOW + 2e9);
 
 // Noms en gras, historique des manches visible, une seule mention (le défi)
 const gn = duel.challenge({ channelId: '5', a: A, b: B, names: { [A]: 'Alice', [B]: 'Bob' }, now: NOW + 3e9 }).game;
 duel.accept(gn.id, B, NOW + 3e9);
 let rn = play(gn, 'p', 'c', NOW + 3e9);
-let txt = duel.afterMove(rn).content;
-ok(txt.includes('Manche 1') && txt.includes('**Alice**') && !txt.includes(`<@${A}>`), 'manche 1 : noms en gras, pas de mention');
+let txt = T(duel.afterMove(rn));
+ok(txt.includes('Manches jouées') && txt.includes('Alice') && txt.includes('Bob') && !txt.includes('<@'), 'manche 1 : historique, noms, aucune mention');
 rn = play(gn, 'f', 'p', NOW + 3e9);
-txt = duel.afterMove(rn).content;
-ok(rn.status === 'done' && txt.includes('Manche 1') && txt.includes('Manche 2') && !txt.includes('<@'), 'fin : les deux manches sont listées, aucune mention');
+txt = T(duel.afterMove(rn));
+ok(rn.status === 'done' && txt.includes('remporte le duel') && txt.includes('`1`') && txt.includes('`2`') && !txt.includes('<@'), 'fin : les deux manches sont listées, aucune mention');
 duel.sweep(NOW + 4e9);
 
 // Classement / profil / boutons / commande
-ok(duel.leaderboardText().includes(`<@${A}>`) && duel.profileText(A).includes('Elo'), 'classement et profil');
-ok(duel.profileText('999999999999999999').includes('0 Elo'), 'profil sans duel : 0 Elo');
+ok(T(duel.leaderboardMessage()).includes(`<@${A}>`) && T(duel.profileMessage(A)).includes('Progression'), 'classement et profil');
+ok(T(duel.profileMessage('999999999999999999')).includes('Aucun duel classé'), 'profil sans duel');
+const gs = duel.challenge({ channelId: '5', a: A, b: C, now: NOW + 5e9 }).game;
+duel.accept(gs.id, C, NOW + 5e9); duel.move(gs.id, A, 'p', NOW + 5e9);
+const st = T(duel.roundMessage(gs));
+ok(st.includes('A joué') && st.includes('Réfléchit') && !st.includes('Pierre'), "un seul a joué : statut visible, coup secret");
+duel.sweep(NOW + 6e9);
 g = start(A, C);
 const ids = [...duel.roundMessage(g).components[0].components.map((x) => x.custom_id), ...duel.challengeMessage(g).components[0].components.map((x) => x.custom_id)];
 ok(ids.length === 5 && ids.every((x) => duel.BUTTON_RE.test(x)), 'identifiants de boutons conformes');
