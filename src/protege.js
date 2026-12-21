@@ -27,7 +27,7 @@ let DATA_DIR;
 try { DATA_DIR = require('./config').DATA_DIR; } catch { DATA_DIR = path.join(__dirname, '..', 'data'); }
 
 const COMMAND_NAME = 'protection';
-const CREATOR_ID = '965544860528562216';
+const CREATOR_ID = require('./config').CREATOR_ID;
 const MAX_LIST = 25;
 const DURATIONS = { '1h': 3_600_000, '24h': 86_400_000, '7j': 604_800_000 };
 const DURATION_LABELS = { '1h': '1 heure', '24h': '24 heures', '7j': '7 jours' };
