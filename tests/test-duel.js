@@ -90,7 +90,7 @@ ok(s.length === 1 && s[0].kind === 'cancelled', 'personne ne joue : annulé');
 
 const ch = duel.challengeMessage(duel.challenge({ channelId: '5', a: C, b: B, now: NOW + 1e9 }).game);
 ok(ch.embeds.length === 1 && ch.embeds[0].description.includes(`<@${B}>`) && ch.content.includes(`<@${B}>`), 'le défi est un embed et mentionne le défié');
-ok(ch.embeds[0].fields.length === 3 && ch.components[0].components.length === 2, 'défi : format, enjeu, délai + boutons Accepter/Refuser');
+ok(/Premier à \*\*2\*\* manches/.test(ch.embeds[0].description) && ch.embeds[0].description.includes('<t:') && ch.embeds[0].description.includes('\n\n') && ch.components[0].components.length === 2, 'défi : format, enjeu, délai séparés par des lignes vides + boutons Accepter/Refuser');
 ok(ch.allowed_mentions.users.length === 1 && ch.allowed_mentions.users[0] === B, 'seul le défié est notifié');
 const chId = ch.components[0].components[0].custom_id.split(':')[2];
 duel.accept(chId, B, NOW + 1e9);
@@ -115,6 +115,17 @@ const barRow = (elo) => duel.profileMessage('777777777777777777', null, { player
 const rowLen = (elo) => [...barRow(elo)].length;
 ok(rowLen(0) === 10 && rowLen(24) === 10 && rowLen(99) === 10 && rowLen(300) === 10, 'barre : toujours 10 cases, vide ou pleine');
 ok(!/[▰▱]/.test(barRow(50)), 'barre : carrés emoji de même largeur');
+
+// La note de la manche précédente reste affichée quand un joueur joue (mise à jour « a joué »)
+const gt = duel.challenge({ channelId: '5', a: A, b: C, names: { [A]: 'Alice', [C]: 'Carl' }, now: NOW + 7e9 }).game;
+duel.accept(gt.id, C, NOW + 7e9);
+const tie = play(gt, 'p', 'p', NOW + 7e9);
+const tieMsg = T(duel.afterMove(tie));
+duel.move(gt.id, A, 'p', NOW + 7e9);
+const waitMsg = T(duel.roundMessage(gt));
+ok(tieMsg.includes('Égalité') || tieMsg.includes('refais') || tieMsg.includes('originalité'), 'note de la manche nulle affichée');
+ok(waitMsg.includes('a joué') && waitMsg.includes('Dernière manche') && /> \S/.test(JSON.parse(JSON.stringify(duel.roundMessage(gt))).embeds[0].description.split('\n').filter((l) => l.startsWith('>')).pop() || ''), 'la note reste après « a joué »');
+duel.sweep(NOW + 8e9);
 
 // Classement / profil / boutons / commande
 ok(T(duel.leaderboardMessage()).includes(`<@${A}>`) && T(duel.profileMessage(A)).includes('Progression'), 'classement et profil');
