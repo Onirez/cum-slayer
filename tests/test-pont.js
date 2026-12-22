@@ -122,6 +122,15 @@ appEmojis.set([]);
 const p = pont.commandPayload();
 ok(p.name === 'pont' && p.dm_permission === false && p.options.length === 1 && p.description.length <= 100, 'commande /pont');
 
+// Bilan casino : une rangée puis encaissé, puis une chute.
+reset();
+let cp = play(100);
+pont.step(cp.game.id, U, 'L'); pont.cashOut(cp.game.id, U);
+cp = play(100);
+pont.step(cp.game.id, U, 'R');
+const cs = eco.casinoOf(U).pont;
+ok(cs.games === 2 && cs.bet === 200 && cs.net === 194 - 200 && cs.best === 94 && cs.mult === 1.94, 'bilan casino du pont');
+
 fs.rmSync(tmp, { recursive: true, force: true });
 if (fail) { console.log(`${fail} échec(s)`); process.exit(1); }
 console.log('ok pont');

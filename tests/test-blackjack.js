@@ -274,6 +274,13 @@ if (s4.game.state === 'playing') stand(s4.game.id, U);
 const s5 = bj.start({ userId: U, channelId: '1', bet: 10, deck: bj.newDeck().slice(0, 18) });
 ok(JSON.stringify(bj.gameMessage(s5.game)).includes('Carte rouge'), 'carte rouge : annoncée sous le seuil');
 
+// Bilan casino : une victoire 1:1 puis un blackjack.
+reset();
+stand(play(100, ['10♠', '9♥', '10♦', '7♣']).game.id, U);
+play(100, ['A♠', 'K♥', '9♦', '7♣']);
+const cb = eco.casinoOf(U).blackjack;
+ok(cb.games === 2 && cb.bet === 200 && cb.net === 250 && cb.best === 150 && cb.mult === 0, 'bilan casino du blackjack');
+
 fs.rmSync(tmp, { recursive: true, force: true });
 if (fail) { console.log(`${fail} échec(s)`); process.exit(1); }
 console.log('blackjack: ok');

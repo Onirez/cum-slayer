@@ -46,7 +46,21 @@ ok(T(eco.dailyMessage({ ok: false, balance: 10 }, D1)).includes(`<t:${MIDNIGHT}:
 ok(T(eco.balanceMessage(B, null, Date.parse('2026-12-23T10:00:00Z'))).includes('/cum quotidien') && T(eco.balanceMessage(B, null, Date.parse('2026-12-22T23:45:00Z'))).includes('Prochaine récompense'), 'solde : récompense du jour disponible ou non');
 for (let i = 0; i < 9; i++) eco.credit(`9999999999999999${10 + i}`, 5000);
 ok(T(eco.leaderboardMessage(undefined, A)).includes(`<@${A}> (toi)`) && !T(eco.leaderboardMessage(undefined, B)).includes('(toi)'), 'classement : ta place sous le top 10 si tu n\'y es pas');
-ok(eco.commandPayload().dm_permission === false && eco.commandPayload().options.map((o) => o.name).join() === 'solde,quotidien,classement,donner', 'commande de salon');
+ok(eco.commandPayload().dm_permission === false && eco.commandPayload().options.map((o) => o.name).join() === 'solde,quotidien,classement,donner,ajouter' && eco.commandPayload().options[4].options[0].max_value === eco.MINT_MAX, 'commande de salon (avec /cum ajouter)');
+
+// Bilan casino : parties, bilan, record, meilleur multiplicateur (mines, pont, crash ; pas le blackjack).
+const CS = '444444444444444444';
+eco.recordCasino(CS, 'mines', 100, 0, 1.5);
+eco.recordCasino(CS, 'mines', 100, 420, 4.2);
+eco.recordCasino(CS, 'blackjack', 200, 500, 2.5);
+eco.recordCasino(CS, 'roulette', 100, 0);
+const cs = eco.casinoOf(CS);
+ok(cs.mines.games === 2 && cs.mines.bet === 200 && cs.mines.net === 220 && cs.mines.best === 320 && cs.mines.mult === 4.2 && cs.blackjack.mult === 0 && !cs.roulette, 'bilan casino par jeu');
+const sol = T(eco.balanceMessage(CS));
+ok(/Casino/.test(sol) && /Mines · 2 parties · bilan \*\*\+220\*\* · record \+320 \(meilleur ×4,2\)/.test(sol) && /Blackjack · 1 partie · bilan \*\*\+300\*\*/.test(sol) && !/Crash/.test(sol), 'solde : bilan casino affiché');
+ok(!/Casino/.test(T(eco.balanceMessage('555555555555555555'))), 'solde : rien sans partie de casino');
+const mm = eco.mintMessage(A, A, 5000, 6000);
+ok(/s'ajoute/.test(T(mm)) && mm.allowed_mentions.users.length === 0 && eco.mintMessage(A, B, 10, 20).allowed_mentions.users.join() === B, '/cum ajouter : message public, seul l\'autre membre est notifié');
 
 ok(eco.commandPayload().name === 'cum' && eco.UNIT === '$CUM' && T(eco.balanceMessage(A)).includes('$CUM') && !T(eco.balanceMessage(A)).includes('jetons'), 'monnaie affichée en $CUM, commande /cum');
 ok(eco.money(1250) === `**${(1250).toLocaleString('fr-FR')}** $CUM` && eco.coin() === '🪙', 'montant et pièce (repli 🪙 sans emoji publié)');

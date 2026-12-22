@@ -120,6 +120,7 @@ function settle(g, timeout = false) {
   const net = payout - totalBet(g);
   const balance = payout ? economy.credit(g.userId, payout) : economy.balance(g.userId);
   economy.release(g.id);
+  economy.recordCasino(g.userId, COMMAND_NAME, totalBet(g), payout);
   games.delete(g.id);
   finished.set(g.id, { userId: g.userId, channelId: g.channelId, bet: g.baseBet, at: Date.now() });
   g.state = 'done';

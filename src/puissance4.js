@@ -5,6 +5,7 @@
 // l'IA est joué tout de suite : un seul affichage par tour. Parties en mémoire, aucun modèle, aucune modification Discord.
 const duel = require('./duel');
 const ranked = require('./ranked');
+const stakes = require('./duel_stakes');
 const ai = require('./puissance4_ai');
 const appEmojis = require('./app_emojis');
 const table = require('./game_table');
@@ -62,6 +63,7 @@ function rate(g, winner) {
 }
 function finish(g, kind, winner) {
   if (g.state === 'playing') g.rating = rate(g, winner);
+  stakes.settle(g, winner ? playerOf(g, winner) : null);
   g.state = 'done';
   g.result = { kind, winner };
   g.endedAt = Date.now();
@@ -161,6 +163,9 @@ function lastMoveText(g) {
 
 function gameMessage(g, rand = Math.random) {
   if (g.state === 'challenge') return challengeMessage(g);
+  // Défi fini sans partie (refusé, retiré, expiré) : pas encore de places, le plateau ne s'affiche pas.
+  const ended = g.state === 'done' && table.challengeEnd(g, CHALLENGE_TITLE);
+  if (ended) return ended;
   const head = `${disc(1)} ${who(g, 1)}  ·  ${disc(2)} ${who(g, 2)}`;
   if (g.state === 'done') return endMessage(g, head, rand);
   const mine = g.level && playerOf(g, g.turn) !== null;
@@ -168,6 +173,7 @@ function gameMessage(g, rand = Math.random) {
   const last = lastMoveText(g);
   if (last) lines.push(last);
   lines.push(`${disc(g.turn)} ${mine ? '**À toi de jouer**' : `Au tour de ${who(g, g.turn)}`} · ⏱️ <t:${Math.floor(g.deadline / 1000)}:R>`);
+  if (g.stake) lines.push(stakes.line(g));
   return {
     content: '',
     embeds: [{ color: COLOR[g.turn], title: '🔴 Puissance 4', description: lines.join('\n\n'), footer: { text: `Coup ${g.moves.length + 1} · aligne 4 jetons pour gagner` } }],
@@ -199,6 +205,7 @@ function endMessage(g, head, rand) {
   const last = lastMoveText(g);
   if (last && r.kind === 'align') lines.push(last);
   if (extra) lines.push(`*${extra}*`);
+  if (g.stake) lines.push(stakes.result(g, (id) => `<@${id}>`));
   if (g.level) lines.push('_Partie contre l\'IA : non classée._');
   else if (g.rating) {
     const draw = r.winner === null;

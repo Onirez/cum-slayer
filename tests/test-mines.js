@@ -117,6 +117,17 @@ ok(m.allowed_mentions.parse.length === 0, 'aucun ping');
 const p = mines.commandPayload();
 ok(p.name === 'mines' && p.dm_permission === false && p.options.length === 2, 'commande /mines');
 
+// Bilan casino : une partie encaissée et une mine, le remboursement ne compte pas.
+reset();
+let cm = play(100, [0]);
+mines.reveal(cm.game.id, U, 5); mines.cashOut(cm.game.id, U);
+cm = play(100, [0]);
+mines.reveal(cm.game.id, U, 0);
+play(100, [0]);
+mines.sweep(NOW + mines.ACTION_MS + 1);
+const cs = eco.casinoOf(U).mines;
+ok(cs.games === 2 && cs.bet === 200 && cs.net === mines.multiplier(1, 1) * 100 - 200 && cs.mult === mines.multiplier(1, 1), 'bilan casino : parties jouées, bilan, meilleur multiplicateur (remboursement exclu)');
+
 fs.rmSync(tmp, { recursive: true, force: true });
 if (fail) { console.log(`${fail} échec(s)`); process.exit(1); }
 console.log('ok mines');
