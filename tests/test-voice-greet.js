@@ -786,7 +786,19 @@ g2._runQueue().then(async () => {
   ok(fs.existsSync(path.join(pruneDir, 'voice-tag.txt')) && fs.existsSync(path.join(pruneDir, 'names.json')), 'prune: other cache files untouched');
   ok((await vg.pruneOrphanClips(path.join(pruneDir, 'missing'), new Set())).files === 0, 'pruneOrphanClips on a missing dir does nothing');
   try { fs.rmSync(pruneDir, { recursive: true, force: true }); } catch { /* ignore */ }
-  ok(typeof vg.preloadVoiceModules() === 'number', 'preloadVoiceModules returns a timing');
+  // Préparation avant la connexion (processus à part, ffmpeg simulé) : jamais de `ffmpeg -h` synchrone, ressources prêtes.
+  const preload = require('child_process').spawnSync(process.execPath, ['-e', `
+    const cp = require('child_process'); let n = 0; const real = cp.spawnSync; cp.spawnSync = (...a) => { n++; return real(...a); };
+    const ms = require(${JSON.stringify(path.join(__dirname, '..', 'src', 'voice_audio'))}).preloadVoiceModules();
+    const prism = require('prism-media'); const v = require('@discordjs/voice'); const { Readable } = require('stream');
+    const ogg = v.createAudioResource(Readable.from([Buffer.alloc(64)]), { inputType: v.StreamType.OggOpus });
+    const raw = v.createAudioResource(Readable.from([Buffer.alloc(3840)]), { inputType: v.StreamType.Raw });
+    console.log(JSON.stringify({ ms, n, command: prism.FFmpeg.getInfo().command, ogg: ogg.edges.map((e) => e.type), raw: raw.edges.map((e) => e.type) }));
+    process.exit(0);
+  `], { env: { ...process.env, FFMPEG_PATH: process.execPath }, encoding: 'utf8' });
+  const pre2 = JSON.parse(preload.stdout.trim().split('\n').pop() || '{}');
+  ok(typeof pre2.ms === 'number' && pre2.n === 0 && pre2.command === process.execPath, 'preloadVoiceModules prepares the audio graph without a synchronous ffmpeg spawn');
+  ok(JSON.stringify(pre2.ogg) === '["ogg/opus demuxer"]' && JSON.stringify(pre2.raw) === '["opus encoder"]', 'after the preload, ogg clips are demuxed and raw PCM is encoded, as before');
   try { fs.rmSync(memDir, { recursive: true, force: true }); } catch { /* ignore */ }
 
   console.log(`${passed} passed, ${failed} failed`);
