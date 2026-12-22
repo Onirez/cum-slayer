@@ -1,5 +1,5 @@
 'use strict';
-// /blackjack mise:<jetons> : une partie contre le croupier (le bot), jouée dans le salon avec des boutons.
+// /blackjack mise:<$CUM> : une partie contre le croupier (le bot), jouée dans le salon avec des boutons.
 // Règles : le croupier tire jusqu'à 17 et s'arrête sur tous les 17 ; blackjack payé 3:2 ; victoire 1:1 ; égalité = mise rendue ;
 // doubler avec les deux premières cartes d'une main (une seule carte puis on reste) ; séparer deux cartes de même valeur
 // (une seule séparation, mise égale sur la 2e main, doubler permis ensuite, un 21 après séparation paie 1:1 ; après une
@@ -169,16 +169,8 @@ function replay(id, userId, bet = null) {
   if (res.ok) finished.delete(id);
   return res;
 }
-// Texte saisi dans la fenêtre « Autre mise » : « 1 000 », « 500 jetons », « 2k », « 1,5k », ou « max » / « tout » / « tapis »
-// (tout le solde, plafonné à MAX_BET) → nombre entier, sinon null.
-function parseBet(text, balance = 0) {
-  const t = String(text || '').toLowerCase().replace(/jetons?/, '').replace(/[\s\u00a0\u202f]/g, '');
-  if (/^(max|tout|tapis|all-?in)$/.test(t)) return Math.min(balance, MAX_BET);
-  const k = /^(\d{1,6}(?:[.,]\d{1,3})?)k$/.exec(t);
-  if (k) return Math.round(Number(k[1].replace(',', '.')) * 1000);
-  const digits = t.replace(/[.,]/g, '');
-  return /^\d{1,9}$/.test(digits) ? Number(digits) : null;
-}
+// Texte saisi dans la fenêtre « Autre mise » (voir economy.parseBet), « max » plafonné à MAX_BET.
+const parseBet = (text, balance = 0) => economy.parseBet(text, balance, MAX_BET);
 // Délai dépassé : on reste partout (le croupier joue).
 function sweep(now = Date.now()) {
   const out = [];
@@ -191,10 +183,10 @@ function sweep(now = Date.now()) {
 // Les cartes (assets/cards/<clé>.png) sont publiées avec scripts/duel_emojis.js ; sans elles, texte `A♠`.
 const SUIT_KEY = { '♠': 's', '♥': 'h', '♦': 'd', '♣': 'c' };
 const cardKey = (c) => `c_${c.r.toLowerCase()}_${SUIT_KEY[c.s]}`;
-const EMOJI_KEYS = ['c_back', 'c_rouge', 'jeton', ...SUITS.flatMap((s) => RANKS.map((r) => cardKey({ r, s })))];
+const EMOJI_KEYS = ['c_back', 'c_rouge', ...SUITS.flatMap((s) => RANKS.map((r) => cardKey({ r, s })))];
 const cardIcon = (c) => appEmojis.markup(cardKey(c), `\`${c.r}${c.s}\``);
 const backIcon = () => appEmojis.markup('c_back', '`?`');
-const chip = () => appEmojis.markup('jeton', economy.CHIP);
+const chip = economy.coin;
 
 // ---------- messages ----------
 const COLOR = { table: 0x1f7a4d, win: 0x57f287, blackjack: 0xfee75c, push: 0x4f545c, lose: 0xed4245 };
@@ -281,7 +273,7 @@ function resultMessage(g, rand = Math.random) {
   const r = g.result;
   const phrase = r.timeout && r.outcome !== 'win' ? pick(PHRASES.timeout, rand) : pick(PHRASES[r.outcome], rand);
   const doubled = g.hands.some((h) => h.doubled);
-  const broke = r.balance < MIN_BET ? `\n\nPlus de jetons ? \`/jetons quotidien\` en donne ${economy.DAILY} par jour.` : '';
+  const broke = r.balance < MIN_BET ? `\n\nPlus de $CUM ? \`/cum quotidien\` en donne ${economy.DAILY} par jour.` : '';
   return {
     content: '',
     embeds: [{
@@ -319,9 +311,9 @@ function betModal(id, userId) {
 function commandPayload() {
   return {
     name: COMMAND_NAME,
-    description: 'Une partie de blackjack contre le croupier, avec tes jetons',
+    description: 'Une partie de blackjack contre le croupier, avec tes $CUM',
     dm_permission: false,
-    options: [{ type: 4, name: 'mise', description: `Ta mise en jetons (${MIN_BET} à ${fmt(MAX_BET)})`, required: true, min_value: MIN_BET, max_value: MAX_BET }],
+    options: [{ type: 4, name: 'mise', description: `Ta mise en $CUM (${MIN_BET} à ${fmt(MAX_BET)})`, required: true, min_value: MIN_BET, max_value: MAX_BET }],
   };
 }
 

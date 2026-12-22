@@ -223,7 +223,7 @@ const mm = T(bj.gameMessage(r4.game));
 bj.stand(r4.game.id, U);
 ok(mm.includes('<:c_10_s:123456789012345678>') && mm.includes('<:c_back:223456789012345678>'), 'avec emojis d\'application : cartes et dos');
 am.set([]);
-ok(bj.EMOJI_KEYS.length === 55 && bj.EMOJI_KEYS.every((k) => fs.existsSync(require('path').join(__dirname, '..', 'assets', 'cards', `${k}.png`))), '55 images de cartes présentes');
+ok(bj.EMOJI_KEYS.length === 54 && bj.EMOJI_KEYS.every((k) => fs.existsSync(require('path').join(__dirname, '..', 'assets', 'cards', `${k}.png`))), '54 images de cartes présentes');
 const ids = bj.gameMessage(play(10, ['10♠', '9♥', 'K♦', '7♣']).game).components[0].components.map((x) => x.custom_id);
 ok(ids.length === 3 && ids.every((x) => bj.BUTTON_RE.test(x)), 'identifiants de boutons conformes');
 const cmd = bj.commandPayload();

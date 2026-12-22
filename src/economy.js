@@ -1,17 +1,27 @@
 'use strict';
-// Économie du serveur : des jetons, un solde par membre dans data/economy.json. Départ à 1000, +500 par jour (jour de Paris).
+// Économie du serveur : la monnaie $CUM (appelée « jetons » dans le code), un solde par membre dans data/economy.json.
+// Départ à 1000, +500 par jour (jour de Paris) avec /cum quotidien, et quelques $CUM en parlant (talk).
 // Les mises en cours (blackjack…) sont débitées tout de suite et notées dans `pending` : si le pont redémarre en pleine
-// partie, elles sont remboursées au démarrage. Pas de Discord ici : slash_handlers.js applique les messages.
+// partie, elles sont remboursées au démarrage. Pas de Discord ici : slash_games.js applique les messages.
 const path = require('path');
 const dataIo = require('./data_io');
 const config = require('./config');
+const appEmojis = require('./app_emojis');
 const { msUntilNextParisMidnight } = require('./paris_time');
 
-const COMMAND_NAME = 'jetons';
+const COMMAND_NAME = 'cum';
+const UNIT = '$CUM';
 const START = 1000;
 const DAILY = 500;
 const TOP = 10;
 const CHIP = '🪙';
+// La pièce d'or à la tête du bot (assets/cards/cum.png, publiée avec scripts/duel_emojis.js) ; repli 🪙.
+const EMOJI_KEYS = ['cum'];
+const coin = () => appEmojis.markup('cum', CHIP);
+// Gains en parlant : TALK $CUM par message, au plus un gain par minute et TALK_DAILY_CAP par jour (jour de Paris).
+const TALK = 10;
+const TALK_EVERY_MS = 60_000;
+const TALK_DAILY_CAP = 200;
 
 function file() { return process.env.ECONOMY_FILE || path.join(config.DATA_DIR, 'economy.json'); }
 function load() {
@@ -70,6 +80,41 @@ function refundPending() {
   return ids.length;
 }
 
+// Mise saisie dans une fenêtre « Autre mise » (blackjack, mines, crash) : « 1 000 », « 500 jetons », « 2k », « 1,5k », ou
+// « max » / « tout » / « tapis » (tout le solde, plafonné à max) → nombre entier, sinon null.
+function parseBet(text, balance, max) {
+  const t = String(text || '').toLowerCase().replace(/jetons?/, '').replace(/[\s\u00a0\u202f]/g, '');
+  if (/^(max|tout|tapis|all-?in)$/.test(t)) return Math.min(balance, max);
+  const k = /^(\d{1,6}(?:[.,]\d{1,3})?)k$/.exec(t);
+  if (k) return Math.round(Number(k[1].replace(',', '.')) * 1000);
+  const digits = t.replace(/[.,]/g, '');
+  return /^\d{1,9}$/.test(digits) ? Number(digits) : null;
+}
+
+// Transfert entre deux membres (braquage) : au plus le solde de celui qui paie. Renvoie le montant déplacé.
+function transfer(from, to, amount) {
+  const doc = load(); const a = player(doc, from); const b = player(doc, to);
+  const moved = Math.max(0, Math.min(Math.floor(amount), a.balance));
+  a.balance -= moved; b.balance += moved; save(doc);
+  return moved;
+}
+
+// Un message d'un membre sur le serveur : TALK $CUM, une fois par minute, plafonné par jour. Le délai d'une minute vit en
+// mémoire (aucune lecture du fichier entre deux gains) ; le plafond du jour est dans le fichier.
+const talkAt = new Map();
+function talk(id, now = Date.now()) {
+  if (now - (talkAt.get(id) || 0) < TALK_EVERY_MS) return 0;
+  talkAt.set(id, now);
+  if (talkAt.size > 5000) for (const [k, t] of talkAt) if (now - t >= TALK_EVERY_MS) talkAt.delete(k);
+  const doc = load(); const p = player(doc, id); const today = parisDay(now);
+  if (p.talkDay !== today) { p.talkDay = today; p.talk = 0; }
+  const amount = Math.min(TALK, TALK_DAILY_CAP - p.talk);
+  if (amount <= 0) return 0;
+  p.talk += amount; p.balance += amount; save(doc);
+  return amount;
+}
+function resetTalkForTests() { talkAt.clear(); }
+
 function claimDaily(id, now = Date.now()) {
   const doc = load(); const p = player(doc, id); const today = parisDay(now);
   if (p.daily === today) return { ok: false, balance: p.balance };
@@ -84,22 +129,26 @@ function ladder(doc = load()) {
 const NO_PING = { parse: [] };
 const msg = (embed) => ({ content: '', embeds: [embed], components: [], allowed_mentions: NO_PING });
 const fmt = (n) => Number(n).toLocaleString('fr-FR');
+// « **1 250** $CUM » (gras) ou « 1 250 $CUM ».
+const money = (n, bold = true) => (bold ? `**${fmt(n)}** ${UNIT}` : `${fmt(n)} ${UNIT}`);
 const MEDALS = ['🥇', '🥈', '🥉'];
+const GAMES = '/blackjack, /mines, /crash, /braquage';
 
 function balanceMessage(userId, avatarUrl = null, now = Date.now()) {
   const p = load().players[userId] || { balance: START, daily: null };
-  const daily = p.daily === parisDay(now) ? `🎁 Prochaine récompense du jour ${nextDaily(now)}` : '🎁 Récompense du jour disponible : `/jetons quotidien`';
+  const daily = p.daily === parisDay(now) ? `🎁 Prochaine récompense du jour ${nextDaily(now)}` : '🎁 Récompense du jour disponible : `/cum quotidien`';
+  const talked = p.talkDay === parisDay(now) ? p.talk || 0 : 0;
   return msg({
-    color: 0xf5b400, title: `${CHIP} Solde`,
-    description: `<@${userId}>\n\n**${fmt(p.balance)}** jetons\n\n${daily}`,
+    color: 0xf5b400, title: `${coin()} Solde`,
+    description: `<@${userId}>\n\n${coin()} ${money(p.balance)}\n\n${daily}\n💬 En parlant aujourd'hui : ${fmt(talked)}/${fmt(TALK_DAILY_CAP)} ${UNIT}`,
     ...(avatarUrl ? { thumbnail: { url: avatarUrl } } : {}),
-    footer: { text: `+${DAILY} jetons par jour avec /jetons quotidien · jeu : /blackjack` },
+    footer: { text: `+${DAILY} ${UNIT} par jour avec /cum quotidien · jeux : ${GAMES}` },
   });
 }
 function dailyMessage(res, now = Date.now()) {
   return res.ok
-    ? msg({ color: 0x57f287, title: `${CHIP} Récompense du jour`, description: `**+${fmt(res.amount)}** jetons\nNouveau solde : **${fmt(res.balance)}**\n\nProchaine récompense ${nextDaily(now)}` })
-    : msg({ color: 0x4f545c, title: `${CHIP} Déjà récupéré`, description: `Tu as déjà pris ta récompense aujourd'hui.\nSolde : **${fmt(res.balance)}**\nProchaine récompense ${nextDaily(now)} (minuit, heure de Paris), à demain.` });
+    ? msg({ color: 0x57f287, title: `${coin()} Récompense du jour`, description: `**+${fmt(res.amount)}** ${UNIT}\nNouveau solde : ${money(res.balance)}\n\nProchaine récompense ${nextDaily(now)}` })
+    : msg({ color: 0x4f545c, title: `${coin()} Déjà récupéré`, description: `Tu as déjà pris ta récompense aujourd'hui.\nSolde : ${money(res.balance)}\nProchaine récompense ${nextDaily(now)} (minuit, heure de Paris), à demain.` });
 }
 // Top 10 ; viewerId hors du top : sa place est ajoutée en dessous.
 function leaderboardMessage(doc = load(), viewerId = null) {
@@ -107,26 +156,26 @@ function leaderboardMessage(doc = load(), viewerId = null) {
   const rows = all.slice(0, TOP);
   const mine = viewerId ? all.findIndex((p) => p.id === viewerId) : -1;
   const description = rows.length
-    ? rows.map((p, i) => `${MEDALS[i] || `\`${String(i + 1).padStart(2, ' ')}.\``} <@${p.id}>\n┗ **${fmt(p.balance)}** jetons`).join('\n\n') + (mine >= TOP ? `\n\n━━━━━━━━━━\n\`${mine + 1}.\` <@${viewerId}> (toi)\n┗ **${fmt(all[mine].balance)}** jetons` : '')
-    : 'Personne n\'a encore joué.';
-  return msg({ color: 0xfee75c, title: `${CHIP} Les plus riches`, description, footer: { text: `Top ${TOP}` } });
+    ? rows.map((p, i) => `${MEDALS[i] || `\`${String(i + 1).padStart(2, ' ')}.\``} <@${p.id}>\n┗ ${money(p.balance)}`).join('\n\n') + (mine >= TOP ? `\n\n━━━━━━━━━━\n\`${mine + 1}.\` <@${viewerId}> (toi)\n┗ ${money(all[mine].balance)}` : '')
+    : 'Personne n\'a encore de $CUM.';
+  return msg({ color: 0xfee75c, title: `${coin()} Les plus riches`, description, footer: { text: `Top ${TOP}` } });
 }
 
 function commandPayload() {
   return {
     name: COMMAND_NAME,
-    description: 'Tes jetons : solde, récompense du jour, classement',
+    description: 'Tes $CUM : solde, récompense du jour, classement',
     dm_permission: false,
     options: [
       { type: 1, name: 'solde', description: 'Voir un solde', options: [{ type: 6, name: 'membre', description: 'Par défaut, toi', required: false }] },
-      { type: 1, name: 'quotidien', description: `Récupérer tes ${DAILY} jetons du jour` },
+      { type: 1, name: 'quotidien', description: `Récupérer tes ${DAILY} $CUM du jour` },
       { type: 1, name: 'classement', description: 'Voir les plus riches' },
     ],
   };
 }
 
 module.exports = {
-  COMMAND_NAME, START, DAILY, CHIP, fmt,
-  balance, debit, credit, hold, addToHold, release, refundPending, claimDaily, ladder, load,
+  COMMAND_NAME, UNIT, START, DAILY, CHIP, EMOJI_KEYS, TALK, TALK_EVERY_MS, TALK_DAILY_CAP, fmt, money, coin,
+  balance, debit, credit, hold, addToHold, release, refundPending, claimDaily, ladder, load, parseBet, transfer, talk, resetTalkForTests,
   balanceMessage, dailyMessage, leaderboardMessage, commandPayload,
 };

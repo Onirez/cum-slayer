@@ -43,10 +43,30 @@ ok(T(eco.balanceMessage(A)).includes('650'), 'solde affiché');
 ok(T(eco.dailyMessage({ ok: false, balance: 10 })).includes('demain'), 'déjà récupéré');
 const MIDNIGHT = Math.floor(Date.parse('2026-12-22T23:00:00Z') / 1000);
 ok(T(eco.dailyMessage({ ok: false, balance: 10 }, D1)).includes(`<t:${MIDNIGHT}:R>`), 'prochaine récompense : minuit heure de Paris, en compte à rebours');
-ok(T(eco.balanceMessage(B, null, Date.parse('2026-12-23T10:00:00Z'))).includes('/jetons quotidien') && T(eco.balanceMessage(B, null, Date.parse('2026-12-22T23:45:00Z'))).includes('Prochaine récompense'), 'solde : récompense du jour disponible ou non');
+ok(T(eco.balanceMessage(B, null, Date.parse('2026-12-23T10:00:00Z'))).includes('/cum quotidien') && T(eco.balanceMessage(B, null, Date.parse('2026-12-22T23:45:00Z'))).includes('Prochaine récompense'), 'solde : récompense du jour disponible ou non');
 for (let i = 0; i < 9; i++) eco.credit(`9999999999999999${10 + i}`, 5000);
 ok(T(eco.leaderboardMessage(undefined, A)).includes(`<@${A}> (toi)`) && !T(eco.leaderboardMessage(undefined, B)).includes('(toi)'), 'classement : ta place sous le top 10 si tu n\'y es pas');
 ok(eco.commandPayload().dm_permission === false && eco.commandPayload().options.map((o) => o.name).join() === 'solde,quotidien,classement', 'commande de salon');
+
+ok(eco.commandPayload().name === 'cum' && eco.UNIT === '$CUM' && T(eco.balanceMessage(A)).includes('$CUM') && !T(eco.balanceMessage(A)).includes('jetons'), 'monnaie affichée en $CUM, commande /cum');
+ok(eco.money(1250) === `**${(1250).toLocaleString('fr-FR')}** $CUM` && eco.coin() === '🪙', 'montant et pièce (repli 🪙 sans emoji publié)');
+
+// Gains en parlant : 10 $CUM, une fois par minute, 200 par jour (jour de Paris).
+const TK = '333333333333333333';
+const T0 = Date.parse('2026-12-22T10:00:00Z');
+eco.resetTalkForTests();
+ok(eco.talk(TK, T0) === 10 && eco.balance(TK) === 1010, 'message : +10 $CUM');
+ok(eco.talk(TK, T0 + 30_000) === 0 && eco.balance(TK) === 1010, 'moins d\'une minute après : rien');
+let got = 0;
+for (let i = 1; i <= 30; i++) got += eco.talk(TK, T0 + i * 60_000);
+ok(got === 190 && eco.balance(TK) === 1200, 'plafond de 200 $CUM par jour en parlant');
+ok(T(eco.balanceMessage(TK, null, T0 + 3_600_000)).includes('200/200'), 'solde : gains du jour en parlant affichés');
+ok(eco.talk(TK, Date.parse('2026-12-23T10:00:00Z')) === 10, 'le plafond repart le lendemain');
+
+// Transfert (braquage) : jamais plus que le solde de celui qui paie.
+const TA = '444444444444444444'; const TB = '555555555555555555';
+ok(eco.transfer(TA, TB, 300) === 300 && eco.balance(TA) === 700 && eco.balance(TB) === 1300, 'transfert');
+ok(eco.transfer(TA, TB, 5000) === 700 && eco.balance(TA) === 0 && eco.balance(TB) === 2000, 'transfert limité au solde');
 
 fs.rmSync(tmp, { recursive: true, force: true });
 if (fail) { console.log(`${fail} échec(s)`); process.exit(1); }
