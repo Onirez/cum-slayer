@@ -1,0 +1,63 @@
+'use strict';
+// /echecs de bout en bout avec un faux client : lancement contre l'IA, menu de la pièce, menu de la case, réponse de l'IA,
+// saisie d'un coup par fenêtre, refus d'un tiers, abandon.
+const assert = require('node:assert/strict');
+const { EventEmitter } = require('node:events');
+const { createSlash } = require('../src/slash_handlers');
+const echecs = require('../src/echecs');
+
+(async () => {
+  const client = new EventEmitter();
+  client.user = { id: '999' };
+  const noop = () => {};
+  createSlash({
+    client, log: noop, allowedGuilds: new Set(['1']), rafaleState: {}, webhookConfigured: () => false, postWebhook: noop,
+    modelSwitch: { isActive: () => false }, channelInAgents: () => false, USERMEM_AUTHOR_LIMIT: 1, USERMEM_OTHER_LIMIT: 1, USERMEM_HINT: '',
+    USERMEM_ENABLED: false, RECENT_LIMIT: 1, toRecentItem: noop, stopConversation: noop, startTypingLoop: noop, silence: {}, shrinkPayload: (p) => p,
+    readActiveSkills: () => [], modelProvenance: {}, logPayload: noop, localTs: () => '', loadActiveSkills: () => [], compactGuildInfo: () => ({}),
+  });
+  const wait = (ms = 30) => new Promise((r) => setTimeout(r, ms));
+  const edits = [];
+  const message = { edit: async (o) => { edits.push(o); } };
+  const out = [];
+  const base = (user) => ({ user: { id: user }, guildId: '1', channelId: 'c1', message, reply: async (r) => { out.push({ reply: r }); }, update: async (r) => { out.push({ update: r }); } });
+
+  const cmd = { ...base('42'), isChatInputCommand: () => true, isButton: () => false, commandName: 'echecs', fetchReply: async () => message,
+    options: { getUser: () => null, getString: (n) => (n === 'niveau' ? 'facile' : n === 'couleur' ? 'w' : null) } };
+  client.emit('interactionCreate', cmd);
+  await wait();
+  assert.equal(out.length, 1, 'partie lancée');
+  assert.ok(out[0].reply.embeds[0].description.includes('IA Facile'), 'affiche le niveau de l\'IA');
+  const g = [...[echecs.get(out[0].reply.components[0].components[0].custom_id.split(':')[2])]][0];
+  assert.ok(g && g.state === 'playing');
+
+  const select = (user, id, values) => ({ ...base(user), isChatInputCommand: () => false, isButton: () => false, isModalSubmit: () => false, isStringSelectMenu: () => true, customId: id, values });
+  client.emit('interactionCreate', select('42', `ch:sel:${g.id}`, ['e2']));
+  await wait();
+  assert.ok(out[1].update.components.length === 3, 'case d\'arrivée proposée après le choix de la pièce');
+  client.emit('interactionCreate', select('77', `ch:sel:${g.id}`, ['d2']));
+  await wait();
+  assert.ok(out[2].reply.flags === 64 && /ne joues pas|Pas touche/.test(out[2].reply.content), 'un tiers est refusé en privé');
+  client.emit('interactionCreate', select('42', `ch:mv:${g.id}:0`, ['e2e4']));
+  await wait(2500);
+  assert.ok(out[3].update.embeds[0].description.includes('réfléchit'), 'message « l\'IA réfléchit »');
+  assert.ok(edits.length >= 1 && g.chess.history().length === 2, 'l\'IA répond en éditant le message');
+
+  const modal = (user, id, text) => ({ ...base(user), isChatInputCommand: () => false, isButton: () => false, isStringSelectMenu: () => false, isModalSubmit: () => true, customId: id, fields: { getTextInputValue: () => text } });
+  client.emit('interactionCreate', modal('42', `ch:mod:${g.id}`, 'zzzz'));
+  await wait();
+  assert.ok(out[4].reply.flags === 64 && out[4].reply.content.includes('pas un coup légal'), 'saisie invalide : explication privée');
+  client.emit('interactionCreate', modal('42', `ch:mod:${g.id}`, 'Cf3'));
+  await wait(2500);
+  assert.ok(g.chess.history().length === 4, 'saisie valide : coup joué puis réponse de l\'IA');
+
+  const button = (user, id) => ({ ...base(user), isChatInputCommand: () => false, isButton: () => true, isStringSelectMenu: () => false, isModalSubmit: () => false, customId: id });
+  client.emit('interactionCreate', button('42', `ch:res:${g.id}`));
+  await wait();
+  const last = out[out.length - 1];
+  assert.ok(last.update.components.length === 0 && g.state === 'done' && g.result.kind === 'abandon', 'abandon : partie terminée');
+  client.emit('interactionCreate', button('42', `ch:res:${g.id}`));
+  await wait();
+  assert.ok(/terminée/.test(out[out.length - 1].reply.content), 'bouton d\'une partie finie : réponse privée');
+  console.log('echecs-handlers: ok');
+})().catch((err) => { console.error(err); process.exit(1); });

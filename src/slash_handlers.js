@@ -21,6 +21,7 @@ const mesDonnees = require('./mesdonnees');
 const duel = require('./duel');
 const economy = require('./economy');
 const blackjack = require('./blackjack');
+const echecs = require('./echecs');
 
 const CREATOR_USER_ID = config.CREATOR_ID;
 const BOT_APP_ID = config.BOT_APP_ID;
@@ -434,6 +435,99 @@ function createSlash(deps) {
     g.message = interaction.message;
   }
 
+  // ---- /echecs (src/echecs.js, src/echecs_ai.js) ----
+  const ECHECS_WHY = {
+    gone: 'Cette partie est terminée (ou le bot a redémarré).', not_player: 'Pas touche : tu ne joues pas cette partie.', not_turn: 'Ce n\'est pas ton tour.',
+    thinking: 'L\'IA réfléchit, patience.', cant: 'Action impossible maintenant.', illegal: 'Coup impossible. Regarde les cases marquées ou utilise le menu.', not_target: 'Ce défi n\'est pas pour toi.',
+  };
+  const echecsReply = (interaction, content) => interaction.reply({ content, flags: 64 }).catch(() => {});
+  // Affiche l'état de la partie en éditant le message cliqué ; si c'est à l'IA de jouer, elle calcule (message « réfléchit »)
+  // puis le message est édité avec son coup.
+  async function echecsShow(interaction, g, needAI) {
+    const thinking = needAI ? echecs.aiMove(g.id) : null; // met la partie en « réflexion » tout de suite
+    await interaction.update(duelOpts(echecs.gameMessage(g))).catch((err) => log(`echecs update failed: ${err.message}`));
+    g.message = interaction.message;
+    await echecsFinish(g, thinking);
+  }
+  async function echecsFinish(g, thinking) {
+    try {
+      const done = thinking ? await thinking : g;
+      if (thinking && g.message) await g.message.edit(duelOpts(echecs.gameMessage(done)));
+      if (done.state === 'done') log(`echecs done id=${done.id} result=${done.result.kind}`);
+    } catch (err) {
+      log(`echecs ai failed: ${err.message}`);
+    }
+  }
+
+  async function handleEchecsCommand(interaction) {
+    if (!slashAllowed(interaction)) {
+      await interaction.reply({ content: 'Serveur non autorisé.', flags: 64 }).catch(() => {});
+      return;
+    }
+    const userId = interaction.user.id;
+    const target = interaction.options.getUser('adversaire');
+    const vsAI = !target || target.id === client.user?.id;
+    if (!vsAI && target.id === userId) { await echecsReply(interaction, 'Jouer contre toi-même : même ton cerveau ne veut pas. Choisis quelqu\'un d\'autre ou laisse vide pour affronter l\'IA.'); return; }
+    if (!vsAI && target.bot) { await echecsReply(interaction, 'Je ne fais jouer que les humains (et moi-même). Laisse vide pour affronter mon IA.'); return; }
+    const cd = slash.checkCooldown(echecs.COMMAND_NAME, userId, echecs.COOLDOWN_MS);
+    if (!cd.ok) { await echecsReply(interaction, 'Doucement, une partie à la fois.'); return; }
+    const res = vsAI
+      ? echecs.startAI({ channelId: interaction.channelId, userId, level: interaction.options.getString('niveau') || 'moyen', color: interaction.options.getString('couleur') || 'w' })
+      : echecs.challenge({ channelId: interaction.channelId, a: userId, b: target.id });
+    if (!res.ok) { await echecsReply(interaction, 'Toi ou ton adversaire avez déjà une partie d\'échecs en cours. Finissez-la d\'abord.'); return; }
+    slash.markCooldown(echecs.COMMAND_NAME, userId);
+    const g = res.game;
+    log(`slash /echecs user=${userId} ${vsAI ? `ia=${g.level}` : `target=${target.id}`} channel=${interaction.channelId} id=${g.id}`);
+    const thinking = echecs.aiToMove(g) ? echecs.aiMove(g.id) : null; // humain aux noirs : l'IA ouvre
+    try {
+      await interaction.reply(duelOpts(echecs.gameMessage(g)));
+      g.message = await interaction.fetchReply();
+    } catch (err) {
+      log(`slash /echecs reply failed: ${err.message}`);
+    }
+    await echecsFinish(g, thinking);
+  }
+
+  async function handleEchecsButton(interaction, action, id, idx) {
+    const user = interaction.user.id;
+    const fail = (res) => echecsReply(interaction, ECHECS_WHY[res.reason] || 'Action impossible.');
+    let res;
+    if (action === 'acc') res = echecs.accept(id, user);
+    else if (action === 'ref') res = echecs.refuse(id, user);
+    else if (action === 'sel') res = echecs.select(id, user, interaction.values[0]);
+    else if (action === 'mv') {
+      const v = /^([a-h][1-8])([a-h][1-8])([qrbn])?$/.exec(interaction.values[0] || '');
+      res = v ? echecs.play(id, user, { from: v[1], to: v[2], promotion: v[3] }) : { ok: false, reason: 'illegal' };
+    } else if (action === 'clr') res = echecs.clear(id, user);
+    else if (action === 'res') res = echecs.resign(id, user);
+    else if (action === 'nul') res = echecs.offerDraw(id, user);
+    else if (action === 'ok' || action === 'no') res = echecs.answerDraw(id, user, action === 'ok');
+    else if (action === 'typ') {
+      const c = echecs.checkTurn(id, user);
+      if (!c.ok) { await fail(c); return; }
+      await interaction.showModal(echecs.moveModal(id)).catch((err) => log(`echecs modal failed: ${err.message}`));
+      return;
+    }
+    if (!res || !res.ok) { await fail(res || { reason: 'cant' }); return; }
+    await echecsShow(interaction, res.game, Boolean(res.needAI));
+  }
+  async function handleEchecsModal(interaction, id) {
+    const text = interaction.fields.getTextInputValue('coup');
+    const res = echecs.playText(id, interaction.user.id, text);
+    if (!res.ok) {
+      await echecsReply(interaction, res.reason === 'illegal' ? `« ${String(text).slice(0, 20)} » n'est pas un coup légal ici. Exemples : e2e4, Cf3, O-O.` : (ECHECS_WHY[res.reason] || 'Action impossible.'));
+      return;
+    }
+    await echecsShow(interaction, res.game, res.needAI);
+  }
+
+  setInterval(() => {
+    for (const g of echecs.sweep()) {
+      log(`echecs timeout id=${g.id} result=${g.result.kind}`);
+      if (g.message) g.message.edit(duelOpts(echecs.gameMessage(g))).catch((err) => log(`echecs sweep edit failed: ${err.message}`));
+    }
+  }, 1000).unref();
+
   setInterval(() => {
     for (const g of blackjack.sweep()) {
       log(`blackjack timeout id=${g.id} outcome=${g.result.outcome}`);
@@ -708,6 +802,10 @@ function createSlash(deps) {
           await handleBlackjackCommand(interaction);
           return;
         }
+        if (name === echecs.COMMAND_NAME) {
+          await handleEchecsCommand(interaction);
+          return;
+        }
         if (name === duel.COMMAND_NAME) {
           await handleDuelCommand(interaction);
           return;
@@ -739,7 +837,14 @@ function createSlash(deps) {
       }
       if (interaction.isModalSubmit && interaction.isModalSubmit()) {
         const mod = blackjack.MODAL_RE.exec(interaction.customId || '');
-        if (mod) await handleBlackjackModal(interaction, mod[1]);
+        if (mod) { await handleBlackjackModal(interaction, mod[1]); return; }
+        const em = echecs.MODAL_RE.exec(interaction.customId || '');
+        if (em) await handleEchecsModal(interaction, em[1]);
+        return;
+      }
+      if ((interaction.isButton() || (interaction.isStringSelectMenu && interaction.isStringSelectMenu())) && echecs.BUTTON_RE.test(interaction.customId || '')) {
+        const ec = echecs.BUTTON_RE.exec(interaction.customId);
+        await handleEchecsButton(interaction, ec[1], ec[2], ec[3]);
         return;
       }
       if (!interaction.isButton()) return;

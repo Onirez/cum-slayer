@@ -33,6 +33,8 @@ assets/*
 !assets/duel-emojis/*.png
 !assets/cards
 !assets/cards/*.png
+!assets/chess-emojis
+!assets/chess-emojis/*.png
 site/demo
 site/bridge
 site/README.md
