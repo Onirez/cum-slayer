@@ -114,6 +114,7 @@ for (const k of pont.EMOJI_KEYS) {
   const png = fs.readFileSync(path.join(__dirname, '..', 'assets', 'pont-emojis', `${k}.png`));
   ok(png.length < 256 * 1024 && png.subarray(1, 4).toString() === 'PNG', `${k}.png : image PNG`);
 }
+ok(fs.readFileSync(path.join(__dirname, '..', '.dockerignore'), 'utf8').includes('!assets/pont-emojis/*.png'), 'images des vitres incluses dans l\'image Docker');
 const appEmojis = require('../src/app_emojis');
 appEmojis.set([{ name: 'pont_vitre', id: '123456789012345678' }]);
 ok((pont.gameMessage(play(100, LEFT, V).game).embeds[0].description.match(/<:pont_vitre:123456789012345678>/g) || []).length === 20, 'vitres en emoji d\'application');
