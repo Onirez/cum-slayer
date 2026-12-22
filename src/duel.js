@@ -92,11 +92,13 @@ function recordResult(winnerId, loserId, now = Date.now(), file = duelFile(), dr
   const d = day(now);
   const pair = doc.pairs[key] && doc.pairs[key].day === d ? doc.pairs[key] : { day: d, n: 0 };
   if (pair.n >= cap) return { ranked: false };
+  for (const k of Object.keys(doc.pairs)) if (doc.pairs[k].day !== d) delete doc.pairs[k]; // seuls les compteurs du jour servent
   pair.n += 1;
   doc.pairs[key] = pair;
   const w = doc.players[winnerId] || fresh();
   const l = doc.players[loserId] || fresh();
   const before = { w: rankFor(w.elo, position(doc, winnerId)), l: rankFor(l.elo, position(doc, loserId)) };
+  const eloBefore = { w: w.elo, l: l.elo };
   const gain = eloChange(w, l, draw ? 0.5 : 1);
   const loss = eloChange(l, w, draw ? 0.5 : 0);
   const lossApplied = l.elo - Math.max(0, l.elo + loss);
@@ -107,7 +109,7 @@ function recordResult(winnerId, loserId, now = Date.now(), file = duelFile(), dr
   doc.players[winnerId] = w; doc.players[loserId] = l;
   save(doc, file);
   const after = { w: rankFor(w.elo, position(doc, winnerId)), l: rankFor(l.elo, position(doc, loserId)) };
-  return { ranked: true, gain, loss: lossApplied, winner: w, loser: l, before, after };
+  return { ranked: true, gain, loss: lossApplied, winner: w, loser: l, before, after, eloBefore };
 }
 
 // Lignes ajoutées par src/ranked.js : Elo général et jetons gagnés (r.general, r.rewards), avec le nom de chaque joueur.
@@ -153,12 +155,13 @@ function accept(id, userId, now = Date.now()) {
   g.state = 'playing'; g.rounds = 1; g.moves = {}; g.deadline = now + ROUND_MS;
   return { ok: true, game: g };
 }
+// Le défié refuse, ou le défieur retire son défi (cancelled).
 function refuse(id, userId) {
   const g = get(id);
   if (!g || g.state !== 'pending') return { ok: false, reason: 'gone' };
-  if (userId !== g.b) return { ok: false, reason: 'not_target' };
+  if (userId !== g.b && userId !== g.a) return { ok: false, reason: 'not_target' };
   games.delete(id);
-  return { ok: true, game: g };
+  return { ok: true, game: g, cancelled: userId === g.a };
 }
 
 // Un coup. status : 'waiting' (l'autre n'a pas joué), 'tie' / 'round' (manche suivante), 'done' (duel fini).
@@ -324,14 +327,18 @@ function sweepMessage(item, rand = Math.random) {
   if (item.kind === 'cancelled') return msg({ color: COLOR.grey, title: '⌛ Duel annulé', description: phrases.NO_FIGHT });
   return doneMessage(g, item, phrases.FORFEIT, rand);
 }
-function declinedMessage(g, rand = Math.random) {
+function declinedMessage(g, rand = Math.random, cancelled = false) {
+  if (cancelled) return msg({ color: COLOR.grey, title: '✖️ Défi retiré', description: `${who(g, g.a)} retire son défi. ${who(g, g.b)} peut souffler.` });
   return msg({ color: COLOR.grey, title: '🏳️ Défi refusé', description: phrases.fill(phrases.pick(phrases.DECLINED, rand), { t: who(g, g.b), c: who(g, g.a) }) });
 }
 
-function leaderboardMessage(doc = load(), { title = '🏆 Classement des duels', empty = 'Aucun duel classé pour le moment. `/duel` pour ouvrir le bal.', footer = `Top ${TOP} · Elo de départ ${ELO_START}` } = {}) {
-  const rows = ladder(doc).slice(0, TOP);
+function leaderboardMessage(doc = load(), { title = '🏆 Classement des duels', empty = 'Aucun duel classé pour le moment. `/duel` pour ouvrir le bal.', footer = `Top ${TOP} · Elo de départ ${ELO_START}`, draws = false, viewerId = null } = {}) {
+  const all = ladder(doc);
+  const rows = all.slice(0, TOP);
+  const mine = viewerId ? all.findIndex((p) => p.id === viewerId) : -1;
+  const line = (p, i) => `${MEDALS[i] || `\`${String(i + 1).padStart(2, ' ')}.\``} ${tag(rankFor(p.elo, i + 1))} ${mention(p.id)}\n┗ **${eloText(p)}** · ${p.wins}V/${draws ? `${p.draws || 0}N/` : ''}${p.losses}D`;
   const description = rows.length
-    ? rows.map((p, i) => `${MEDALS[i] || `\`${String(i + 1).padStart(2, ' ')}.\``} ${tag(rankFor(p.elo, i + 1))} ${mention(p.id)}\n┗ **${eloText(p)}** · ${p.wins}V/${p.losses}D`).join('\n\n')
+    ? rows.map(line).join('\n\n') + (mine >= TOP ? `\n\n━━━━━━━━━━\n${line(all[mine], mine)} (toi)` : '')
     : empty;
   return msg({ color: COLOR.gold, title, description, footer: { text: footer } });
 }

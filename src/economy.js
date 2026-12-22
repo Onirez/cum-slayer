@@ -5,6 +5,7 @@
 const path = require('path');
 const dataIo = require('./data_io');
 const config = require('./config');
+const { msUntilNextParisMidnight } = require('./paris_time');
 
 const COMMAND_NAME = 'jetons';
 const START = 1000;
@@ -23,6 +24,8 @@ function load() {
 function save(doc) { dataIo.writeJsonAtomic(file(), doc, { space: 1 }); }
 const parisDay = (now) => new Date(now).toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' });
 const player = (doc, id) => doc.players[id] || (doc.players[id] = { balance: START, daily: null });
+// Prochaine récompense du jour (minuit, heure de Paris) au format Discord « dans 5 heures ».
+const nextDaily = (now = Date.now()) => `<t:${Math.floor((now + msUntilNextParisMidnight(now)) / 1000)}:R>`;
 
 function balance(id) { return (load().players[id] || { balance: START }).balance; }
 
@@ -83,24 +86,28 @@ const msg = (embed) => ({ content: '', embeds: [embed], components: [], allowed_
 const fmt = (n) => Number(n).toLocaleString('fr-FR');
 const MEDALS = ['🥇', '🥈', '🥉'];
 
-function balanceMessage(userId, avatarUrl = null) {
-  const b = balance(userId);
+function balanceMessage(userId, avatarUrl = null, now = Date.now()) {
+  const p = load().players[userId] || { balance: START, daily: null };
+  const daily = p.daily === parisDay(now) ? `🎁 Prochaine récompense du jour ${nextDaily(now)}` : '🎁 Récompense du jour disponible : `/jetons quotidien`';
   return msg({
     color: 0xf5b400, title: `${CHIP} Solde`,
-    description: `<@${userId}>\n\n**${fmt(b)}** jetons`,
+    description: `<@${userId}>\n\n**${fmt(p.balance)}** jetons\n\n${daily}`,
     ...(avatarUrl ? { thumbnail: { url: avatarUrl } } : {}),
     footer: { text: `+${DAILY} jetons par jour avec /jetons quotidien · jeu : /blackjack` },
   });
 }
-function dailyMessage(res) {
+function dailyMessage(res, now = Date.now()) {
   return res.ok
-    ? msg({ color: 0x57f287, title: `${CHIP} Récompense du jour`, description: `**+${fmt(res.amount)}** jetons\nNouveau solde : **${fmt(res.balance)}**` })
-    : msg({ color: 0x4f545c, title: `${CHIP} Déjà récupéré`, description: `Tu as déjà pris ta récompense aujourd'hui.\nSolde : **${fmt(res.balance)}**\nReviens demain (minuit, heure de Paris).` });
+    ? msg({ color: 0x57f287, title: `${CHIP} Récompense du jour`, description: `**+${fmt(res.amount)}** jetons\nNouveau solde : **${fmt(res.balance)}**\n\nProchaine récompense ${nextDaily(now)}` })
+    : msg({ color: 0x4f545c, title: `${CHIP} Déjà récupéré`, description: `Tu as déjà pris ta récompense aujourd'hui.\nSolde : **${fmt(res.balance)}**\nProchaine récompense ${nextDaily(now)} (minuit, heure de Paris), à demain.` });
 }
-function leaderboardMessage(doc = load()) {
-  const rows = ladder(doc).slice(0, TOP);
+// Top 10 ; viewerId hors du top : sa place est ajoutée en dessous.
+function leaderboardMessage(doc = load(), viewerId = null) {
+  const all = ladder(doc);
+  const rows = all.slice(0, TOP);
+  const mine = viewerId ? all.findIndex((p) => p.id === viewerId) : -1;
   const description = rows.length
-    ? rows.map((p, i) => `${MEDALS[i] || `\`${String(i + 1).padStart(2, ' ')}.\``} <@${p.id}>\n┗ **${fmt(p.balance)}** jetons`).join('\n\n')
+    ? rows.map((p, i) => `${MEDALS[i] || `\`${String(i + 1).padStart(2, ' ')}.\``} <@${p.id}>\n┗ **${fmt(p.balance)}** jetons`).join('\n\n') + (mine >= TOP ? `\n\n━━━━━━━━━━\n\`${mine + 1}.\` <@${viewerId}> (toi)\n┗ **${fmt(all[mine].balance)}** jetons` : '')
     : 'Personne n\'a encore joué.';
   return msg({ color: 0xfee75c, title: `${CHIP} Les plus riches`, description, footer: { text: `Top ${TOP}` } });
 }

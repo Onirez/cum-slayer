@@ -41,6 +41,11 @@ const T = (m) => `${m.content}\n${JSON.stringify(m.embeds)}`;
 ok(T(eco.leaderboardMessage()).includes(`<@${B}>`) && eco.leaderboardMessage().allowed_mentions.parse.length === 0, 'classement : sans ping');
 ok(T(eco.balanceMessage(A)).includes('650'), 'solde affiché');
 ok(T(eco.dailyMessage({ ok: false, balance: 10 })).includes('demain'), 'déjà récupéré');
+const MIDNIGHT = Math.floor(Date.parse('2026-12-22T23:00:00Z') / 1000);
+ok(T(eco.dailyMessage({ ok: false, balance: 10 }, D1)).includes(`<t:${MIDNIGHT}:R>`), 'prochaine récompense : minuit heure de Paris, en compte à rebours');
+ok(T(eco.balanceMessage(B, null, Date.parse('2026-12-23T10:00:00Z'))).includes('/jetons quotidien') && T(eco.balanceMessage(B, null, Date.parse('2026-12-22T23:45:00Z'))).includes('Prochaine récompense'), 'solde : récompense du jour disponible ou non');
+for (let i = 0; i < 9; i++) eco.credit(`9999999999999999${10 + i}`, 5000);
+ok(T(eco.leaderboardMessage(undefined, A)).includes(`<@${A}> (toi)`) && !T(eco.leaderboardMessage(undefined, B)).includes('(toi)'), 'classement : ta place sous le top 10 si tu n\'y es pas');
 ok(eco.commandPayload().dm_permission === false && eco.commandPayload().options.map((o) => o.name).join() === 'solde,quotidien,classement', 'commande de salon');
 
 fs.rmSync(tmp, { recursive: true, force: true });

@@ -159,6 +159,25 @@ const T = (m) => JSON.stringify(m);
   const tact = new Chess('4k3/8/8/3q4/8/8/8/3RK3 w - - 0 1');
   const cap = ai.bestMove(tact.fen(), 'difficile');
   ok(cap.from === 'd1' && cap.to === 'd5', 'moteur : prend la dame gratuite');
+  // L'IA passe par les méthodes internes de chess.js (80 fois plus rapides) : une mise à jour de chess.js qui les change casse ce test.
+  ok(['_moves', '_makeMove', '_undoMove'].every((k) => typeof Chess.prototype[k] === 'function') && require('../package.json').dependencies['chess.js'] === '1.4.0', 'chess.js 1.4.0 figé : méthodes internes présentes');
+  const hang = ai.bestMove('r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3', 'moyen', () => 0);
+  ok(!(hang.from === 'f3' && hang.to === 'e5'), 'moteur (moyen) : ne prend pas un pion défendu en perdant le cavalier');
+  const fork = ai.bestMove('4k3/8/8/8/3n4/8/8/R3K3 b Q - 0 1', 'difficile');
+  ok(fork.from === 'd4' && fork.to === 'c2', 'moteur (difficile) : fourchette du cavalier roi-tour');
+  // L'évaluation mise à jour coup par coup doit égaler l'évaluation complète : prise en passant, roques, promotions, prises.
+  const positions = ['4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 2', 'r3k2r/pppqbppp/2n2n2/3pp3/3PP3/2N2N2/PPPQBPPP/R3K2R w KQkq - 0 8', 'r3k2r/pppqbppp/2n2n2/3pp3/3PP3/2N2N2/PPPQBPPP/R3K2R b KQkq - 0 8', '1n2k3/P7/8/8/8/8/7p/4K1N1 w - - 0 1', '1n2k3/P7/8/8/8/8/7p/4K1N1 b - - 0 1'];
+  let exact = true;
+  for (const fen of positions) {
+    const c = new Chess(fen);
+    const before = ai.evaluate(c);
+    for (const m of c._moves({ legal: true })) {
+      c._makeMove(m);
+      if (ai.evaluate(c) !== before + ai.delta(m)) exact = false;
+      c._undoMove();
+    }
+  }
+  ok(exact, 'moteur : évaluation incrémentale exacte (en passant, roques, promotions)');
   const viaWorker = await ai.think(new Chess().fen(), 'facile');
   ok(viaWorker && new Chess().moves({ verbose: true }).some((x) => x.from === viaWorker.from && x.to === viaWorker.to), 'worker : coup légal renvoyé');
 

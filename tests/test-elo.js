@@ -31,6 +31,7 @@ ok(m.embeds[0].fields.length === 2 && m.embeds[0].fields[1].name.includes('Éche
 ok(elo.profileMessage(C).embeds[0].fields.length === 1 && elo.profileMessage(B).embeds[0].fields.length === 1, 'chacun ne voit que ses jeux');
 ok(T(elo.leaderboardMessage('echecs')).includes('Classement') && T(elo.leaderboardMessage('echecs')).includes(`<@${A}>`) && elo.leaderboardMessage('echecs').allowed_mentions.parse.length === 0, 'top 10 des échecs, sans ping');
 ok(T(elo.leaderboardMessage('inconnu')).includes('Pierre-feuille-ciseaux'), 'jeu inconnu : repli sur le duel');
+ok(T(elo.leaderboardMessage('echecs')).includes('0V/1N/0D') && T(elo.leaderboardMessage('duel')).includes('1V/0D'), 'classement : nulles affichées pour les jeux qui en ont');
 // Elo général, saison, palmarès
 ranked.record('echecs', B, C);
 m = elo.profileMessage(B);

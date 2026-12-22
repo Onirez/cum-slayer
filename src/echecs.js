@@ -13,7 +13,7 @@ const appEmojis = require('./app_emojis');
 const table = require('./game_table');
 
 const COMMAND_NAME = 'echecs';
-const BUTTON_RE = /^ch:(acc|ref|sel|mv|clr|res|typ|nul|ok|no):([a-f0-9]{8})(?::(\d))?$/;
+const BUTTON_RE = /^ch:(acc|ref|sel|mv|clr|res|rok|typ|nul|ok|no):([a-f0-9]{8})(?::(\d))?$/;
 const MODAL_RE = /^ch:mod:([a-f0-9]{8})$/;
 const CHALLENGE_MS = 120_000;
 const MOVE_MS = 10 * 60_000;
@@ -61,7 +61,7 @@ const { challenge, accept, refuse, sweep } = table.duelFlow({
 
 const MIN_RANKED_PLIES = 4; // en dessous, l'abandon ou le mat éclair ne compte pas (anti-triche)
 // Classement Elo (src/ranked.js : même système et mêmes rangs que /duel) : parties entre deux membres seulement.
-function rate(g, kind, winner) {
+function rate(g, winner) {
   if (g.level || !g.w || !g.bl) return null;
   if (g.log.length < MIN_RANKED_PLIES) return { ranked: false, short: true };
   const draw = winner === null;
@@ -70,7 +70,7 @@ function rate(g, kind, winner) {
   return ranked.record('echecs', wId, lId, { draw });
 }
 function finish(g, kind, winner) {
-  if (g.state === 'playing') g.rating = rate(g, kind, winner);
+  if (g.state === 'playing') g.rating = rate(g, winner);
   g.state = 'done'; g.selected = null; g.drawOffer = null; g.thinking = false;
   g.result = { kind, winner };
   g.endedAt = Date.now();
@@ -399,6 +399,6 @@ function moveModal(id) {
 
 module.exports = {
   COMMAND_NAME, BUTTON_RE, MODAL_RE, COOLDOWN_MS, MOVE_MS, CHALLENGE_MS, EMOJI_KEYS,
-  challenge, startAI, accept, refuse, get, busy, checkTurn, aiToMove, signature, stale, select, clear, play, playText, aiMove, resign, offerDraw, answerDraw, sweep, resetForTests,
+  challenge, startAI, accept, refuse, get, busy, checkPlayer: check, checkTurn, aiToMove, signature, stale, select, clear, play, playText, aiMove, resign, offerDraw, answerDraw, sweep, resetForTests,
   gameMessage, moveModal,  boardText, frSan,
 };
