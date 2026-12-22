@@ -18,7 +18,7 @@ const {
   GREETINGS, HARD_GREETINGS, ONIREZ_GREETINGS, PROTEGE_GREETINGS, TARGETED_GREETINGS, NIGHT_GREETINGS, ABSENCE_GREETINGS, customPhrasesFor, contextPool, cleanName, fillPhrase, pickPhrase,
 } = require('./voice_phrases');
 const {
-  DEFAULT_TTS_MS, TTS_MAX_CHARS, fetchTtsMp3, fetchGoogleTtsMp3, defaultCacheDir, flagOn, hasFfmpeg, findFfmpeg, rememberOgg, resetOggMemCache, oggMemStats, transcodeToPcm, transcodeToOggOpus, withTtsLock, ensureCachedAudio, probeFfmpegOutput, warmAudioPipeline, wipeStaleTtsCache, scanCacheDir, buildPrefetchPlan, pruneOrphanClips, preloadVoiceModules, prefetchPriority, cacheKey, hasCachedClip, greetingTextsForName, cachedOggPath, preloadClipsForName, preloadClipsForMembers, ttsEngineForced,
+  DEFAULT_TTS_MS, TTS_MAX_CHARS, fetchTtsMp3, fetchGoogleTtsMp3, defaultCacheDir, flagOn, hasFfmpeg, findFfmpeg, rememberOgg, resetOggMemCache, oggMemStats, transcodeToPcm, transcodeToOggOpus, withTtsLock, ensureCachedAudio, probeFfmpegOutput, warmAudioPipeline, wipeStaleTtsCache, scanCacheDir, buildPrefetchPlan, pruneOrphanClips, preloadVoiceModules, prefetchPriority, cacheKey, hasCachedClip, greetingTextsForName, cachedOggPath, preloadClipsForMembers, ttsEngineForced,
 } = require('./voice_audio');
 
 const DEFAULT_COOLDOWN_MS = 0;
@@ -814,10 +814,13 @@ function createVoiceGreeter(opts = {}) {
             }
             const elapsed = nowFn() - prefetchStats.startedAt;
             log(`voice-greet prefetch complete members=${prefetchStats.members} clips=${prefetchStats.total} generated=${prefetchStats.generated} cached=${Math.max(0, prefetchStats.total - prefetchStats.generated - prefetchStats.failed)} failed=${prefetchStats.failed} elapsed_ms=${elapsed} bytes=${diskDone.bytes} files=${diskDone.files}`);
-            const live = opts.getPrefetchMembers ? (opts.getPrefetchMembers() || []) : members;
-            const memDone = preloadClipsForMembers(live, { cacheDir });
-            if (memDone.people) {
-              log(`voice-greet mem-preload people=${memDone.people} loaded=${memDone.loaded} entries=${memDone.entries} bytes=${memDone.bytes}`);
+            // Nouveaux clips sur le disque : on recharge la mémoire (rien de neuf : elle est déjà prête depuis le départ).
+            if (prefetchStats.generated > 0) {
+              const live = opts.getPrefetchMembers ? (opts.getPrefetchMembers() || []) : members;
+              const memDone = preloadClipsForMembers(live, { cacheDir });
+              if (memDone.people) {
+                log(`voice-greet mem-preload people=${memDone.people} loaded=${memDone.loaded} entries=${memDone.entries} bytes=${memDone.bytes}`);
+              }
             }
             await pruneOrphans().catch((err) => log(`voice-greet prune warn: ${err.message}`));
             break;
@@ -884,7 +887,6 @@ function createVoiceGreeter(opts = {}) {
     heldChannel,
     startPrefetch,
     prefetchMember,
-    preloadInVoice: () => preloadClipsForMembers(opts.getPrefetchMembers ? (opts.getPrefetchMembers() || []) : [], { cacheDir }),
     // test helpers
     _queue: queue,
     _cooldownUntil: cooldownUntil,
@@ -937,7 +939,6 @@ module.exports = {
   rememberOgg,
   resetOggMemCache,
   oggMemStats,
-  preloadClipsForName,
   preloadClipsForMembers,
   warmAudioPipeline,
   probeFfmpegOutput,

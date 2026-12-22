@@ -116,25 +116,26 @@ function oggMemStats() {
   return { entries: oggMemCache.size, bytes: oggMemBytes };
 }
 
-function preloadClipsForName(name, { cacheDir, voiceTag, userId } = {}) {
+// Clips des gens en vocal mis en mémoire, pris à tour de rôle (un clip de chacun, puis le suivant…). Les lectures sont
+// synchrones : on s'arrête quand le cache mémoire est plein, au lieu de lire des fichiers aussitôt évincés.
+function preloadClipsForMembers(members, { cacheDir, voiceTag } = {}) {
   const dir = cacheDir || defaultCacheDir();
   const tag = voiceTag || edgeTts.cacheVoiceTag();
+  const lists = (members || []).filter((m) => m && m.inVoice)
+    .map((m) => greetingTextsForName(m.name || m.displayName || '', m.userId));
+  const maxN = oggMemLimit();
+  const maxB = oggMemByteLimit();
   let loaded = 0;
-  for (const clip of greetingTextsForName(name, userId)) {
-    if (rememberOgg(cachedOggPath(clip.text, { cacheDir: dir, voiceTag: tag }))) loaded += 1;
+  let bytes = 0;
+  const longest = Math.max(0, ...lists.map((l) => l.length));
+  for (let i = 0; i < longest && loaded < maxN && bytes < maxB; i += 1) {
+    for (const list of lists) {
+      if (i >= list.length || loaded >= maxN || bytes >= maxB) continue;
+      const buf = rememberOgg(cachedOggPath(list[i].text, { cacheDir: dir, voiceTag: tag }));
+      if (buf) { loaded += 1; bytes += buf.length; }
+    }
   }
-  return loaded;
-}
-
-function preloadClipsForMembers(members, { cacheDir, voiceTag } = {}) {
-  let loaded = 0;
-  let people = 0;
-  for (const member of members || []) {
-    if (!member || !member.inVoice) continue;
-    people += 1;
-    loaded += preloadClipsForName(member.name || member.displayName || '', { cacheDir, voiceTag, userId: member.userId });
-  }
-  return { people, loaded, entries: oggMemCache.size, bytes: oggMemBytes };
+  return { people: lists.length, loaded, entries: oggMemCache.size, bytes: oggMemBytes };
 }
 
 // `ffmpeg -h` output, read without blocking. prism-media's FFmpeg.getInfo()
@@ -571,7 +572,6 @@ module.exports = {
   hasCachedClip,
   greetingTextsForName,
   cachedOggPath,
-  preloadClipsForName,
   preloadClipsForMembers,
   ttsEngineForced,
 };
