@@ -1,0 +1,201 @@
+'use strict';
+// /crash mise:<jetons> : une manche collective par salon. 10 s d'embarquement (les autres montent avec /crash ou le bouton
+// « Miser »), puis le multiplicateur décolle (×2 en 7 s, ×10 en 23 s) jusqu'à un point de crash tiré au départ. Chacun encaisse
+// avec le bouton, au multiplicateur du moment où le clic nous arrive ; après le crash, les mises encore en vol sont perdues.
+// Point de crash : P(≥ x) ≈ 0,97 / x (quelques crashs immédiats), plafonné à ×100 (ceux encore en vol sont alors payés ×100).
+// Les mises sont débitées à l'embarquement (economy.hold), remboursées si le pont redémarre. Une manche par joueur à la fois.
+// Pas de modèle, pas de Discord ici : slash_games.js applique les messages.
+const crypto = require('crypto');
+const { newId } = require('./game_table');
+const economy = require('./economy');
+
+const COMMAND_NAME = 'crash';
+const BUTTON_RE = /^cr:(bet|cash):([a-f0-9]{8})$/;
+const MODAL_RE = /^cr:mod:([a-f0-9]{8})$/;
+const MIN_BET = 10;
+const MAX_BET = 10_000;
+const BOARD_MS = 10_000; // embarquement
+const DOUBLE_MS = 7_000; // le multiplicateur double toutes les 7 s
+const MAX_MULT = 100;
+const HOUSE = 0.97;
+const MAX_PLAYERS = 20;
+const EDIT_MS = 1_500; // rafraîchissement du message pendant le vol
+const FINISHED_MS = 30 * 60_000;
+const COOLDOWN_MS = 3_000;
+
+const rounds = new Map(); // id -> manche
+const byChannel = new Map(); // salon -> id de la manche en embarquement ou en vol
+const lastBet = new Map(); // joueur -> dernière mise (pré-remplit « Miser »)
+function resetForTests() { rounds.clear(); byChannel.clear(); lastBet.clear(); }
+
+const multAt = (ms) => Math.floor(100 * 2 ** (Math.max(0, ms) / DOUBLE_MS) + 1e-9) / 100;
+const msFor = (mult) => DOUBLE_MS * Math.log2(mult);
+const random = () => crypto.randomInt(1e9) / 1e9;
+function crashPoint(rand = random) {
+  return Math.min(MAX_MULT, Math.max(1, Math.floor((100 * HOUSE) / (1 - rand())) / 100));
+}
+const holdKey = (g, userId) => `${g.id}:${userId}`;
+const live = (g) => g && g.state !== 'done';
+const get = (id) => rounds.get(id) || null;
+const busy = (userId) => [...rounds.values()].some((g) => live(g) && g.players.has(userId));
+
+// Monter à bord dans ce salon : rejoint la manche en embarquement, ou en ouvre une. created : la manche vient d'être ouverte.
+function open({ channelId, userId, bet, now = Date.now(), crash = null }) {
+  if (!Number.isInteger(bet) || bet < MIN_BET || bet > MAX_BET) return { ok: false, reason: 'bet' };
+  const cur = get(byChannel.get(channelId));
+  if (cur && cur.players.has(userId)) return { ok: false, reason: 'joined', game: cur };
+  if (busy(userId)) return { ok: false, reason: 'busy' };
+  if (cur && cur.state === 'flying') return { ok: false, reason: 'flying', game: cur };
+  if (cur && cur.players.size >= MAX_PLAYERS) return { ok: false, reason: 'full', game: cur };
+  const g = cur || { id: newId(), channelId, state: 'boarding', launchAt: now + BOARD_MS, crash: crash ?? crashPoint(), flyAt: null, crashAt: null, players: new Map(), message: null, dirty: false, shownAt: 0, result: null };
+  const held = economy.hold(userId, holdKey(g, userId), bet);
+  if (!held.ok) return { ok: false, reason: 'funds', balance: held.balance };
+  if (!cur) { rounds.set(g.id, g); byChannel.set(channelId, g.id); }
+  g.players.set(userId, { id: userId, bet, cashed: null, payout: 0 });
+  lastBet.set(userId, bet);
+  g.dirty = Boolean(cur);
+  return { ok: true, game: g, created: !cur };
+}
+// Depuis le bouton « Miser » d'un message (embarquement ou fin de manche) : même salon.
+function join(id, userId, bet, now = Date.now()) {
+  const g = get(id);
+  if (!g) return { ok: false, reason: 'gone' };
+  return open({ channelId: g.channelId, userId, bet, now });
+}
+
+function settle(g, now = Date.now()) {
+  for (const p of g.players.values()) {
+    if (p.cashed === null && g.crash >= MAX_MULT) { p.cashed = MAX_MULT; p.payout = p.bet * MAX_MULT; economy.credit(p.id, p.payout); }
+    economy.release(holdKey(g, p.id));
+  }
+  g.state = 'done'; g.endedAt = now; g.dirty = true;
+  byChannel.delete(g.channelId);
+  g.result = { crash: g.crash, early: now < g.crashAt };
+  return g;
+}
+
+function cash(id, userId, now = Date.now()) {
+  const g = get(id);
+  const p = g && g.players.get(userId);
+  if (!g || (g.state === 'done' && !p)) return { ok: false, reason: 'gone' };
+  if (!p) return { ok: false, reason: 'not_player' };
+  if (p.cashed !== null) return { ok: false, reason: 'already', player: p };
+  if (g.state === 'boarding') return { ok: false, reason: 'boarding' };
+  if (g.state === 'flying' && now >= g.crashAt) settle(g, now); // clic arrivé après le crash (×100 : payé par settle)
+  if (g.state === 'done') return p.cashed !== null ? { ok: false, reason: 'already', player: p } : { ok: false, reason: 'crashed', game: g };
+  p.cashed = Math.min(multAt(now - g.flyAt), g.crash);
+  p.payout = Math.floor(p.bet * p.cashed + 1e-9);
+  const balance = economy.credit(userId, p.payout);
+  economy.release(holdKey(g, userId));
+  g.dirty = true;
+  if ([...g.players.values()].every((q) => q.cashed !== null)) settle(g, now);
+  return { ok: true, game: g, player: p, balance };
+}
+
+// Minuterie : décollage, crash, rafraîchissement du vol. Renvoie les manches dont le message est à mettre à jour.
+function sweep(now = Date.now()) {
+  const out = [];
+  for (const g of [...rounds.values()]) {
+    if (g.state === 'done') { if (now - g.endedAt > FINISHED_MS) rounds.delete(g.id); else if (g.dirty) out.push(g); continue; }
+    if (g.state === 'boarding' && now >= g.launchAt) { g.state = 'flying'; g.flyAt = now; g.crashAt = now + msFor(g.crash); g.dirty = true; }
+    if (g.state === 'flying' && now >= g.crashAt) settle(g, now);
+    if (g.dirty || (g.state === 'flying' && now - g.shownAt >= EDIT_MS)) out.push(g);
+  }
+  return out;
+}
+
+// ---------- messages ----------
+const NO_PING = { parse: [] };
+const fmt = economy.fmt;
+const x = (m) => `×${m.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const signed = (n) => (n > 0 ? `+${fmt(n)}` : n < 0 ? `-${fmt(-n)}` : '±0');
+const pick = (list, rand = Math.random) => list[Math.floor(rand() * list.length)];
+const SHOWN = 15;
+const PHRASES = {
+  crash: ['Crash. Les mains moites ont eu raison.', 'Boum. Les gourmands paient la tournée.', 'Ça devait monter jusqu\'à la lune, paraît-il.'],
+  instant: ['Crash au décollage. Même pas le temps de cligner des yeux.'],
+  all: ['Tout le monde a encaissé. Bande de froussards.'],
+  max: ['×100. La fusée est sortie de l\'atmosphère.'],
+};
+function list(lines) {
+  return lines.length > SHOWN ? [...lines.slice(0, SHOWN), `… et ${lines.length - SHOWN} autre(s)`].join('\n') : lines.join('\n');
+}
+const players = (g) => [...g.players.values()];
+
+function gameMessage(g, now = Date.now(), rand = Math.random) {
+  if (g.state === 'done') return resultMessage(g, rand);
+  if (g.state === 'boarding') {
+    return {
+      content: '',
+      embeds: [{
+        color: 0x5865f2,
+        title: '🚀 Crash · embarquement',
+        description: [
+          `Décollage <t:${Math.ceil(g.launchAt / 1000)}:R> · monte à bord avec \`/crash\` ou le bouton.`,
+          `**Passagers (${g.players.size})**\n${list(players(g).map((p) => `<@${p.id}> · ${fmt(p.bet)}`))}`,
+          'Le multiplicateur double toutes les 7 s. Encaisse avant le crash, sinon ta mise part en fumée.',
+        ].join('\n\n'),
+        footer: { text: `${MIN_BET} à ${fmt(MAX_BET)} jetons · ×${MAX_MULT} maximum` },
+      }],
+      components: [{ type: 1, components: [{ type: 2, style: 1, label: 'Miser', emoji: { name: '🎟️' }, custom_id: `cr:bet:${g.id}`, disabled: g.players.size >= MAX_PLAYERS }] }],
+      allowed_mentions: NO_PING,
+    };
+  }
+  const m = Math.min(multAt(now - g.flyAt), g.crash);
+  const lines = players(g).map((p) => (p.cashed !== null
+    ? `✅ <@${p.id}> ${x(p.cashed)} · **${signed(p.payout - p.bet)}**`
+    : `🚀 <@${p.id}> ${fmt(p.bet)} → ${fmt(Math.floor(p.bet * m + 1e-9))}`));
+  return {
+    content: '',
+    embeds: [{ color: 0x57f287, title: `🚀 ${x(m)}`, description: list(lines), footer: { text: 'Encaisse avant le crash !' } }],
+    components: [{ type: 1, components: [{ type: 2, style: 3, label: 'Encaisser', emoji: { name: '💰' }, custom_id: `cr:cash:${g.id}` }] }],
+    allowed_mentions: NO_PING,
+  };
+}
+
+function resultMessage(g, rand = Math.random) {
+  const r = g.result;
+  const lines = players(g).map((p) => (p.cashed !== null
+    ? `✅ <@${p.id}> ${x(p.cashed)} · **${signed(p.payout - p.bet)}**`
+    : `💥 <@${p.id}> **${signed(-p.bet)}**`));
+  const phrase = r.crash >= MAX_MULT ? PHRASES.max : r.early ? PHRASES.all : r.crash <= 1 ? PHRASES.instant : PHRASES.crash;
+  return {
+    content: '',
+    embeds: [{
+      color: r.crash >= MAX_MULT ? 0xfee75c : 0xed4245,
+      title: r.early ? `🛬 Tout le monde a encaissé · ça allait crasher à ${x(r.crash)}` : r.crash >= MAX_MULT ? `🏆 ${x(MAX_MULT)} atteint` : `💥 Crash à ${x(r.crash)}`,
+      description: `${list(lines)}\n\n*${pick(phrase, rand)}*`,
+    }],
+    components: [{ type: 1, components: [{ type: 2, style: 1, label: 'Nouvelle manche', emoji: { name: '🔁' }, custom_id: `cr:bet:${g.id}` }] }],
+    allowed_mentions: NO_PING,
+  };
+}
+
+// Fenêtre de mise (custom_id cr:mod:<id>), pré-remplie avec la dernière mise du joueur.
+function betModal(id, userId) {
+  if (!get(id)) return null;
+  return {
+    custom_id: `cr:mod:${id}`,
+    title: 'Crash · ta mise',
+    components: [{ type: 1, components: [{
+      type: 4, custom_id: 'bet', style: 1, required: true, min_length: 1, max_length: 12,
+      label: `Ta mise (${MIN_BET} à ${fmt(MAX_BET)}, ou « max »)`, value: String(lastBet.get(userId) || 100),
+    }] }],
+  };
+}
+const parseBet = (text, balance = 0) => economy.parseBet(text, balance, MAX_BET);
+
+function commandPayload() {
+  return {
+    name: COMMAND_NAME,
+    description: 'Crash à jetons : le multiplicateur monte, encaisse avant qu\'il s\'écrase (manche à plusieurs)',
+    dm_permission: false,
+    options: [{ type: 4, name: 'mise', description: `Ta mise en jetons (${MIN_BET} à ${fmt(MAX_BET)})`, required: true, min_value: MIN_BET, max_value: MAX_BET }],
+  };
+}
+
+module.exports = {
+  COMMAND_NAME, BUTTON_RE, MODAL_RE, MIN_BET, MAX_BET, BOARD_MS, MAX_MULT, MAX_PLAYERS, COOLDOWN_MS,
+  multAt, msFor, crashPoint, fmtMult: x, open, join, cash, sweep, get, busy, parseBet, resetForTests,
+  gameMessage, resultMessage, betModal, commandPayload,
+};

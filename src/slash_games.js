@@ -1,7 +1,8 @@
 'use strict';
-// Commandes et boutons des jeux : /duel (pierre-feuille-ciseaux, échecs, puissance 4), /jetons, /blackjack, /elo,
-// avec une minuterie commune pour les délais et les saisons. Extrait de slash_handlers.js sans changement de comportement ;
+// Commandes et boutons des jeux : /duel (pierre-feuille-ciseaux, échecs, puissance 4), /jetons, /blackjack, /mines, /crash,
+// /reflexe, /qui-a-dit, /elo, avec une minuterie commune pour les délais et les saisons. Extrait de slash_handlers.js ;
 // le pont fournit client, log et slashAllowed. Aucun modèle, aucune modification Discord.
+const { ChannelType, PermissionFlagsBits } = require('discord.js');
 const slash = require('./slash');
 const duel = require('./duel');
 const economy = require('./economy');
@@ -10,6 +11,21 @@ const echecs = require('./echecs');
 const elo = require('./elo');
 const puissance4 = require('./puissance4');
 const seasons = require('./seasons');
+const mines = require('./mines');
+const crash = require('./crash');
+const reflexe = require('./reflexe');
+const quiadit = require('./quiadit');
+
+const nameOf = (u, m) => String((m && m.displayName) || u.globalName || u.username).replace(/[*_`~|>\\]/g, '').slice(0, 32) || 'joueur';
+// « Qui a dit ça ? » ne cite que des salons que @everyone peut lire (ni NSFW, ni fil privé).
+function everyoneReads(guild) {
+  return (channelId) => {
+    const ch = guild && guild.channels.cache.get(channelId);
+    if (!ch || ch.type === ChannelType.PrivateThread || ch.nsfw || (ch.parent && ch.parent.nsfw)) return false;
+    const perms = ch.permissionsFor(guild.roles.everyone);
+    return Boolean(perms && perms.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory]));
+  };
+}
 
 function createGames({ client, log, slashAllowed }) {
   // ---- /duel : pierre-feuille-ciseaux classé (src/duel.js) ----
@@ -32,7 +48,6 @@ function createGames({ client, log, slashAllowed }) {
     if (target.bot) { await refuse('Au pierre-feuille-ciseaux, je ne duelle pas contre les bots. Contre mon IA : `/duel jeu:Échecs` ou `/duel jeu:Puissance 4`.'); return; }
     const cd = slash.checkCooldown(duel.COMMAND_NAME, userId, duel.COOLDOWN_MS);
     if (!cd.ok) { await refuse('Doucement, laisse-moi respirer entre deux duels.'); return; }
-    const nameOf = (u, m) => String((m && m.displayName) || u.globalName || u.username).replace(/[*_`~|>\\]/g, '').slice(0, 32) || 'joueur';
     const names = { [userId]: nameOf(interaction.user, interaction.member), [target.id]: nameOf(target, interaction.options.getMember('membre')) };
     const res = duel.challenge({ channelId: interaction.channelId, a: userId, b: target.id, names });
     if (!res.ok) { await refuse('Toi ou lui avez déjà un duel en cours. Finissez-le d\'abord.'); return; }
@@ -389,14 +404,211 @@ function createGames({ client, log, slashAllowed }) {
     }
   }
 
-  // ---- minuterie commune : délais du duel toutes les 500 ms (le message réagit dès la fin du décompte), des autres jeux
-  // chaque seconde, saisons chaque heure. Les tables des parties en cours sont minuscules.
+  // ---- jeux en direct (crash, réflexe, qui a dit ça ?) : un seul envoi à la fois par message, le dernier état part toujours ----
+  function pushLive(g, render, name) {
+    if (!g.message || g.pushing) { g.dirty = true; return; }
+    g.pushing = true; g.dirty = false; g.shownAt = Date.now();
+    withTimeout(g.message.edit(duelOpts(render(g))), 10_000)
+      .catch((err) => log(`${name} edit failed id=${g.id}: ${err.message}`))
+      .finally(() => { g.pushing = false; if (g.dirty) pushLive(g, render, name); });
+  }
+  const allowed = async (interaction) => {
+    if (slashAllowed(interaction)) return true;
+    await interaction.reply({ content: 'Serveur non autorisé.', flags: 64 }).catch(() => {});
+    return false;
+  };
+  const priv = (interaction, content) => interaction.reply({ content, flags: 64 }).catch(() => {});
+  const fundsText = (bet, balance) => `Pas assez de jetons : il t'en manque ${economy.fmt(bet - balance)} (solde ${economy.fmt(balance)}). \`/jetons quotidien\` te donne ${economy.DAILY} jetons par jour.`;
+  // Commande d'un jeu : serveur autorisé et délai entre deux lancements.
+  async function ready(interaction, game, wait) {
+    if (!(await allowed(interaction))) return false;
+    if (slash.checkCooldown(game.COMMAND_NAME, interaction.user.id, game.COOLDOWN_MS).ok) return true;
+    await priv(interaction, wait);
+    return false;
+  }
+  // Premier message d'une partie : la réponse à la commande.
+  async function replyGame(interaction, g, render, name) {
+    slash.markCooldown(name, interaction.user.id);
+    try {
+      await interaction.reply(duelOpts(render(g)));
+      g.message = await interaction.fetchReply();
+      g.shownAt = Date.now();
+    } catch (err) {
+      log(`slash /${name} reply failed: ${err.message}`);
+    }
+  }
+  // « Rejouer » : la nouvelle partie remplace le message de fin.
+  async function replaceGame(interaction, g, render, name) {
+    await interaction.update(duelOpts(render(g))).catch((err) => log(`${name} replay update failed: ${err.message}`));
+    g.message = interaction.message;
+    g.shownAt = Date.now();
+  }
+
+  // ---- /mines (src/mines.js) ----
+  const MINES_WHY = {
+    gone: 'Cette partie est terminée.', not_player: 'Pas touche : ce n\'est pas ta partie.', cant: 'Action impossible maintenant.',
+    busy: 'Tu as déjà une partie de mines en cours : finis-la d\'abord.', funds: 'Pas assez de jetons pour ça.',
+    bet: `Mise entre ${mines.MIN_BET} et ${economy.fmt(mines.MAX_BET)} jetons.`, mines: `Entre ${mines.MIN_MINES} et ${mines.MAX_MINES} mines.`,
+  };
+  async function handleMinesCommand(interaction) {
+    if (!(await ready(interaction, mines, 'Doucement, une partie à la fois.'))) return;
+    const bet = interaction.options.getInteger('mise');
+    const count = interaction.options.getInteger('mines') ?? mines.DEFAULT_MINES;
+    const res = mines.start({ userId: interaction.user.id, channelId: interaction.channelId, bet, mines: count });
+    if (!res.ok) { await priv(interaction, res.reason === 'funds' ? fundsText(bet, res.balance) : MINES_WHY[res.reason]); return; }
+    log(`slash /mines user=${interaction.user.id} bet=${bet} mines=${count} channel=${interaction.channelId} id=${res.game.id}`);
+    await replyGame(interaction, res.game, mines.gameMessage, mines.COMMAND_NAME);
+  }
+  async function replayMines(interaction, id, bet, count) {
+    const res = mines.replay(id, interaction.user.id, bet, count);
+    if (!res.ok) { await priv(interaction, MINES_WHY[res.reason] || 'Action impossible.'); return; }
+    log(`mines replay user=${interaction.user.id} bet=${res.game.bet} mines=${res.game.mines} id=${res.game.id}`);
+    await replaceGame(interaction, res.game, mines.gameMessage, 'mines');
+  }
+  async function handleMinesModal(interaction, id) {
+    const bet = mines.parseBet(interaction.fields.getTextInputValue('bet'), economy.balance(interaction.user.id));
+    const count = Number(String(interaction.fields.getTextInputValue('mines')).trim());
+    await replayMines(interaction, id, bet === null ? 0 : bet, Number.isInteger(count) ? count : 0);
+  }
+  async function handleMinesButton(interaction, action, id, cellIdx) {
+    if (action === 'again') { await replayMines(interaction, id, null, null); return; }
+    if (action === 'other') {
+      const modal = mines.betModal(id, interaction.user.id);
+      if (!modal) { await priv(interaction, MINES_WHY.not_player); return; }
+      await interaction.showModal(modal).catch((err) => log(`mines modal failed: ${err.message}`));
+      return;
+    }
+    const res = action === 'cash' ? mines.cashOut(id, interaction.user.id) : mines.reveal(id, interaction.user.id, Number(cellIdx));
+    if (!res.ok) { await priv(interaction, MINES_WHY[res.reason] || 'Action impossible.'); return; }
+    const g = res.game;
+    if (g.state === 'done') log(`mines done id=${id} outcome=${g.result.outcome} picks=${g.picks.length} net=${g.result.net}`);
+    await interaction.update(duelOpts(mines.gameMessage(g))).catch((err) => log(`mines update failed: ${err.message}`));
+    g.message = interaction.message;
+  }
+  function sweepMines() {
+    for (const g of mines.sweep()) {
+      log(`mines timeout id=${g.id} outcome=${g.result.outcome} net=${g.result.net}`);
+      if (g.message) g.message.edit(duelOpts(mines.gameMessage(g))).catch((err) => log(`mines sweep edit failed: ${err.message}`));
+    }
+  }
+
+  // ---- /crash (src/crash.js) : une manche collective par salon ----
+  const CRASH_WHY = {
+    gone: 'Cette manche est terminée depuis trop longtemps : relance avec `/crash`.', bet: `Mise entre ${crash.MIN_BET} et ${economy.fmt(crash.MAX_BET)} jetons.`,
+    joined: 'Tu es déjà à bord de cette manche.', busy: 'Tu es déjà dans une manche de crash, peut-être dans un autre salon.',
+    flying: 'Une manche est en vol dans ce salon : attends le crash pour monter à bord.', full: `La fusée est pleine (${crash.MAX_PLAYERS} joueurs).`,
+    not_player: 'Tu n\'as pas misé sur cette manche.', boarding: 'On n\'a pas encore décollé !', crashed: '💥 Trop tard, ça a crashé.', already: 'Tu as déjà encaissé.',
+  };
+  const boarded = (g, bet) => `🎟️ À bord avec ${economy.fmt(bet)} jetons. Décollage <t:${Math.ceil(g.launchAt / 1000)}:R>.`;
+  async function handleCrashCommand(interaction) {
+    if (!(await ready(interaction, crash, 'Doucement, laisse la fusée respirer.'))) return;
+    const bet = interaction.options.getInteger('mise');
+    const res = crash.open({ channelId: interaction.channelId, userId: interaction.user.id, bet });
+    if (!res.ok) { await priv(interaction, res.reason === 'funds' ? fundsText(bet, res.balance) : CRASH_WHY[res.reason]); return; }
+    log(`slash /crash user=${interaction.user.id} bet=${bet} channel=${interaction.channelId} id=${res.game.id}${res.created ? ' new' : ''}`);
+    if (!res.created) { slash.markCooldown(crash.COMMAND_NAME, interaction.user.id); await priv(interaction, boarded(res.game, bet)); return; }
+    await replyGame(interaction, res.game, crash.gameMessage, crash.COMMAND_NAME);
+  }
+  async function handleCrashModal(interaction, id) {
+    const bet = crash.parseBet(interaction.fields.getTextInputValue('bet'), economy.balance(interaction.user.id)) ?? 0;
+    const res = crash.join(id, interaction.user.id, bet);
+    if (!res.ok) { await priv(interaction, res.reason === 'funds' ? fundsText(bet, res.balance) : CRASH_WHY[res.reason]); return; }
+    log(`crash join user=${interaction.user.id} bet=${bet} id=${res.game.id}${res.created ? ' new' : ''}`);
+    // Depuis un message de fin, la nouvelle manche le remplace ; sinon on monte dans la manche affichée ailleurs.
+    if (res.created) await replaceGame(interaction, res.game, crash.gameMessage, 'crash');
+    else await priv(interaction, boarded(res.game, bet));
+  }
+  async function handleCrashButton(interaction, action, id) {
+    const user = interaction.user.id;
+    if (action === 'bet') {
+      if (crash.busy(user)) { await priv(interaction, CRASH_WHY.busy); return; }
+      const modal = crash.betModal(id, user);
+      if (!modal) { await priv(interaction, CRASH_WHY.gone); return; }
+      await interaction.showModal(modal).catch((err) => log(`crash modal failed: ${err.message}`));
+      return;
+    }
+    const res = crash.cash(id, user);
+    if (!res.ok) { await priv(interaction, CRASH_WHY[res.reason] || 'Action impossible.'); return; }
+    const p = res.player;
+    await priv(interaction, `💰 Encaissé à ${crash.fmtMult(p.cashed)} : **+${economy.fmt(p.payout - p.bet)}** jetons (solde ${economy.fmt(res.balance)}).`);
+  }
+
+  // ---- /reflexe (src/reflexe.js) ----
+  const REFLEXE_WHY = { gone: 'Trop tard, la manche est finie.', out: 'Tu es éliminé de cette manche.', already: 'Tu as déjà cliqué.', late: 'Trop tard !', busy: 'Une manche de réflexe est déjà en cours dans ce salon.' };
+  async function handleReflexeCommand(interaction) {
+    if (!(await ready(interaction, reflexe, 'Doucement, une manche à la fois.'))) return;
+    const res = reflexe.start({ channelId: interaction.channelId, hostId: interaction.user.id });
+    if (!res.ok) { await priv(interaction, REFLEXE_WHY[res.reason]); return; }
+    log(`slash /reflexe user=${interaction.user.id} channel=${interaction.channelId} id=${res.game.id}`);
+    await replyGame(interaction, res.game, reflexe.gameMessage, reflexe.COMMAND_NAME);
+  }
+  async function handleReflexeButton(interaction, action, id) {
+    if (action === 'again') {
+      const res = reflexe.again(id, interaction.user.id);
+      if (!res.ok) { await priv(interaction, res.reason === 'busy' ? REFLEXE_WHY.busy : 'Cette manche est trop vieille : relance avec `/reflexe`.'); return; }
+      log(`reflexe replay user=${interaction.user.id} id=${res.game.id}`);
+      await replaceGame(interaction, res.game, reflexe.gameMessage, 'reflexe');
+      return;
+    }
+    const res = reflexe.click(id, interaction.user.id, action);
+    if (!res.ok) { await priv(interaction, REFLEXE_WHY[res.reason] || 'Action impossible.'); return; }
+    if (res.early) { await priv(interaction, '💀 Trop tôt ! Éliminé de cette manche.'); return; }
+    await priv(interaction, `⚡ ${reflexe.secs(res.ms)} · ${res.place === 1 ? '1er !' : `${res.place}e`}`);
+  }
+
+  // ---- /qui-a-dit (src/quiadit.js) ----
+  const QUIADIT_WHY = {
+    gone: 'Cette partie est terminée.', late: 'Trop tard pour cette manche.', self: 'C\'est ta propre citation : laisse les autres chercher.',
+    once: 'Une seule réponse par manche.', busy: 'Une partie de « Qui a dit ça ? » est déjà en cours dans ce salon.',
+    few: 'Pas assez de membres à citer pour l\'instant.', empty: 'Je n\'ai trouvé aucune citation utilisable pour l\'instant.',
+  };
+  // Humains présents sur le serveur (sans le bot) et salons citables : le module ne voit pas Discord.
+  const quoteSource = (interaction) => {
+    const guild = interaction.guild;
+    const members = guild ? [...guild.members.cache.values()].filter((m) => !m.user.bot && m.id !== client.user?.id).map((m) => ({ id: m.id, name: nameOf(m.user, m) })) : [];
+    return { members, canQuote: everyoneReads(guild) };
+  };
+  async function handleQuiaditCommand(interaction) {
+    if (!(await ready(interaction, quiadit, 'Doucement, une partie à la fois.'))) return;
+    const res = quiadit.start({ channelId: interaction.channelId, hostId: interaction.user.id, rounds: interaction.options.getInteger('manches') ?? quiadit.DEFAULT_ROUNDS, ...quoteSource(interaction) });
+    if (!res.ok) { await priv(interaction, QUIADIT_WHY[res.reason]); return; }
+    log(`slash /qui-a-dit user=${interaction.user.id} rounds=${res.game.rounds.length} channel=${interaction.channelId} id=${res.game.id}`);
+    await replyGame(interaction, res.game, quiadit.gameMessage, quiadit.COMMAND_NAME);
+  }
+  async function handleQuiaditButton(interaction, action, id, round, choice) {
+    if (action === 'again') {
+      const res = quiadit.again(id, interaction.user.id, quoteSource(interaction));
+      if (!res.ok) { await priv(interaction, QUIADIT_WHY[res.reason] || 'Cette partie est trop vieille : relance avec `/qui-a-dit`.'); return; }
+      log(`qui-a-dit replay user=${interaction.user.id} rounds=${res.game.rounds.length} id=${res.game.id}`);
+      await replaceGame(interaction, res.game, quiadit.gameMessage, 'qui-a-dit');
+      return;
+    }
+    const res = quiadit.answer(id, interaction.user.id, Number(round), Number(choice));
+    if (!res.ok) { await priv(interaction, QUIADIT_WHY[res.reason] || 'Action impossible.'); return; }
+    if (!res.correct) { await priv(interaction, '❌ Raté ! Plus de réponse pour toi à cette manche.'); return; }
+    await interaction.deferUpdate().catch(() => {});
+    pushLive(res.game, quiadit.gameMessage, 'qui-a-dit');
+  }
+
+  // Minuterie des jeux en direct : messages à mettre à jour, et une ligne de journal en fin de partie.
+  const liveSweep = (game, name, done) => () => {
+    for (const g of game.sweep()) {
+      pushLive(g, game.gameMessage, name);
+      if (g.state === 'done' && !g.logged) { g.logged = true; log(`${name} done id=${g.id} ${done(g)}`); }
+    }
+  };
+  const sweepCrash = liveSweep(crash, 'crash', (g) => `crash=${g.result.crash} players=${g.players.size}`);
+  const sweepReflexe = liveSweep(reflexe, 'reflexe', (g) => `winner=${g.result.winner ? g.result.winner.id : 'none'} players=${g.result.players}`);
+  const sweepQuiadit = liveSweep(quiadit, 'qui-a-dit', (g) => `players=${g.result.players} counted=${g.result.counted ? 'yes' : 'no'}`);
+
+  // ---- minuterie commune : délais du duel et jeux en direct toutes les 500 ms (le message réagit dès la fin du décompte),
+  // délais des autres jeux chaque seconde, saisons chaque heure. Les tables des parties en cours sont minuscules.
   const SEASON_EVERY_MS = 60 * 60 * 1000;
   let ticks = 0;
   let nextSeason = Date.now() + SEASON_EVERY_MS;
   setInterval(() => {
     ticks += 1;
-    for (const job of [sweepDuel, ...(ticks % 2 ? [] : [sweepEchecs, sweepPuissance4, sweepBlackjack])]) {
+    for (const job of [sweepDuel, sweepCrash, sweepReflexe, sweepQuiadit, ...(ticks % 2 ? [] : [sweepEchecs, sweepPuissance4, sweepBlackjack, sweepMines])]) {
       try { job(); } catch (err) { log(`${job.name} error: ${err.message}`); }
     }
     if (Date.now() >= nextSeason) { nextSeason = Date.now() + SEASON_EVERY_MS; checkSeason(); }
@@ -406,6 +618,10 @@ function createGames({ client, log, slashAllowed }) {
     [duel.COMMAND_NAME]: handleDuelCommand,
     [economy.COMMAND_NAME]: handleJetonsCommand,
     [blackjack.COMMAND_NAME]: handleBlackjackCommand,
+    [mines.COMMAND_NAME]: handleMinesCommand,
+    [crash.COMMAND_NAME]: handleCrashCommand,
+    [reflexe.COMMAND_NAME]: handleReflexeCommand,
+    [quiadit.COMMAND_NAME]: handleQuiaditCommand,
     [elo.COMMAND_NAME]: handleEloCommand,
   };
   // Commande slash d'un jeu : vrai si elle est traitée ici.
@@ -423,6 +639,10 @@ function createGames({ client, log, slashAllowed }) {
       if (bm) { await handleBlackjackModal(interaction, bm[1]); return true; }
       const em = echecs.MODAL_RE.exec(id);
       if (em) { await handleEchecsModal(interaction, em[1]); return true; }
+      const mm = mines.MODAL_RE.exec(id);
+      if (mm) { await handleMinesModal(interaction, mm[1]); return true; }
+      const cm = crash.MODAL_RE.exec(id);
+      if (cm) { await handleCrashModal(interaction, cm[1]); return true; }
       return false;
     }
     const ec = echecs.BUTTON_RE.exec(id);
@@ -435,6 +655,14 @@ function createGames({ client, log, slashAllowed }) {
     if (p4) { await handlePuissance4Button(interaction, p4[1], p4[2], p4[3]); return true; }
     const bj = blackjack.BUTTON_RE.exec(id);
     if (bj) { await handleBlackjackButton(interaction, bj[1], bj[2]); return true; }
+    const mn = mines.BUTTON_RE.exec(id);
+    if (mn) { await handleMinesButton(interaction, mn[1], mn[2], mn[3]); return true; }
+    const cr = crash.BUTTON_RE.exec(id);
+    if (cr) { await handleCrashButton(interaction, cr[1], cr[2]); return true; }
+    const rx = reflexe.BUTTON_RE.exec(id);
+    if (rx) { await handleReflexeButton(interaction, rx[1], rx[2]); return true; }
+    const qd = quiadit.BUTTON_RE.exec(id);
+    if (qd) { await handleQuiaditButton(interaction, qd[1], qd[2], qd[3], qd[4]); return true; }
     const dl = duel.BUTTON_RE.exec(id);
     if (dl) { await handleDuelButton(interaction, dl[1], dl[2], dl[3]); return true; }
     return false;

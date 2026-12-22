@@ -70,6 +70,17 @@ function refundPending() {
   return ids.length;
 }
 
+// Mise saisie dans une fenêtre « Autre mise » (blackjack, mines, crash) : « 1 000 », « 500 jetons », « 2k », « 1,5k », ou
+// « max » / « tout » / « tapis » (tout le solde, plafonné à max) → nombre entier, sinon null.
+function parseBet(text, balance, max) {
+  const t = String(text || '').toLowerCase().replace(/jetons?/, '').replace(/[\s\u00a0\u202f]/g, '');
+  if (/^(max|tout|tapis|all-?in)$/.test(t)) return Math.min(balance, max);
+  const k = /^(\d{1,6}(?:[.,]\d{1,3})?)k$/.exec(t);
+  if (k) return Math.round(Number(k[1].replace(',', '.')) * 1000);
+  const digits = t.replace(/[.,]/g, '');
+  return /^\d{1,9}$/.test(digits) ? Number(digits) : null;
+}
+
 function claimDaily(id, now = Date.now()) {
   const doc = load(); const p = player(doc, id); const today = parisDay(now);
   if (p.daily === today) return { ok: false, balance: p.balance };
@@ -93,7 +104,7 @@ function balanceMessage(userId, avatarUrl = null, now = Date.now()) {
     color: 0xf5b400, title: `${CHIP} Solde`,
     description: `<@${userId}>\n\n**${fmt(p.balance)}** jetons\n\n${daily}`,
     ...(avatarUrl ? { thumbnail: { url: avatarUrl } } : {}),
-    footer: { text: `+${DAILY} jetons par jour avec /jetons quotidien · jeu : /blackjack` },
+    footer: { text: `+${DAILY} jetons par jour avec /jetons quotidien · jeux : /blackjack, /mines, /crash` },
   });
 }
 function dailyMessage(res, now = Date.now()) {
@@ -127,6 +138,6 @@ function commandPayload() {
 
 module.exports = {
   COMMAND_NAME, START, DAILY, CHIP, fmt,
-  balance, debit, credit, hold, addToHold, release, refundPending, claimDaily, ladder, load,
+  balance, debit, credit, hold, addToHold, release, refundPending, claimDaily, ladder, load, parseBet,
   balanceMessage, dailyMessage, leaderboardMessage, commandPayload,
 };

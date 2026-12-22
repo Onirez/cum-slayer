@@ -169,16 +169,8 @@ function replay(id, userId, bet = null) {
   if (res.ok) finished.delete(id);
   return res;
 }
-// Texte saisi dans la fenêtre « Autre mise » : « 1 000 », « 500 jetons », « 2k », « 1,5k », ou « max » / « tout » / « tapis »
-// (tout le solde, plafonné à MAX_BET) → nombre entier, sinon null.
-function parseBet(text, balance = 0) {
-  const t = String(text || '').toLowerCase().replace(/jetons?/, '').replace(/[\s\u00a0\u202f]/g, '');
-  if (/^(max|tout|tapis|all-?in)$/.test(t)) return Math.min(balance, MAX_BET);
-  const k = /^(\d{1,6}(?:[.,]\d{1,3})?)k$/.exec(t);
-  if (k) return Math.round(Number(k[1].replace(',', '.')) * 1000);
-  const digits = t.replace(/[.,]/g, '');
-  return /^\d{1,9}$/.test(digits) ? Number(digits) : null;
-}
+// Texte saisi dans la fenêtre « Autre mise » (voir economy.parseBet), « max » plafonné à MAX_BET.
+const parseBet = (text, balance = 0) => economy.parseBet(text, balance, MAX_BET);
 // Délai dépassé : on reste partout (le croupier joue).
 function sweep(now = Date.now()) {
   const out = [];
