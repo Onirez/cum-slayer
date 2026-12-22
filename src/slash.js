@@ -23,7 +23,7 @@ try { DATA_DIR = require('./config').DATA_DIR; } catch { DATA_DIR = path.join(__
 
 const STATS = 'stats';
 const FICHE = 'fiche';
-const RETIRED_COMMANDS = ['classement', 'memoire', 'protege'];
+const RETIRED_COMMANDS = ['classement', 'memoire', 'protege', 'echecs'];
 const STATS_COOLDOWN_MS = 30_000;
 const FICHE_COOLDOWN_MS = 60_000;
 const FICHE_HOURLY_MAX = 20;

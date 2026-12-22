@@ -7,6 +7,7 @@ const dataIo = require('./data_io');
 const phrases = require('./duel_phrases');
 const config = require('./config');
 const appEmojis = require('./app_emojis');
+const { LEVELS: AI_LEVELS } = require('./echecs_ai');
 
 const COMMAND_NAME = 'duel';
 const BUTTON_RE = /^duel:(acc|ref|mv):([a-f0-9]{8})(?::([pfc]))?$/;
@@ -305,7 +306,7 @@ function declinedMessage(g, rand = Math.random) {
   return msg({ color: COLOR.grey, title: '🏳️ Défi refusé', description: phrases.fill(phrases.pick(phrases.DECLINED, rand), { t: who(g, g.b), c: who(g, g.a) }) });
 }
 
-function leaderboardMessage(doc = load(), { title = '🏆 Classement des duels', empty = 'Aucun duel classé pour le moment. `/duel defier` pour ouvrir le bal.' } = {}) {
+function leaderboardMessage(doc = load(), { title = '🏆 Classement des duels', empty = 'Aucun duel classé pour le moment. `/duel` pour ouvrir le bal.' } = {}) {
   const rows = ladder(doc).slice(0, TOP);
   const description = rows.length
     ? rows.map((p, i) => `${MEDALS[i] || `\`${String(i + 1).padStart(2, ' ')}.\``} ${tag(rankFor(p.elo, i + 1))} ${mention(p.id)}\n┗ **${eloText(p)}** · ${p.wins}V/${p.losses}D`).join('\n\n')
@@ -313,13 +314,19 @@ function leaderboardMessage(doc = load(), { title = '🏆 Classement des duels',
   return msg({ color: COLOR.gold, title, description, footer: { text: `Top ${TOP} · Elo de départ ${ELO_START}` } });
 }
 
+// Jeux proposés par /duel : « pfc » est joué ici (src/duel.js), les autres dans leur module (src/echecs.js).
+const GAMES = [{ value: 'pfc', label: '✊ Pierre-feuille-ciseaux' }, { value: 'echecs', label: '♟️ Échecs' }];
+
 function commandPayload() {
   return {
     name: COMMAND_NAME,
-    description: 'Duel au pierre-feuille-ciseaux, classé à l\'Elo',
+    description: 'Défie un membre (ou l\'IA du bot) à un jeu classé à l\'Elo',
     dm_permission: false,
     options: [
-      { type: 1, name: 'defier', description: 'Défier un membre', options: [{ type: 6, name: 'membre', description: 'Ta victime', required: true }] },
+      { type: 6, name: 'membre', description: 'Ton adversaire (aux échecs : vide = l\'IA du bot, non classé)', required: false },
+      { type: 3, name: 'jeu', description: 'Le jeu (par défaut : pierre-feuille-ciseaux)', required: false, choices: GAMES.map((g) => ({ name: g.label, value: g.value })) },
+      { type: 3, name: 'niveau', description: 'Échecs contre l\'IA : son niveau (par défaut : moyen)', required: false, choices: Object.entries(AI_LEVELS).map(([value, l]) => ({ name: l.label, value })) },
+      { type: 3, name: 'couleur', description: 'Échecs contre l\'IA : ta couleur (par défaut : blancs)', required: false, choices: [{ name: 'Blancs', value: 'w' }, { name: 'Noirs', value: 'b' }, { name: 'Au hasard', value: 'r' }] },
     ],
   };
 }

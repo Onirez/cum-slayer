@@ -27,8 +27,8 @@ const echecs = require('../src/echecs');
   const out = [];
   const base = (user) => ({ user: { id: user }, guildId: '1', channelId: 'c1', message, reply: async (r) => { out.push({ reply: r }); }, update: async (r) => { out.push({ update: r }); } });
 
-  const cmd = { ...base('42'), isChatInputCommand: () => true, isButton: () => false, commandName: 'echecs', fetchReply: async () => message,
-    options: { getUser: () => null, getString: (n) => (n === 'niveau' ? 'facile' : n === 'couleur' ? 'w' : null) } };
+  const cmd = { ...base('42'), isChatInputCommand: () => true, isButton: () => false, commandName: 'duel', fetchReply: async () => message,
+    options: { getUser: () => null, getString: (n) => (n === 'jeu' ? 'echecs' : n === 'niveau' ? 'facile' : n === 'couleur' ? 'w' : null) } };
   client.emit('interactionCreate', cmd);
   await wait();
   assert.equal(out.length, 1, 'partie lancée');
@@ -71,5 +71,13 @@ const echecs = require('../src/echecs');
   const eloOut = out.slice(-2).map((x) => JSON.stringify(x.reply));
   assert.ok(eloOut[0].includes('📊 Elo') && eloOut[0].includes('<@42>'), '/elo : profil de soi');
   assert.ok(eloOut[1].includes('Classement') && eloOut[1].includes('Échecs'), '/elo classement : top 10 du jeu');
+  const pfc = (user) => ({ ...base('42'), isChatInputCommand: () => true, isButton: () => false, commandName: 'duel', fetchReply: async () => message, options: { getUser: () => user, getString: () => null, getMember: () => null } });
+  client.emit('interactionCreate', pfc(null));
+  await wait();
+  assert.ok(out[out.length - 1].reply.flags === 64 && /Choisis un membre/.test(out[out.length - 1].reply.content), '/duel sans membre ni jeu : refus clair');
+  client.emit('interactionCreate', pfc({ id: '4343', bot: false, username: 'x' }));
+  await wait();
+  assert.ok(out[out.length - 1].reply.embeds[0].title.includes('Duel') || JSON.stringify(out[out.length - 1].reply).includes('<@4343>'), '/duel pierre-feuille-ciseaux par défaut : défi envoyé');
+  assert.ok(require('../src/slash').RETIRED_COMMANDS.includes('echecs'), 'ancienne commande /echecs désenregistrée');
   console.log('echecs-handlers: ok');
 })().catch((err) => { console.error(err); process.exit(1); });
