@@ -28,7 +28,7 @@ const echecs = require('../src/echecs');
   const base = (user) => ({ user: { id: user }, guildId: '1', channelId: 'c1', message, reply: async (r) => { out.push({ reply: r }); }, update: async (r) => { out.push({ update: r }); } });
 
   const cmd = { ...base('42'), isChatInputCommand: () => true, isButton: () => false, commandName: 'echecs', fetchReply: async () => message,
-    options: { getSubcommand: () => 'jouer', getUser: () => null, getString: (n) => (n === 'niveau' ? 'facile' : n === 'couleur' ? 'w' : null) } };
+    options: { getUser: () => null, getString: (n) => (n === 'niveau' ? 'facile' : n === 'couleur' ? 'w' : null) } };
   client.emit('interactionCreate', cmd);
   await wait();
   assert.equal(out.length, 1, 'partie lancée');
@@ -64,9 +64,12 @@ const echecs = require('../src/echecs');
   client.emit('interactionCreate', button('42', `ch:res:${g.id}`));
   await wait();
   assert.ok(/terminée/.test(out[out.length - 1].reply.content), 'bouton d\'une partie finie : réponse privée');
-  const cl = { ...base('42'), isChatInputCommand: () => true, isButton: () => false, commandName: 'echecs', options: { getSubcommand: () => 'classement' } };
-  client.emit('interactionCreate', cl);
+  const eloCmd = (opts) => ({ ...base('42'), isChatInputCommand: () => true, isButton: () => false, commandName: 'elo', options: { getString: () => opts.board || null, getUser: () => opts.user || null } });
+  client.emit('interactionCreate', eloCmd({}));
+  client.emit('interactionCreate', eloCmd({ board: 'echecs', user: { id: '43' } }));
   await wait();
-  assert.ok(JSON.stringify(out[out.length - 1].reply).includes('Classement des échecs'), 'classement affiché');
+  const eloOut = out.slice(-2).map((x) => JSON.stringify(x.reply));
+  assert.ok(eloOut[0].includes('📊 Elo') && eloOut[0].includes('<@42>'), '/elo : profil de soi');
+  assert.ok(eloOut[1].includes('Classement') && eloOut[1].includes('Échecs'), '/elo classement : top 10 du jeu');
   console.log('echecs-handlers: ok');
 })().catch((err) => { console.error(err); process.exit(1); });

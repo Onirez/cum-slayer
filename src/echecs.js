@@ -180,12 +180,16 @@ function playText(id, userId, text, now = Date.now()) {
   return play(id, userId, move, now);
 }
 // Tour de l'IA : calcule dans un worker puis joue. Renvoie la partie (peut déjà être terminée par abandon/temps).
+const AI_MAX_MS = 15_000;
 const aiToMove = (g) => g.state === 'playing' && !humanTurn(g);
 async function aiMove(id, now = () => Date.now()) {
   const g = get(id);
-  if (!g || g.state !== 'playing' || humanTurn(g)) return g;
+  if (!g || g.state !== 'playing' || humanTurn(g) || g.thinking) return g;
   g.thinking = true;
-  const move = await ai.think(g.chess.fen(), g.level).finally(() => { g.thinking = false; });
+  // Filet de sécurité : si le calcul ne répond pas à temps, move = null et on joue un coup légal quelconque.
+  let timer;
+  const late = new Promise((resolve) => { timer = setTimeout(() => resolve(null), AI_MAX_MS); });
+  const move = await Promise.race([ai.think(g.chess.fen(), g.level), late]).finally(() => { clearTimeout(timer); g.thinking = false; });
   if (g.state !== 'playing' || humanTurn(g)) return g;
   try { apply(g, move, now()); } catch { const m = g.chess.moves({ verbose: true })[0]; if (m) apply(g, m, now()); }
   return g;
@@ -208,6 +212,12 @@ function answerDraw(id, userId, yes) {
   if (!g.drawOffer || g.drawOffer === c.color) return { ok: false, reason: 'cant' };
   if (yes) finish(g, 'nulle', null); else g.drawOffer = null;
   return { ok: true, game: g };
+}
+// État affiché dans le message (voir stale) : si une modification Discord se perd, le balayage la renvoie.
+const signature = (g) => `${g.state}|${g.chess.history().length}|${g.thinking}|${g.selected}|${g.drawOffer}`;
+const MAX_HEALS = 5;
+function stale() {
+  return [...games.values()].filter((g) => g.message && g.shown && !g.thinking && !g.inflight && g.shown !== signature(g) && (g.heals || 0) < MAX_HEALS);
 }
 // Délais : défi non répondu, tour non joué (le joueur dont c'est le tour perd).
 function sweep(now = Date.now()) {
@@ -439,35 +449,21 @@ function moveModal(id) {
   };
 }
 
-function leaderboardMessage() {
-  return duel.leaderboardMessage(duel.load(echecsFile()), { title: '🏆 Classement des échecs', empty: 'Aucune partie classée pour le moment. `/echecs jouer` contre un membre pour ouvrir le bal.' });
-}
-function profileMessage(userId, avatarUrl = null) {
-  return duel.profileMessage(userId, avatarUrl, duel.load(echecsFile()), { title: '📊 Profil d\'échecs', noun: 'partie', draws: true });
-}
-
 function commandPayload() {
   return {
     name: COMMAND_NAME,
     description: 'Échecs dans le salon, contre un membre (classé à l\'Elo) ou contre l\'IA',
     dm_permission: false,
     options: [
-      {
-        type: 1, name: 'jouer', description: 'Lancer une partie',
-        options: [
-          { type: 6, name: 'adversaire', description: 'Le membre à défier (vide = contre l\'IA du bot, non classé)', required: false },
-          { type: 3, name: 'niveau', description: 'Niveau de l\'IA (par défaut : moyen)', required: false, choices: Object.entries(ai.LEVELS).map(([value, l]) => ({ name: l.label, value })) },
-          { type: 3, name: 'couleur', description: 'Ta couleur contre l\'IA (par défaut : blancs)', required: false, choices: [{ name: 'Blancs', value: 'w' }, { name: 'Noirs', value: 'b' }, { name: 'Au hasard', value: 'r' }] },
-        ],
-      },
-      { type: 1, name: 'classement', description: 'Voir le top 10' },
-      { type: 1, name: 'profil', description: 'Voir un rang et un Elo', options: [{ type: 6, name: 'membre', description: 'Par défaut, toi', required: false }] },
+      { type: 6, name: 'adversaire', description: 'Le membre à défier (vide = contre l\'IA du bot, non classé)', required: false },
+      { type: 3, name: 'niveau', description: 'Niveau de l\'IA (par défaut : moyen)', required: false, choices: Object.entries(ai.LEVELS).map(([value, l]) => ({ name: l.label, value })) },
+      { type: 3, name: 'couleur', description: 'Ta couleur contre l\'IA (par défaut : blancs)', required: false, choices: [{ name: 'Blancs', value: 'w' }, { name: 'Noirs', value: 'b' }, { name: 'Au hasard', value: 'r' }] },
     ],
   };
 }
 
 module.exports = {
   COMMAND_NAME, BUTTON_RE, MODAL_RE, COOLDOWN_MS, MOVE_MS, CHALLENGE_MS, EMOJI_KEYS,
-  challenge, startAI, accept, refuse, get, busy, checkTurn, aiToMove, select, clear, play, playText, aiMove, resign, offerDraw, answerDraw, sweep, resetForTests,
-  gameMessage, moveModal, commandPayload, leaderboardMessage, profileMessage, boardText, frSan,
+  challenge, startAI, accept, refuse, get, busy, checkTurn, aiToMove, signature, stale, select, clear, play, playText, aiMove, resign, offerDraw, answerDraw, sweep, resetForTests,
+  gameMessage, moveModal, commandPayload, file: echecsFile, boardText, frSan,
 };

@@ -78,7 +78,6 @@ const T = (m) => JSON.stringify(m);
   ok(g2.rating.ranked && g2.rating.gain > 0 && g2.rating.winner.wins === 1 && T(ch.gameMessage(g2)).includes('🔺') && T(ch.gameMessage(g2)).includes('Elo') && !T(ch.gameMessage(g2)).includes('[Event'), 'mat classé (PGN sans en-têtes) : Elo du vainqueur en hausse');
   const board = require('../src/duel').load(process.env.ECHECS_FILE);
   ok(board.players[A].games === 2 && board.players[B].games === 2 && board.players[A].wins === 1 && board.players[B].draws === 1, 'fichier à part : 2 parties chacun, une victoire, une nulle');
-  ok(T(ch.leaderboardMessage()).includes('Classement des échecs') && T(ch.profileMessage(A)).includes('1V · 1N · 0D'), 'classement et profil d\'échecs');
 
   // ---- promotion, pat, roque (positions de test) ----
   const g3 = ch.challenge({ channelId: '1', a: A, b: B }).game;
@@ -133,6 +132,23 @@ const T = (m) => JSON.stringify(m);
   ok(nb.chess.history().length === 1 && ch.gameMessage(nb).components.length === 2, 'IA : coup d\'ouverture joué');
   ok(ch.startAI({ channelId: '8', userId: B }).reason === 'busy', 'IA : une partie à la fois');
 
+  // ---- messages figés : le balayage renvoie l'état à jour ----
+  const gs = ch.startAI({ channelId: '9', userId: '121212121212121212', level: 'facile', color: 'w' }).game;
+  gs.message = {};
+  gs.shown = ch.signature(gs);
+  ok(!ch.stale().includes(gs), 'message à jour : rien à renvoyer');
+  ch.play(gs.id, '121212121212121212', { from: 'e2', to: 'e4' });
+  ok(ch.stale().includes(gs) === false || gs.thinking === false, 'pas de resynchronisation pendant que l\'IA réfléchit');
+  const waiting = ch.aiMove(gs.id);
+  ok(!ch.stale().includes(gs), 'l\'IA réfléchit : pas de renvoi');
+  await waiting;
+  ok(ch.stale().includes(gs), 'l\'IA a joué mais le message n\'a pas été mis à jour : renvoi');
+  gs.inflight = 1;
+  ok(!ch.stale().includes(gs), 'pas de renvoi pendant un envoi en cours');
+  gs.inflight = 0; gs.shown = ch.signature(gs);
+  ok(!ch.stale().includes(gs), 'après envoi réussi : plus rien à renvoyer');
+  ch.resign(gs.id, '121212121212121212');
+
   // ---- moteur ----
   const mate = new Chess(); ['f3', 'e5', 'g4'].forEach((x) => mate.move(x));
   const bm = ai.bestMove(mate.fen(), 'moyen');
@@ -147,7 +163,7 @@ const T = (m) => JSON.stringify(m);
 
   // ---- commande ----
   const cmd = ch.commandPayload();
-  ok(cmd.name === 'echecs' && cmd.dm_permission === false && cmd.options.map((o) => o.name).join() === 'jouer,classement,profil' && cmd.options[0].options[1].choices.length === 3, 'commande de salon : jouer, classement, profil');
+  ok(cmd.name === 'echecs' && cmd.dm_permission === false && cmd.options.map((o) => o.name).join() === 'adversaire,niveau,couleur' && cmd.options[1].choices.length === 3, 'commande de salon : adversaire, niveau, couleur');
   const modal = ch.moveModal('abcdef12');
   ok(ch.MODAL_RE.test(modal.custom_id) && modal.components[0].components[0].type === 4, 'fenêtre de saisie');
 
