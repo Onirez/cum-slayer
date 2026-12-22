@@ -50,7 +50,8 @@ class Timeout extends Error {}
 function search(chess, depth, alpha, beta, score, ply, ctx) {
   if (Date.now() > ctx.deadline) throw new Timeout();
   if (depth === 0) {
-    if (!chess.moves().length) return chess.isCheck() ? -(MATE - ply) : 0;
+    // Mat détecté seulement quand le roi est en échec : évite de générer tous les coups à chaque feuille.
+    if (chess.isCheck() && !chess.moves().length) return -(MATE - ply);
     return (chess.turn() === 'w' ? 1 : -1) * score;
   }
   const moves = chess.moves({ verbose: true });
