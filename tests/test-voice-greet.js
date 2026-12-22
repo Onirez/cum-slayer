@@ -745,7 +745,48 @@ g2._runQueue().then(async () => {
   ok((await vg.scanCacheDir(path.join(scanDir, 'missing'))).files === 0, 'scanCacheDir on a missing dir is empty');
   const planScan = vg.buildPrefetchPlan([{ userId: 's1', name: 'Scan', isBot: false }], { cacheDir: scanDir, scan });
   ok(planScan.total === PER && planScan.missing === PER, 'buildPrefetchPlan accepts a scan');
+  ok(planScan.names.size === PER && planScan.names.has(path.basename(vg.cachedOggPath(planScan.jobs[0].text, { cacheDir: scanDir }))), 'buildPrefetchPlan lists the clip files of the plan');
   try { fs.rmSync(scanDir, { recursive: true, force: true }); } catch { /* ignore */ }
+
+  // Orphan clips: deleted only when old, outside the plan, and only with a complete member list.
+  const pruneDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-prune-'));
+  fs.writeFileSync(path.join(pruneDir, 'voice-tag.txt'), require('../src/edge_tts').cacheVoiceTag());
+  const old = new Date(Date.now() - 2 * 3_600_000);
+  const putClip = (text, when = old) => {
+    const p = vg.cachedOggPath(text, { cacheDir: pruneDir });
+    fs.writeFileSync(p, Buffer.alloc(200, 1));
+    fs.utimesSync(p, when, when);
+    return p;
+  };
+  const kept = vg.greetingTextsForName('Garde', 'g1').map((c) => putClip(c.text));
+  const testClip = putClip(vg.TTS_TEST_PHRASE);
+  const orphan = putClip('Phrase retirée du pool.');
+  const fresh = putClip('Phrase toute neuve.', new Date());
+  const staleMp3 = path.join(pruneDir, 'abc.mp3');
+  fs.writeFileSync(staleMp3, Buffer.alloc(100));
+  fs.utimesSync(staleMp3, old, old);
+  const runPrune = async (complete) => {
+    const g = vg.createVoiceGreeter({
+      enabled: true, prefetchEnabled: true, prefetchGapMs: 0, delayMs: 0, cacheDir: pruneDir, log: () => {},
+      fetchTts: async () => { throw new Error('nothing to generate'); }, play: async () => {},
+      getPrefetchMembers: () => [{ userId: 'g1', name: 'Garde', isBot: false, inVoice: false }],
+      getRecentUserIds: () => [], isMemberListComplete: () => complete,
+    });
+    await g.startPrefetch();
+    const end = Date.now() + 10_000;
+    while (g._prefetchState().running && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 20));
+    g.shutdown();
+  };
+  await runPrune(false);
+  ok(fs.existsSync(orphan) && fs.existsSync(staleMp3), 'prune: nothing deleted while the member list is incomplete');
+  await runPrune(true);
+  ok(!fs.existsSync(orphan) && !fs.existsSync(staleMp3), 'prune: old orphan clip and leftover mp3 deleted');
+  ok(kept.every((p) => fs.existsSync(p)) && fs.existsSync(testClip), 'prune: clips of the plan and the prewarm phrase kept');
+  ok(fs.existsSync(fresh), 'prune: a clip created or played within the hour is kept');
+  ok(fs.existsSync(path.join(pruneDir, 'voice-tag.txt')) && fs.existsSync(path.join(pruneDir, 'names.json')), 'prune: other cache files untouched');
+  ok((await vg.pruneOrphanClips(path.join(pruneDir, 'missing'), new Set())).files === 0, 'pruneOrphanClips on a missing dir does nothing');
+  try { fs.rmSync(pruneDir, { recursive: true, force: true }); } catch { /* ignore */ }
+  ok(typeof vg.preloadVoiceModules() === 'number', 'preloadVoiceModules returns a timing');
   try { fs.rmSync(memDir, { recursive: true, force: true }); } catch { /* ignore */ }
 
   console.log(`${passed} passed, ${failed} failed`);

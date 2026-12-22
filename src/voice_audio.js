@@ -381,13 +381,17 @@ function buildPrefetchPlan(members, { voiceIds, recentIds, cacheDir, voiceTag, s
     return String(a.userId).localeCompare(String(b.userId));
   });
   const jobs = [];
+  const names = new Set(); // fichiers .ogg de toutes les phrases du plan, déjà en cache ou non
   let cached = 0;
   let total = 0;
   for (const member of list) {
     const clips = greetingTextsForName(member.name || member.displayName || '', member.userId);
     total += clips.length;
     for (const clip of clips) {
-      if (hasCachedClip(clip.text, { cacheDir, voiceTag, scan })) cached += 1;
+      const file = cachedOggPath(clip.text, { cacheDir, voiceTag });
+      names.add(path.basename(file));
+      const ok = scan ? scan.ok.has(path.basename(file)) : hasCachedClip(clip.text, { cacheDir, voiceTag });
+      if (ok) cached += 1;
       else jobs.push({ userId: member.userId, isBot: Boolean(member.isBot), ...clip });
     }
   }
@@ -397,7 +401,39 @@ function buildPrefetchPlan(members, { voiceIds, recentIds, cacheDir, voiceTag, s
     cached,
     missing: jobs.length,
     jobs,
+    names,
   };
+}
+
+// Clips qui ne servent plus (phrase retirée, membre parti, ancien nom) : supprimés s'ils n'ont été ni créés
+// ni joués depuis `minAgeMs` (un clip joué est « touché »). Un clip supprimé se régénère au besoin.
+async function pruneOrphanClips(dir, keep, { minAgeMs = 3_600_000, now = Date.now() } = {}) {
+  const out = { files: 0, bytes: 0 };
+  let names;
+  try { names = await fs.promises.readdir(dir); } catch { return out; }
+  for (const name of names) {
+    if (!/\.(?:ogg|mp3|pcm)$/.test(name) || keep.has(name)) continue;
+    const file = path.join(dir, name);
+    try {
+      const st = await fs.promises.stat(file);
+      if (now - st.mtimeMs < minAgeMs) continue;
+      await fs.promises.unlink(file);
+      out.files += 1;
+      out.bytes += st.size;
+    } catch { /* déjà supprimé */ }
+  }
+  return out;
+}
+
+// prism-media et @discordjs/voice mettent jusqu'à 1,5 s à se charger sur la VM au démarrage : chargés avant la
+// connexion à Discord, ce temps ne gèle plus le pont alors qu'il reçoit déjà des messages. Ne lance ni ffmpeg ni audio.
+function preloadVoiceModules() {
+  const t0 = Date.now();
+  try {
+    require('prism-media');
+    require('@discordjs/voice');
+  } catch { /* chargés plus tard, au premier salut */ }
+  return Date.now() - t0;
 }
 
 let ttsChain = Promise.resolve();
@@ -523,6 +559,8 @@ module.exports = {
   wipeStaleTtsCache,
   scanCacheDir,
   buildPrefetchPlan,
+  pruneOrphanClips,
+  preloadVoiceModules,
   prefetchPriority,
   cacheKey,
   hasCachedClip,
