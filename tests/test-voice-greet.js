@@ -759,6 +759,18 @@ g2._runQueue().then(async () => {
   const planScan = vg.buildPrefetchPlan([{ userId: 's1', name: 'Scan', isBot: false }], { cacheDir: scanDir, scan });
   ok(planScan.total === PER && planScan.missing === PER, 'buildPrefetchPlan accepts a scan');
   ok(planScan.names.size === PER && planScan.names.has(path.basename(vg.cachedOggPath(planScan.jobs[0].text, { cacheDir: scanDir }))), 'buildPrefetchPlan lists the clip files of the plan');
+  // Plan par paquets : identique au calcul d'un bloc, et la boucle d'événements reprend la main entre deux paquets.
+  const many = Array.from({ length: 12 }, (_, i) => ({ userId: `p${i}`, name: `Paquet${i}`, isBot: i % 3 === 0 }));
+  const planOpts = { cacheDir: scanDir, scan, voiceIds: new Set(['p7']), recentIds: new Set(['p2']) };
+  let ticks = 0;
+  let planDone = false;
+  const spin = () => { ticks += 1; if (!planDone) setImmediate(spin); };
+  setImmediate(spin);
+  const planAsync = await vg.buildPrefetchPlanAsync(many, planOpts);
+  planDone = true;
+  const planSync = vg.buildPrefetchPlan(many, planOpts);
+  ok(JSON.stringify({ ...planAsync, names: [...planAsync.names] }) === JSON.stringify({ ...planSync, names: [...planSync.names] }), 'buildPrefetchPlanAsync gives the same plan (order, counts, files)');
+  ok(ticks >= 2 && planAsync.jobs[0].userId === 'p7', `buildPrefetchPlanAsync yields between batches (${ticks} ticks), in-voice member first`);
   try { fs.rmSync(scanDir, { recursive: true, force: true }); } catch { /* ignore */ }
 
   // Orphan clips: deleted only when old, outside the plan, and only with a complete member list.
