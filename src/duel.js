@@ -64,15 +64,15 @@ function rankFor(elo, position = null) {
 }
 
 // ---------- scores ----------
-function load() {
-  const doc = dataIo.readJson(duelFile(), null);
+function load(file = duelFile()) {
+  const doc = dataIo.readJson(file, null);
   return {
     players: doc && typeof doc.players === 'object' && doc.players ? doc.players : {},
     pairs: doc && typeof doc.pairs === 'object' && doc.pairs ? doc.pairs : {},
   };
 }
-function save(doc) { dataIo.writeJsonAtomic(duelFile(), doc, { space: 1 }); }
-const fresh = () => ({ elo: ELO_START, wins: 0, losses: 0, games: 0, streak: 0 });
+function save(doc, file = duelFile()) { dataIo.writeJsonAtomic(file, doc, { space: 1 }); }
+const fresh = () => ({ elo: ELO_START, wins: 0, losses: 0, draws: 0, games: 0, streak: 0 });
 const day = (now) => new Date(now).toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' });
 
 function ladder(doc = load()) {
@@ -82,9 +82,10 @@ function ladder(doc = load()) {
 }
 function position(doc, id) { return ladder(doc).findIndex((p) => p.id === id) + 1 || null; }
 
-// Applique le résultat d'un duel. Au-delà de PAIR_RANKED_PER_DAY duels par jour pour le même duo, il ne compte plus.
-function recordResult(winnerId, loserId, now = Date.now()) {
-  const doc = load();
+// Applique le résultat d'un duel (ou d'une partie d'échecs : autre fichier, nulle possible). Au-delà de PAIR_RANKED_PER_DAY
+// parties par jour pour le même duo, elle ne compte plus. En cas de nulle, « winner » et « loser » ne sont que les deux joueurs.
+function recordResult(winnerId, loserId, now = Date.now(), file = duelFile(), draw = false) {
+  const doc = load(file);
   const key = [winnerId, loserId].sort().join(':');
   const d = day(now);
   const pair = doc.pairs[key] && doc.pairs[key].day === d ? doc.pairs[key] : { day: d, n: 0 };
@@ -94,13 +95,15 @@ function recordResult(winnerId, loserId, now = Date.now()) {
   const w = doc.players[winnerId] || fresh();
   const l = doc.players[loserId] || fresh();
   const before = { w: rankFor(w.elo, position(doc, winnerId)), l: rankFor(l.elo, position(doc, loserId)) };
-  const gain = eloChange(w, l, 1);
-  const loss = eloChange(l, w, 0);
+  const gain = eloChange(w, l, draw ? 0.5 : 1);
+  const loss = eloChange(l, w, draw ? 0.5 : 0);
   const lossApplied = l.elo - Math.max(0, l.elo + loss);
-  w.elo = Math.max(0, w.elo + gain); w.wins += 1; w.games += 1; w.streak = Math.max(0, w.streak) + 1;
-  l.elo = Math.max(0, l.elo + loss); l.losses += 1; l.games += 1; l.streak = 0;
+  w.elo = Math.max(0, w.elo + gain); w.games += 1;
+  l.elo = Math.max(0, l.elo + loss); l.games += 1;
+  if (draw) { w.draws = (w.draws || 0) + 1; l.draws = (l.draws || 0) + 1; w.streak = 0; l.streak = 0; }
+  else { w.wins += 1; w.streak = Math.max(0, w.streak) + 1; l.losses += 1; l.streak = 0; }
   doc.players[winnerId] = w; doc.players[loserId] = l;
-  save(doc);
+  save(doc, file);
   const after = { w: rankFor(w.elo, position(doc, winnerId)), l: rankFor(l.elo, position(doc, loserId)) };
   return { ranked: true, gain, loss: lossApplied, winner: w, loser: l, before, after };
 }
@@ -302,18 +305,18 @@ function declinedMessage(g, rand = Math.random) {
   return msg({ color: COLOR.grey, title: '🏳️ Défi refusé', description: phrases.fill(phrases.pick(phrases.DECLINED, rand), { t: who(g, g.b), c: who(g, g.a) }) });
 }
 
-function leaderboardMessage(doc = load()) {
+function leaderboardMessage(doc = load(), { title = '🏆 Classement des duels', empty = 'Aucun duel classé pour le moment. `/duel defier` pour ouvrir le bal.' } = {}) {
   const rows = ladder(doc).slice(0, TOP);
   const description = rows.length
     ? rows.map((p, i) => `${MEDALS[i] || `\`${String(i + 1).padStart(2, ' ')}.\``} ${tag(rankFor(p.elo, i + 1))} ${mention(p.id)}\n┗ **${eloText(p)}** · ${p.wins}V/${p.losses}D`).join('\n\n')
-    : 'Aucun duel classé pour le moment. `/duel defier` pour ouvrir le bal.';
-  return msg({ color: COLOR.gold, title: '🏆 Classement des duels', description, footer: { text: `Top ${TOP} · Elo de départ ${ELO_START}` } });
+    : empty;
+  return msg({ color: COLOR.gold, title, description, footer: { text: `Top ${TOP} · Elo de départ ${ELO_START}` } });
 }
 
-function profileMessage(userId, avatarUrl = null, doc = load()) {
+function profileMessage(userId, avatarUrl = null, doc = load(), { title = '📊 Profil de duelliste', noun = 'duel', draws = false } = {}) {
   const p = doc.players[userId];
-  const embed = { color: COLOR.round, title: '📊 Profil de duelliste', description: mention(userId), ...(avatarUrl ? { thumbnail: { url: avatarUrl } } : {}) };
-  if (!p) return msg({ ...embed, fields: [{ name: 'Rang', value: tag(RANKS[RANKS.length - 1]), inline: true }, { name: 'Elo', value: '0', inline: true }], footer: { text: 'Aucun duel classé pour le moment.' } });
+  const embed = { color: COLOR.round, title, description: mention(userId), ...(avatarUrl ? { thumbnail: { url: avatarUrl } } : {}) };
+  if (!p) return msg({ ...embed, fields: [{ name: 'Rang', value: tag(RANKS[RANKS.length - 1]), inline: true }, { name: 'Elo', value: '0', inline: true }], footer: { text: `Aucun${noun === 'partie' ? 'e partie classée' : ' duel classé'} pour le moment.` } });
   const pos = position(doc, userId);
   const left = PLACEMENT_GAMES - p.games;
   return msg({
@@ -322,12 +325,12 @@ function profileMessage(userId, avatarUrl = null, doc = load()) {
       { name: 'Rang', value: tag(rankFor(p.elo, pos)), inline: true },
       { name: 'Elo', value: String(p.elo), inline: true },
       { name: 'Classement', value: `#${pos}`, inline: true },
-      { name: 'Victoires / Défaites', value: `${p.wins}V · ${p.losses}D`, inline: true },
+      { name: draws ? 'Victoires / Nulles / Défaites' : 'Victoires / Défaites', value: draws ? `${p.wins}V · ${p.draws || 0}N · ${p.losses}D` : `${p.wins}V · ${p.losses}D`, inline: true },
       { name: 'Série', value: `${p.streak} 🔥`, inline: true },
-      { name: 'Duels', value: String(p.games), inline: true },
+      { name: draws ? 'Parties' : 'Duels', value: String(p.games), inline: true },
       { name: 'Progression', value: rankBar(p.elo) },
     ],
-    ...(left > 0 ? { footer: { text: `Placement : encore ${left} duel${left > 1 ? 's' : ''} (gains boostés)` } } : {}),
+    ...(left > 0 ? { footer: { text: `Placement : encore ${left} ${noun}${left > 1 ? 's' : ''} (gains boostés)` } } : {}),
   });
 }
 
@@ -348,5 +351,5 @@ module.exports = {
   COMMAND_NAME, BUTTON_RE, COOLDOWN_MS, ELO_START, K, K_PLACEMENT, PLACEMENT_GAMES, PAIR_RANKED_PER_DAY, MAX_ROUNDS, MOVES, RANKS,
   EMOJI_KEYS, setEmojis, emoji, expected, eloChange, rankFor, load, ladder, recordResult,
   challenge, get, accept, refuse, move, sweep, busy, resetForTests,
-  challengeMessage, roundMessage, afterMove, sweepMessage, declinedMessage, leaderboardMessage, profileMessage, commandPayload, moveButtons,
+  tag, rankBar, position, challengeMessage, roundMessage, afterMove, sweepMessage, declinedMessage, leaderboardMessage, profileMessage, commandPayload, moveButtons,
 };
