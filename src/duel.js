@@ -7,6 +7,7 @@ const dataIo = require('./data_io');
 const phrases = require('./duel_phrases');
 const config = require('./config');
 const appEmojis = require('./app_emojis');
+const { newId, createTable } = require('./game_table');
 const { LEVELS: AI_LEVELS } = require('./echecs_ai'); // les niveaux de l'IA (facile, moyen, difficile) sont communs aux jeux
 
 const COMMAND_NAME = 'duel';
@@ -132,11 +133,10 @@ function ratingText(r, wId, lId, shortReason = 'Partie trop courte') {
 }
 
 // ---------- parties en cours (mémoire) ----------
-const games = new Map(); // id -> game
-let seq = 0;
-const newId = () => (Date.now().toString(16) + (seq++).toString(16)).slice(-8).padStart(8, '0');
-function resetForTests() { games.clear(); seq = 0; }
-function busy(userId) { return [...games.values()].some((g) => g.a === userId || g.b === userId); }
+const table = createTable((g) => [g.a, g.b]); // id -> partie (src/game_table.js)
+const games = table.games;
+const { get, busy } = table;
+const resetForTests = () => table.reset();
 
 function challenge({ channelId, a, b, names = null, now = Date.now() }) {
   if (a === b) return { ok: false, reason: 'self' };
@@ -145,7 +145,6 @@ function challenge({ channelId, a, b, names = null, now = Date.now() }) {
   games.set(g.id, g);
   return { ok: true, game: g };
 }
-const get = (id) => games.get(id) || null;
 
 function accept(id, userId, now = Date.now()) {
   const g = get(id);

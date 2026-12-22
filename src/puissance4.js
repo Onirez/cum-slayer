@@ -3,11 +3,11 @@
 // Plateau 7×6 en emojis d'application (assets/p4-emojis, publiés avec scripts/duel_emojis.js ; repli Unicode), un seul message
 // édité à chaque coup, un bouton par colonne. Classement Elo comme les autres jeux (membres seulement). Contre l'IA le coup de
 // l'IA est joué tout de suite : un seul affichage par tour. Parties en mémoire, aucun modèle, aucune modification Discord.
-const crypto = require('crypto');
 const duel = require('./duel');
 const ranked = require('./ranked');
 const ai = require('./puissance4_ai');
 const appEmojis = require('./app_emojis');
+const table = require('./game_table');
 
 const COMMAND_NAME = 'puissance4';
 const BUTTON_RE = /^p4:(acc|ref|col|res):([a-f0-9]{8})(?::([0-6]))?$/;
@@ -26,13 +26,9 @@ const disc = (player) => emoji(player === 1 ? 'p4_dr' : 'p4_dy');
 const colorName = (player) => (player === 1 ? 'Rouges' : 'Jaunes');
 
 // ---------- parties ----------
-const games = new Map();
-let seq = 0;
-const newId = () => (Date.now().toString(16) + (seq++).toString(16)).slice(-8).padStart(8, '0');
-function resetForTests() { games.clear(); seq = 0; }
-const get = (id) => games.get(id) || null;
-const live = (g) => g.state !== 'done';
-const busy = (userId) => [...games.values()].some((g) => live(g) && (g.a === userId || g.b === userId || g.p1 === userId || g.p2 === userId));
+const games = table.createTable((g) => [g.a, g.b, g.p1, g.p2]);
+const { get, busy } = games;
+const resetForTests = () => games.reset();
 // g.p1 : id du joueur rouge (il commence), g.p2 : jaune ; null = IA. g.turn : 1 ou 2. g.moves : colonnes jouées.
 const playerOf = (g, n) => (n === 1 ? g.p1 : g.p2);
 const seatOf = (g, userId) => (g.p1 === userId ? 1 : g.p2 === userId ? 2 : null);
@@ -40,40 +36,22 @@ const humanTurn = (g) => playerOf(g, g.turn) !== null;
 const other = (n) => 3 - n;
 
 function make(fields) {
-  return { id: newId(), state: 'playing', board: ai.newBoard(), turn: 1, moves: [], last: null, win: null, message: null, result: null, deadline: 0, ...fields };
-}
-function challenge({ channelId, a, b, now = Date.now() }) {
-  if (busy(a) || busy(b)) return { ok: false, reason: 'busy' };
-  const g = make({ channelId, state: 'challenge', a, b, p1: null, p2: null, level: null, deadline: now + CHALLENGE_MS });
-  games.set(g.id, g);
-  return { ok: true, game: g };
+  return { id: table.newId(), state: 'playing', board: ai.newBoard(), turn: 1, p1: null, p2: null, level: null, moves: [], last: null, win: null, message: null, result: null, deadline: 0, ...fields };
 }
 // Contre l'IA : color = 'w' (je commence, rouge) | 'b' (l'IA commence) | 'r' (au hasard). Si l'IA commence, elle joue tout de suite.
 function startAI({ channelId, userId, level = 'moyen', color = 'w', now = Date.now(), rand = Math.random }) {
   if (busy(userId)) return { ok: false, reason: 'busy' };
   if (!ai.LEVELS[level]) level = 'moyen';
   const seat = color === 'r' ? (rand() < 0.5 ? 1 : 2) : (color === 'b' ? 2 : 1);
-  const g = make({ channelId, level, p1: seat === 1 ? userId : null, p2: seat === 2 ? userId : null, deadline: now + MOVE_MS });
-  games.set(g.id, g);
+  const g = games.add(make({ channelId, level, p1: seat === 1 ? userId : null, p2: seat === 2 ? userId : null, deadline: now + MOVE_MS }));
   if (!humanTurn(g)) aiPlay(g, now, rand);
   return { ok: true, game: g };
 }
-function accept(id, userId, now = Date.now(), rand = Math.random) {
-  const g = get(id);
-  if (!g || g.state !== 'challenge') return { ok: false, reason: 'gone' };
-  if (g.b !== userId) return { ok: false, reason: 'not_target' };
-  const flip = rand() < 0.5;
-  g.p1 = flip ? g.a : g.b; g.p2 = flip ? g.b : g.a;
-  g.state = 'playing'; g.deadline = now + MOVE_MS;
-  return { ok: true, game: g };
-}
-function refuse(id, userId) {
-  const g = get(id);
-  if (!g || g.state !== 'challenge') return { ok: false, reason: 'gone' };
-  if (g.b !== userId && g.a !== userId) return { ok: false, reason: 'not_target' };
-  finish(g, g.a === userId ? 'annule' : 'refus', null);
-  return { ok: true, game: g };
-}
+// Défi à un membre (src/game_table.js) : qui commence est tiré à l'acceptation ; au temps, le joueur au trait perd.
+const { challenge, accept, refuse, sweep } = table.duelFlow({
+  table: games, make, finish, other, toMove: (g) => g.turn, challengeMs: CHALLENGE_MS, moveMs: MOVE_MS,
+  seat: (g, flip) => { g.p1 = flip ? g.a : g.b; g.p2 = flip ? g.b : g.a; },
+});
 
 // Classement Elo (même système que /duel, fichier à part) : parties entre deux membres seulement.
 function rate(g, winner) {
@@ -126,21 +104,10 @@ function resign(id, userId) {
   finish(g, 'abandon', other(seat));
   return { ok: true, game: g };
 }
-// Délais : défi non répondu, coup non joué (le joueur au trait perd). Les parties finies sortent de la mémoire plus tard.
-function sweep(now = Date.now()) {
-  const out = [];
-  for (const g of [...games.values()]) {
-    if (g.state === 'done') { if (now - g.endedAt > 10 * 60_000) games.delete(g.id); continue; }
-    if (now < g.deadline) continue;
-    if (g.state === 'challenge') finish(g, 'expire', null); else finish(g, 'temps', other(g.turn));
-    out.push(g);
-  }
-  return out;
-}
 
 // ---------- affichage ----------
 const NO_PING = { parse: [] };
-const COLOR = { 1: 0xe63946, 2: 0xffd23f, win: 0x57f287, draw: 0x4f545c, lose: 0xed4245, ask: 0x5865f2 };
+const COLOR = { 1: 0xe63946, 2: 0xffd23f, win: 0x57f287, draw: 0x4f545c, lose: 0xed4245 };
 const mention = (id) => `<@${id}>`;
 const who = (g, n) => { const id = playerOf(g, n); return id ? mention(id) : `🤖 **IA ${ai.LEVELS[g.level].label}**`; };
 const pickOne = (list, rand = Math.random) => list[Math.floor(rand() * list.length)];
@@ -170,21 +137,8 @@ function buttons(g) {
   ];
 }
 
-function challengeMessage(g) {
-  return {
-    content: mention(g.b),
-    embeds: [{
-      color: COLOR.ask,
-      title: '🔴 Défi de Puissance 4',
-      description: `${mention(g.a)} défie ${mention(g.b)} au Puissance 4.\nLe premier à aligner 4 jetons gagne. Qui commence est tiré au sort.\n\n${mention(g.b)}, tu acceptes ? Réponse <t:${Math.floor(g.deadline / 1000)}:R>`,
-    }],
-    components: [{ type: 1, components: [
-      { type: 2, style: 3, label: 'Accepter', emoji: { name: '✅' }, custom_id: `p4:acc:${g.id}` },
-      { type: 2, style: 4, label: 'Refuser', emoji: { name: '✖️' }, custom_id: `p4:ref:${g.id}` },
-    ] }],
-    allowed_mentions: { parse: [], users: [g.b] },
-  };
-}
+const CHALLENGE_TITLE = '🔴 Défi de Puissance 4';
+const challengeMessage = (g) => table.challengeMessage(g, { prefix: 'p4', title: CHALLENGE_TITLE, game: 'au Puissance 4', text: 'Le premier à aligner 4 jetons gagne. Qui commence est tiré au sort.' });
 
 const AI_WIN = ['Une IA de niveau {level} t\'a battu. Réfléchis à tes choix de vie.', 'Quatre jetons alignés, zéro cerveau de ton côté.'];
 const AI_LOSS = ['Tu as battu une IA de niveau {level}. Ne prends pas la grosse tête.', 'Bravo, tu as gagné contre un programme qui joue au hasard avec style.'];
@@ -227,10 +181,8 @@ function resultLine(g) {
 }
 function endMessage(g, head, rand) {
   const r = g.result;
-  if (r.kind === 'expire' || r.kind === 'refus' || r.kind === 'annule') {
-    const text = { expire: `⏱️ ${mention(g.b)} n'a pas répondu : défi expiré.`, refus: `✖️ ${mention(g.b)} refuse le défi de ${mention(g.a)}.`, annule: `✖️ ${mention(g.a)} annule son défi.` }[r.kind];
-    return { content: '', embeds: [{ color: COLOR.draw, title: '🔴 Défi de Puissance 4', description: text }], components: [], allowed_mentions: NO_PING };
-  }
+  const ended = table.challengeEnd(g, CHALLENGE_TITLE);
+  if (ended) return ended;
   let color = COLOR.draw;
   let extra = null;
   if (r.winner) {
