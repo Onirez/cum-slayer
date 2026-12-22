@@ -56,13 +56,16 @@ r = play(g, 'f', 'p');
 ok(r.status === 'done' && r.winner === B, 'B gagne 2-1 après égalité');
 ok(r.result.loser.elo === 0 || r.result.loser.elo >= 0, 'perdant jamais sous 0');
 
-// Plafond par duo : 3 duels classés par jour
+// Plafond par duo : PAIR_RANKED_PER_DAY duels classés par jour (2 déjà joués par A et B plus haut)
+const cap = duel.PAIR_RANKED_PER_DAY;
 const before = duel.load().players[A].games;
+for (let i = 2; i < cap; i++) {
+  g = start(A, B); play(g, 'p', 'c'); r = play(g, 'p', 'c');
+  ok(r.result.ranked, `le duel n°${i + 1} du jour compte encore`);
+}
 g = start(A, B); play(g, 'p', 'c'); r = play(g, 'p', 'c');
-ok(r.result.ranked, 'le 3e duel du jour compte encore');
-g = start(A, B); play(g, 'p', 'c'); r = play(g, 'p', 'c');
-ok(r.status === 'done' && r.result.ranked === false, 'le 4e duel du jour entre le même duo ne compte pas');
-ok(duel.load().players[A].games === before + 1, "l'Elo n'a pas bougé pour le duel non classé");
+ok(r.status === 'done' && r.result.ranked === false, `le duel n°${cap + 1} du jour entre le même duo ne compte pas`);
+ok(duel.load().players[A].games === before + (cap - 2), "l'Elo n'a pas bougé pour le duel non classé");
 
 // Trop de manches nulles
 g = start(A, C);

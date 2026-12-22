@@ -303,23 +303,6 @@ function createSlash(deps) {
     }
   }
 
-  // La partie reste en bas du salon : à chaque étape, on poste le nouveau message tout en bas et on supprime l'ancien
-  // (un message modifié reste là où il est et remonte avec la discussion). Repli : modification sur place.
-  async function moveDuelToBottom(g, oldMessage, payload) {
-    try {
-      const channel = await client.channels.fetch(g.channelId);
-      const sent = await channel.send(duelOpts(payload));
-      g.message = sent;
-      if (oldMessage) await oldMessage.delete().catch(() => {});
-    } catch (err) {
-      log(`duel repost failed channel=${g.channelId}: ${err.message}`);
-      if (oldMessage) {
-        await oldMessage.edit(duelOpts(payload)).catch(() => {});
-        g.message = oldMessage;
-      }
-    }
-  }
-
   async function handleDuelButton(interaction, action, id, moveKey) {
     const clicker = interaction.user.id;
     const priv = (content) => interaction.reply({ content, flags: 64 }).catch(() => {});
@@ -335,8 +318,9 @@ function createSlash(deps) {
       const res = duel.accept(id, clicker);
       if (!res.ok) { await priv('Ce duel est terminé ou expiré.'); return; }
       log(`duel accepted id=${id} a=${g.a} b=${g.b}`);
-      await interaction.deferUpdate().catch((err) => log(`duel accept defer failed: ${err.message}`));
-      await moveDuelToBottom(g, interaction.message, duel.roundMessage(g));
+      // Un seul message pour toute la partie : on le modifie à chaque étape (pas de suppression ni de nouveau message).
+      await interaction.update(duelOpts(duel.roundMessage(g))).catch((err) => log(`duel accept update failed: ${err.message}`));
+      g.message = interaction.message;
       return;
     }
     if (clicker !== g.a && clicker !== g.b) { await priv('Ce duel ne te concerne pas.'); return; }
@@ -348,8 +332,8 @@ function createSlash(deps) {
       return;
     }
     if (res.status === 'done') log(`duel done id=${id} winner=${res.winner} ranked=${res.result && res.result.ranked ? 'yes' : 'no'}`);
-    await interaction.deferUpdate().catch((err) => log(`duel defer failed: ${err.message}`));
-    await moveDuelToBottom(g, interaction.message, duel.afterMove(res));
+    await interaction.update(duelOpts(duel.afterMove(res))).catch((err) => log(`duel update failed: ${err.message}`));
+    g.message = interaction.message;
   }
 
   // Contrôle des délais toutes les 500 ms (la table des parties en cours est minuscule) : le message réagit dès la fin du décompte.
@@ -357,8 +341,7 @@ function createSlash(deps) {
     for (const item of duel.sweep()) {
       log(`duel ${item.kind} id=${item.game.id}`);
       const m = item.game.message;
-      if (item.kind === 'forfeit') moveDuelToBottom(item.game, m, duel.sweepMessage(item)).catch(() => {});
-      else if (m) m.edit(duelOpts(duel.sweepMessage(item))).catch((err) => log(`duel sweep edit failed: ${err.message}`));
+      if (m) m.edit(duelOpts(duel.sweepMessage(item))).catch((err) => log(`duel sweep edit failed: ${err.message}`));
     }
   }, 500).unref();
 

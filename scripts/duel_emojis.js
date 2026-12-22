@@ -2,7 +2,8 @@
 'use strict';
 // Publie les emojis d'application du /duel (assets/duel-emojis/*.png) sur l'application Discord du bot.
 // À lancer à la main, une fois (sur la box : flyctl ssh console -C "node scripts/duel_emojis.js"). Les emojis déjà publiés
-// sont laissés tels quels ; --force supprime puis recrée ceux qui existent (changement de design).
+// sont laissés tels quels ; --force supprime puis recrée ceux qui existent (changement de design). Des noms en argument
+// limitent l'opération à ces emojis : node scripts/duel_emojis.js --force duel_pierre duel_feuille.
 // Le jeton vient de DISCORD_BOT_TOKEN et n'est jamais affiché.
 const fs = require('fs');
 const path = require('path');
@@ -30,9 +31,10 @@ async function call(method, route, body) {
 async function main() {
   if (!process.env.DISCORD_BOT_TOKEN) throw new Error('DISCORD_BOT_TOKEN manquant');
   const force = process.argv.includes('--force');
+  const only = process.argv.slice(2).filter((a) => !a.startsWith('--'));
   const app = config.BOT_APP_ID;
   const existing = new Map(((await call('GET', `/applications/${app}/emojis`)).items || []).map((e) => [e.name, e]));
-  for (const key of duel.EMOJI_KEYS) {
+  for (const key of duel.EMOJI_KEYS.filter((k) => !only.length || only.includes(k))) {
     const file = path.join(DIR, `${key}.png`);
     if (!fs.existsSync(file)) { console.log(`manquant   ${key} (pas de fichier)`); continue; }
     if (existing.has(key) && !force) { console.log(`déjà là    ${key}`); continue; }
