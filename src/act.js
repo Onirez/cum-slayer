@@ -171,7 +171,7 @@ function loadRequestFiles(body, cliPaths) {
 
 async function main() {
   const { files: cliFiles, dryRun } = parseArgv(process.argv.slice(2));
-  let raw = (await readStdin()).trim();
+  const raw = (await readStdin()).trim();
   if (!raw) usage();
 
   let body;

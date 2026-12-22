@@ -195,7 +195,7 @@ function assertAllowedExt(ext, label) {
 }
 
 function resolveType(suggested, buf) {
-  let ext = extensionOf(suggested);
+  const ext = extensionOf(suggested);
   if (!ext) {
     const kind = detectImage(buf);
     if (kind) return { ext: kind.ext, mime: kind.mime };
@@ -249,7 +249,7 @@ function loadOne(entry, index, opts = {}) {
   if (pathExt && BLOCKED_EXTS.has(pathExt)) {
     throw new AttachError(`error: executable or installer files are not allowed (.${pathExt})`, 2);
   }
-  let suggested = spec.name || spec.filename || (spec.path ? path.basename(spec.path) : `file-${index + 1}`);
+  const suggested = spec.name || spec.filename || (spec.path ? path.basename(spec.path) : `file-${index + 1}`);
   let buf;
   if (spec.data != null && spec.data !== '') {
     buf = decodeData(spec.data);

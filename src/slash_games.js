@@ -279,7 +279,7 @@ function createGames({ client, log, slashAllowed }) {
     await echecsFinish(g, thinking);
   }
 
-  async function handleEchecsButton(interaction, action, id, idx) {
+  async function handleEchecsButton(interaction, action, id) {
     const user = interaction.user.id;
     const fail = (res) => echecsReply(interaction, ECHECS_WHY[res.reason] || 'Action impossible.');
     let res;
@@ -427,7 +427,7 @@ function createGames({ client, log, slashAllowed }) {
     }
     const ec = echecs.BUTTON_RE.exec(id);
     if (ec && (interaction.isButton() || (interaction.isStringSelectMenu && interaction.isStringSelectMenu()))) {
-      await handleEchecsButton(interaction, ec[1], ec[2], ec[3]);
+      await handleEchecsButton(interaction, ec[1], ec[2]);
       return true;
     }
     if (!interaction.isButton()) return false;

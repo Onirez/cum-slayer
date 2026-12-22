@@ -790,16 +790,17 @@ function createVoiceGreeter(opts = {}) {
     const run = (async () => {
       let lastLog = nowFn();
       let consecFail = 0;
-      let rescanned = false;
+      // La file vient d'être remplie : on ne la recalcule qu'après avoir généré quelque chose.
+      let rescanned = true;
+      let diskDone = disk;
       try {
         while (!prefetchStopped) {
           if (!prefetchQueue.length) {
             if (!rescanned) {
               rescanned = true;
-              await seedPrefetchQueue();
+              diskDone = (await seedPrefetchQueue()).disk;
               if (prefetchQueue.length) continue;
             }
-            const diskDone = await scanCacheDir(cacheDir);
             const elapsed = nowFn() - prefetchStats.startedAt;
             log(`voice-greet prefetch complete members=${prefetchStats.members} clips=${prefetchStats.total} generated=${prefetchStats.generated} cached=${Math.max(0, prefetchStats.total - prefetchStats.generated - prefetchStats.failed)} failed=${prefetchStats.failed} elapsed_ms=${elapsed} bytes=${diskDone.bytes} files=${diskDone.files}`);
             const live = opts.getPrefetchMembers ? (opts.getPrefetchMembers() || []) : members;

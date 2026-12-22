@@ -67,7 +67,7 @@ class FollowSessions {
    * the per-window count. Pending follow debounces in that channel are dropped.
    * The window itself is only extended when the bot actually replies.
    */
-  noteRealTrigger(channelId, now = this._now()) {
+  noteRealTrigger(channelId) {
     if (!channelId) return;
     const cur = this._channels.get(channelId);
     if (cur) {

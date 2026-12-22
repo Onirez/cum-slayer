@@ -73,7 +73,7 @@ function createLogStore({ dir, maxBytes = 2 * 1024 * 1024, flushMs = 1000, maxLi
     if (lat && Number(lat[1]) >= SLOW_REPLY_MS) bump('slow');
     if (ERROR_RE.test(line)) bump('errors');
   }
-  function saveHistory({ sync = false } = {}) {
+  function saveHistory() {
     if (!historyFile || !historyDirty) return;
     const cutoff = Date.now() - HISTORY_KEEP_MS;
     for (const key of Object.keys(hours)) if (Date.parse(`${key}:00:00Z`) < cutoff) delete hours[key];

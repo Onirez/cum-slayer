@@ -353,7 +353,7 @@ function greetingTextsForName(name, userId) {
   const custom = userId != null && !isOnirez(userId) && !gentle ? customPhrasesFor(userId) : [];
   const targeted = isOnirez(userId) || gentle ? [] : targetedGreetingsFor(userId);
   const context = isOnirez(userId) || gentle ? [] : [...NIGHT_GREETINGS, ...ABSENCE_GREETINGS];
-  const all = [...genericPoolFor(userId), ...context, ...custom, ...targeted];
+  const all = [...genericPoolFor(userId, gentle), ...context, ...custom, ...targeted];
   const seen = new Set();
   const out = [];
   for (const tmpl of all) {
@@ -382,15 +382,18 @@ function buildPrefetchPlan(members, { voiceIds, recentIds, cacheDir, voiceTag, s
   });
   const jobs = [];
   let cached = 0;
+  let total = 0;
   for (const member of list) {
-    for (const clip of greetingTextsForName(member.name || member.displayName || '', member.userId)) {
+    const clips = greetingTextsForName(member.name || member.displayName || '', member.userId);
+    total += clips.length;
+    for (const clip of clips) {
       if (hasCachedClip(clip.text, { cacheDir, voiceTag, scan })) cached += 1;
       else jobs.push({ userId: member.userId, isBot: Boolean(member.isBot), ...clip });
     }
   }
   return {
     members: list.length,
-    total: list.reduce((n, m) => n + greetingTextsForName(m.name || m.displayName || '', m.userId).length, 0),
+    total,
     cached,
     missing: jobs.length,
     jobs,
