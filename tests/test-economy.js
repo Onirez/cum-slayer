@@ -1,0 +1,48 @@
+'use strict';
+// Économie : solde de départ, récompense quotidienne (jour de Paris), mises en cours remboursables, classement.
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'economy-'));
+process.env.ECONOMY_FILE = path.join(tmp, 'economy.json');
+const eco = require('../src/economy');
+
+let fail = 0;
+const ok = (c, m) => { if (c) console.log(`PASS ${m}`); else { fail++; console.log(`FAIL ${m}`); } };
+const A = '111111111111111111'; const B = '222222222222222222';
+
+ok(eco.balance(A) === 1000 && eco.START === 1000, 'solde de départ : 1000');
+ok(eco.debit(A, 300).ok && eco.balance(A) === 700, 'débit');
+ok(!eco.debit(A, 5000).ok && eco.balance(A) === 700, 'débit refusé si solde insuffisant');
+ok(!eco.debit(A, -5).ok && !eco.debit(A, 1.5).ok && !eco.debit(A, 0).ok, 'montants invalides refusés');
+ok(eco.credit(A, 50) === 750, 'crédit');
+
+// Mise en cours
+ok(eco.hold(A, 'g1', 200).ok && eco.balance(A) === 550, 'mise débitée');
+ok(!eco.hold(A, 'g2', 9999).ok, 'mise trop grosse refusée');
+ok(eco.addToHold(A, 'g1', 200).ok && eco.balance(A) === 350 && eco.load().pending.g1.amount === 400, 'mise augmentée (doubler)');
+ok(eco.refundPending() === 1 && eco.balance(A) === 750 && Object.keys(eco.load().pending).length === 0, 'redémarrage : mise remboursée');
+eco.hold(A, 'g3', 100); eco.release('g3');
+ok(eco.balance(A) === 650 && Object.keys(eco.load().pending).length === 0, 'mise réglée : plus rien en cours');
+
+// Récompense du jour
+const D1 = Date.parse('2026-12-22T10:00:00Z');
+let r = eco.claimDaily(B, D1);
+ok(r.ok && r.amount === 500 && r.balance === 1500, 'récompense du jour : +500');
+ok(!eco.claimDaily(B, D1 + 3600_000).ok, 'une seule fois par jour');
+ok(!eco.claimDaily(B, Date.parse('2026-12-22T22:30:00Z')).ok, 'même jour de Paris à 23h30');
+ok(eco.claimDaily(B, Date.parse('2026-12-22T23:30:00Z')).ok, 'jour suivant à minuit (heure de Paris)');
+
+// Classement et messages
+const lad = eco.ladder();
+ok(lad[0].id === B && lad[0].balance === 2000 && lad[1].id === A, 'classement trié par solde');
+const T = (m) => `${m.content}\n${JSON.stringify(m.embeds)}`;
+ok(T(eco.leaderboardMessage()).includes(`<@${B}>`) && eco.leaderboardMessage().allowed_mentions.parse.length === 0, 'classement : sans ping');
+ok(T(eco.balanceMessage(A)).includes('650'), 'solde affiché');
+ok(T(eco.dailyMessage({ ok: false, balance: 10 })).includes('demain'), 'déjà récupéré');
+ok(eco.commandPayload().dm_permission === false && eco.commandPayload().options.map((o) => o.name).join() === 'solde,quotidien,classement', 'commande de salon');
+
+fs.rmSync(tmp, { recursive: true, force: true });
+if (fail) { console.log(`${fail} échec(s)`); process.exit(1); }
+console.log('economy: ok');

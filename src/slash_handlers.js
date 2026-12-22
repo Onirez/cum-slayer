@@ -19,6 +19,8 @@ const webhookPayload = require('./webhook_payload');
 const protegeMod = require('./protege');
 const mesDonnees = require('./mesdonnees');
 const duel = require('./duel');
+const economy = require('./economy');
+const blackjack = require('./blackjack');
 
 const CREATOR_USER_ID = config.CREATOR_ID;
 const BOT_APP_ID = config.BOT_APP_ID;
@@ -345,6 +347,77 @@ function createSlash(deps) {
     }
   }, 500).unref();
 
+  // ---- /jetons et /blackjack (src/economy.js, src/blackjack.js) ----
+  const refunded = economy.refundPending();
+  if (refunded) log(`economy: ${refunded} mise(s) en cours remboursée(s) au démarrage`);
+
+  async function handleJetonsCommand(interaction) {
+    if (!slashAllowed(interaction)) {
+      await interaction.reply({ content: 'Serveur non autorisé.', flags: 64 }).catch(() => {});
+      return;
+    }
+    const sub = interaction.options.getSubcommand();
+    let m;
+    if (sub === 'quotidien') {
+      m = economy.dailyMessage(economy.claimDaily(interaction.user.id));
+    } else if (sub === 'classement') {
+      m = economy.leaderboardMessage();
+    } else {
+      const target = interaction.options.getUser('membre') || interaction.user;
+      m = economy.balanceMessage(target.id, target.displayAvatarURL ? target.displayAvatarURL({ size: 128 }) : null);
+    }
+    await interaction.reply(duelOpts(m)).catch((err) => log(`slash /jetons ${sub} reply failed: ${err.message}`));
+  }
+
+  async function handleBlackjackCommand(interaction) {
+    if (!slashAllowed(interaction)) {
+      await interaction.reply({ content: 'Serveur non autorisé.', flags: 64 }).catch(() => {});
+      return;
+    }
+    const userId = interaction.user.id;
+    const refuse = (content) => interaction.reply({ content, flags: 64 }).catch(() => {});
+    const cd = slash.checkCooldown(blackjack.COMMAND_NAME, userId, blackjack.COOLDOWN_MS);
+    if (!cd.ok) { await refuse('Doucement, une partie à la fois.'); return; }
+    const bet = interaction.options.getInteger('mise');
+    const res = blackjack.start({ userId, channelId: interaction.channelId, bet });
+    if (!res.ok) {
+      if (res.reason === 'busy') await refuse('Tu as déjà une partie en cours : finis-la d\'abord.');
+      else if (res.reason === 'funds') await refuse(`Pas assez de jetons : il t'en manque ${economy.fmt(bet - res.balance)} (solde ${economy.fmt(res.balance)}). \`/jetons quotidien\` te donne ${economy.DAILY} jetons par jour.`);
+      else await refuse(`Mise entre ${blackjack.MIN_BET} et ${economy.fmt(blackjack.MAX_BET)} jetons.`);
+      return;
+    }
+    slash.markCooldown(blackjack.COMMAND_NAME, userId);
+    log(`slash /blackjack user=${userId} bet=${bet} channel=${interaction.channelId} id=${res.game.id}${res.game.state === 'done' ? ` instant=${res.game.result.outcome}` : ''}`);
+    try {
+      await interaction.reply(duelOpts(blackjack.gameMessage(res.game)));
+      if (res.game.state === 'playing') res.game.message = await interaction.fetchReply();
+    } catch (err) {
+      log(`slash /blackjack reply failed: ${err.message}`);
+    }
+  }
+
+  async function handleBlackjackButton(interaction, action, id) {
+    const priv = (content) => interaction.reply({ content, flags: 64 }).catch(() => {});
+    const act = { hit: blackjack.hit, std: blackjack.stand, dbl: blackjack.double }[action];
+    const res = act(id, interaction.user.id);
+    if (!res.ok) {
+      const why = { gone: 'Cette partie est terminée.', not_player: 'Pas touche : ce n\'est pas ta partie.', cant: 'Tu ne peux plus doubler.', funds: 'Pas assez de jetons pour doubler.' };
+      await priv(why[res.reason] || 'Action impossible.');
+      return;
+    }
+    const g = res.game;
+    if (g.state === 'done') log(`blackjack done id=${id} outcome=${g.result.outcome} net=${g.result.net}`);
+    await interaction.update(duelOpts(blackjack.gameMessage(g))).catch((err) => log(`blackjack update failed: ${err.message}`));
+    g.message = interaction.message;
+  }
+
+  setInterval(() => {
+    for (const g of blackjack.sweep()) {
+      log(`blackjack timeout id=${g.id} outcome=${g.result.outcome}`);
+      if (g.message) g.message.edit(duelOpts(blackjack.gameMessage(g))).catch((err) => log(`blackjack sweep edit failed: ${err.message}`));
+    }
+  }, 1000).unref();
+
   async function handleRafaleCommand(interaction) {
     const group = interaction.options.getSubcommandGroup(false) || null;
     const sub = interaction.options.getSubcommand(false);
@@ -604,6 +677,14 @@ function createSlash(deps) {
           await handleProtegeCommand(interaction);
           return;
         }
+        if (name === economy.COMMAND_NAME) {
+          await handleJetonsCommand(interaction);
+          return;
+        }
+        if (name === blackjack.COMMAND_NAME) {
+          await handleBlackjackCommand(interaction);
+          return;
+        }
         if (name === duel.COMMAND_NAME) {
           await handleDuelCommand(interaction);
           return;
@@ -634,6 +715,11 @@ function createSlash(deps) {
         }
       }
       if (!interaction.isButton()) return;
+      const bj = blackjack.BUTTON_RE.exec(interaction.customId || '');
+      if (bj) {
+        await handleBlackjackButton(interaction, bj[1], bj[2]);
+        return;
+      }
       const dl = duel.BUTTON_RE.exec(interaction.customId || '');
       if (dl) {
         await handleDuelButton(interaction, dl[1], dl[2], dl[3]);

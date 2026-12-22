@@ -1,0 +1,141 @@
+'use strict';
+// Blackjack : valeur des mains, règles du croupier, paiements (3:2, 1:1, égalité), doubler, délais, mise rendue au redémarrage.
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'blackjack-'));
+process.env.ECONOMY_FILE = path.join(tmp, 'economy.json');
+const eco = require('../src/economy');
+const bj = require('../src/blackjack');
+
+let fail = 0;
+const ok = (c, m) => { if (c) console.log(`PASS ${m}`); else { fail++; console.log(`FAIL ${m}`); } };
+const U = '111111111111111111'; const V = '222222222222222222';
+const NOW = Date.parse('2026-12-22T12:00:00Z');
+const card = (s) => ({ r: s.slice(0, -1), s: s.slice(-1) });
+// Paquet truqué : on donne les cartes dans l'ordre de distribution (joueur, joueur, croupier, croupier, puis les tirages).
+const rig = (...cs) => cs.map(card).reverse();
+const reset = (balance = 1000) => { bj.resetForTests(); fs.rmSync(process.env.ECONOMY_FILE, { force: true }); if (balance !== 1000) { eco.credit(U, 0); eco.debit(U, 1000 - balance); } };
+const play = (bet, cards, uid = U) => bj.start({ userId: uid, channelId: '5', bet, now: NOW, deck: rig(...cards) });
+
+// Valeurs
+const t = (...c) => bj.total(c.map(card));
+ok(t('A♠', 'A♥') === 12 && t('A♠', '9♥') === 20 && t('A♠', 'K♥') === 21 && t('A♠', '5♥', 'K♣') === 16 && t('K♠', 'Q♥', '5♦') === 25, 'valeur des mains (as = 1 ou 11)');
+const deck = bj.newDeck();
+ok(deck.length === 52 && new Set(deck.map((c) => c.r + c.s)).size === 52, 'paquet de 52 cartes uniques');
+ok(bj.newDeck(() => 0).length === 52, 'mélange avec tirage injectable');
+
+// Mises
+reset();
+ok(play(5, ['10♠', '9♥', '10♦', '7♣']).reason === 'bet' && play(20000, ['10♠', '9♥', '10♦', '7♣']).reason === 'bet', 'mise hors limites refusée');
+ok(play(1000, ['10♠', '9♥', '10♦', '7♣']).ok, 'tapis (toute sa mise) accepté');
+reset(100);
+ok(play(500, ['10♠', '9♥', '10♦', '7♣']).reason === 'funds', 'solde insuffisant refusé');
+reset();
+
+// Victoire 1:1
+let r = play(100, ['10♠', '9♥', '10♦', '7♣']);
+ok(r.ok && eco.balance(U) === 900 && bj.busy(U), 'mise débitée, partie en cours');
+ok(play(50, ['10♠', '9♥', '10♦', '7♣']).reason === 'busy', 'une partie à la fois');
+ok(bj.stand(r.game.id, V).reason === 'not_player', 'un autre joueur ne peut pas jouer');
+let g = bj.stand(r.game.id, U).game;
+ok(g.result.outcome === 'win' && g.result.net === 100 && eco.balance(U) === 1100 && !bj.busy(U), '19 contre 17 : gagné, +100');
+ok(bj.stand(g.id, U).reason === 'gone', 'partie finie : plus d\'action');
+
+// Blackjack 3:2
+reset();
+g = play(100, ['A♠', 'K♥', '9♦', '7♣']).game;
+ok(g.state === 'done' && g.result.outcome === 'blackjack' && g.result.net === 150 && eco.balance(U) === 1150, 'blackjack payé 3:2');
+reset();
+g = play(10, ['A♠', 'K♥', '9♦', '7♣']).game;
+ok(g.result.net === 15, 'blackjack sur 10 : +15');
+reset();
+g = play(15, ['A♠', 'K♥', '9♦', '7♣']).game;
+ok(g.result.net === 22, '3:2 arrondi vers le bas (15 → +22)');
+
+// Blackjack du croupier, double blackjack
+reset();
+g = play(100, ['10♠', '9♥', 'A♦', 'K♣']).game;
+ok(g.result.outcome === 'lose' && eco.balance(U) === 900, 'blackjack du croupier : perdu');
+reset();
+g = play(100, ['A♠', 'K♥', 'A♦', 'K♣']).game;
+ok(g.result.outcome === 'push' && eco.balance(U) === 1000, 'deux blackjacks : égalité, mise rendue');
+
+// Sauter
+reset();
+r = play(100, ['10♠', '6♥', '10♦', '7♣', '10♣']);
+g = bj.hit(r.game.id, U, NOW).game;
+ok(g.state === 'done' && g.result.outcome === 'bust' && eco.balance(U) === 900 && g.dealer.length === 2, 'plus de 21 : perdu, le croupier ne joue pas');
+
+// Égalité
+reset();
+r = play(100, ['10♠', '8♥', '10♦', '8♣']);
+g = bj.stand(r.game.id, U).game;
+ok(g.result.outcome === 'push' && eco.balance(U) === 1000, '18 contre 18 : mise rendue');
+
+// Le croupier tire jusqu'à 17 et s'arrête sur tous les 17
+reset();
+r = play(100, ['10♠', '9♥', '10♦', '6♣', '5♠']);
+g = bj.stand(r.game.id, U).game;
+ok(g.dealer.length === 3 && bj.total(g.dealer) === 21 && g.result.outcome === 'lose', 'croupier à 16 : il tire (21), il gagne');
+reset();
+r = play(100, ['10♠', '9♥', 'A♦', '6♣', '5♠']);
+g = bj.stand(r.game.id, U).game;
+ok(g.dealer.length === 2 && bj.total(g.dealer) === 17 && g.result.outcome === 'win', 'croupier à 17 (as + 6) : il s\'arrête');
+
+// Tirer sans sauter, tirer à 21
+reset();
+r = play(100, ['5♠', '6♥', '10♦', '7♣', '10♣', '5♦']);
+g = bj.hit(r.game.id, U, NOW).game;
+ok(g.state === 'done' && bj.total(g.player) === 21 && g.result.outcome === 'win', 'tirer jusqu\'à 21 : on reste automatiquement');
+
+// Doubler
+reset();
+r = play(100, ['5♠', '6♥', '10♦', '7♣', '10♣']);
+g = bj.double(r.game.id, U).game;
+ok(g.state === 'done' && g.bet === 200 && g.doubled && g.result.outcome === 'win' && g.result.net === 200 && eco.balance(U) === 1200, 'doubler : mise doublée, une carte, +200');
+reset();
+r = play(100, ['2♠', '3♥', '10♦', '7♣', '4♣', '10♣']);
+bj.hit(r.game.id, U, NOW);
+ok(bj.double(r.game.id, U).reason === 'cant', 'doubler impossible après avoir tiré');
+bj.stand(r.game.id, U);
+reset(150);
+r = play(100, ['5♠', '6♥', '10♦', '7♣', '10♣']);
+ok(bj.double(r.game.id, U).reason === 'funds' && bj.get(r.game.id).bet === 100, 'doubler impossible sans assez de jetons');
+bj.stand(r.game.id, U);
+
+// Délai : on reste
+reset();
+play(100, ['10♠', '9♥', '10♦', '7♣']);
+ok(bj.sweep(NOW + 1000).length === 0, 'partie encore valide');
+const done = bj.sweep(NOW + bj.ACTION_MS + 1);
+ok(done.length === 1 && done[0].result.timeout && done[0].result.outcome === 'win' && !bj.busy(U), 'délai dépassé : on reste, le croupier joue');
+
+// Redémarrage : la mise en cours est rendue
+reset();
+play(300, ['10♠', '9♥', '10♦', '7♣']);
+ok(eco.balance(U) === 700, 'mise en jeu');
+ok(eco.refundPending() === 1 && eco.balance(U) === 1000, 'redémarrage en pleine partie : mise rendue');
+
+// Messages
+reset();
+r = play(100, ['10♠', '9♥', 'K♦', '7♣']);
+const T = (m) => `${m.content}\n${JSON.stringify(m.embeds)}`;
+let m = bj.gameMessage(r.game);
+ok(T(m).includes('`K♦`') && !T(m).includes('7♣') && T(m).includes('`?`'), 'la 2e carte du croupier reste cachée');
+ok(m.components[0].components.length === 3 && !m.components[0].components[2].disabled && m.allowed_mentions.parse.length === 0, 'trois boutons, aucun ping');
+reset(100);
+r = play(100, ['10♠', '9♥', 'K♦', '7♣']);
+ok(bj.gameMessage(r.game).components[0].components[2].disabled === true, 'doubler grisé sans assez de jetons');
+g = bj.stand(r.game.id, U).game;
+m = bj.gameMessage(g);
+ok(T(m).includes('7♣') && m.components.length === 0 && T(m).includes('Solde'), 'fin : toutes les cartes, solde, plus de boutons');
+const ids = bj.gameMessage(play(10, ['10♠', '9♥', 'K♦', '7♣']).game).components[0].components.map((x) => x.custom_id);
+ok(ids.length === 3 && ids.every((x) => bj.BUTTON_RE.test(x)), 'identifiants de boutons conformes');
+const cmd = bj.commandPayload();
+ok(cmd.name === 'blackjack' && cmd.dm_permission === false && cmd.options[0].min_value === 10, 'commande de salon avec mise minimale');
+
+fs.rmSync(tmp, { recursive: true, force: true });
+if (fail) { console.log(`${fail} échec(s)`); process.exit(1); }
+console.log('blackjack: ok');
