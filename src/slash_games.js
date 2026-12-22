@@ -154,18 +154,25 @@ function createGames({ client, log, slashAllowed, creatorId = null }) {
       }
       log(`slash /cum donner user=${interaction.user.id} target=${target.id} amount=${amount}`);
       m = economy.giveMessage(interaction.user.id, target.id, res);
-    } else if (sub === 'ajouter') {
-      // Créer des $CUM : le créateur du bot seulement, pour lui ou pour un membre encore sur le serveur.
+    } else if (sub === 'ajouter' || sub === 'retirer') {
+      // Créer ou retirer des $CUM : le créateur du bot seulement, pour lui ou pour un membre encore sur le serveur.
       const refuse = (content) => interaction.reply({ content, flags: 64 }).catch(() => {});
-      if (!creatorId || interaction.user.id !== creatorId) { await refuse('Seul le créateur du bot peut créer des $CUM. Pour en avoir : `/cum quotidien`, ou parler sur le serveur.'); return; }
+      const removing = sub === 'retirer';
+      if (!creatorId || interaction.user.id !== creatorId) { await refuse(removing ? 'Seul le créateur du bot peut retirer des $CUM.' : 'Seul le créateur du bot peut créer des $CUM. Pour en avoir : `/cum quotidien`, ou parler sur le serveur.'); return; }
       const target = interaction.options.getUser('membre') || interaction.user;
       if (target.bot) { await refuse('Les bots n\'ont pas de $CUM.'); return; }
       if (target.id !== interaction.user.id && !interaction.options.getMember('membre')) { await refuse('Ce membre n\'est plus sur le serveur.'); return; }
-      const amount = interaction.options.getInteger('montant');
+      let amount = interaction.options.getInteger('montant');
       if (!Number.isInteger(amount) || amount < 1 || amount > economy.MINT_MAX) { await refuse(`Entre 1 et ${economy.fmt(economy.MINT_MAX)} $CUM.`); return; }
-      const balance = economy.credit(target.id, amount);
-      log(`slash /cum ajouter user=${interaction.user.id} target=${target.id} amount=${amount}`);
-      m = economy.mintMessage(interaction.user.id, target.id, amount, balance);
+      let balance;
+      if (removing) {
+        // Au plus le solde : le compte ne passe jamais sous 0.
+        const res = economy.burn(target.id, amount);
+        if (!res.amount) { await refuse(target.id === interaction.user.id ? 'Tu n\'as plus de $CUM à retirer.' : 'Ce membre n\'a plus de $CUM à retirer.'); return; }
+        amount = res.amount; balance = res.balance;
+      } else balance = economy.credit(target.id, amount);
+      log(`slash /cum ${sub} user=${interaction.user.id} target=${target.id} amount=${amount}`);
+      m = economy.mintMessage(interaction.user.id, target.id, amount, balance, removing);
     } else if (sub === 'quotidien') {
       m = economy.dailyMessage(economy.claimDaily(interaction.user.id));
     } else if (sub === 'classement') {

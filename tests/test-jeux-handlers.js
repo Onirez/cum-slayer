@@ -216,6 +216,22 @@ const duel = require('../src/duel');
   client.emit('interactionCreate', mint(CREATOR, 300, { id: B, bot: false }));
   await wait();
   assert.ok(/<@222222222222222222>/.test(last().reply.embeds[0].description) && last().reply.allowedMentions.users.join() === B, '/cum ajouter : pour un membre, seul lui est notifié');
+  // /cum retirer : le créateur du bot seulement, au plus le solde.
+  const burn = (user, amount, target = null) => ({ ...mint(user, amount, target), options: { ...mint(user, amount, target).options, getSubcommand: () => 'retirer' } });
+  const bBefore = eco.balance(B);
+  client.emit('interactionCreate', burn(A, 100, { id: B, bot: false }));
+  await wait();
+  assert.ok(last().reply.flags === 64 && /créateur/.test(last().reply.content) && eco.balance(B) === bBefore, '/cum retirer : refusé à un membre');
+  client.emit('interactionCreate', burn(CREATOR, 200, { id: B, bot: false }));
+  await wait();
+  assert.ok(!last().reply.flags && /retirés/.test(last().reply.embeds[0].title) && eco.balance(B) === bBefore - 200 && last().reply.allowedMentions.users.join() === B, '/cum retirer : retiré à un membre, seul lui est notifié');
+  client.emit('interactionCreate', burn(CREATOR, 1_000_000, { id: B, bot: false }));
+  await wait();
+  assert.ok(eco.balance(B) === 0 && new RegExp(eco.fmt(bBefore - 200)).test(last().reply.embeds[0].description), '/cum retirer : au-delà du solde, tout le solde et pas plus');
+  client.emit('interactionCreate', burn(CREATOR, 10, { id: B, bot: false }));
+  await wait();
+  assert.ok(last().reply.flags === 64 && /plus de \$CUM/.test(last().reply.content) && eco.balance(B) === 0, '/cum retirer : solde vide, refus privé');
+  eco.credit(B, bBefore);
 
   // /duel avec mise : contre l'IA, refusée.
   const duelAI = { ...cmd(A, 'duel'), options: { getUser: () => null, getMember: () => null, getInteger: (n) => (n === 'mise' ? 100 : null), getString: (n) => (n === 'jeu' ? 'echecs' : null) } };
@@ -239,7 +255,7 @@ const duel = require('../src/duel');
   client.channels = { fetch: async (id) => (id === 'c9' ? chatChannel : null) };
   client.users = { fetch: async () => { throw new Error('Unknown User'); } };
   const trigger = (id, author, extra = {}) => ({ message_id: id, channel_id: 'c9', guild_id: '1', author_id: author, trigger: 'mention', at: Date.now(), ...extra });
-  fs.writeFileSync(path.join(tmp, 'triggers.json'), JSON.stringify({ triggers: [trigger('t1', P), trigger('t2', P), trigger('t3', BOT2), trigger('t4', P, { trigger: 'rafale' }), trigger('t5', P), trigger('t6', P)] }));
+  fs.writeFileSync(path.join(tmp, 'triggers.json'), JSON.stringify({ triggers: [trigger('t1', P), trigger('t2', P), trigger('t3', BOT2), trigger('t4', P, { trigger: 'rafale' }), trigger('t5', P), trigger('t6', P), trigger('t7', P)] }));
   const ACT_OK = '{"ok":true,"dryRun":false,"results":{"reply":{"ok":true}}}';
   const act = (messageId, game, out = ACT_OK) => slashApi.games.chatGame(JSON.stringify({ channel_id: 'c9', message_id: messageId, reply: 'Vas-y.', game }), out);
   const chatBefore = eco.balance(P);
@@ -257,8 +273,11 @@ const duel = require('../src/duel');
   chat = await act('t5', { name: 'braquage', membre: Q });
   const robbed = sentChat[sentChat.length - 1];
   assert.ok(chat.ok && /Braquage/.test(robbed.embeds[0].title) && robbed.allowedMentions.users.join() === Q, 'chat : /braquage d\'un membre par son id');
-  chat = await act('t6', { name: 'cum', sous_commande: 'donner', membre: '777777777777777777', montant: 10 });
+  chat = await act('t6', { name: 'braquage', membre: '777777777777777777' });
   assert.ok(chat.reason === 'options' && /trouve pas/.test(sentChat[sentChat.length - 1].content), 'chat : membre introuvable refusé');
+  const pBefore = eco.balance(P);
+  chat = await act('t7', { name: 'cum', sous_commande: 'donner', membre: Q, montant: 10 });
+  assert.ok(chat.reason === 'options' && /cum donner/.test(sentChat[sentChat.length - 1].content) && eco.balance(P) === pBefore, 'chat : /cum donner jamais lancé en parlant');
   assert.ok(logs.some((l) => l.startsWith('chat game /pont user=444444444444444444 channel=c9 message=t1')), 'chat : lancement journalisé');
 
   fs.rmSync(tmp, { recursive: true, force: true });

@@ -32,7 +32,7 @@ const wantsGames = (text) => TOPIC_RE.test(plain(text));
 // ---------- règles (chiffres tirés des modules) ----------
 const range = (g) => `${g.MIN_BET} à ${fmt(g.MAX_BET)} $CUM, 0 = pour le fun`;
 const RULES = {
-  cum: `$CUM : monnaie de jeu du serveur, sans aucune valeur réelle. Départ ${fmt(economy.START)}, /cum quotidien donne ${economy.DAILY} par jour (minuit, heure de Paris), ${economy.TALK} par message en parlant (une fois par minute, ${economy.TALK_DAILY_CAP} par jour). /cum solde (avec le bilan casino : parties, bilan, record par jeu), /cum classement, /cum donner (don à un membre), /cum ajouter (créer des $CUM, réservé au créateur du bot). Les mises sont débitées au départ et rendues si le bot redémarre en pleine partie.`,
+  cum: `$CUM : monnaie de jeu du serveur, sans aucune valeur réelle. Départ ${fmt(economy.START)}, /cum quotidien donne ${economy.DAILY} par jour (minuit, heure de Paris), ${economy.TALK} par message en parlant (une fois par minute, ${economy.TALK_DAILY_CAP} par jour). /cum solde (avec le bilan casino : parties, bilan, record par jeu), /cum classement, /cum donner (don à un membre), /cum ajouter et /cum retirer (créer ou retirer des $CUM, réservé au créateur du bot). Les mises sont débitées au départ et rendues si le bot redémarre en pleine partie.`,
   blackjack: `/blackjack mise (${range(blackjack)}) : contre le croupier, boutons Tirer, Rester, Doubler, Séparer (une paire, une fois). Le croupier joue carte par carte quand tu as fini : il retourne sa carte, tire à 16 et reste à 17. Blackjack payé 3:2, victoire 1:1, égalité = mise rendue, pas d'assurance. Vrai sabot de 52 cartes partagé (remélangé sous 20 cartes, carte rouge). 2 min par tour.`,
   mines: `/mines mise mines (${range(mines)}, ${mines.MIN_MINES} à ${mines.MAX_MINES} mines, ${mines.DEFAULT_MINES} par défaut) : grille de ${mines.CELLS} cases ; chaque case sûre fait monter le gain (×0,97 · C(20, k) / C(20 − mines, k)), on encaisse quand on veut, une mine fait tout perdre. Gain plafonné à ${fmt(mines.MAX_PAYOUT)}. 2 min par coup.`,
   pont: `/pont mise (${range(pont)}) : pont de verre de ${pont.STEPS} rangées de deux vitres, une tient et une casse. Gauche ou Droite à chaque rangée ; le gain monte (×${String(pont.multiplier(1)).replace('.', ',')}, ×${String(pont.multiplier(2)).replace('.', ',')}… ×${String(pont.multiplier(pont.STEPS)).replace('.', ',')} au bout) ; on encaisse quand on veut, une vitre qui casse fait tout perdre. Gain plafonné à ${fmt(pont.MAX_PAYOUT)}. 2 min par pas.`,
@@ -46,6 +46,10 @@ const RULES = {
 
 // ---------- commandes lançables (définitions des commandes slash) ----------
 const COMMANDS = Object.fromEntries([duel, economy, braquage, blackjack, mines, pont, crash, reflexe, quiadit, elo].map((m) => [m.COMMAND_NAME, m.commandPayload()]));
+// Pas de lancement en parlant pour les sous-commandes qui prennent des $CUM à un membre (don, retrait) : le modèle n'en décide
+// jamais, l'auteur les tape lui-même.
+const CHAT_OFF = new Set(['cum donner', 'cum retirer']);
+const chatSubs = (name, def) => (def.options || []).filter((o) => o.type === 1 && !CHAT_OFF.has(`${name} ${o.name}`));
 // Noms courants envoyés par la routine : un jeu de /duel, ou une sous-commande de /cum.
 const ALIASES = {
   pfc: ['duel', { jeu: 'pfc' }], 'pierre-feuille-ciseaux': ['duel', { jeu: 'pfc' }], echecs: ['duel', { jeu: 'echecs' }], puissance4: ['duel', { jeu: 'puissance4' }],
@@ -63,8 +67,8 @@ function optionText(o) {
 }
 // { blackjack: { mise: "entier, 10 à 10000, obligatoire · …" }, cum: { sous_commande: "solde | …", … }, … }
 const LAUNCH = Object.fromEntries(Object.entries(COMMANDS).map(([name, def]) => {
-  const subs = (def.options || []).filter((o) => o.type === 1);
-  if (!subs.length) return [name, Object.fromEntries((def.options || []).map((o) => [o.name, optionText(o)]))];
+  if (!(def.options || []).some((o) => o.type === 1)) return [name, Object.fromEntries((def.options || []).map((o) => [o.name, optionText(o)]))];
+  const subs = chatSubs(name, def);
   const spec = { sous_commande: subs.map((s) => s.name).join(' | ') };
   for (const s of subs) for (const o of s.options || []) spec[o.name] = `${optionText({ ...o, required: false })} (${s.name})`;
   return [name, spec];
@@ -72,8 +76,8 @@ const LAUNCH = Object.fromEntries(Object.entries(COMMANDS).map(([name, def]) => 
 
 const NOTE = [
   'Jeux et $CUM : données réelles du pont, à jour. Question sur un jeu, ses règles, un solde, un Elo, un rang ou un classement : réponds avec ces données (rules, author, others, top), sans inventer de chiffre ; écris les noms en clair, ne ping personne. Les dates <t:…:R> s\'affichent telles quelles sur Discord.',
-  'Lancer un jeu : seulement si l\'auteur le demande clairement pour lui-même (« lance-moi un blackjack à 500 », « je veux jouer au pont », « défie Untel aux échecs », « braque Untel », « donne 200 à Untel », « mon solde »). Ajoute alors à ton act.sh le champ "game": {"name": <commande>, <option>: <valeur>…} (commandes et options dans launch ; membre = son id). Le pont lance la partie dans ce salon, au nom de l\'auteur, en réponse à son message, une seule par message, avec les mêmes refus que la commande. Mise non précisée : 100 (blackjack, mines, pont, crash) ; un duel n\'a une mise que si l\'auteur en demande une.',
-  'Avec game, ta reply reste une courte phrase pour lancer la partie : n\'annonce jamais de résultat ni de chiffre de la partie (elle se joue avec les boutons). Sans demande claire, pas de game. On ne lance rien pour un autre membre ni pour un bot.',
+  'Lancer un jeu : seulement si l\'auteur le demande clairement pour lui-même (« lance-moi un blackjack à 500 », « je veux jouer au pont », « défie Untel aux échecs », « braque Untel », « mon solde »). Ajoute alors à ton act.sh le champ "game": {"name": <commande>, <option>: <valeur>…} (commandes et options dans launch ; membre = son id). Le pont lance la partie dans ce salon, au nom de l\'auteur, en réponse à son message, une seule par message, avec les mêmes refus que la commande. Mise non précisée : 100 (blackjack, mines, pont, crash) ; un duel n\'a une mise que si l\'auteur en demande une.',
+  'Avec game, ta reply reste une courte phrase pour lancer la partie : n\'annonce jamais de résultat ni de chiffre de la partie (elle se joue avec les boutons). Sans demande claire, pas de game. On ne lance rien pour un autre membre ni pour un bot. Dons et retraits de $CUM (/cum donner, /cum retirer) : jamais par game, dis à l\'auteur de taper la commande.',
 ].join(' ');
 
 // ---------- stats ----------
@@ -180,8 +184,9 @@ function parseGame(game, balance = 0) {
   let sub = null;
   if (options.some((o) => o.type === 1)) {
     sub = plain(opts.sous_commande ?? opts.sub ?? opts.subcommand ?? 'solde').trim();
+    if (CHAT_OFF.has(`${name} ${sub}`)) return { ok: false, text: `\`/${name} ${sub}\`, tu le tapes toi-même : je ne le lance pas en parlant.` };
     const s = options.find((o) => o.type === 1 && o.name === sub);
-    if (!s) return { ok: false, text: `/${name} : ${options.map((o) => o.name).join(', ')}.` };
+    if (!s) return { ok: false, text: `/${name} : ${chatSubs(name, def).map((o) => o.name).join(', ')}.` };
     options = s.options || [];
   }
   const values = {}; const users = {};
