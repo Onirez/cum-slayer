@@ -856,6 +856,11 @@ const voiceGreeter = voiceGreet.createVoiceGreeter({
   },
   getPrefetchMembers: collectPrefetchMembers,
   getRecentUserIds: collectRecentUserIds,
+  // Tous les membres en cache (le fetch complet a réussi) : condition pour effacer les clips orphelins.
+  isMemberListComplete: () => [...allowedGuilds].every((id) => {
+    const g = client.guilds.cache.get(id);
+    return Boolean(g && g.memberCount > 0 && g.members.cache.size >= g.memberCount);
+  }),
 });
 
 
@@ -1624,6 +1629,7 @@ async function boot() {
     log('gateway off; HTTP health is up, Discord gateway stays disconnected');
     return;
   }
+  if (VOICE_GREET) log(`voice modules preloaded ms=${voiceGreet.preloadVoiceModules()}`);
   client.login(process.env.DISCORD_BOT_TOKEN).catch((err) => {
     log(`login failed: ${err.message}`);
     healthLog.record('crash', `login failed: ${err.message}`);
