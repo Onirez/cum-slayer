@@ -117,7 +117,20 @@ function createGames({ client, log, slashAllowed }) {
     }
     const sub = interaction.options.getSubcommand();
     let m;
-    if (sub === 'quotidien') {
+    if (sub === 'donner') {
+      const target = interaction.options.getUser('membre');
+      const amount = interaction.options.getInteger('montant');
+      const refuse = (content) => interaction.reply({ content, flags: 64 }).catch(() => {});
+      if (target.bot) { await refuse('Les bots n\'ont pas de $CUM.'); return; }
+      if (!interaction.options.getMember('membre')) { await refuse('Ce membre n\'est plus sur le serveur.'); return; }
+      const res = economy.give(interaction.user.id, target.id, amount);
+      if (!res.ok) {
+        await refuse({ self: 'Te donner à toi-même, ça s\'appelle ne rien faire.', amount: 'Montant invalide.', funds: `Tu n'as que ${economy.money(res.balance ?? 0, false)}.` }[res.reason]);
+        return;
+      }
+      log(`slash /cum donner user=${interaction.user.id} target=${target.id} amount=${amount}`);
+      m = economy.giveMessage(interaction.user.id, target.id, res);
+    } else if (sub === 'quotidien') {
       m = economy.dailyMessage(economy.claimDaily(interaction.user.id));
     } else if (sub === 'classement') {
       m = economy.leaderboardMessage(undefined, interaction.user.id);
@@ -583,8 +596,7 @@ function createGames({ client, log, slashAllowed }) {
 
   // ---- /qui-a-dit (src/quiadit.js) ----
   const QUIADIT_WHY = {
-    gone: 'Cette partie est terminée.', late: 'Trop tard pour cette manche.', self: 'C\'est ta propre citation : laisse les autres chercher.',
-    once: 'Une seule réponse par manche.', busy: 'Une partie de « Qui a dit ça ? » est déjà en cours dans ce salon.',
+    gone: 'Cette partie est terminée.', busy: 'Une partie de « Qui a dit ça ? » est déjà en cours dans ce salon.',
     few: 'Pas assez de membres à citer pour l\'instant.', empty: 'Je n\'ai trouvé aucune citation utilisable pour l\'instant.',
   };
   // Humains présents sur le serveur (sans le bot) et salons citables : le module ne voit pas Discord.
@@ -608,11 +620,11 @@ function createGames({ client, log, slashAllowed }) {
       await replaceGame(interaction, res.game, quiadit.gameMessage, 'qui-a-dit');
       return;
     }
+    // Pas de réponse privée : un raté s'affiche dans le message de la partie, un clic refusé (manche finie, deuxième réponse,
+    // auteur de la citation) est simplement ignoré.
     const res = quiadit.answer(id, interaction.user.id, Number(round), Number(choice));
-    if (!res.ok) { await priv(interaction, QUIADIT_WHY[res.reason] || 'Action impossible.'); return; }
-    if (!res.correct) { await priv(interaction, '❌ Raté ! Plus de réponse pour toi à cette manche.'); return; }
     await interaction.deferUpdate().catch(() => {});
-    pushLive(res.game, quiadit.gameMessage, 'qui-a-dit');
+    if (res.ok) pushLive(res.game, quiadit.gameMessage, 'qui-a-dit');
   }
 
   // Minuterie des jeux en direct : messages à mettre à jour, et une ligne de journal en fin de partie.

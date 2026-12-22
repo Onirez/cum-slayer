@@ -15,6 +15,8 @@ const eco = require('../src/economy');
 const mines = require('../src/mines');
 const crash = require('../src/crash');
 const reflexe = require('../src/reflexe');
+const quiadit = require('../src/quiadit');
+const usermem = require('../src/usermem');
 
 (async () => {
   const client = new EventEmitter();
@@ -99,6 +101,27 @@ const reflexe = require('../src/reflexe');
   await wait();
   assert.ok(last().reply.flags === 64 && /Pas assez de membres/.test(last().reply.content), 'qui-a-dit : refus sans membres citables');
 
+  // /qui-a-dit avec deux membres citables : un clic (raté, puis refusé) ne renvoie aucun message privé.
+  const M1 = '555555555555555551'; const M2 = '555555555555555552';
+  fs.mkdirSync(usermem.usersDir(), { recursive: true });
+  for (const [u, said] of [[M1, 'franchement ce serveur part complètement en vrille ce soir'], [M2, 'je vais encore perdre au blackjack comme un gros naze']]) {
+    fs.writeFileSync(usermem.logPath(u), `${JSON.stringify({ m: `9${u.slice(-3)}`, t: Date.now() - 3 * 86_400_000, ch: 'pub', c: said })}\n`);
+    guild.members.cache.set(u, { id: u, displayName: `Membre ${u.slice(-1)}`, user: { id: u, bot: false } });
+  }
+  guild.channels.cache.set('pub', { id: 'pub', type: 0, nsfw: false, parent: null, permissionsFor: () => ({ has: () => true }) });
+  client.emit('interactionCreate', cmd(A, 'qui-a-dit', { manches: 1 }, 'c5'));
+  await wait();
+  const qdBtn = last().reply.components[0].components;
+  const qg = quiadit.get(qdBtn[0].custom_id.split(':')[2]);
+  const wrongK = qg.rounds[0].choices.findIndex((c) => c.id !== qg.rounds[0].authorId);
+  const before = out.length;
+  client.emit('interactionCreate', button(A, `qd:a:${qg.id}:0:${wrongK}`));
+  await wait();
+  client.emit('interactionCreate', button(A, `qd:a:${qg.id}:0:${wrongK}`));
+  await wait(100);
+  assert.ok(out.slice(before).every((o) => o.defer) && out.length === before + 2, 'qui-a-dit : clics acquittés sans message privé');
+  assert.ok(edits.some((e) => new RegExp(`Raté : <@${A}>`).test(e.embeds[0].description)), 'qui-a-dit : le raté s\'affiche dans le message de la partie');
+
   // /cum et /braquage
   const sub = (user, name, subName, target = null) => ({ ...cmd(user, name), options: { getSubcommand: () => subName, getUser: () => target, getMember: () => (target ? {} : null), getInteger: () => null, getString: () => null } });
   client.emit('interactionCreate', sub(A, 'cum', 'solde'));
@@ -113,6 +136,16 @@ const reflexe = require('../src/reflexe');
   client.emit('interactionCreate', sub(A, 'braquage', null, { id: B, bot: false }));
   await wait();
   assert.ok(last().reply.flags === 64 && /Prochaine tentative/.test(last().reply.content), '/braquage : une tentative par heure');
+
+  // /cum donner
+  const give = (user, target, amount) => ({ ...cmd(user, 'cum'), options: { getSubcommand: () => 'donner', getUser: () => target, getMember: () => ({}), getInteger: () => amount, getString: () => null } });
+  const [ga, gb] = [eco.balance(A), eco.balance(B)];
+  client.emit('interactionCreate', give(A, { id: B, bot: false }, 50));
+  await wait();
+  assert.ok(!last().reply.flags && /Don/.test(last().reply.embeds[0].title) && eco.balance(A) === ga - 50 && eco.balance(B) === gb + 50, '/cum donner : don public');
+  client.emit('interactionCreate', give(A, { id: B, bot: false }, 10_000_000));
+  await wait();
+  assert.ok(last().reply.flags === 64 && eco.balance(A) === ga - 50, '/cum donner : au-delà du solde, refus privé');
 
   // Serveur non autorisé
   client.emit('interactionCreate', { ...cmd(A, 'mines', { mise: 100 }), guildId: '2' });

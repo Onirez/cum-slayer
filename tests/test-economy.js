@@ -46,7 +46,7 @@ ok(T(eco.dailyMessage({ ok: false, balance: 10 }, D1)).includes(`<t:${MIDNIGHT}:
 ok(T(eco.balanceMessage(B, null, Date.parse('2026-12-23T10:00:00Z'))).includes('/cum quotidien') && T(eco.balanceMessage(B, null, Date.parse('2026-12-22T23:45:00Z'))).includes('Prochaine récompense'), 'solde : récompense du jour disponible ou non');
 for (let i = 0; i < 9; i++) eco.credit(`9999999999999999${10 + i}`, 5000);
 ok(T(eco.leaderboardMessage(undefined, A)).includes(`<@${A}> (toi)`) && !T(eco.leaderboardMessage(undefined, B)).includes('(toi)'), 'classement : ta place sous le top 10 si tu n\'y es pas');
-ok(eco.commandPayload().dm_permission === false && eco.commandPayload().options.map((o) => o.name).join() === 'solde,quotidien,classement', 'commande de salon');
+ok(eco.commandPayload().dm_permission === false && eco.commandPayload().options.map((o) => o.name).join() === 'solde,quotidien,classement,donner', 'commande de salon');
 
 ok(eco.commandPayload().name === 'cum' && eco.UNIT === '$CUM' && T(eco.balanceMessage(A)).includes('$CUM') && !T(eco.balanceMessage(A)).includes('jetons'), 'monnaie affichée en $CUM, commande /cum');
 ok(eco.money(1250) === `**${(1250).toLocaleString('fr-FR')}** $CUM` && eco.coin() === '🪙', 'montant et pièce (repli 🪙 sans emoji publié)');
@@ -67,6 +67,17 @@ ok(eco.talk(TK, Date.parse('2026-12-23T10:00:00Z')) === 10, 'le plafond repart l
 const TA = '444444444444444444'; const TB = '555555555555555555';
 ok(eco.transfer(TA, TB, 300) === 300 && eco.balance(TA) === 700 && eco.balance(TB) === 1300, 'transfert');
 ok(eco.transfer(TA, TB, 5000) === 700 && eco.balance(TA) === 0 && eco.balance(TB) === 2000, 'transfert limité au solde');
+
+// Dons (/cum donner)
+const GA = '666666666666666666'; const GB = '777777777777777777';
+ok(eco.give(GA, GA, 10).reason === 'self', 'don à soi-même refusé');
+ok(eco.give(GA, GB, 0).reason === 'amount' && eco.give(GA, GB, 1.5).reason === 'amount', 'montant invalide refusé');
+const tooMuch = eco.give(GA, GB, 5000);
+ok(tooMuch.reason === 'funds' && tooMuch.balance === 1000 && eco.balance(GB) === 1000, 'don au-delà du solde refusé, rien ne bouge');
+const gift = eco.give(GA, GB, 250);
+ok(gift.ok && gift.amount === 250 && gift.from === 750 && gift.to === 1250, 'don de 250');
+const gm = eco.giveMessage(GA, GB, gift);
+ok(gm.content === `<@${GB}>` && gm.allowed_mentions.users.join() === GB && gm.allowed_mentions.parse.length === 0 && /donne/.test(gm.embeds[0].description), 'message de don : seul celui qui reçoit est notifié');
 
 fs.rmSync(tmp, { recursive: true, force: true });
 if (fail) { console.log(`${fail} échec(s)`); process.exit(1); }
