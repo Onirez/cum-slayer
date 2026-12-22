@@ -374,36 +374,51 @@ function prefetchPriority(member, { voiceIds, recentIds } = {}) {
   return 3;
 }
 
-function buildPrefetchPlan(members, { voiceIds, recentIds, cacheDir, voiceTag, scan } = {}) {
-  const list = [...(members || [])].sort((a, b) => {
+function sortForPrefetch(members, { voiceIds, recentIds } = {}) {
+  return [...(members || [])].sort((a, b) => {
     const pa = prefetchPriority(a, { voiceIds, recentIds });
     const pb = prefetchPriority(b, { voiceIds, recentIds });
     if (pa !== pb) return pa - pb;
     return String(a.userId).localeCompare(String(b.userId));
   });
-  const jobs = [];
-  const names = new Set(); // fichiers .ogg de toutes les phrases du plan, déjà en cache ou non
-  let cached = 0;
-  let total = 0;
-  for (const member of list) {
-    const clips = greetingTextsForName(member.name || member.displayName || '', member.userId);
-    total += clips.length;
-    for (const clip of clips) {
-      const file = cachedOggPath(clip.text, { cacheDir, voiceTag });
-      names.add(path.basename(file));
-      const ok = scan ? scan.ok.has(path.basename(file)) : hasCachedClip(clip.text, { cacheDir, voiceTag });
-      if (ok) cached += 1;
-      else jobs.push({ userId: member.userId, isBot: Boolean(member.isBot), ...clip });
+}
+
+// `names` : fichiers .ogg de toutes les phrases du plan, déjà en cache ou non.
+const emptyPlan = (members) => ({ members, total: 0, cached: 0, missing: 0, jobs: [], names: new Set() });
+
+function addMemberToPlan(plan, member, { cacheDir, voiceTag, scan } = {}) {
+  const clips = greetingTextsForName(member.name || member.displayName || '', member.userId);
+  plan.total += clips.length;
+  for (const clip of clips) {
+    const file = cachedOggPath(clip.text, { cacheDir, voiceTag });
+    plan.names.add(path.basename(file));
+    const ok = scan ? scan.ok.has(path.basename(file)) : hasCachedClip(clip.text, { cacheDir, voiceTag });
+    if (ok) {
+      plan.cached += 1;
+    } else {
+      plan.jobs.push({ userId: member.userId, isBot: Boolean(member.isBot), ...clip });
+      plan.missing += 1;
     }
   }
-  return {
-    members: list.length,
-    total,
-    cached,
-    missing: jobs.length,
-    jobs,
-    names,
-  };
+}
+
+function buildPrefetchPlan(members, opts = {}) {
+  const list = sortForPrefetch(members, opts);
+  const plan = emptyPlan(list.length);
+  for (const member of list) addMemberToPlan(plan, member, opts);
+  return plan;
+}
+
+// Même plan, calculé par paquets de membres en rendant la main entre deux : ~3 500 phrases et autant de sha1, jusqu'à
+// ~0,8 s d'un bloc au démarrage sur la VM.
+async function buildPrefetchPlanAsync(members, opts = {}, { chunk = 4 } = {}) {
+  const list = sortForPrefetch(members, opts);
+  const plan = emptyPlan(list.length);
+  for (let i = 0; i < list.length; i += 1) {
+    addMemberToPlan(plan, list[i], opts);
+    if ((i + 1) % chunk === 0) await new Promise((resolve) => setImmediate(resolve));
+  }
+  return plan;
 }
 
 // Clips qui ne servent plus (phrase retirée, membre parti, ancien nom) : supprimés s'ils n'ont été ni créés
@@ -565,6 +580,7 @@ module.exports = {
   wipeStaleTtsCache,
   scanCacheDir,
   buildPrefetchPlan,
+  buildPrefetchPlanAsync,
   pruneOrphanClips,
   preloadVoiceModules,
   prefetchPriority,

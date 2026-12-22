@@ -18,7 +18,7 @@ const {
   GREETINGS, HARD_GREETINGS, ONIREZ_GREETINGS, PROTEGE_GREETINGS, TARGETED_GREETINGS, NIGHT_GREETINGS, ABSENCE_GREETINGS, customPhrasesFor, contextPool, cleanName, fillPhrase, pickPhrase,
 } = require('./voice_phrases');
 const {
-  DEFAULT_TTS_MS, TTS_MAX_CHARS, fetchTtsMp3, fetchGoogleTtsMp3, defaultCacheDir, flagOn, hasFfmpeg, findFfmpeg, rememberOgg, resetOggMemCache, oggMemStats, transcodeToPcm, transcodeToOggOpus, withTtsLock, ensureCachedAudio, probeFfmpegOutput, warmAudioPipeline, wipeStaleTtsCache, scanCacheDir, buildPrefetchPlan, pruneOrphanClips, preloadVoiceModules, prefetchPriority, cacheKey, hasCachedClip, greetingTextsForName, cachedOggPath, preloadClipsForMembers, ttsEngineForced,
+  DEFAULT_TTS_MS, TTS_MAX_CHARS, fetchTtsMp3, fetchGoogleTtsMp3, defaultCacheDir, flagOn, hasFfmpeg, findFfmpeg, rememberOgg, resetOggMemCache, oggMemStats, transcodeToPcm, transcodeToOggOpus, withTtsLock, ensureCachedAudio, probeFfmpegOutput, warmAudioPipeline, wipeStaleTtsCache, scanCacheDir, buildPrefetchPlan, buildPrefetchPlanAsync, pruneOrphanClips, preloadVoiceModules, prefetchPriority, cacheKey, hasCachedClip, greetingTextsForName, cachedOggPath, preloadClipsForMembers, ttsEngineForced,
 } = require('./voice_audio');
 
 const DEFAULT_COOLDOWN_MS = 0;
@@ -698,11 +698,11 @@ function createVoiceGreeter(opts = {}) {
 
   async function seedPrefetchQueue() {
     const scan = await scanCacheDir(cacheDir);
-    // Everything below is synchronous: the queue is swapped in one go.
     const members = opts.getPrefetchMembers ? (opts.getPrefetchMembers() || []) : [];
     const voiceIds = new Set(members.filter((m) => m.inVoice).map((m) => String(m.userId)));
     const recentIds = new Set((opts.getRecentUserIds ? opts.getRecentUserIds() : []) || []);
-    const plan = buildPrefetchPlan(members, { voiceIds, recentIds, cacheDir, scan });
+    const plan = await buildPrefetchPlanAsync(members, { voiceIds, recentIds, cacheDir, scan });
+    // Everything below is synchronous: the queue is swapped in one go (jobs added meanwhile are kept).
     const existing = prefetchQueue.slice();
     prefetchQueue = [];
     prefetchQueuedKeys.clear();
@@ -930,6 +930,7 @@ module.exports = {
   greetingTextsForName,
   prefetchPriority,
   buildPrefetchPlan,
+  buildPrefetchPlanAsync,
   pruneOrphanClips,
   preloadVoiceModules,
   withTtsLock,
