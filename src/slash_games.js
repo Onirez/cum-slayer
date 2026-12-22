@@ -565,10 +565,11 @@ function createGames({ client, log, slashAllowed }) {
       await interaction.showModal(modal).catch((err) => log(`crash modal failed: ${err.message}`));
       return;
     }
-    const res = crash.cash(id, user);
+    const res = crash.cash(id, user, Date.now(), interaction.createdTimestamp);
     if (!res.ok) { await priv(interaction, CRASH_WHY[res.reason] || 'Action impossible.'); return; }
     const p = res.player;
-    await priv(interaction, `💰 Encaissé à ${crash.fmtMult(p.cashed)} : **+${economy.fmt(p.payout - p.bet)}** $CUM (solde ${economy.money(res.balance, false)}).`);
+    if (res.late || res.game.state === 'done') pushLive(res.game, crash.gameMessage, 'crash'); // clic d'avant l'affichage du crash
+    await priv(interaction, `💰 Encaissé${res.late ? ' de justesse' : ''} à ${crash.fmtMult(p.cashed)} : **+${economy.fmt(p.payout - p.bet)}** $CUM (solde ${economy.money(res.balance, false)}).`);
   }
 
   // ---- /reflexe (src/reflexe.js) ----
@@ -634,7 +635,19 @@ function createGames({ client, log, slashAllowed }) {
       if (g.state === 'done' && !g.logged) { g.logged = true; log(`${name} done id=${g.id} ${done(g)}`); }
     }
   };
-  const sweepCrash = liveSweep(crash, 'crash', (g) => `crash=${g.result.crash} players=${g.players.size}`);
+  const crashTick = liveSweep(crash, 'crash', (g) => `crash=${g.result.crash} players=${g.players.size}`);
+  // Décollage et crash à la milliseconde près : une minuterie sur le prochain événement, en plus du passage toutes les 500 ms.
+  let crashTimer = null;
+  let crashTimerAt = Infinity;
+  function sweepCrash() {
+    crashTick();
+    const at = crash.nextEvent();
+    if (at === null || at >= crashTimerAt) return;
+    clearTimeout(crashTimer);
+    crashTimerAt = at;
+    crashTimer = setTimeout(() => { crashTimer = null; crashTimerAt = Infinity; sweepCrash(); }, Math.max(0, at - Date.now()) + 1);
+    crashTimer.unref();
+  }
   const sweepReflexe = liveSweep(reflexe, 'reflexe', (g) => `winner=${g.result.winner ? g.result.winner.id : 'none'} players=${g.result.players}`);
   const sweepQuiadit = liveSweep(quiadit, 'qui-a-dit', (g) => `players=${g.result.players} counted=${g.result.counted ? 'yes' : 'no'}`);
 

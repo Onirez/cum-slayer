@@ -1,7 +1,9 @@
 'use strict';
 // /crash mise:<$CUM> : une manche collective par salon. 10 s d'embarquement (les autres montent avec /crash ou le bouton
 // « Miser »), puis le multiplicateur décolle (×2 en 7 s, ×10 en 23 s) jusqu'à un point de crash tiré au départ. Chacun encaisse
-// avec le bouton, au multiplicateur du moment où le clic nous arrive ; après le crash, les mises encore en vol sont perdues.
+// avec le bouton, au multiplicateur du moment du clic (horodatage de Discord, pas l'arrivée chez nous) ; un clic fait moins de
+// GRACE_MS après le crash, quand le message ne pouvait pas encore l'afficher, est payé au point de crash. Ensuite, les mises
+// encore en vol sont perdues.
 // Point de crash : P(≥ x) ≈ 0,97 / x (quelques crashs immédiats), plafonné à ×100 (ceux encore en vol sont alors payés ×100).
 // Les mises sont débitées à l'embarquement (economy.hold), remboursées si le pont redémarre. Une manche par joueur à la fois.
 // Pas de modèle, pas de Discord ici : slash_games.js applique les messages.
@@ -19,7 +21,8 @@ const DOUBLE_MS = 7_000; // le multiplicateur double toutes les 7 s
 const MAX_MULT = 100;
 const HOUSE = 0.97;
 const MAX_PLAYERS = 20;
-const EDIT_MS = 1_500; // rafraîchissement du message pendant le vol
+const EDIT_MS = 1_000; // rafraîchissement du message pendant le vol
+const GRACE_MS = 500; // délai d'affichage du crash : un clic fait avant est payé au point de crash
 const FINISHED_MS = 30 * 60_000;
 const COOLDOWN_MS = 3_000;
 
@@ -74,22 +77,37 @@ function settle(g, now = Date.now()) {
   return g;
 }
 
-function cash(id, userId, now = Date.now()) {
+// Encaisser. clickedAt : heure du clic chez Discord (horodatage de l'interaction) ; une horloge douteuse (clic « dans le
+// futur » ou vieux de plus de 5 s) retombe sur l'heure d'arrivée. Un clic fait avant le crash est payé à son multiplicateur même
+// s'il arrive après ; un clic fait dans les GRACE_MS qui suivent le crash est payé au point de crash. late : payé de justesse.
+function cash(id, userId, now = Date.now(), clickedAt = now) {
   const g = get(id);
   const p = g && g.players.get(userId);
   if (!g || (g.state === 'done' && !p)) return { ok: false, reason: 'gone' };
   if (!p) return { ok: false, reason: 'not_player' };
   if (p.cashed !== null) return { ok: false, reason: 'already', player: p };
   if (g.state === 'boarding') return { ok: false, reason: 'boarding' };
-  if (g.state === 'flying' && now >= g.crashAt) settle(g, now); // clic arrivé après le crash (×100 : payé par settle)
-  if (g.state === 'done') return p.cashed !== null ? { ok: false, reason: 'already', player: p } : { ok: false, reason: 'crashed', game: g };
-  p.cashed = Math.min(multAt(now - g.flyAt), g.crash);
+  if (g.state === 'flying' && now >= g.crashAt) settle(g, now); // le crash est passé (×100 : settle a payé tout le monde)
+  if (p.cashed !== null) return { ok: false, reason: 'already', player: p };
+  const t = clickedAt <= now && now - clickedAt < 5_000 ? clickedAt : now;
+  if (t >= g.crashAt + GRACE_MS) return { ok: false, reason: 'crashed', game: g };
+  p.cashed = Math.min(multAt(t - g.flyAt), g.crash);
   p.payout = Math.floor(p.bet * p.cashed + 1e-9);
   const balance = economy.credit(userId, p.payout);
   economy.release(holdKey(g, userId));
   g.dirty = true;
-  if ([...g.players.values()].every((q) => q.cashed !== null)) settle(g, now);
-  return { ok: true, game: g, player: p, balance };
+  if (g.state !== 'done' && [...g.players.values()].every((q) => q.cashed !== null)) settle(g, now);
+  return { ok: true, game: g, player: p, balance, late: t >= g.crashAt };
+}
+
+// Prochain décollage ou crash, pour une minuterie à la milliseconde (la minuterie commune ne passe que toutes les 500 ms).
+function nextEvent() {
+  let at = Infinity;
+  for (const g of rounds.values()) {
+    if (g.state === 'boarding') at = Math.min(at, g.launchAt);
+    else if (g.state === 'flying') at = Math.min(at, g.crashAt);
+  }
+  return at === Infinity ? null : at;
 }
 
 // Minuterie : décollage, crash, rafraîchissement du vol. Renvoie les manches dont le message est à mettre à jour.
@@ -196,6 +214,6 @@ function commandPayload() {
 
 module.exports = {
   COMMAND_NAME, BUTTON_RE, MODAL_RE, MIN_BET, MAX_BET, BOARD_MS, MAX_MULT, MAX_PLAYERS, COOLDOWN_MS,
-  multAt, msFor, crashPoint, fmtMult: x, open, join, cash, sweep, get, busy, parseBet, resetForTests,
+  GRACE_MS, multAt, msFor, crashPoint, fmtMult: x, open, join, cash, sweep, nextEvent, get, busy, parseBet, resetForTests,
   gameMessage, resultMessage, betModal, commandPayload,
 };
