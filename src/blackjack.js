@@ -8,9 +8,12 @@
 // Pas de modèle, pas de Discord ici : slash_handlers.js applique les messages.
 const crypto = require('crypto');
 const economy = require('./economy');
+const appEmojis = require('./app_emojis');
 
 const COMMAND_NAME = 'blackjack';
-const BUTTON_RE = /^bj:(hit|std|dbl|spl):([a-f0-9]{8})$/;
+const BUTTON_RE = /^bj:(hit|std|dbl|spl|again|other):([a-f0-9]{8})$/;
+const MODAL_RE = /^bj:mod:([a-f0-9]{8})$/;
+const FINISHED_MS = 30 * 60_000; // durée pendant laquelle « Rejouer » reste possible
 const MIN_BET = 10;
 const MAX_BET = 10_000;
 const ACTION_MS = 120_000;
@@ -34,14 +37,16 @@ function total(hand) {
   return sum;
 }
 const isBlackjack = (hand) => hand.length === 2 && total(hand) === 21;
-const show = (hand) => hand.map((c) => `\`${c.r}${c.s}\``).join(' ');
+// Main « souple » : un as compte encore pour 11.
+const isSoft = (hand) => hand.some((c) => c.r === 'A') && hand.reduce((sum, c) => sum + (c.r === 'A' ? 1 : cardValue(c)), 0) + 10 <= 21;
 
 // ---------- parties ----------
 // g.hands : une main (ou deux après séparation) { cards, bet, doubled, locked } ; g.active : la main en cours.
 const games = new Map();
+const finished = new Map(); // id -> { userId, channelId, bet, at } : parties terminées qu'on peut rejouer
 let seq = 0;
 const newId = () => (Date.now().toString(16) + (seq++).toString(16)).slice(-8).padStart(8, '0');
-function resetForTests() { games.clear(); seq = 0; }
+function resetForTests() { games.clear(); finished.clear(); seq = 0; }
 const get = (id) => games.get(id) || null;
 const busy = (userId) => [...games.values()].some((g) => g.userId === userId);
 const cur = (g) => g.hands[g.active];
@@ -53,7 +58,7 @@ function start({ userId, channelId, bet, now = Date.now(), deck = newDeck() }) {
   const id = newId();
   const held = economy.hold(userId, id, bet);
   if (!held.ok) return { ok: false, reason: 'funds', balance: held.balance };
-  const g = { id, userId, channelId, deck, hands: [{ cards: [deck.pop(), deck.pop()], bet, doubled: false, locked: false }], active: 0, dealer: [deck.pop(), deck.pop()], state: 'playing', deadline: now + ACTION_MS, message: null, result: null };
+  const g = { id, userId, channelId, deck, baseBet: bet, hands: [{ cards: [deck.pop(), deck.pop()], bet, doubled: false, locked: false }], active: 0, dealer: [deck.pop(), deck.pop()], state: 'playing', deadline: now + ACTION_MS, message: null, result: null };
   games.set(id, g);
   if (isBlackjack(g.hands[0].cards) || isBlackjack(g.dealer)) settle(g);
   return { ok: true, game: g };
@@ -91,6 +96,7 @@ function settle(g, timeout = false) {
   const balance = payout ? economy.credit(g.userId, payout) : economy.balance(g.userId);
   economy.release(g.id);
   games.delete(g.id);
+  finished.set(g.id, { userId: g.userId, channelId: g.channelId, bet: g.baseBet, at: Date.now() });
   g.state = 'done';
   const outcome = results.length === 1 ? results[0].outcome : (net > 0 ? 'win' : net < 0 ? 'lose' : 'push');
   g.result = { outcome, payout, net, balance, timeout, hands: results };
@@ -146,12 +152,36 @@ function split(id, userId, now = Date.now()) {
   advance(g, now, false);
   return { ok: true, game: g };
 }
+// Rejouer depuis un message de fin : même mise, ou une autre (bet). Seul le joueur de la partie peut le faire.
+function replay(id, userId, bet = null) {
+  const f = finished.get(id);
+  if (!f) return { ok: false, reason: 'gone' };
+  if (f.userId !== userId) return { ok: false, reason: 'not_player' };
+  const res = start({ userId, channelId: f.channelId, bet: bet ?? f.bet });
+  if (res.ok) finished.delete(id);
+  return res;
+}
+// Texte saisi dans la fenêtre « Autre mise » : « 1 000 », « 500 jetons » → nombre entier, sinon null.
+function parseBet(text) {
+  const digits = String(text || '').replace(/jetons?/i, '').replace(/[\s.,\u00a0\u202f]/g, '');
+  return /^\d{1,9}$/.test(digits) ? Number(digits) : null;
+}
 // Délai dépassé : on reste partout (le croupier joue).
 function sweep(now = Date.now()) {
   const out = [];
+  for (const [id, f] of finished) if (now - f.at > FINISHED_MS) finished.delete(id);
   for (const g of [...games.values()]) if (now >= g.deadline) out.push(settle(g, true));
   return out;
 }
+
+// ---------- emojis d'application ----------
+// Les cartes (assets/cards/<clé>.png) sont publiées avec scripts/duel_emojis.js ; sans elles, texte `A♠`.
+const SUIT_KEY = { '♠': 's', '♥': 'h', '♦': 'd', '♣': 'c' };
+const cardKey = (c) => `c_${c.r.toLowerCase()}_${SUIT_KEY[c.s]}`;
+const EMOJI_KEYS = ['c_back', 'jeton', ...SUITS.flatMap((s) => RANKS.map((r) => cardKey({ r, s })))];
+const cardIcon = (c) => appEmojis.markup(cardKey(c), `\`${c.r}${c.s}\``);
+const backIcon = () => appEmojis.markup('c_back', '`?`');
+const chip = () => appEmojis.markup('jeton', economy.CHIP);
 
 // ---------- messages ----------
 const COLOR = { table: 0x1f7a4d, win: 0x57f287, blackjack: 0xfee75c, push: 0x4f545c, lose: 0xed4245 };
@@ -166,22 +196,23 @@ const PHRASES = {
   bust: ['Sauté ! Tu as voulu trop en prendre, comme toujours.', 'Plus de 21 : même ton cerveau a fait bust.'],
   timeout: ['Tu as laissé filer le temps, le croupier a joué à ta place.'],
 };
-const TITLE = { win: '🏆 Gagné', blackjack: '🃏 BLACKJACK !', push: '🤝 Égalité', lose: '💀 Perdu', bust: '💥 Sauté' };
-const HAND_END = { win: '🏆 gagné', blackjack: '🃏 blackjack', push: '🤝 égalité', lose: '💀 perdu', bust: '💥 sauté' };
+const TITLE = { win: '🏆 Gagné', blackjack: '🃏 BLACKJACK', push: '🤝 Égalité', lose: '💀 Perdu', bust: '💥 Sauté' };
+const HAND_END = { win: '🏆', blackjack: '🃏', push: '🤝', lose: '💀', bust: '💥' };
 const signed = (n) => (n > 0 ? `+${fmt(n)}` : n < 0 ? `-${fmt(-n)}` : '±0');
+const score = (hand) => `${total(hand)}${isSoft(hand) ? ' *(souple)*' : ''}`;
 
 function dealerLine(g, hidden) {
   return hidden
-    ? `**Croupier** · ${total(g.dealer.slice(0, 1))} + ?\n${show(g.dealer.slice(0, 1))} \`?\``
-    : `**Croupier** · ${total(g.dealer)}\n${show(g.dealer)}`;
+    ? `**Croupier** · ${total(g.dealer.slice(0, 1))}\n${cardIcon(g.dealer[0])} ${backIcon()}`
+    : `**Croupier** · ${score(g.dealer)}\n${g.dealer.map(cardIcon).join(' ')}`;
 }
 function playerLines(g, done) {
   const multi = g.hands.length > 1;
   return g.hands.map((h, i) => {
     const label = multi ? `Main ${i + 1}` : 'Toi';
-    const mark = !done && multi && i === g.active ? '👉 ' : '';
+    const mark = !done && multi && i === g.active ? '▶ ' : '';
     const tail = done ? ` · ${HAND_END[g.result.hands[i].outcome]} **${signed(g.result.hands[i].net)}**` : (multi ? ` · mise ${fmt(h.bet)}` : '');
-    return `${mark}**${label}** · ${total(h.cards)}${tail}\n${show(h.cards)}`;
+    return `${mark}**${label}** · ${score(h.cards)}${tail}\n${h.cards.map(cardIcon).join(' ')}`;
   }).join('\n\n');
 }
 
@@ -196,6 +227,15 @@ function buttons(g) {
   if (canSplit(g)) row.push({ type: 2, style: 2, label: `Séparer (${fmt(h.bet)})`, emoji: { name: '✂️' }, custom_id: `bj:spl:${g.id}`, disabled: bal < h.bet });
   return [{ type: 1, components: row }];
 }
+// Fin de partie : rejouer la même mise, ou choisir une autre mise dans une fenêtre de saisie.
+function replayButtons(g) {
+  const bet = g.baseBet;
+  const bal = g.result.balance;
+  return [{ type: 1, components: [
+    { type: 2, style: 3, label: `Rejouer (${fmt(bet)})`, emoji: { name: '🔁' }, custom_id: `bj:again:${g.id}`, disabled: bal < bet },
+    { type: 2, style: 2, label: 'Autre mise', emoji: { name: '🎚️' }, custom_id: `bj:other:${g.id}`, disabled: bal < MIN_BET },
+  ] }];
+}
 
 function gameMessage(g, rand = Math.random) {
   if (g.state === 'done') return resultMessage(g, rand);
@@ -204,11 +244,12 @@ function gameMessage(g, rand = Math.random) {
     content: '',
     embeds: [{
       color: COLOR.table,
-      title: `🃏 Blackjack · mise ${economy.CHIP} ${fmt(totalBet(g))}`,
+      title: '🃏 Blackjack',
       description: [
         `Partie de <@${g.userId}>`,
         dealerLine(g, true),
         playerLines(g, false),
+        `${chip()} Mise **${fmt(totalBet(g))}** · Solde **${fmt(economy.balance(g.userId))}**`,
         `${multi ? `Joue la main ${g.active + 1}.` : 'Tire, reste, double ou sépare.'} ⏱️ Fin du tour <t:${Math.floor(g.deadline / 1000)}:R>`,
       ].join('\n\n'),
       footer: { text: 'Blackjack payé 3:2 · le croupier s\'arrête à 17' },
@@ -222,21 +263,36 @@ function resultMessage(g, rand = Math.random) {
   const r = g.result;
   const phrase = r.timeout && r.outcome !== 'win' ? pick(PHRASES.timeout, rand) : pick(PHRASES[r.outcome], rand);
   const doubled = g.hands.some((h) => h.doubled);
+  const broke = r.balance < MIN_BET ? `\n\nPlus de jetons ? \`/jetons quotidien\` en donne ${economy.DAILY} par jour.` : '';
   return {
     content: '',
     embeds: [{
       color: COLOR[r.outcome === 'bust' ? 'lose' : r.outcome],
-      title: TITLE[r.outcome],
+      title: `${TITLE[r.outcome]} · ${signed(r.net)}`,
       description: [
         `Partie de <@${g.userId}>`,
         dealerLine(g, false),
         playerLines(g, true),
-        phrase,
-        `${economy.CHIP} Mise ${fmt(totalBet(g))}${doubled ? ' (doublée)' : ''} → **${signed(r.net)}**\nSolde : **${fmt(r.balance)}** jetons`,
+        `*${phrase}*`,
+        `${chip()} Mise **${fmt(totalBet(g))}**${doubled ? ' (doublée)' : ''} → **${signed(r.net)}** · Solde **${fmt(r.balance)}**${broke}`,
       ].join('\n\n'),
     }],
-    components: [],
+    components: replayButtons(g),
     allowed_mentions: NO_PING,
+  };
+}
+
+// Fenêtre de saisie de « Autre mise » (custom_id bj:mod:<id>), pré-remplie avec la dernière mise.
+function betModal(id, userId) {
+  const f = finished.get(id);
+  if (!f || f.userId !== userId) return null;
+  return {
+    custom_id: `bj:mod:${id}`,
+    title: 'Blackjack · autre mise',
+    components: [{ type: 1, components: [{
+      type: 4, custom_id: 'bet', style: 1, required: true, min_length: 1, max_length: 12,
+      label: `Ta mise en jetons (${MIN_BET} à ${fmt(MAX_BET)})`, value: String(f.bet),
+    }] }],
   };
 }
 
@@ -250,6 +306,7 @@ function commandPayload() {
 }
 
 module.exports = {
-  COMMAND_NAME, BUTTON_RE, MIN_BET, MAX_BET, COOLDOWN_MS, ACTION_MS,
-  newDeck, total, isBlackjack, start, get, busy, hit, stand, double, split, sweep, resetForTests, gameMessage, resultMessage, commandPayload,
+  COMMAND_NAME, BUTTON_RE, MODAL_RE, MIN_BET, MAX_BET, COOLDOWN_MS, ACTION_MS, EMOJI_KEYS,
+  newDeck, total, isBlackjack, start, get, busy, hit, stand, double, split, replay, parseBet, sweep, resetForTests,
+  gameMessage, resultMessage, betModal, commandPayload,
 };

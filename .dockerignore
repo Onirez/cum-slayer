@@ -31,6 +31,8 @@ assets/*
 !assets/banner_v2.png
 !assets/duel-emojis
 !assets/duel-emojis/*.png
+!assets/cards
+!assets/cards/*.png
 site/demo
 site/bridge
 site/README.md

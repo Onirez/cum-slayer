@@ -117,13 +117,13 @@ ok(g.hands.length === 2 && g.active === 0 && eco.balance(U) === 800 && g.hands[0
 ok(bj.total(g.hands[0].cards) === 18 && bj.total(g.hands[1].cards) === 17, 'chaque main reçoit une carte');
 ok(!bj.gameMessage(g).components[0].components.some((b) => b.custom_id.startsWith('bj:spl:')) && bj.split(r.game.id, U).reason === 'cant', 'une seule séparation');
 let m = JSON.stringify(bj.gameMessage(g).embeds);
-ok(m.includes('Main 1') && m.includes('Main 2') && m.includes('👉'), 'les deux mains sont affichées, la main en cours est repérée');
+ok(m.includes('Main 1') && m.includes('Main 2') && m.includes('▶'), 'les deux mains sont affichées, la main en cours est repérée');
 bj.stand(g.id, U);
 ok(g.active === 1, 'on passe à la 2e main');
 bj.stand(g.id, U);
 ok(g.state === 'done' && g.result.hands.map((x) => x.outcome).join() === 'win,push' && g.result.net === 100 && eco.balance(U) === 1100 && g.result.outcome === 'win', 'main 1 gagnée (18 contre 17), main 2 égalité : +100 au total');
 m = JSON.stringify(bj.gameMessage(g).embeds);
-ok(m.includes('Main 1') && m.includes('gagné') && m.includes('égalité') && m.includes('Mise 200'), 'résultat par main');
+ok(m.includes('Main 1') && m.includes('🏆') && m.includes('🤝') && m.includes('Mise **200**'), 'résultat par main');
 
 reset(150);
 r = play(100, ['8♠', '8♥', '10♦', '7♣']);
@@ -194,7 +194,35 @@ r = play(100, ['10♠', '9♥', 'K♦', '7♣']);
 ok(bj.gameMessage(r.game).components[0].components[2].disabled === true, 'doubler grisé sans assez de jetons');
 g = bj.stand(r.game.id, U).game;
 m = bj.gameMessage(g);
-ok(T(m).includes('7♣') && m.components.length === 0 && T(m).includes('Solde'), 'fin : toutes les cartes, solde, plus de boutons');
+ok(T(m).includes('7♣') && m.components[0].components.length === 2 && T(m).includes('Solde'), 'fin : toutes les cartes, solde, plus de boutons');
+// ---- Rejouer / Autre mise ----
+const ids2 = m.components[0].components.map((x) => x.custom_id);
+ok(ids2.every((x) => bj.BUTTON_RE.test(x)) && ids2[0].startsWith('bj:again:') && ids2[1].startsWith('bj:other:'), 'fin : boutons Rejouer et Autre mise');
+ok(m.components[0].components[0].label === 'Rejouer (100)', 'Rejouer affiche la mise');
+ok(bj.replay(g.id, '999999999999999999').reason === 'not_player' && bj.betModal(g.id, '999999999999999999') === null, 'rejouer : seul le joueur');
+ok(bj.replay('deadbeef', U).reason === 'gone', 'rejouer : partie inconnue');
+const modal = bj.betModal(g.id, U);
+ok(bj.MODAL_RE.test(modal.custom_id) && modal.components[0].components[0].type === 4 && modal.components[0].components[0].value === '100', 'fenêtre de saisie préremplie avec la dernière mise');
+ok(bj.parseBet('1 000') === 1000 && bj.parseBet('250 jetons') === 250 && bj.parseBet('abc') === null && bj.parseBet('-5') === null && bj.parseBet('') === null, 'saisie de la mise tolérante');
+ok(bj.replay(g.id, U, 5).reason === 'bet' && bj.get(g.id) === null, 'rejouer : mise invalide refusée, rejouable ensuite');
+const again = bj.replay(g.id, U, 50);
+ok(again.ok && again.game.baseBet === 50, 'rejouer avec une autre mise');
+ok(bj.replay(g.id, U).reason === 'gone', 'un message de fin ne rejoue qu\'une fois');
+bj.stand(again.game.id, U);
+
+// ---- Emojis de cartes ----
+const am = require('../src/app_emojis');
+am.set([]);
+const r3 = play(10, ['10♠', '9♥', 'K♦', '7♣']);
+ok(T(bj.gameMessage(r3.game)).includes('`10♠`'), 'sans emojis d\'application : cartes en texte');
+bj.stand(r3.game.id, U);
+am.set([{ id: '123456789012345678', name: 'c_10_s' }, { id: '223456789012345678', name: 'c_back' }]);
+const r4 = play(10, ['10♠', '9♥', 'K♦', '7♣']);
+const mm = T(bj.gameMessage(r4.game));
+bj.stand(r4.game.id, U);
+ok(mm.includes('<:c_10_s:123456789012345678>') && mm.includes('<:c_back:223456789012345678>'), 'avec emojis d\'application : cartes et dos');
+am.set([]);
+ok(bj.EMOJI_KEYS.length === 54 && bj.EMOJI_KEYS.every((k) => fs.existsSync(require('path').join(__dirname, '..', 'assets', 'cards', `${k}.png`))), '54 images de cartes présentes');
 const ids = bj.gameMessage(play(10, ['10♠', '9♥', 'K♦', '7♣']).game).components[0].components.map((x) => x.custom_id);
 ok(ids.length === 3 && ids.every((x) => bj.BUTTON_RE.test(x)), 'identifiants de boutons conformes');
 const cmd = bj.commandPayload();
