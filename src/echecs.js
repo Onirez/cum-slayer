@@ -24,7 +24,7 @@ const FILES = 'abcdefgh';
 // ---------- emojis ----------
 const PIECES = ['k', 'q', 'r', 'b', 'n', 'p'];
 const SHADES = ['l', 'd', 'hl', 'hd', 'tl', 'td'];
-const EMOJI_KEYS = ['ch_pad', ...SHADES.flatMap((s) => ['e', ...['w', 'b'].flatMap((c) => PIECES.map((p) => c + p))].map((p) => `ch_${p}_${s}`))];
+const EMOJI_KEYS = ['ch_pad', ...[...'abcdefgh'].map((f) => `ch_f${f}`), ...SHADES.flatMap((s) => ['e', ...['w', 'b'].flatMap((c) => PIECES.map((p) => c + p))].map((p) => `ch_${p}_${s}`))];
 const GLYPH = { wk: '♔', wq: '♕', wr: '♖', wb: '♗', wn: '♘', wp: '♙', bk: '♚', bq: '♛', br: '♜', bb: '♝', bn: '♞', bp: '♟' };
 const NAME_FR = { k: 'Roi', q: 'Dame', r: 'Tour', b: 'Fou', n: 'Cavalier', p: 'Pion' };
 const LETTER_FR = { N: 'C', B: 'F', R: 'T', Q: 'D', K: 'R' };
@@ -244,7 +244,8 @@ function squareEmoji(piece, file, rank, mode) {
   return appEmojis.markup(`ch_${key}_${sh}`, fallback);
 }
 const DIGITS = ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣'];
-const LETTERS = [...FILES].map((_, i) => String.fromCodePoint(0x1f1e6 + i));
+// Lettres des colonnes : emojis d'application (alignés sur les cases) ; repli en lettres encadrées séparées (collées, deux lettres forment un drapeau).
+const letterEmoji = (f, i) => appEmojis.markup(`ch_f${f}`, String.fromCodePoint(0x1f1e6 + i) + '\u200b');
 // Orientation : blancs en bas, sauf contre l'IA quand l'humain joue les noirs.
 const flipped = (g) => g.level !== null && g.bl !== null;
 
@@ -264,8 +265,9 @@ function boardText(g) {
     }
     rows.push(row);
   }
-  const letters = (flip ? [...LETTERS].reverse() : LETTERS).join('');
-  rows.push(appEmojis.markup('ch_pad', '⬛') + letters);
+  const letters = [...FILES].map(letterEmoji);
+  if (flip) letters.reverse();
+  rows.push(appEmojis.markup('ch_pad', '⬛') + letters.join(''));
   return rows.join('\n');
 }
 
@@ -414,7 +416,7 @@ function endMessage(g, head, last, rand) {
     color = humanWon ? COLOR.win : COLOR.lose;
     if (g.level) extra = pickOne(humanWon ? AI_LOSS : AI_WIN, rand).replace('{level}', ai.LEVELS[g.level].label.toLowerCase());
   }
-  const pgn = g.chess.history().length ? g.chess.pgn().slice(0, 900) : '';
+  const pgn = g.chess.history().length ? g.chess.pgn().split('\n').filter((l) => !l.startsWith('[')).join(' ').trim().slice(0, 900) : '';
   const lines = [head, boardText(g), resultLine(g)];
   if (last) lines.push(last);
   if (extra) lines.push(`*${extra}*`);
@@ -422,7 +424,7 @@ function endMessage(g, head, last, rand) {
   else if (g.rating) lines.push(ratingText(g));
   return {
     content: '',
-    embeds: [{ color, title: '♟️ Partie terminée', description: lines.join('\n\n'), ...(pgn ? { footer: { text: `${g.chess.history().length} coups` } } : {}), ...(pgn ? { fields: [{ name: 'Partie (PGN)', value: `\`\`\`\n${pgn}\n\`\`\`` }] } : {}) }],
+    embeds: [{ color, title: '♟️ Partie terminée', description: lines.join('\n\n'), ...(pgn ? { footer: { text: `${g.chess.history().length} coup${g.chess.history().length > 1 ? 's' : ''}` } } : {}), ...(pgn ? { fields: [{ name: 'Partie (PGN)', value: `\`\`\`\n${pgn}\n\`\`\`` }] } : {}) }],
     components: [],
     allowed_mentions: NO_PING,
   };
