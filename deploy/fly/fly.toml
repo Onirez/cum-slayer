@@ -20,6 +20,8 @@ kill_timeout = 20
   PORT = "8080"
   TZ = "Europe/Paris"
   NODE_OPTIONS = "--max-old-space-size=160"
+  # Sans les lignes [debug] drop (messages de bots ignorés, suivis écartés) : la moitié du volume des journaux.
+  LOG_LEVEL = "info"
   # Test à blanc OpenRouter (src/shadow_openrouter.js) : en pause, code gardé.
   SHADOW_OPENROUTER = "off"
   SHADOW_OPENROUTER_PROVIDER = "baidu"
