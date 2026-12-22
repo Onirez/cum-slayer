@@ -51,8 +51,10 @@ r = crash.cash(g.id, A, LAUNCH + 7000);
 ok(r.ok && r.player.cashed === 2 && r.player.payout === 200 && eco.balance(A) === 1100, 'encaissé à ×2 : +100');
 ok(crash.cash(g.id, A, LAUNCH + 8000).reason === 'already', 'une seule fois');
 ok(crash.sweep(LAUNCH + 7100).includes(g), 'en vol : message rafraîchi');
-r = crash.cash(g.id, B, LAUNCH + crash.msFor(3) + 1);
-ok(!r.ok && r.reason === 'crashed' && g.state === 'done' && eco.balance(B) === 800, 'clic après le crash : trop tard, mise perdue');
+ok(crash.nextEvent() === g.crashAt, 'prochain événement : le crash (minuterie à la milliseconde)');
+r = crash.cash(g.id, B, g.crashAt + crash.GRACE_MS + 1);
+ok(!r.ok && r.reason === 'crashed' && g.state === 'done' && eco.balance(B) === 800, 'clic après le crash et la tolérance : trop tard, mise perdue');
+ok(crash.nextEvent() === null, 'plus d\'événement en attente');
 ok(g.result.crash === 3 && !g.result.early && Object.keys(eco.load().pending).length === 0, 'manche réglée, mises libérées');
 let m = crash.gameMessage(g, LAUNCH, () => 0);
 ok(/Crash à ×3,00/.test(m.embeds[0].title) && m.components[0].components[0].custom_id === `cr:bet:${g.id}` && m.allowed_mentions.parse.length === 0, 'message de fin : crash et nouvelle manche');
@@ -61,6 +63,25 @@ ok(/Crash à ×3,00/.test(m.embeds[0].title) && m.components[0].components[0].cu
 r = crash.join(g.id, B, 50, LAUNCH + 60_000);
 ok(r.ok && r.created && r.game !== g && r.game.channelId === 'c1', 'nouvelle manche dans le même salon');
 ok(crash.betModal(g.id, B).components[0].components[0].value === '50', 'mise pré-remplie avec la dernière');
+
+// Heure du clic chez Discord : un clic fait avant le crash compte même s'il arrive après ; un clic fait dans la demi-seconde
+// qui suit le crash (pas encore affiché) est payé au point de crash ; une horloge douteuse retombe sur l'heure d'arrivée.
+reset();
+const q = open(A, 100, { crash: 2 }).game;
+open(B, 100); open(C, 100);
+ok(crash.nextEvent() === LAUNCH, 'prochain événement : le décollage');
+crash.sweep(LAUNCH);
+crash.sweep(q.crashAt);
+ok(q.state === 'done' && q.dirty, 'crash réglé à l\'heure');
+q.dirty = false;
+r = crash.cash(q.id, A, q.crashAt + 400, q.crashAt - 1000);
+ok(r.ok && !r.late && r.player.cashed === crash.multAt(q.crashAt - 1000 - q.flyAt) && q.dirty, 'clic fait avant le crash, arrivé après : payé à son multiplicateur');
+r = crash.cash(q.id, B, q.crashAt + 700, q.crashAt + 300);
+ok(r.ok && r.late && r.player.cashed === 2 && eco.balance(B) === 1100, 'clic dans la tolérance : payé au point de crash');
+r = crash.cash(q.id, C, q.crashAt + 600, q.crashAt + 60_000);
+ok(!r.ok && r.reason === 'crashed' && eco.balance(C) === 900, 'horloge douteuse (clic dans le futur) : heure d\'arrivée, trop tard');
+m = crash.gameMessage(q);
+ok(/✅ <@222222222222222222> ×2,00/.test(m.embeds[0].description) && /💥 <@333333333333333333>/.test(m.embeds[0].description), 'message de fin mis à jour avec les clics de justesse');
 
 // Tout le monde encaisse : fin anticipée
 reset();
