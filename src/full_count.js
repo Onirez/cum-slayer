@@ -293,7 +293,8 @@ async function listArchived(api, channelId, kind) {
   return { threads: out, noAccess };
 }
 
-async function discoverTargets(api, guildId, log) {
+// `archived: false` : sans la liste des fils archivés (3 appels par salon texte), seulement les fils actifs.
+async function discoverTargets(api, guildId, log, { archived = true } = {}) {
   const ch = await api(`/guilds/${guildId}/channels`);
   if (!ch.ok) {
     throw new Error(`cannot list channels (HTTP ${ch.status}${ch.error ? `: ${redact(ch.error)}` : ''})`);
@@ -313,7 +314,7 @@ async function discoverTargets(api, guildId, log) {
   }
 
   const archivedPrivateDenied = [];
-  for (const parent of threadParents) {
+  for (const parent of archived ? threadParents : []) {
     const kinds = parent.type === 0 ? ['public', 'private', 'joined-private'] : ['public'];
     for (const kind of kinds) {
       const listed = await listArchived(api, parent.id, kind === 'joined-private' ? 'joined-private' : kind);
@@ -338,7 +339,7 @@ async function discoverTargets(api, guildId, log) {
       continue;
     }
     if (TEXT_TYPES.has(c.type)) {
-      targets.push({ id: c.id, name: c.name || c.id, type: c.type });
+      targets.push({ id: c.id, name: c.name || c.id, type: c.type, lastMessageId: c.last_message_id || null });
     }
   }
   for (const t of threads.values()) {
@@ -349,6 +350,7 @@ async function discoverTargets(api, guildId, log) {
       type: t.type,
       parentId: t.parent_id || null,
       archivedAt: t.thread_metadata?.archived ? t.thread_metadata.archive_timestamp || null : null,
+      lastMessageId: t.last_message_id || null,
       thread: true,
     });
   }

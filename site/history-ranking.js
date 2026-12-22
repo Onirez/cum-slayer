@@ -11,6 +11,8 @@ const { discoverTargets, pageMessages, authorName } = require('../src/full_count
 
 const DAY = 86_400_000;
 const SYNC_MS = 10 * 60_000;
+// Les fils archivés changent peu : leur liste (3 appels par salon texte) n'est redemandée qu'une fois par heure.
+const ARCHIVED_LIST_MS = 60 * 60_000;
 const DIGITS = /^\d{5,30}$/;
 
 function discordHistoryApi(rest) {
@@ -71,6 +73,8 @@ function createHistoryRanking({ file, guildId, api, log = () => {}, now = Date.n
   );
 
   let inFlight;
+  let archivedListedAt = -Infinity;
+  let reads = 0; // salons lus pendant la synchro en cours (journal)
 
   function transaction(apply) {
     db.exec('BEGIN');
@@ -92,12 +96,16 @@ function createHistoryRanking({ file, guildId, api, log = () => {}, now = Date.n
     });
   }
 
-  async function scanChannel({ id: channel, archivedAt = null }, cutoff) {
+  async function scanChannel({ id: channel, archivedAt = null, lastMessageId = null }, cutoff) {
     const state = targetRead.get(channel);
     if (archivedAt && state.readable && !state.cursor && archivedAt === state.scanned_archive) return;
+    // Aucun message depuis la synchro précédente (le dernier message du salon est déjà compté) : rien à lire.
+    if (lastMessageId && DIGITS.test(String(lastMessageId)) && state.readable && !state.cursor && state.head
+      && BigInt(lastMessageId) <= BigInt(state.head)) return;
     const head = state.head ? BigInt(state.head) : null;
     let pendingHead = state.pending_head;
     let cursor = state.cursor;
+    reads += 1;
 
     const result = await pageMessages(api, channel, (messages, hasMore) => {
       if (messages.some((msg) => !DIGITS.test(String(msg?.id)))) throw new Error('invalid Discord message ID');
@@ -139,13 +147,17 @@ function createHistoryRanking({ file, guildId, api, log = () => {}, now = Date.n
 
   async function sync() {
     // Capture the lower bound once so a long first pass doesn't lose recent data.
-    const cutoff = now() - 30 * DAY;
-    const { targets } = await discoverTargets(api, guildId, log);
+    const startedAt = now();
+    const cutoff = startedAt - 30 * DAY;
+    const listArchived = startedAt - archivedListedAt >= ARCHIVED_LIST_MS;
+    reads = 0;
+    const { targets } = await discoverTargets(api, guildId, log, { archived: listArchived });
     const channels = targets.filter((target) => !target.skipMessages && DIGITS.test(target.id));
     transaction(() => {
       // Publish again only once every channel has been scanned successfully.
       invalidateSync.run();
-      db.exec('UPDATE channels SET present = 0');
+      // Sans la liste des fils archivés, les fils déjà connus restent affichés jusqu'à la prochaine liste complète.
+      db.exec(listArchived ? 'UPDATE channels SET present = 0' : 'UPDATE channels SET present = 0 WHERE type NOT IN (10, 11, 12)');
       for (const target of channels) targetUpsert.run(target.id, target.name, target.type, target.parentId || null);
     });
     for (const channel of channels) await scanChannel(channel, cutoff);
@@ -154,7 +166,8 @@ function createHistoryRanking({ file, guildId, api, log = () => {}, now = Date.n
       pruneRecent.run(at - 30 * DAY);
       saveSync.run(at);
     });
-    log('site ranking history synchronized');
+    if (listArchived) archivedListedAt = startedAt;
+    log(`site ranking history synchronized channels=${channels.length} read=${reads} archived=${listArchived ? 'listed' : 'kept'}`);
   }
 
   function refresh() {
