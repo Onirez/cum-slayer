@@ -77,6 +77,11 @@ ok(last.status === 'draw' && !duel.busy(A), 'trop de nulles : duel annulé sans 
 const c = duel.challenge({ channelId: '5', a: A, b: C, now: NOW });
 ok(duel.accept(c.game.id, A, NOW).reason === 'not_target', "seul le défié peut accepter");
 ok(duel.refuse(c.game.id, C).ok && !duel.busy(A), 'refus : libère les joueurs');
+const cx = duel.challenge({ channelId: '5', a: A, b: C, now: NOW });
+const cancel = duel.refuse(cx.game.id, A);
+ok(cancel.ok && cancel.cancelled && !duel.busy(C) && T(duel.declinedMessage(cx.game, Math.random, true)).includes('retire son défi'), 'le défieur peut retirer son défi');
+ok(duel.refuse(duel.challenge({ channelId: '5', a: A, b: C, now: NOW }).game.id, '777777777777777777').reason === 'not_target' && duel.refuse([...'x'].join(), C).reason === 'gone', 'un tiers ne peut ni refuser ni annuler');
+duel.resetForTests();
 duel.challenge({ channelId: '5', a: A, b: C, now: NOW });
 ok(duel.sweep(NOW + 1000).length === 0, 'défi encore valide');
 let s = duel.sweep(NOW + 121_000);
@@ -133,6 +138,12 @@ duel.sweep(NOW + 8e9);
 
 // Classement / profil / boutons / commande
 ok(T(duel.leaderboardMessage()).includes(`<@${A}>`), 'classement');
+{
+  const f = path.join(path.dirname(process.env.DUEL_FILE), 'viewer.json');
+  const pid = (n) => String(n).padStart(18, '7');
+  for (let i = 1; i <= 12; i++) duel.recordResult(pid(i), pid(100 + i), NOW, f);
+  ok(T(duel.leaderboardMessage(duel.load(f), { viewerId: pid(105) })).includes(`<@${pid(105)}>`) && T(duel.leaderboardMessage(duel.load(f), { viewerId: pid(105) })).includes('(toi)'), 'classement : ta place sous le top 10');
+}
 const gs = duel.challenge({ channelId: '5', a: A, b: C, now: NOW + 5e9 }).game;
 duel.accept(gs.id, C, NOW + 5e9); duel.move(gs.id, A, 'p', NOW + 5e9);
 const st = T(duel.roundMessage(gs));

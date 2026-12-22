@@ -28,6 +28,14 @@ data/triggers_consumed.json
 data/agents_contacts.json
 data/daily_roast.json
 data/pending_plans.json
+# Jeux : scores, jetons, saisons (données d'exécution, jamais dans le dépôt)
+data/duel.json
+data/echecs.json
+data/puissance4.json
+data/elo_general.json
+data/economy.json
+data/rewards.json
+data/seasons.json
 data/status_override.json
 data/model-provenance.sqlite*
 data/.swapfile

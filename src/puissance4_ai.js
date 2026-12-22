@@ -9,7 +9,7 @@ const WIN = 1_000_000;
 const LEVELS = {
   facile: { label: 'Facile', depth: 2, ms: 100, noise: 60 },
   moyen: { label: 'Moyen', depth: 5, ms: 150, noise: 6 },
-  difficile: { label: 'Difficile', depth: 12, ms: 300, noise: 0 },
+  difficile: { label: 'Difficile', depth: 12, ms: 200, noise: 0 },
 };
 const ORDER = [3, 2, 4, 1, 5, 0, 6]; // le centre d'abord : meilleure coupure alpha-bêta
 
@@ -34,6 +34,18 @@ function lineAt(board, col, row, player) {
   return null;
 }
 
+// Même test sans rien allouer (la recherche l'appelle à chaque coup) : vrai si (col, row) aligne 4 jetons de ce joueur.
+const DIRS = [[1, 0], [0, 1], [1, 1], [1, -1]];
+function connects(board, col, row, player) {
+  for (const [dc, dr] of DIRS) {
+    let n = 1;
+    for (let c = col + dc, r = row + dr; c >= 0 && c < COLS && r >= 0 && r < ROWS && board[r * COLS + c] === player; c += dc, r += dr) n++;
+    for (let c = col - dc, r = row - dr; c >= 0 && c < COLS && r >= 0 && r < ROWS && board[r * COLS + c] === player; c -= dc, r -= dr) n++;
+    if (n >= 4) return true;
+  }
+  return false;
+}
+
 // Score d'une fenêtre de 4 cases pour `me`.
 function windowScore(mine, theirs, empty) {
   if (mine && theirs) return 0;
@@ -42,22 +54,27 @@ function windowScore(mine, theirs, empty) {
   if (theirs === 3 && empty === 1) return -6;
   return 0;
 }
+// Les 69 fenêtres de 4 cases du plateau, calculées une fois (4 index par fenêtre).
+const WINDOWS = Uint8Array.from(DIRS.flatMap(([dc, dr]) => {
+  const out = [];
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const er = r + 3 * dr; const ec = c + 3 * dc;
+      if (ec >= 0 && ec < COLS && er >= 0 && er < ROWS) for (let k = 0; k < 4; k++) out.push((r + k * dr) * COLS + c + k * dc);
+    }
+  }
+  return out;
+}));
 function evaluate(board, me) {
   let score = 0;
   for (let r = 0; r < ROWS; r++) if (board[r * COLS + 3] === me) score += 3;
-  for (const [dc, dr] of [[1, 0], [0, 1], [1, 1], [1, -1]]) {
-    for (let r = 0; r < ROWS; r++) {
-      for (let c = 0; c < COLS; c++) {
-        const er = r + 3 * dr; const ec = c + 3 * dc;
-        if (ec < 0 || ec >= COLS || er < 0 || er >= ROWS) continue;
-        let mine = 0; let theirs = 0; let empty = 0;
-        for (let k = 0; k < 4; k++) {
-          const v = board[(r + k * dr) * COLS + c + k * dc];
-          if (v === me) mine++; else if (v === 0) empty++; else theirs++;
-        }
-        score += windowScore(mine, theirs, empty);
-      }
+  for (let i = 0; i < WINDOWS.length; i += 4) {
+    let mine = 0; let theirs = 0;
+    for (let k = 0; k < 4; k++) {
+      const v = board[WINDOWS[i + k]];
+      if (v === me) mine++; else if (v !== 0) theirs++;
     }
+    score += windowScore(mine, theirs, 4 - mine - theirs);
   }
   return score;
 }
@@ -66,31 +83,30 @@ class Timeout extends Error {}
 
 // Valeur de la position pour `player` qui doit jouer (me = le joueur dont on cherche le meilleur coup).
 function negamax(board, player, me, depth, alpha, beta, ply, ctx) {
-  if (Date.now() > ctx.deadline) throw new Timeout();
-  const cols = ORDER.filter((c) => board[(ROWS - 1) * COLS + c] === 0);
-  if (!cols.length) return 0;
-  if (depth === 0) return (player === me ? 1 : -1) * evaluate(board, me);
+  if ((++ctx.nodes & 1023) === 0 && Date.now() > ctx.deadline) throw new Timeout();
+  if (depth === 0) return board.includes(0) ? (player === me ? 1 : -1) * evaluate(board, me) : 0;
   let best = -Infinity;
-  for (const c of cols) {
+  for (const c of ORDER) {
     const r = freeRow(board, c);
+    if (r < 0) continue;
     board[r * COLS + c] = player;
-    const v = lineAt(board, c, r, player) ? WIN - ply : -negamax(board, 3 - player, me, depth - 1, -beta, -alpha, ply + 1, ctx);
+    const v = connects(board, c, r, player) ? WIN - ply : -negamax(board, 3 - player, me, depth - 1, -beta, -alpha, ply + 1, ctx);
     board[r * COLS + c] = 0;
     if (v > best) best = v;
     if (best > alpha) alpha = best;
     if (alpha >= beta) break;
   }
-  return best;
+  return best === -Infinity ? 0 : best; // plateau plein : nulle
 }
 
 // Meilleure colonne pour `player` (0..6), ou -1 si le plateau est plein.
 function bestMove(board, player, level = 'moyen', rand = Math.random) {
   const cfg = LEVELS[level] || LEVELS.moyen;
   const work = Uint8Array.from(board);
-  const cols = ORDER.filter((c) => work[(ROWS - 1) * COLS + c] === 0);
+  let cols = ORDER.filter((c) => work[(ROWS - 1) * COLS + c] === 0);
   if (!cols.length) return -1;
   if (cols.length === 1) return cols[0];
-  const ctx = { deadline: Date.now() + cfg.ms };
+  const ctx = { deadline: Date.now() + cfg.ms, nodes: 0 };
   let scored = null;
   for (let depth = 1; depth <= cfg.depth; depth++) {
     try {
@@ -98,11 +114,13 @@ function bestMove(board, player, level = 'moyen', rand = Math.random) {
       for (const c of cols) {
         const r = freeRow(work, c);
         work[r * COLS + c] = player;
-        const v = lineAt(work, c, r, player) ? WIN : -negamax(work, 3 - player, player, depth - 1, -Infinity, Infinity, 1, ctx);
+        const v = connects(work, c, r, player) ? WIN : -negamax(work, 3 - player, player, depth - 1, -Infinity, Infinity, 1, ctx);
         work[r * COLS + c] = 0;
         out.push({ c, v });
       }
       scored = out;
+      // Profondeur suivante : les meilleures colonnes d'abord (à égalité, le centre), pour couper plus tôt.
+      cols = out.slice().sort((a, b) => b.v - a.v || ORDER.indexOf(a.c) - ORDER.indexOf(b.c)).map((x) => x.c);
       if (out.some((s) => s.v >= WIN - 50)) break; // victoire forcée trouvée
     } catch (err) {
       if (!(err instanceof Timeout)) throw err;

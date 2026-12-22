@@ -160,7 +160,7 @@ ok(g.state === 'done' && g.dealer.length === 2 && g.result.net === -200 && g.res
 // Délai pendant une séparation, redémarrage avec mise doublée
 reset();
 r = play(100, ['8♠', '8♥', '10♦', '7♣', '10♣', '9♠']);
-bj.split(r.game.id, U);
+bj.split(r.game.id, U, NOW);
 ok(eco.balance(U) === 800, 'deux mises en jeu');
 const timed = bj.sweep(NOW + bj.ACTION_MS + 1);
 ok(timed.length === 1 && timed[0].result.timeout && timed[0].result.hands.length === 2 && eco.balance(U) === 1100, 'délai : on reste sur les deux mains');
@@ -204,6 +204,7 @@ ok(bj.replay('deadbeef', U).reason === 'gone', 'rejouer : partie inconnue');
 const modal = bj.betModal(g.id, U);
 ok(bj.MODAL_RE.test(modal.custom_id) && modal.components[0].components[0].type === 4 && modal.components[0].components[0].value === '100', 'fenêtre de saisie préremplie avec la dernière mise');
 ok(bj.parseBet('1 000') === 1000 && bj.parseBet('250 jetons') === 250 && bj.parseBet('abc') === null && bj.parseBet('-5') === null && bj.parseBet('') === null, 'saisie de la mise tolérante');
+ok(bj.parseBet('2k') === 2000 && bj.parseBet('1,5k') === 1500 && bj.parseBet('2.5 k') === 2500 && bj.parseBet('max', 3456) === 3456 && bj.parseBet('Tapis', 50_000) === bj.MAX_BET && bj.parseBet('tout', 0) === 0, 'mise : « 2k », « 1,5k », « max » / « tapis » (solde plafonné)');
 ok(bj.replay(g.id, U, 5).reason === 'bet' && bj.get(g.id) === null, 'rejouer : mise invalide refusée, rejouable ensuite');
 const again = bj.replay(g.id, U, 50);
 ok(again.ok && again.game.baseBet === 50, 'rejouer avec une autre mise');

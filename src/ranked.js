@@ -27,17 +27,20 @@ function loadRewards(now, season) {
   };
 }
 
-// Jetons d'un joueur pour cette partie. kind : 'win' | 'draw' | 'loss' ; before / after : rangs avant et après.
-function reward(doc, gameKey, id, kind, before, after) {
+// Jetons d'un joueur pour cette partie. kind : 'win' | 'draw' | 'loss' ; eloBefore / eloAfter : son Elo du jeu.
+// Le palier se lit sur l'Elo seul : un joueur qui entre dans le top 3 (rang Champion) touche quand même le bonus Diamant.
+const tierIndex = (elo) => duel.RANKS.findIndex((r) => elo >= r.min);
+function reward(doc, gameKey, id, kind, eloBefore, eloAfter) {
   const room = Math.max(0, DAILY_CAP - (doc.earned[id] || 0));
   const amount = Math.min(BASE[kind], room);
   doc.earned[id] = (doc.earned[id] || 0) + amount;
   let bonus = 0; let rank = null;
   const bonusKey = `${gameKey}:${id}`;
   const claimed = doc.claimed[bonusKey] || [];
-  if (after.name !== before.name && RANK_BONUS[after.name] && !claimed.includes(after.name) && duel.RANKS.findIndex((r) => r.name === after.name) < duel.RANKS.findIndex((r) => r.name === before.name)) {
-    bonus = RANK_BONUS[after.name]; rank = `${duel.tag(after)}`;
-    doc.claimed[bonusKey] = [...claimed, after.name];
+  const tier = duel.RANKS[tierIndex(eloAfter)];
+  if (tierIndex(eloAfter) < tierIndex(eloBefore) && RANK_BONUS[tier.name] && !claimed.includes(tier.name)) {
+    bonus = RANK_BONUS[tier.name]; rank = duel.tag(tier);
+    doc.claimed[bonusKey] = [...claimed, tier.name];
   }
   if (amount + bonus > 0) economy.credit(id, amount + bonus);
   return { amount, bonus, rank };
@@ -53,8 +56,8 @@ function record(gameKey, winnerId, loserId, { now = Date.now(), draw = false } =
   r.general = { gain: gen.gain, loss: gen.loss };
   const doc = loadRewards(now, seasons.seasonKey(now));
   r.rewards = {
-    w: reward(doc, gameKey, winnerId, draw ? 'draw' : 'win', r.before.w, r.after.w),
-    l: reward(doc, gameKey, loserId, draw ? 'draw' : 'loss', r.before.l, r.after.l),
+    w: reward(doc, gameKey, winnerId, draw ? 'draw' : 'win', r.eloBefore.w, r.winner.elo),
+    l: reward(doc, gameKey, loserId, draw ? 'draw' : 'loss', r.eloBefore.l, r.loser.elo),
   };
   dataIo.writeJsonAtomic(rewardsFile(), doc, { space: 1 });
   return r;

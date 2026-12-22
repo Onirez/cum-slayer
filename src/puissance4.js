@@ -10,7 +10,7 @@ const appEmojis = require('./app_emojis');
 const table = require('./game_table');
 
 const COMMAND_NAME = 'puissance4';
-const BUTTON_RE = /^p4:(acc|ref|col|res):([a-f0-9]{8})(?::([0-6]))?$/;
+const BUTTON_RE = /^p4:(acc|ref|col|res|rok):([a-f0-9]{8})(?::([0-6]))?$/;
 const CHALLENGE_MS = 120_000;
 const MOVE_MS = 3 * 60_000;
 const COOLDOWN_MS = 15_000;
@@ -96,13 +96,18 @@ function play(id, userId, col, now = Date.now(), rand = Math.random) {
   if (g.state === 'playing' && !humanTurn(g)) aiPlay(g, now, rand);
   return { ok: true, game: g };
 }
-function resign(id, userId) {
+// Contrôle commun : la partie est en cours et ce membre y joue.
+function checkPlayer(id, userId) {
   const g = get(id);
   if (!g || g.state !== 'playing') return { ok: false, reason: 'gone' };
   const seat = seatOf(g, userId);
   if (!seat) return { ok: false, reason: 'not_player' };
-  finish(g, 'abandon', other(seat));
-  return { ok: true, game: g };
+  return { ok: true, game: g, seat };
+}
+function resign(id, userId) {
+  const c = checkPlayer(id, userId); if (!c.ok) return c;
+  finish(c.game, 'abandon', other(c.seat));
+  return { ok: true, game: c.game };
 }
 
 // ---------- affichage ----------
@@ -209,5 +214,5 @@ function endMessage(g, head, rand) {
 
 module.exports = {
   COMMAND_NAME, BUTTON_RE, COOLDOWN_MS, MOVE_MS, CHALLENGE_MS, EMOJI_KEYS, LEVELS: ai.LEVELS,
-  challenge, startAI, accept, refuse, get, busy, play, resign, sweep, resetForTests, gameMessage, boardText,
+  challenge, startAI, accept, refuse, get, busy, checkPlayer, play, resign, sweep, resetForTests, gameMessage, boardText,
 };

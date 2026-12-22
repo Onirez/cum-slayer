@@ -3,7 +3,13 @@
 // Câblage de src/slash_handlers.js avec un faux client : un seul écouteur interactionCreate,
 // /restart refusé à un non-créateur (réponse éphémère), bouton inconnu ignoré, rien ne plante.
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const { EventEmitter } = require('node:events');
+
+// Données dans un dossier jetable : createSlash vérifie la saison et rembourse les mises au démarrage (sinon data/ du dépôt).
+process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'slash-h-'));
 const { createSlash } = require('../src/slash_handlers');
 const restart = require('../src/restart');
 

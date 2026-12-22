@@ -53,6 +53,10 @@ ok(down.rewards.w.bonus === 0, 'pas de bonus en gagnant sans changer de palier')
 duel.save({ players: { [P]: { elo: 98, wins: 6, losses: 0, draws: 0, games: 13, streak: 6 }, [Q]: { elo: 98, wins: 6, losses: 0, draws: 0, games: 13, streak: 6 } }, pairs: {} }, games.byKey('puissance4').file());
 const again = ranked.record('puissance4', P, Q, { now: NOW + 3600_000 });
 ok(again.after.w.name === 'Argent' && again.rewards.w.bonus === 0, 'le palier déjà récompensé cette saison ne repaie pas');
+duel.save({ players: { [P]: { elo: 790, wins: 30, losses: 0, draws: 0, games: 30, streak: 6 }, [Q]: { elo: 790, wins: 30, losses: 0, draws: 0, games: 30, streak: 6 } }, pairs: { 'x:y': { day: '2026-12-01', n: 3 } } }, games.byKey('echecs').file());
+const champ = ranked.record('echecs', P, Q, { now: NOW });
+ok(champ.after.w.name === 'Champion' && champ.rewards.w.bonus === 1200, 'entrée dans le top 3 au-dessus de 800 (Champion) : bonus Diamant versé');
+ok(Object.keys(duel.load(games.byKey('echecs').file()).pairs).length === 1, 'seuls les compteurs de duo du jour restent dans le fichier');
 
 // ---- cas non classé ----
 ok(ranked.record('duel', id(60), id(61), { now: NOW }).ranked === true, 'première partie classée');

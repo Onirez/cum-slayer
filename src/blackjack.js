@@ -169,9 +169,14 @@ function replay(id, userId, bet = null) {
   if (res.ok) finished.delete(id);
   return res;
 }
-// Texte saisi dans la fenêtre « Autre mise » : « 1 000 », « 500 jetons » → nombre entier, sinon null.
-function parseBet(text) {
-  const digits = String(text || '').replace(/jetons?/i, '').replace(/[\s.,\u00a0\u202f]/g, '');
+// Texte saisi dans la fenêtre « Autre mise » : « 1 000 », « 500 jetons », « 2k », « 1,5k », ou « max » / « tout » / « tapis »
+// (tout le solde, plafonné à MAX_BET) → nombre entier, sinon null.
+function parseBet(text, balance = 0) {
+  const t = String(text || '').toLowerCase().replace(/jetons?/, '').replace(/[\s\u00a0\u202f]/g, '');
+  if (/^(max|tout|tapis|all-?in)$/.test(t)) return Math.min(balance, MAX_BET);
+  const k = /^(\d{1,6}(?:[.,]\d{1,3})?)k$/.exec(t);
+  if (k) return Math.round(Number(k[1].replace(',', '.')) * 1000);
+  const digits = t.replace(/[.,]/g, '');
   return /^\d{1,9}$/.test(digits) ? Number(digits) : null;
 }
 // Délai dépassé : on reste partout (le croupier joue).
@@ -228,9 +233,8 @@ function playerLines(g, done) {
   }).join('\n\n');
 }
 
-function buttons(g) {
+function buttons(g, bal) {
   const h = cur(g);
-  const bal = economy.balance(g.userId);
   const row = [
     { type: 2, style: 1, label: 'Tirer', emoji: { name: '🃏' }, custom_id: `bj:hit:${g.id}` },
     { type: 2, style: 3, label: 'Rester', emoji: { name: '✋' }, custom_id: `bj:std:${g.id}` },
@@ -252,6 +256,7 @@ function replayButtons(g) {
 function gameMessage(g, rand = Math.random) {
   if (g.state === 'done') return resultMessage(g, rand);
   const multi = g.hands.length > 1;
+  const bal = economy.balance(g.userId);
   return {
     content: '',
     embeds: [{
@@ -261,13 +266,13 @@ function gameMessage(g, rand = Math.random) {
         `Partie de <@${g.userId}>`,
         dealerLine(g, true),
         playerLines(g, false),
-        `${chip()} Mise **${fmt(totalBet(g))}** · Solde **${fmt(economy.balance(g.userId))}**`,
+        `${chip()} Mise **${fmt(totalBet(g))}** · Solde **${fmt(bal)}**`,
         redCard(g),
         `${multi ? `Joue la main ${g.active + 1}.` : 'Tire, reste, double ou sépare.'} ⏱️ Fin du tour <t:${Math.floor(g.deadline / 1000)}:R>`,
       ].filter(Boolean).join('\n\n'),
       footer: { text: `${sabot(g)} · blackjack payé 3:2 · le croupier s'arrête à 17` },
     }],
-    components: buttons(g),
+    components: buttons(g, bal),
     allowed_mentions: NO_PING,
   };
 }
@@ -306,7 +311,7 @@ function betModal(id, userId) {
     title: 'Blackjack · autre mise',
     components: [{ type: 1, components: [{
       type: 4, custom_id: 'bet', style: 1, required: true, min_length: 1, max_length: 12,
-      label: `Ta mise en jetons (${MIN_BET} à ${fmt(MAX_BET)})`, value: String(f.bet),
+      label: `Ta mise (${MIN_BET} à ${fmt(MAX_BET)}, ou « max »)`, value: String(f.bet),
     }] }],
   };
 }
