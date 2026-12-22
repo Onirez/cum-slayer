@@ -222,7 +222,7 @@ const mm = T(bj.gameMessage(r4.game));
 bj.stand(r4.game.id, U);
 ok(mm.includes('<:c_10_s:123456789012345678>') && mm.includes('<:c_back:223456789012345678>'), 'avec emojis d\'application : cartes et dos');
 am.set([]);
-ok(bj.EMOJI_KEYS.length === 54 && bj.EMOJI_KEYS.every((k) => fs.existsSync(require('path').join(__dirname, '..', 'assets', 'cards', `${k}.png`))), '54 images de cartes présentes');
+ok(bj.EMOJI_KEYS.length === 55 && bj.EMOJI_KEYS.every((k) => fs.existsSync(require('path').join(__dirname, '..', 'assets', 'cards', `${k}.png`))), '55 images de cartes présentes');
 const ids = bj.gameMessage(play(10, ['10♠', '9♥', 'K♦', '7♣']).game).components[0].components.map((x) => x.custom_id);
 ok(ids.length === 3 && ids.every((x) => bj.BUTTON_RE.test(x)), 'identifiants de boutons conformes');
 const cmd = bj.commandPayload();
@@ -242,6 +242,11 @@ s2.game.deck.length = 5;
 const s3 = bj.start({ userId: U, channelId: '1', bet: 10 });
 ok(s3.game.reshuffled && JSON.stringify(bj.gameMessage(s3.game).embeds[0].footer).includes('remélangé'), 'sabot : remélangé quand il reste peu de cartes');
 if (s3.game.state === 'playing') bj.stand(s3.game.id, U);
+const s4 = bj.start({ userId: U, channelId: '1', bet: 10 });
+ok(!JSON.stringify(bj.gameMessage(s4.game)).includes('Carte rouge'), 'carte rouge : rien tant que le sabot est plein');
+if (s4.game.state === 'playing') bj.stand(s4.game.id, U);
+const s5 = bj.start({ userId: U, channelId: '1', bet: 10, deck: bj.newDeck().slice(0, 18) });
+ok(JSON.stringify(bj.gameMessage(s5.game)).includes('Carte rouge'), 'carte rouge : annoncée sous le seuil');
 
 fs.rmSync(tmp, { recursive: true, force: true });
 if (fail) { console.log(`${fail} échec(s)`); process.exit(1); }

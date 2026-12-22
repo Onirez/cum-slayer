@@ -187,7 +187,7 @@ function sweep(now = Date.now()) {
 // Les cartes (assets/cards/<clé>.png) sont publiées avec scripts/duel_emojis.js ; sans elles, texte `A♠`.
 const SUIT_KEY = { '♠': 's', '♥': 'h', '♦': 'd', '♣': 'c' };
 const cardKey = (c) => `c_${c.r.toLowerCase()}_${SUIT_KEY[c.s]}`;
-const EMOJI_KEYS = ['c_back', 'jeton', ...SUITS.flatMap((s) => RANKS.map((r) => cardKey({ r, s })))];
+const EMOJI_KEYS = ['c_back', 'c_rouge', 'jeton', ...SUITS.flatMap((s) => RANKS.map((r) => cardKey({ r, s })))];
 const cardIcon = (c) => appEmojis.markup(cardKey(c), `\`${c.r}${c.s}\``);
 const backIcon = () => appEmojis.markup('c_back', '`?`');
 const chip = () => appEmojis.markup('jeton', economy.CHIP);
@@ -210,6 +210,8 @@ const HAND_END = { win: '🏆', blackjack: '🃏', push: '🤝', lose: '💀', b
 const signed = (n) => (n > 0 ? `+${fmt(n)}` : n < 0 ? `-${fmt(-n)}` : '±0');
 const score = (hand) => `${total(hand)}${isSoft(hand) ? ' *(souple)*' : ''}`;
 
+// Carte rouge : sous le seuil, la prochaine partie remélange le sabot.
+const redCard = (g) => (g.deck.length < RESHUFFLE_AT ? `${appEmojis.markup('c_rouge', '🟥')} **Carte rouge !** Le sabot sera remélangé à la prochaine partie.` : null);
 const sabot = (g) => `🂠 Sabot : ${g.deck.length}/52 cartes${g.reshuffled ? ' (remélangé)' : ''}`;
 
 function dealerLine(g, hidden) {
@@ -261,8 +263,9 @@ function gameMessage(g, rand = Math.random) {
         dealerLine(g, true),
         playerLines(g, false),
         `${chip()} Mise **${fmt(totalBet(g))}** · Solde **${fmt(economy.balance(g.userId))}**`,
+        redCard(g),
         `${multi ? `Joue la main ${g.active + 1}.` : 'Tire, reste, double ou sépare.'} ⏱️ Fin du tour <t:${Math.floor(g.deadline / 1000)}:R>`,
-      ].join('\n\n'),
+      ].filter(Boolean).join('\n\n'),
       footer: { text: `${sabot(g)} · blackjack payé 3:2 · le croupier s'arrête à 17` },
     }],
     components: buttons(g),
@@ -285,8 +288,9 @@ function resultMessage(g, rand = Math.random) {
         dealerLine(g, false),
         playerLines(g, true),
         `*${phrase}*`,
+        redCard(g),
         `${chip()} Mise **${fmt(totalBet(g))}**${doubled ? ' (doublée)' : ''} → **${signed(r.net)}** · Solde **${fmt(r.balance)}**${broke}`,
-      ].join('\n\n'),
+      ].filter(Boolean).join('\n\n'),
       footer: { text: sabot(g) },
     }],
     components: replayButtons(g),
