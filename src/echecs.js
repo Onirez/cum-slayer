@@ -449,29 +449,15 @@ function moveModal(id) {
   };
 }
 
-function leaderboardMessage() {
-  return duel.leaderboardMessage(duel.load(echecsFile()), { title: '🏆 Classement des échecs', empty: 'Aucune partie classée pour le moment. `/echecs jouer` contre un membre pour ouvrir le bal.' });
-}
-function profileMessage(userId, avatarUrl = null) {
-  return duel.profileMessage(userId, avatarUrl, duel.load(echecsFile()), { title: '📊 Profil d\'échecs', noun: 'partie', draws: true });
-}
-
 function commandPayload() {
   return {
     name: COMMAND_NAME,
     description: 'Échecs dans le salon, contre un membre (classé à l\'Elo) ou contre l\'IA',
     dm_permission: false,
     options: [
-      {
-        type: 1, name: 'jouer', description: 'Lancer une partie',
-        options: [
-          { type: 6, name: 'adversaire', description: 'Le membre à défier (vide = contre l\'IA du bot, non classé)', required: false },
-          { type: 3, name: 'niveau', description: 'Niveau de l\'IA (par défaut : moyen)', required: false, choices: Object.entries(ai.LEVELS).map(([value, l]) => ({ name: l.label, value })) },
-          { type: 3, name: 'couleur', description: 'Ta couleur contre l\'IA (par défaut : blancs)', required: false, choices: [{ name: 'Blancs', value: 'w' }, { name: 'Noirs', value: 'b' }, { name: 'Au hasard', value: 'r' }] },
-        ],
-      },
-      { type: 1, name: 'classement', description: 'Voir le top 10' },
-      { type: 1, name: 'profil', description: 'Voir un rang et un Elo', options: [{ type: 6, name: 'membre', description: 'Par défaut, toi', required: false }] },
+      { type: 6, name: 'adversaire', description: 'Le membre à défier (vide = contre l\'IA du bot, non classé)', required: false },
+      { type: 3, name: 'niveau', description: 'Niveau de l\'IA (par défaut : moyen)', required: false, choices: Object.entries(ai.LEVELS).map(([value, l]) => ({ name: l.label, value })) },
+      { type: 3, name: 'couleur', description: 'Ta couleur contre l\'IA (par défaut : blancs)', required: false, choices: [{ name: 'Blancs', value: 'w' }, { name: 'Noirs', value: 'b' }, { name: 'Au hasard', value: 'r' }] },
     ],
   };
 }
@@ -479,5 +465,5 @@ function commandPayload() {
 module.exports = {
   COMMAND_NAME, BUTTON_RE, MODAL_RE, COOLDOWN_MS, MOVE_MS, CHALLENGE_MS, EMOJI_KEYS,
   challenge, startAI, accept, refuse, get, busy, checkTurn, aiToMove, signature, stale, select, clear, play, playText, aiMove, resign, offerDraw, answerDraw, sweep, resetForTests,
-  gameMessage, moveModal, commandPayload, leaderboardMessage, profileMessage, boardText, frSan,
+  gameMessage, moveModal, commandPayload, file: echecsFile, boardText, frSan,
 };

@@ -78,7 +78,6 @@ const T = (m) => JSON.stringify(m);
   ok(g2.rating.ranked && g2.rating.gain > 0 && g2.rating.winner.wins === 1 && T(ch.gameMessage(g2)).includes('🔺') && T(ch.gameMessage(g2)).includes('Elo') && !T(ch.gameMessage(g2)).includes('[Event'), 'mat classé (PGN sans en-têtes) : Elo du vainqueur en hausse');
   const board = require('../src/duel').load(process.env.ECHECS_FILE);
   ok(board.players[A].games === 2 && board.players[B].games === 2 && board.players[A].wins === 1 && board.players[B].draws === 1, 'fichier à part : 2 parties chacun, une victoire, une nulle');
-  ok(T(ch.leaderboardMessage()).includes('Classement des échecs') && T(ch.profileMessage(A)).includes('1V · 1N · 0D'), 'classement et profil d\'échecs');
 
   // ---- promotion, pat, roque (positions de test) ----
   const g3 = ch.challenge({ channelId: '1', a: A, b: B }).game;
@@ -164,7 +163,7 @@ const T = (m) => JSON.stringify(m);
 
   // ---- commande ----
   const cmd = ch.commandPayload();
-  ok(cmd.name === 'echecs' && cmd.dm_permission === false && cmd.options.map((o) => o.name).join() === 'jouer,classement,profil' && cmd.options[0].options[1].choices.length === 3, 'commande de salon : jouer, classement, profil');
+  ok(cmd.name === 'echecs' && cmd.dm_permission === false && cmd.options.map((o) => o.name).join() === 'adversaire,niveau,couleur' && cmd.options[1].choices.length === 3, 'commande de salon : adversaire, niveau, couleur');
   const modal = ch.moveModal('abcdef12');
   ok(ch.MODAL_RE.test(modal.custom_id) && modal.components[0].components[0].type === 4, 'fenêtre de saisie');
 

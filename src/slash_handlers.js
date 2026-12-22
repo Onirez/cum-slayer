@@ -22,6 +22,7 @@ const duel = require('./duel');
 const economy = require('./economy');
 const blackjack = require('./blackjack');
 const echecs = require('./echecs');
+const elo = require('./elo');
 
 const CREATOR_USER_ID = config.CREATOR_ID;
 const BOT_APP_ID = config.BOT_APP_ID;
@@ -278,13 +279,6 @@ function createSlash(deps) {
       await interaction.reply({ content: 'Serveur non autorisé.', flags: 64 }).catch(() => {});
       return;
     }
-    const sub = interaction.options.getSubcommand();
-    if (sub === 'classement' || sub === 'profil') {
-      const target = sub === 'profil' ? (interaction.options.getUser('membre') || interaction.user) : null;
-      const m = sub === 'classement' ? duel.leaderboardMessage() : duel.profileMessage(target.id, target.displayAvatarURL ? target.displayAvatarURL({ size: 128 }) : null);
-      await interaction.reply(duelOpts(m)).catch((err) => log(`slash /duel ${sub} reply failed: ${err.message}`));
-      return;
-    }
     const userId = interaction.user.id;
     const target = interaction.options.getUser('membre');
     const refuse = (content) => interaction.reply({ content, flags: 64 }).catch(() => {});
@@ -435,6 +429,18 @@ function createSlash(deps) {
     g.message = interaction.message;
   }
 
+  // ---- /elo (src/elo.js) : l'Elo sur tous les jeux classés ----
+  async function handleEloCommand(interaction) {
+    if (!slashAllowed(interaction)) {
+      await interaction.reply({ content: 'Serveur non autorisé.', flags: 64 }).catch(() => {});
+      return;
+    }
+    const board = interaction.options.getString('classement');
+    const target = interaction.options.getUser('membre') || interaction.user;
+    const m = board ? elo.leaderboardMessage(board) : elo.profileMessage(target.id, target.displayAvatarURL ? target.displayAvatarURL({ size: 128 }) : null);
+    await interaction.reply(duelOpts(m)).catch((err) => log(`slash /elo reply failed: ${err.message}`));
+  }
+
   // ---- /echecs (src/echecs.js, src/echecs_ai.js) ----
   const ECHECS_WHY = {
     gone: 'Cette partie est terminée (ou le bot a redémarré).', not_player: 'Pas touche : tu ne joues pas cette partie.', not_turn: 'Ce n\'est pas ton tour.',
@@ -472,13 +478,6 @@ function createSlash(deps) {
   async function handleEchecsCommand(interaction) {
     if (!slashAllowed(interaction)) {
       await interaction.reply({ content: 'Serveur non autorisé.', flags: 64 }).catch(() => {});
-      return;
-    }
-    const sub = interaction.options.getSubcommand();
-    if (sub === 'classement' || sub === 'profil') {
-      const who = sub === 'profil' ? (interaction.options.getUser('membre') || interaction.user) : null;
-      const m = sub === 'classement' ? echecs.leaderboardMessage() : echecs.profileMessage(who.id, who.displayAvatarURL ? who.displayAvatarURL({ size: 128 }) : null);
-      await interaction.reply(duelOpts(m)).catch((err) => log(`slash /echecs ${sub} reply failed: ${err.message}`));
       return;
     }
     const userId = interaction.user.id;
@@ -824,6 +823,10 @@ function createSlash(deps) {
         }
         if (name === blackjack.COMMAND_NAME) {
           await handleBlackjackCommand(interaction);
+          return;
+        }
+        if (name === elo.COMMAND_NAME) {
+          await handleEloCommand(interaction);
           return;
         }
         if (name === echecs.COMMAND_NAME) {

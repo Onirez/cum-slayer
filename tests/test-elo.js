@@ -1,0 +1,37 @@
+'use strict';
+// /elo : l'Elo d'un membre sur tous les jeux classés, top 10 par jeu, commande unique.
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'elo-'));
+process.env.DUEL_FILE = path.join(tmp, 'duel.json');
+process.env.ECHECS_FILE = path.join(tmp, 'echecs.json');
+const duel = require('../src/duel');
+const elo = require('../src/elo');
+
+let fail = 0;
+const ok = (c, m) => { if (c) console.log(`PASS ${m}`); else { fail++; console.log(`FAIL ${m}`); } };
+const T = (m) => JSON.stringify(m);
+const A = '111111111111111111';
+const B = '222222222222222222';
+const C = '333333333333333333';
+
+ok(T(elo.profileMessage(A)).includes('aucun jeu classé') && !elo.profileMessage(A).embeds[0].fields, 'aucun jeu : message clair');
+ok(T(elo.leaderboardMessage('duel')).includes('Aucun duel classé') && T(elo.leaderboardMessage('echecs')).includes('Aucune partie classée'), 'top 10 vide, par jeu');
+
+duel.recordResult(A, B, Date.now(), process.env.DUEL_FILE);
+let m = elo.profileMessage(A);
+ok(m.embeds[0].fields.length === 1 && m.embeds[0].fields[0].name.includes('Duel') && T(m).includes('Elo') && T(m).includes('1V · 0D'), 'duel seul : une ligne Duel');
+duel.recordResult(A, C, Date.now(), process.env.ECHECS_FILE, true);
+m = elo.profileMessage(A);
+ok(m.embeds[0].fields.length === 2 && m.embeds[0].fields[1].name.includes('Échecs') && T(m).includes('0V · 1N · 0D'), 'duel + échecs : une ligne par jeu, nulles comptées aux échecs');
+ok(elo.profileMessage(C).embeds[0].fields.length === 1 && elo.profileMessage(B).embeds[0].fields.length === 1, 'chacun ne voit que ses jeux');
+ok(T(elo.leaderboardMessage('echecs')).includes('Classement') && T(elo.leaderboardMessage('echecs')).includes(`<@${A}>`) && elo.leaderboardMessage('echecs').allowed_mentions.parse.length === 0, 'top 10 des échecs, sans ping');
+ok(T(elo.leaderboardMessage('inconnu')).includes('Duel'), 'jeu inconnu : repli sur le duel');
+const cmd = elo.commandPayload();
+ok(cmd.name === 'elo' && cmd.dm_permission === false && cmd.options[0].name === 'membre' && cmd.options[1].choices.length === elo.GAMES.length, 'commande unique : membre + classement');
+
+fs.rmSync(tmp, { recursive: true, force: true });
+if (fail) { console.log(`${fail} échec(s)`); process.exit(1); }
+console.log('elo: ok');

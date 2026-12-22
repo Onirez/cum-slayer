@@ -114,7 +114,7 @@ ok(rn.status === 'done' && txt.includes('remporte le duel') && txt.includes('`1`
 duel.sweep(NOW + 4e9);
 
 // La barre de progression garde la même largeur quel que soit le remplissage
-const barRow = (elo) => duel.profileMessage('777777777777777777', null, { players: { '777777777777777777': { elo, wins: 1, losses: 0, games: 11, streak: 1 } }, pairs: {} }).embeds[0].fields.find((f) => f.name === 'Progression').value.split('\n')[0];
+const barRow = (elo) => duel.rankBar(elo).split('\n')[0];
 const rowLen = (elo) => [...barRow(elo)].length;
 ok(rowLen(0) === 10 && rowLen(24) === 10 && rowLen(99) === 10 && rowLen(300) === 10, 'barre : toujours 10 cases, vide ou pleine');
 ok(!/[▰▱]/.test(barRow(50)), 'barre : carrés emoji de même largeur');
@@ -131,8 +131,7 @@ ok(waitMsg.includes('a joué') && waitMsg.includes('Dernière manche') && /> \S/
 duel.sweep(NOW + 8e9);
 
 // Classement / profil / boutons / commande
-ok(T(duel.leaderboardMessage()).includes(`<@${A}>`) && T(duel.profileMessage(A)).includes('Progression'), 'classement et profil');
-ok(T(duel.profileMessage('999999999999999999')).includes('Aucun duel classé'), 'profil sans duel');
+ok(T(duel.leaderboardMessage()).includes(`<@${A}>`), 'classement');
 const gs = duel.challenge({ channelId: '5', a: A, b: C, now: NOW + 5e9 }).game;
 duel.accept(gs.id, C, NOW + 5e9); duel.move(gs.id, A, 'p', NOW + 5e9);
 const st = T(duel.roundMessage(gs));
@@ -142,7 +141,7 @@ g = start(A, C);
 const ids = [...duel.roundMessage(g).components[0].components.map((x) => x.custom_id), ...duel.challengeMessage(g).components[0].components.map((x) => x.custom_id)];
 ok(ids.length === 5 && ids.every((x) => duel.BUTTON_RE.test(x)), 'identifiants de boutons conformes');
 const cmd = duel.commandPayload();
-ok(cmd.name === 'duel' && cmd.dm_permission === false && cmd.options.map((o) => o.name).join() === 'defier,classement,profil', 'commande de salon uniquement (pas de DM)');
+ok(cmd.name === 'duel' && cmd.dm_permission === false && cmd.options.map((o) => o.name).join() === 'defier', 'commande de salon uniquement (pas de DM)');
 
 fs.rmSync(tmp, { recursive: true, force: true });
 if (fail) { console.log(`${fail} échec(s)`); process.exit(1); }

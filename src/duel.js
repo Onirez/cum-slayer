@@ -313,27 +313,6 @@ function leaderboardMessage(doc = load(), { title = '🏆 Classement des duels',
   return msg({ color: COLOR.gold, title, description, footer: { text: `Top ${TOP} · Elo de départ ${ELO_START}` } });
 }
 
-function profileMessage(userId, avatarUrl = null, doc = load(), { title = '📊 Profil de duelliste', noun = 'duel', draws = false } = {}) {
-  const p = doc.players[userId];
-  const embed = { color: COLOR.round, title, description: mention(userId), ...(avatarUrl ? { thumbnail: { url: avatarUrl } } : {}) };
-  if (!p) return msg({ ...embed, fields: [{ name: 'Rang', value: tag(RANKS[RANKS.length - 1]), inline: true }, { name: 'Elo', value: '0', inline: true }], footer: { text: `Aucun${noun === 'partie' ? 'e partie classée' : ' duel classé'} pour le moment.` } });
-  const pos = position(doc, userId);
-  const left = PLACEMENT_GAMES - p.games;
-  return msg({
-    ...embed,
-    fields: [
-      { name: 'Rang', value: tag(rankFor(p.elo, pos)), inline: true },
-      { name: 'Elo', value: String(p.elo), inline: true },
-      { name: 'Classement', value: `#${pos}`, inline: true },
-      { name: draws ? 'Victoires / Nulles / Défaites' : 'Victoires / Défaites', value: draws ? `${p.wins}V · ${p.draws || 0}N · ${p.losses}D` : `${p.wins}V · ${p.losses}D`, inline: true },
-      { name: 'Série', value: `${p.streak} 🔥`, inline: true },
-      { name: draws ? 'Parties' : 'Duels', value: String(p.games), inline: true },
-      { name: 'Progression', value: rankBar(p.elo) },
-    ],
-    ...(left > 0 ? { footer: { text: `Placement : encore ${left} ${noun}${left > 1 ? 's' : ''} (gains boostés)` } } : {}),
-  });
-}
-
 function commandPayload() {
   return {
     name: COMMAND_NAME,
@@ -341,8 +320,6 @@ function commandPayload() {
     dm_permission: false,
     options: [
       { type: 1, name: 'defier', description: 'Défier un membre', options: [{ type: 6, name: 'membre', description: 'Ta victime', required: true }] },
-      { type: 1, name: 'classement', description: 'Voir le top 10' },
-      { type: 1, name: 'profil', description: 'Voir un rang et un Elo', options: [{ type: 6, name: 'membre', description: 'Par défaut, toi', required: false }] },
     ],
   };
 }
@@ -351,5 +328,5 @@ module.exports = {
   COMMAND_NAME, BUTTON_RE, COOLDOWN_MS, ELO_START, K, K_PLACEMENT, PLACEMENT_GAMES, PAIR_RANKED_PER_DAY, MAX_ROUNDS, MOVES, RANKS,
   EMOJI_KEYS, setEmojis, emoji, expected, eloChange, rankFor, load, ladder, recordResult,
   challenge, get, accept, refuse, move, sweep, busy, resetForTests,
-  tag, rankBar, position, challengeMessage, roundMessage, afterMove, sweepMessage, declinedMessage, leaderboardMessage, profileMessage, commandPayload, moveButtons,
+  file: duelFile, tag, rankBar, position, challengeMessage, roundMessage, afterMove, sweepMessage, declinedMessage, leaderboardMessage, commandPayload, moveButtons,
 };
