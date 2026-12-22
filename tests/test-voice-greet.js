@@ -702,6 +702,19 @@ g2._runQueue().then(async () => {
   ], { cacheDir: memDir });
   ok(pre.people === 1 && pre.loaded === PER, 'preloads every clip of members currently in voice, not the others');
   ok(pre.entries === PER && pre.bytes === PER * 200, 'in-voice preload stays within the memory bound');
+  // Plus de clips que de place : lecture arrêtée au plafond (64), à tour de rôle entre les gens en vocal.
+  vg.resetOggMemCache();
+  const crowd = ['Un', 'Deux', 'Trois'].map((n, i) => ({ userId: String(10 + i), name: `Foule${n}`, inVoice: true }));
+  const crowdClips = crowd.map((m) => vg.greetingTextsForName(m.name, m.userId));
+  for (const list of crowdClips) for (const clip of list) fs.writeFileSync(vg.cachedOggPath(clip.text, { cacheDir: memDir }), Buffer.alloc(200, 9));
+  const realRead = fs.readFileSync;
+  let reads = 0;
+  fs.readFileSync = (...a) => { reads += 1; return realRead(...a); };
+  let full;
+  try { full = vg.preloadClipsForMembers(crowd, { cacheDir: memDir }); } finally { fs.readFileSync = realRead; }
+  ok(3 * PER > 64 && full.loaded === 64 && full.entries === 64 && reads === 64, `preload stops at the memory cap instead of reading clips it would evict (${reads} reads)`);
+  for (const list of crowdClips) for (const clip of list) fs.unlinkSync(vg.cachedOggPath(clip.text, { cacheDir: memDir }));
+  ok(crowdClips.every((list) => vg.rememberOgg(vg.cachedOggPath(list[0].text, { cacheDir: memDir }))), 'preload takes clips from everyone in voice, in turn');
   const hit = await vg.ensureCachedAudio(aliceClips[0].text, {
     cacheDir: memDir,
     ttsFn: async () => { throw new Error('should be a cache hit'); },
