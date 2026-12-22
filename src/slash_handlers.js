@@ -445,20 +445,30 @@ function createSlash(deps) {
   // puis le message est édité avec son coup.
   async function echecsShow(interaction, g, needAI) {
     const thinking = needAI ? echecs.aiMove(g.id) : null; // met la partie en « réflexion » tout de suite
-    await interaction.update(duelOpts(echecs.gameMessage(g))).catch((err) => log(`echecs update failed: ${err.message}`));
+    await echecsPush(g, () => interaction.update(duelOpts(echecs.gameMessage(g))), 'update');
     g.message = interaction.message;
     await echecsFinish(g, thinking);
   }
+  // Envoie un état au message et note ce qui est affiché (si l'envoi échoue, le balayage le renverra).
+  const withTimeout = (p, ms) => Promise.race([p, new Promise((_, reject) => setTimeout(() => reject(new Error('délai dépassé')), ms).unref())]);
+  async function echecsPush(g, send, what) {
+    const sig = echecs.signature(g);
+    g.inflight = (g.inflight || 0) + 1;
+    try { await withTimeout(send(), 10_000); g.shown = sig; g.heals = 0; } catch (err) { log(`echecs ${what} failed id=${g.id}: ${err.message}`); } finally { g.inflight -= 1; }
+  }
   async function echecsFinish(g, thinking) {
     try {
+      const started = Date.now();
       const done = thinking ? await thinking : g;
-      if (thinking && g.message) await g.message.edit(duelOpts(echecs.gameMessage(done)));
+      if (thinking) {
+        log(`echecs ai id=${g.id} plies=${g.chess.history().length} ms=${Date.now() - started}`);
+        if (g.message) await echecsPush(g, () => g.message.edit(duelOpts(echecs.gameMessage(done))), 'ai edit');
+      }
       if (done.state === 'done') log(`echecs done id=${done.id} result=${done.result.kind}`);
     } catch (err) {
       log(`echecs ai failed: ${err.message}`);
     }
   }
-
   async function handleEchecsCommand(interaction) {
     if (!slashAllowed(interaction)) {
       await interaction.reply({ content: 'Serveur non autorisé.', flags: 64 }).catch(() => {});
@@ -492,6 +502,7 @@ function createSlash(deps) {
     } catch (err) {
       log(`slash /echecs reply failed: ${err.message}`);
     }
+    if (g.message) g.shown = echecs.signature(g);
     await echecsFinish(g, thinking);
   }
 
@@ -531,7 +542,13 @@ function createSlash(deps) {
   setInterval(() => {
     for (const g of echecs.sweep()) {
       log(`echecs timeout id=${g.id} result=${g.result.kind}`);
-      if (g.message) g.message.edit(duelOpts(echecs.gameMessage(g))).catch((err) => log(`echecs sweep edit failed: ${err.message}`));
+      if (g.message) echecsPush(g, () => g.message.edit(duelOpts(echecs.gameMessage(g))), 'sweep edit');
+    }
+    // Un message resté sur un ancien état (modification perdue, « l'IA réfléchit » figé) est renvoyé à jour.
+    for (const g of echecs.stale()) {
+      g.heals = (g.heals || 0) + 1;
+      log(`echecs resync id=${g.id} try=${g.heals}`);
+      echecsPush(g, () => g.message.edit(duelOpts(echecs.gameMessage(g))), 'resync');
     }
   }, 1000).unref();
 
