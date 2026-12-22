@@ -7,7 +7,7 @@ const dataIo = require('./data_io');
 const phrases = require('./duel_phrases');
 const config = require('./config');
 const appEmojis = require('./app_emojis');
-const { LEVELS: AI_LEVELS } = require('./echecs_ai');
+const { LEVELS: AI_LEVELS } = require('./echecs_ai'); // les niveaux de l'IA (facile, moyen, difficile) sont communs aux jeux
 
 const COMMAND_NAME = 'duel';
 const BUTTON_RE = /^duel:(acc|ref|mv):([a-f0-9]{8})(?::([pfc]))?$/;
@@ -107,6 +107,16 @@ function recordResult(winnerId, loserId, now = Date.now(), file = duelFile(), dr
   save(doc, file);
   const after = { w: rankFor(w.elo, position(doc, winnerId)), l: rankFor(l.elo, position(doc, loserId)) };
   return { ranked: true, gain, loss: lossApplied, winner: w, loser: l, before, after };
+}
+
+// Texte de fin d'une partie classée (échecs, puissance 4…) : variation d'Elo, rang et progression des deux joueurs.
+// r = résultat de recordResult ou { short: true } ; wId / lId = joueurs (vainqueur / perdant, ou les deux en cas de nulle).
+function ratingText(r, wId, lId, shortReason = 'Partie trop courte') {
+  if (r.short) return `_${shortReason} : elle ne compte pas pour le classement._`;
+  if (!r.ranked) return `_Ce duo a déjà fait ${PAIR_RANKED_PER_DAY} parties classées aujourd'hui : celle-ci ne compte pas._`;
+  const sign = (n) => (n > 0 ? `+${n}` : n < 0 ? `${n}` : '±0');
+  const line = (id, p, d, before, after) => `${d > 0 ? '🔺' : d < 0 ? '🔻' : '➖'} ${mention(id)} **${sign(d)}**\n**${eloText(p)}** · ${tag(after)}${after.name !== before.name ? ` (était ${tag(before)})` : ''}\n${rankBar(p.elo)}`;
+  return [line(wId, r.winner, r.gain, r.before.w, r.after.w), line(lId, r.loser, -r.loss, r.before.l, r.after.l)].join('\n\n');
 }
 
 // ---------- parties en cours (mémoire) ----------
@@ -314,8 +324,8 @@ function leaderboardMessage(doc = load(), { title = '🏆 Classement des duels',
   return msg({ color: COLOR.gold, title, description, footer: { text: `Top ${TOP} · Elo de départ ${ELO_START}` } });
 }
 
-// Jeux proposés par /duel : « pfc » est joué ici (src/duel.js), les autres dans leur module (src/echecs.js).
-const GAMES = [{ value: 'pfc', label: '✊ Pierre-feuille-ciseaux' }, { value: 'echecs', label: '♟️ Échecs' }];
+// Jeux proposés par /duel : « pfc » est joué ici (src/duel.js), les autres dans leur module (src/echecs.js, src/puissance4.js).
+const GAMES = [{ value: 'pfc', label: '✊ Pierre-feuille-ciseaux' }, { value: 'echecs', label: '♟️ Échecs' }, { value: 'puissance4', label: '🔴 Puissance 4' }];
 
 function commandPayload() {
   return {
@@ -323,10 +333,10 @@ function commandPayload() {
     description: 'Défie un membre (ou l\'IA du bot) à un jeu classé à l\'Elo',
     dm_permission: false,
     options: [
-      { type: 6, name: 'membre', description: 'Ton adversaire (aux échecs : vide = l\'IA du bot, non classé)', required: false },
+      { type: 6, name: 'membre', description: 'Ton adversaire (échecs, puissance 4 : vide = l\'IA du bot, non classée)', required: false },
       { type: 3, name: 'jeu', description: 'Le jeu (par défaut : pierre-feuille-ciseaux)', required: false, choices: GAMES.map((g) => ({ name: g.label, value: g.value })) },
-      { type: 3, name: 'niveau', description: 'Échecs contre l\'IA : son niveau (par défaut : moyen)', required: false, choices: Object.entries(AI_LEVELS).map(([value, l]) => ({ name: l.label, value })) },
-      { type: 3, name: 'couleur', description: 'Échecs contre l\'IA : ta couleur (par défaut : blancs)', required: false, choices: [{ name: 'Blancs', value: 'w' }, { name: 'Noirs', value: 'b' }, { name: 'Au hasard', value: 'r' }] },
+      { type: 3, name: 'niveau', description: 'Contre l\'IA : son niveau (par défaut : moyen)', required: false, choices: Object.entries(AI_LEVELS).map(([value, l]) => ({ name: l.label, value })) },
+      { type: 3, name: 'couleur', description: 'Contre l\'IA : qui commence (par défaut : toi)', required: false, choices: [{ name: 'Je commence (blancs / rouge)', value: 'w' }, { name: 'L\'IA commence (noirs / jaune)', value: 'b' }, { name: 'Au hasard', value: 'r' }] },
     ],
   };
 }
@@ -335,5 +345,5 @@ module.exports = {
   COMMAND_NAME, BUTTON_RE, COOLDOWN_MS, ELO_START, K, K_PLACEMENT, PLACEMENT_GAMES, PAIR_RANKED_PER_DAY, MAX_ROUNDS, MOVES, RANKS,
   EMOJI_KEYS, setEmojis, emoji, expected, eloChange, rankFor, load, ladder, recordResult,
   challenge, get, accept, refuse, move, sweep, busy, resetForTests,
-  file: duelFile, tag, rankBar, position, challengeMessage, roundMessage, afterMove, sweepMessage, declinedMessage, leaderboardMessage, commandPayload, moveButtons,
+  file: duelFile, ratingText, tag, rankBar, position, challengeMessage, roundMessage, afterMove, sweepMessage, declinedMessage, leaderboardMessage, commandPayload, moveButtons,
 };

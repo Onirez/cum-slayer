@@ -401,17 +401,12 @@ function gameMessage(g, rand = Math.random) {
     allowed_mentions: NO_PING,
   };
 }
-// Variation d'Elo des deux joueurs (comme /duel).
+// Variation d'Elo des deux joueurs (texte commun à tous les jeux : duel.ratingText).
 function ratingText(g) {
-  const r = g.rating;
-  if (r.short) return '_Partie trop courte (moins de 2 coups chacun) : elle ne compte pas pour le classement._';
-  if (!r.ranked) return `_Ce duo a déjà fait ${duel.PAIR_RANKED_PER_DAY} parties classées aujourd'hui : celle-ci ne compte pas._`;
   const draw = g.result.winner === null;
   const wId = draw ? g.w : playerOf(g, g.result.winner);
   const lId = draw ? g.bl : playerOf(g, other(g.result.winner));
-  const sign = (n) => (n > 0 ? `+${n}` : n < 0 ? `${n}` : '±0');
-  const line = (id, p, d, before, after) => `${d > 0 ? '🔺' : d < 0 ? '🔻' : '➖'} ${mention(id)} **${sign(d)}**\n**${p.elo} Elo** · ${duel.tag(after)}${after.name !== before.name ? ` (était ${duel.tag(before)})` : ''}\n${duel.rankBar(p.elo)}`;
-  return [line(wId, r.winner, r.gain, r.before.w, r.after.w), line(lId, r.loser, -r.loss, r.before.l, r.after.l)].join('\n\n');
+  return duel.ratingText(g.rating, wId, lId, 'Partie trop courte (moins de 2 coups chacun)');
 }
 function endMessage(g, head, last, rand) {
   const r = g.result;

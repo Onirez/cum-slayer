@@ -23,6 +23,7 @@ const economy = require('./economy');
 const blackjack = require('./blackjack');
 const echecs = require('./echecs');
 const elo = require('./elo');
+const puissance4 = require('./puissance4');
 
 const CREATOR_USER_ID = config.CREATOR_ID;
 const BOT_APP_ID = config.BOT_APP_ID;
@@ -279,7 +280,9 @@ function createSlash(deps) {
       await interaction.reply({ content: 'Serveur non autorisé.', flags: 64 }).catch(() => {});
       return;
     }
-    if (interaction.options.getString('jeu') === 'echecs') { await handleEchecsCommand(interaction); return; }
+    const jeu = interaction.options.getString('jeu');
+    if (jeu === 'echecs') { await handleEchecsCommand(interaction); return; }
+    if (jeu === 'puissance4') { await handlePuissance4Command(interaction); return; }
     const userId = interaction.user.id;
     const target = interaction.options.getUser('membre');
     const refuse = (content) => interaction.reply({ content, flags: 64 }).catch(() => {});
@@ -550,6 +553,54 @@ function createSlash(deps) {
       g.heals = (g.heals || 0) + 1;
       log(`echecs resync id=${g.id} try=${g.heals}`);
       echecsPush(g, () => g.message.edit(duelOpts(echecs.gameMessage(g))), 'resync');
+    }
+  }, 1000).unref();
+
+  // ---- puissance 4, lancé par /duel jeu:Puissance 4 (src/puissance4.js) ----
+  const P4_WHY = { gone: 'Cette partie est terminée (ou le bot a redémarré).', not_player: 'Pas touche : tu ne joues pas cette partie.', not_turn: 'Ce n\'est pas ton tour.', full: 'Cette colonne est pleine.', not_target: 'Ce défi n\'est pas pour toi.' };
+  async function handlePuissance4Command(interaction) {
+    const userId = interaction.user.id;
+    const target = interaction.options.getUser('membre');
+    const vsAI = !target || target.id === client.user?.id;
+    const refuse = (content) => interaction.reply({ content, flags: 64 }).catch(() => {});
+    if (!vsAI && target.id === userId) { await refuse('Jouer contre toi-même : même ton cerveau ne veut pas. Choisis quelqu\'un d\'autre ou laisse vide pour affronter l\'IA.'); return; }
+    if (!vsAI && target.bot) { await refuse('Je ne fais jouer que les humains (et moi-même). Laisse vide pour affronter mon IA.'); return; }
+    const cd = slash.checkCooldown(puissance4.COMMAND_NAME, userId, puissance4.COOLDOWN_MS);
+    if (!cd.ok) { await refuse('Doucement, une partie à la fois.'); return; }
+    const res = vsAI
+      ? puissance4.startAI({ channelId: interaction.channelId, userId, level: interaction.options.getString('niveau') || 'moyen', color: interaction.options.getString('couleur') || 'w' })
+      : puissance4.challenge({ channelId: interaction.channelId, a: userId, b: target.id });
+    if (!res.ok) { await refuse('Toi ou ton adversaire avez déjà une partie de puissance 4 en cours. Finissez-la d\'abord.'); return; }
+    slash.markCooldown(puissance4.COMMAND_NAME, userId);
+    const g = res.game;
+    log(`slash /duel puissance4 user=${userId} ${vsAI ? `ia=${g.level}` : `target=${target.id}`} channel=${interaction.channelId} id=${g.id}`);
+    try {
+      await interaction.reply(duelOpts(puissance4.gameMessage(g)));
+      g.message = await interaction.fetchReply();
+    } catch (err) {
+      log(`slash /duel puissance4 reply failed: ${err.message}`);
+    }
+  }
+  async function handlePuissance4Button(interaction, action, id, col) {
+    const user = interaction.user.id;
+    let res;
+    if (action === 'acc') res = puissance4.accept(id, user);
+    else if (action === 'ref') res = puissance4.refuse(id, user);
+    else if (action === 'col') res = puissance4.play(id, user, Number(col));
+    else res = puissance4.resign(id, user);
+    if (!res.ok) {
+      await interaction.reply({ content: P4_WHY[res.reason] || 'Action impossible.', flags: 64 }).catch(() => {});
+      return;
+    }
+    const g = res.game;
+    await interaction.update(duelOpts(puissance4.gameMessage(g))).catch((err) => log(`puissance4 update failed: ${err.message}`));
+    g.message = interaction.message;
+    if (g.state === 'done') log(`puissance4 done id=${g.id} result=${g.result.kind}`);
+  }
+  setInterval(() => {
+    for (const g of puissance4.sweep()) {
+      log(`puissance4 timeout id=${g.id} result=${g.result.kind}`);
+      if (g.message) g.message.edit(duelOpts(puissance4.gameMessage(g))).catch((err) => log(`puissance4 sweep edit failed: ${err.message}`));
     }
   }, 1000).unref();
 
@@ -873,6 +924,11 @@ function createSlash(deps) {
         return;
       }
       if (!interaction.isButton()) return;
+      const p4 = puissance4.BUTTON_RE.exec(interaction.customId || '');
+      if (p4) {
+        await handlePuissance4Button(interaction, p4[1], p4[2], p4[3]);
+        return;
+      }
       const bj = blackjack.BUTTON_RE.exec(interaction.customId || '');
       if (bj) {
         await handleBlackjackButton(interaction, bj[1], bj[2]);
