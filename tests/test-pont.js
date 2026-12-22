@@ -107,6 +107,17 @@ m = pont.gameMessage(g, () => 0);
 const d = m.embeds[0].description;
 ok(/`01` 🟩🟥/.test(d) && /`02` 🟦💥/.test(d) && /`03` 🟦🟥/.test(d) && /Crac/.test(m.embeds[0].title), 'fin : chute affichée, pont dévoilé');
 ok(m.components[0].components.map((b) => b.custom_id).join() === `pt:again:${g.id},pt:other:${g.id}` && m.allowed_mentions.parse.length === 0, 'fin : rejouer ou autre mise, aucun ping');
+ok(/traversée · .* tenait · .* cassante · .* chute/.test(d), 'fin : légende des vitres');
+
+// Emojis d'application : une image par vitre, utilisée dès que l'emoji est publié.
+for (const k of pont.EMOJI_KEYS) {
+  const png = fs.readFileSync(path.join(__dirname, '..', 'assets', 'pont-emojis', `${k}.png`));
+  ok(png.length < 256 * 1024 && png.subarray(1, 4).toString() === 'PNG', `${k}.png : image PNG`);
+}
+const appEmojis = require('../src/app_emojis');
+appEmojis.set([{ name: 'pont_vitre', id: '123456789012345678' }]);
+ok((pont.gameMessage(play(100, LEFT, V).game).embeds[0].description.match(/<:pont_vitre:123456789012345678>/g) || []).length === 20, 'vitres en emoji d\'application');
+appEmojis.set([]);
 const p = pont.commandPayload();
 ok(p.name === 'pont' && p.dm_permission === false && p.options.length === 1 && p.description.length <= 100, 'commande /pont');
 

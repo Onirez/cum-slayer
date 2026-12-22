@@ -7,6 +7,7 @@
 const crypto = require('crypto');
 const { newId, createTable } = require('./game_table');
 const economy = require('./economy');
+const appEmojis = require('./app_emojis');
 
 const COMMAND_NAME = 'pont';
 const BUTTON_RE = /^pt:(L|R|cash|again|other):([a-f0-9]{8})$/;
@@ -20,6 +21,11 @@ const ACTION_MS = 120_000;
 const FINISHED_MS = 30 * 60_000; // « Rejouer » reste possible 30 min
 const COOLDOWN_MS = 5_000;
 const SIDES = { L: 0, R: 1 };
+
+// Vitres en emojis d'application (assets/pont-emojis, publiés avec scripts/duel_emojis.js), repli sur les emojis standard.
+const FALLBACK = { pont_vitre: '⬜', pont_passe: '🟩', pont_joueur: '🧍', pont_tient: '🟦', pont_cassante: '🟥', pont_chute: '💥' };
+const EMOJI_KEYS = Object.keys(FALLBACK);
+const emoji = (key) => appEmojis.markup(key, FALLBACK[key]);
 
 const table = createTable((g) => [g.userId]);
 const games = table.games;
@@ -114,18 +120,19 @@ const PHRASES = {
   refund: ['Tu n\'as pas posé un pied sur le pont, je te rends ta mise.'],
   timeout: ['Tu t\'es figé sur le pont, j\'ai encaissé pour toi.'],
 };
-const LEGEND = '🟩 traversée · 🟦 tenait · 🟥 cassante · 💥 chute';
+const legend = () => `${emoji('pont_passe')} traversée · ${emoji('pont_tient')} tenait · ${emoji('pont_cassante')} cassante · ${emoji('pont_chute')} chute`;
 
 // Le pont vu d'en haut : l'arrivée en haut, le départ en bas, une rangée par ligne avec son multiplicateur.
 function bridge(g) {
   const done = g.state === 'done';
   const here = g.steps.length; // rangée suivante
-  const pane = (row, side) => {
-    if (row < here) return g.steps[row] === side ? (!done && row === here - 1 ? '🧍' : '🟩') : done ? '🟥' : '⬜';
-    if (done && row === here && g.result.fell !== null) return side === g.result.fell ? '💥' : '🟦';
-    if (done) return g.solid[row] === side ? '🟦' : '🟥';
-    return '⬜';
+  const key = (row, side) => {
+    if (row < here) return g.steps[row] === side ? (!done && row === here - 1 ? 'pont_joueur' : 'pont_passe') : done ? 'pont_cassante' : 'pont_vitre';
+    if (done && row === here && g.result.fell !== null) return side === g.result.fell ? 'pont_chute' : 'pont_tient';
+    if (done) return g.solid[row] === side ? 'pont_tient' : 'pont_cassante';
+    return 'pont_vitre';
   };
+  const pane = (row, side) => emoji(key(row, side));
   const lines = [];
   for (let row = STEPS - 1; row >= 0; row--) {
     const mark = !done && row === here ? ' ◀️' : '';
@@ -178,8 +185,8 @@ function resultMessage(g, rand = Math.random) {
         bridge(g),
         `*${phrase}*`,
         `${economy.coin()} Mise **${fmt(g.bet)}** → **${signed(r.net)}** · Solde ${economy.money(r.balance)}${broke}`,
+        `-# ${legend()}`,
       ].join('\n\n'),
-      footer: { text: LEGEND },
     }],
     components: [{ type: 1, components: [
       { type: 2, style: 3, label: `Rejouer (${fmt(g.bet)})`, emoji: { name: '🔁' }, custom_id: `pt:again:${g.id}`, disabled: r.balance < g.bet },
@@ -210,7 +217,7 @@ function commandPayload() {
 }
 
 module.exports = {
-  COMMAND_NAME, BUTTON_RE, MODAL_RE, STEPS, MIN_BET, MAX_BET, MAX_PAYOUT, ACTION_MS, COOLDOWN_MS,
+  COMMAND_NAME, BUTTON_RE, MODAL_RE, STEPS, MIN_BET, MAX_BET, MAX_PAYOUT, ACTION_MS, COOLDOWN_MS, EMOJI_KEYS,
   multiplier, start, get, busy, step, cashOut, replay, parseBet, sweep, resetForTests,
   gameMessage, resultMessage, betModal, commandPayload,
 };
