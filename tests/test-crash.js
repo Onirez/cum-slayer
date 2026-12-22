@@ -60,7 +60,7 @@ let m = crash.gameMessage(g, LAUNCH, () => 0);
 ok(/Crash à ×3,00/.test(m.embeds[0].title) && m.components[0].components[0].custom_id === `cr:bet:${g.id}` && m.allowed_mentions.parse.length === 0, 'message de fin : crash et nouvelle manche');
 
 // Nouvelle manche depuis le message de fin
-r = crash.join(g.id, B, 50, LAUNCH + 60_000);
+r = crash.join(g.id, B, 50, null, LAUNCH + 60_000);
 ok(r.ok && r.created && r.game !== g && r.game.channelId === 'c1', 'nouvelle manche dans le même salon');
 ok(crash.betModal(g.id, B).components[0].components[0].value === '50', 'mise pré-remplie avec la dernière');
 
@@ -103,6 +103,32 @@ const j = open(A, 100, { crash: crash.MAX_MULT }).game;
 crash.sweep(LAUNCH);
 crash.sweep(LAUNCH + crash.msFor(crash.MAX_MULT));
 ok(j.state === 'done' && j.players.get(A).cashed === 100 && eco.balance(A) === 900 + 10_000, '×100 atteint : payé ×100');
+
+// Encaissement auto : payé pile à son multiplicateur s'il passe avant le crash, à la minuterie ou au crash si elle a du retard.
+reset();
+ok(crash.parseAuto('2') === 2 && crash.parseAuto(' x1,5 ') === 1.5 && crash.parseAuto('×3') === 3 && crash.parseAuto('') === null && Number.isNaN(crash.parseAuto('beaucoup')), 'encaissement auto saisi : 2, x1,5, ×3, vide, illisible');
+ok(open(A, 100, { auto: 1 }).reason === 'auto' && open(A, 100, { auto: 101 }).reason === 'auto' && open(A, 100, { auto: NaN }).reason === 'auto', 'encaissement auto hors limites refusé');
+const au = open(A, 100, { crash: 3, auto: 2 }).game;
+open(B, 100, { auto: 2.5 }); open(C, 100, { auto: 5 });
+ok(/auto ×2,00/.test(crash.gameMessage(au, NOW).embeds[0].description), 'embarquement : encaissement auto affiché');
+crash.sweep(LAUNCH);
+ok(Math.abs(crash.nextEvent() - (LAUNCH + crash.msFor(2))) < 1e-6, 'prochain événement : le premier encaissement auto');
+crash.sweep(LAUNCH + crash.msFor(2) + 1);
+ok(au.players.get(A).cashed === 2 && eco.balance(A) === 1100 && au.players.get(B).cashed === null && au.state === 'flying', 'auto ×2 : payé pile ×2, les autres volent encore');
+crash.sweep(au.crashAt + 2000); // minuterie en retard : ×2,5 passé avant le crash, payé quand même
+ok(au.state === 'done' && au.players.get(B).cashed === 2.5 && eco.balance(B) === 1150 && au.players.get(C).cashed === null && eco.balance(C) === 900, 'au crash : auto ×2,5 payé, auto ×5 perdu');
+ok(crash.betModal(au.id, B).components[1].components[0].value === '2,5', 'fenêtre de mise : dernier encaissement auto pré-rempli');
+reset();
+const al = open(A, 100, { crash: 50, auto: 2 }).game;
+crash.sweep(LAUNCH);
+crash.sweep(LAUNCH + crash.msFor(2));
+ok(al.state === 'done' && al.result.early && eco.balance(A) === 1100, 'tous payés par l\'auto : fin sans attendre le crash');
+reset();
+const ac = open(A, 100, { crash: 50, auto: 2 }).game;
+crash.sweep(LAUNCH);
+r = crash.cash(ac.id, A, LAUNCH + 8000, LAUNCH + 7500);
+ok(!r.ok && r.reason === 'already' && ac.players.get(A).cashed === 2, 'clic après l\'heure de l\'auto : l\'auto a déjà payé');
+ok(crash.commandPayload().options[1].name === 'auto' && crash.commandPayload().options[1].type === 10, 'commande : option auto');
 
 // Redémarrage : mises en cours rendues
 reset();

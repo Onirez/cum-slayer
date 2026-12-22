@@ -12,7 +12,7 @@ const { newId, createTable } = require('./game_table');
 const { LEVELS: AI_LEVELS } = require('./echecs_ai'); // les niveaux de l'IA (facile, moyen, difficile) sont communs aux jeux
 
 const COMMAND_NAME = 'duel';
-const BUTTON_RE = /^duel:(acc|ref|mv):([a-f0-9]{8})(?::([pfc]))?$/;
+const BUTTON_RE = /^duel:(acc|ref|mv|again):([a-f0-9]{8})(?::([pfc]))?$/;
 
 const ELO_START = 0;
 const K = 32;
@@ -24,6 +24,7 @@ const PAIR_RANKED_PER_DAY = 7;
 const CHALLENGE_MS = 120_000;
 const ROUND_MS = 90_000;
 const COOLDOWN_MS = 20_000;
+const REMATCH_MS = 30 * 60_000; // « Rejouer » sur un duel fini
 const TOP = 10;
 
 const MOVES = {
@@ -139,7 +140,9 @@ function ratingText(r, wId, lId, shortReason = 'Partie trop courte') {
 const table = createTable((g) => [g.a, g.b]); // id -> partie (src/game_table.js)
 const games = table.games;
 const { get, busy } = table;
-const resetForTests = () => table.reset();
+const finished = new Map(); // id -> duel joué jusqu'au bout (pour « Rejouer »)
+const resetForTests = () => { table.reset(); finished.clear(); };
+const ended = (g, now) => finished.set(g.id, { a: g.a, b: g.b, names: g.names, channelId: g.channelId, endedAt: now });
 
 function challenge({ channelId, a, b, names = null, now = Date.now() }) {
   if (a === b) return { ok: false, reason: 'self' };
@@ -156,6 +159,16 @@ function accept(id, userId, now = Date.now()) {
   g.state = 'playing'; g.rounds = 1; g.moves = {}; g.deadline = now + ROUND_MS;
   return { ok: true, game: g };
 }
+// « Rejouer » : l'un des deux joueurs d'un duel fini défie l'autre à nouveau (il doit encore accepter).
+function rematch(id, userId, now = Date.now()) {
+  const f = finished.get(id);
+  if (!f || now - f.endedAt > REMATCH_MS) return { ok: false, reason: 'gone' };
+  if (userId !== f.a && userId !== f.b) return { ok: false, reason: 'not_player' };
+  const res = challenge({ channelId: f.channelId, a: userId, b: userId === f.a ? f.b : f.a, names: f.names, now });
+  if (res.ok) finished.delete(id);
+  return res;
+}
+
 // Le défié refuse, ou le défieur retire son défi (cancelled).
 function refuse(id, userId) {
   const g = get(id);
@@ -182,12 +195,13 @@ function move(id, userId, m, now = Date.now()) {
   if (roundWinner) g.score[roundWinner] += 1;
   const winner = [g.a, g.b].find((u) => g.score[u] >= WIN_ROUNDS) || null;
   if (winner) return { ok: true, status: 'done', game: g, roundWinner, winner, loser: winner === g.a ? g.b : g.a, ...finish(g, winner, now) };
-  if (g.rounds >= MAX_ROUNDS) { games.delete(g.id); return { ok: true, status: 'draw', game: g, roundWinner }; }
+  if (g.rounds >= MAX_ROUNDS) { games.delete(g.id); ended(g, now); return { ok: true, status: 'draw', game: g, roundWinner }; }
   g.rounds += 1; g.deadline = now + ROUND_MS;
   return { ok: true, status: roundWinner ? 'round' : 'tie', game: g, roundWinner };
 }
 function finish(g, winner, now) {
   games.delete(g.id);
+  ended(g, now);
   const loser = winner === g.a ? g.b : g.a;
   return { result: require('./ranked').record('duel', winner, loser, { now }) }; // chargé ici : ranked.js s'appuie sur ce fichier
 }
@@ -195,6 +209,7 @@ function finish(g, winner, now) {
 // Parties dont le délai est dépassé. Un seul coup joué = forfait de l'autre ; aucun = annulé ; défi sans réponse = expiré.
 function sweep(now = Date.now()) {
   const out = [];
+  for (const [id, f] of finished) if (now - f.endedAt > REMATCH_MS) finished.delete(id);
   for (const g of [...games.values()]) {
     if (now < g.deadline) continue;
     if (g.state === 'pending') { games.delete(g.id); out.push({ game: g, kind: 'expired' }); continue; }
@@ -232,6 +247,8 @@ function rankBar(elo) {
 // Blocs séparés par une ligne vide (les champs d'embed étaient trop serrés).
 const blocks = (...parts) => parts.filter(Boolean).join('\n\n');
 const msg = (embed, components = [], allowed = NO_PING) => ({ content: '', embeds: [embed], components, allowed_mentions: allowed });
+
+const againButton = (g) => [{ type: 1, components: [{ type: 2, style: 1, label: 'Rejouer', emoji: { name: '🔁' }, custom_id: `duel:again:${g.id}` }] }];
 
 function moveButtons(g, off = false) {
   return [{ type: 1, components: Object.entries(MOVES).map(([k, v]) => ({
@@ -299,7 +316,7 @@ function afterMove(res, rand = Math.random) {
     return roundMessage(g, `🔥 ${phrases.fill(phrases.pick(phrases.ROUND_WIN, rand), { w: who(g, w), l: who(g, l) })}`);
   }
   if (res.status === 'draw') {
-    return msg({ color: COLOR.grey, title: '🤝 Duel annulé', description: blocks('Trop de manches nulles. Aucun point en jeu.', historyBlock(g, 'Manches jouées')) });
+    return msg({ color: COLOR.grey, title: '🤝 Duel annulé', description: blocks('Trop de manches nulles. Aucun point en jeu.', historyBlock(g, 'Manches jouées')) }, againButton(g));
   }
   return doneMessage(g, res, phrases.MATCH_WIN, rand);
 }
@@ -318,7 +335,7 @@ function doneMessage(g, res, pool, rand = Math.random) {
     parts.push(ups.join('\n'));
     parts.push(bonusText(r, res.winner, res.loser, (id) => `**${plain(g, id)}**`));
   } else if (r) parts.push(`_Ce duo a déjà fait ${PAIR_RANKED_PER_DAY} duels classés aujourd'hui : celui-ci ne compte pas._`);
-  return msg({ color: COLOR.win, title: `🏁 ${plain(g, res.winner)} remporte le duel`, description: blocks(...parts) });
+  return msg({ color: COLOR.win, title: `🏁 ${plain(g, res.winner)} remporte le duel`, description: blocks(...parts) }, againButton(g));
 }
 
 function sweepMessage(item, rand = Math.random) {
@@ -364,6 +381,6 @@ function commandPayload() {
 module.exports = {
   COMMAND_NAME, BUTTON_RE, COOLDOWN_MS, ELO_START, K, K_PLACEMENT, PLACEMENT_GAMES, PAIR_RANKED_PER_DAY, MAX_ROUNDS, MOVES, RANKS,
   EMOJI_KEYS, setEmojis, emoji, expected, eloChange, rankFor, load, save, ladder, recordResult,
-  challenge, get, accept, refuse, move, sweep, busy, resetForTests,
+  challenge, rematch, get, accept, refuse, move, sweep, busy, resetForTests,
   file: duelFile, ratingText, tag, rankBar, position, challengeMessage, roundMessage, afterMove, sweepMessage, declinedMessage, leaderboardMessage, commandPayload, moveButtons,
 };

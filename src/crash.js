@@ -3,7 +3,8 @@
 // « Miser »), puis le multiplicateur décolle (×2 en 7 s, ×10 en 23 s) jusqu'à un point de crash tiré au départ. Chacun encaisse
 // avec le bouton, au multiplicateur du moment du clic (horodatage de Discord, pas l'arrivée chez nous) ; un clic fait moins de
 // GRACE_MS après le crash, quand le message ne pouvait pas encore l'afficher, est payé au point de crash. Ensuite, les mises
-// encore en vol sont perdues.
+// encore en vol sont perdues. Encaissement automatique (option auto, ou la fenêtre de mise) : payé pile à son multiplicateur
+// s'il est atteint avant le crash (minuterie dédiée, et réglé au crash si elle a du retard).
 // Point de crash : P(≥ x) ≈ 0,97 / x (quelques crashs immédiats), plafonné à ×100 (ceux encore en vol sont alors payés ×100).
 // Les mises sont débitées à l'embarquement (economy.hold), remboursées si le pont redémarre. Une manche par joueur à la fois.
 // Pas de modèle, pas de Discord ici : slash_games.js applique les messages.
@@ -19,6 +20,7 @@ const MAX_BET = 10_000;
 const BOARD_MS = 10_000; // embarquement
 const DOUBLE_MS = 7_000; // le multiplicateur double toutes les 7 s
 const MAX_MULT = 100;
+const MIN_AUTO = 1.01;
 const HOUSE = 0.97;
 const MAX_PLAYERS = 20;
 const EDIT_MS = 1_000; // rafraîchissement du message pendant le vol
@@ -29,7 +31,8 @@ const COOLDOWN_MS = 3_000;
 const rounds = new Map(); // id -> manche
 const byChannel = new Map(); // salon -> id de la manche en embarquement ou en vol
 const lastBet = new Map(); // joueur -> dernière mise (pré-remplit « Miser »)
-function resetForTests() { rounds.clear(); byChannel.clear(); lastBet.clear(); }
+const lastAuto = new Map(); // joueur -> dernier encaissement auto
+function resetForTests() { rounds.clear(); byChannel.clear(); lastBet.clear(); lastAuto.clear(); }
 
 const multAt = (ms) => Math.floor(100 * 2 ** (Math.max(0, ms) / DOUBLE_MS) + 1e-9) / 100;
 const msFor = (mult) => DOUBLE_MS * Math.log2(mult);
@@ -42,9 +45,18 @@ const live = (g) => g && g.state !== 'done';
 const get = (id) => rounds.get(id) || null;
 const busy = (userId) => [...rounds.values()].some((g) => live(g) && g.players.has(userId));
 
+// Encaissement auto saisi : « 2 », « 1,5 », « x2 » ; vide = à la main (null), illisible = NaN (refusé par open).
+function parseAuto(text) {
+  const s = String(text ?? '').trim().replace(/^[x×]\s*/i, '').replace(',', '.');
+  return s ? Number(s) : null;
+}
+
 // Monter à bord dans ce salon : rejoint la manche en embarquement, ou en ouvre une. created : la manche vient d'être ouverte.
-function open({ channelId, userId, bet, now = Date.now(), crash = null }) {
+// auto : multiplicateur d'encaissement automatique (null = à la main).
+function open({ channelId, userId, bet, auto = null, now = Date.now(), crash = null }) {
   if (!Number.isInteger(bet) || bet < MIN_BET || bet > MAX_BET) return { ok: false, reason: 'bet' };
+  if (auto !== null) auto = Math.round(auto * 100) / 100;
+  if (auto !== null && !(auto >= MIN_AUTO && auto <= MAX_MULT)) return { ok: false, reason: 'auto' };
   const cur = get(byChannel.get(channelId));
   if (cur && cur.players.has(userId)) return { ok: false, reason: 'joined', game: cur };
   if (busy(userId)) return { ok: false, reason: 'busy' };
@@ -54,21 +66,43 @@ function open({ channelId, userId, bet, now = Date.now(), crash = null }) {
   const held = economy.hold(userId, holdKey(g, userId), bet);
   if (!held.ok) return { ok: false, reason: 'funds', balance: held.balance };
   if (!cur) { rounds.set(g.id, g); byChannel.set(channelId, g.id); }
-  g.players.set(userId, { id: userId, bet, cashed: null, payout: 0 });
+  g.players.set(userId, { id: userId, bet, auto, cashed: null, payout: 0 });
   lastBet.set(userId, bet);
+  lastAuto.set(userId, auto);
   g.dirty = Boolean(cur);
   return { ok: true, game: g, created: !cur };
 }
 // Depuis le bouton « Miser » d'un message (embarquement ou fin de manche) : même salon.
-function join(id, userId, bet, now = Date.now()) {
+function join(id, userId, bet, auto = null, now = Date.now()) {
   const g = get(id);
   if (!g) return { ok: false, reason: 'gone' };
-  return open({ channelId: g.channelId, userId, bet, now });
+  return open({ channelId: g.channelId, userId, bet, auto, now });
 }
 
-function settle(g, now = Date.now()) {
+function pay(g, p, mult) {
+  p.cashed = mult;
+  p.payout = Math.floor(p.bet * mult + 1e-9);
+  const balance = economy.credit(p.id, p.payout);
+  economy.release(holdKey(g, p.id));
+  g.dirty = true;
+  return balance;
+}
+// Heure de l'encaissement auto d'un joueur encore en vol (null : à la main, ou au-delà du point de crash).
+const autoDue = (g, p) => (p.cashed === null && p.auto !== null && p.auto <= g.crash ? g.flyAt + msFor(p.auto) : null);
+const allCashed = (g) => [...g.players.values()].every((q) => q.cashed !== null);
+// Encaissements automatiques arrivés à échéance, payés pile à leur multiplicateur (même si la minuterie a un peu de retard).
+function autoCash(g, now) {
   for (const p of g.players.values()) {
-    if (p.cashed === null && g.crash >= MAX_MULT) { p.cashed = MAX_MULT; p.payout = p.bet * MAX_MULT; economy.credit(p.id, p.payout); }
+    const due = autoDue(g, p);
+    if (due !== null && now >= due) pay(g, p, p.auto);
+  }
+}
+
+// Réglée au crash (ou quand tout le monde a encaissé) : les encaissements auto sous le point de crash sont payés.
+function settle(g, now = Date.now()) {
+  if (g.flyAt !== null) autoCash(g, Infinity);
+  for (const p of g.players.values()) {
+    if (p.cashed === null && g.crash >= MAX_MULT) pay(g, p, MAX_MULT);
     economy.release(holdKey(g, p.id));
   }
   g.state = 'done'; g.endedAt = now; g.dirty = true;
@@ -88,24 +122,25 @@ function cash(id, userId, now = Date.now(), clickedAt = now) {
   if (p.cashed !== null) return { ok: false, reason: 'already', player: p };
   if (g.state === 'boarding') return { ok: false, reason: 'boarding' };
   if (g.state === 'flying' && now >= g.crashAt) settle(g, now); // le crash est passé (×100 : settle a payé tout le monde)
+  else if (g.state === 'flying') autoCash(g, now); // son encaissement auto est passé avant le clic
   if (p.cashed !== null) return { ok: false, reason: 'already', player: p };
   const t = clickedAt <= now && now - clickedAt < 5_000 ? clickedAt : now;
   if (t >= g.crashAt + GRACE_MS) return { ok: false, reason: 'crashed', game: g };
-  p.cashed = Math.min(multAt(t - g.flyAt), g.crash);
-  p.payout = Math.floor(p.bet * p.cashed + 1e-9);
-  const balance = economy.credit(userId, p.payout);
-  economy.release(holdKey(g, userId));
-  g.dirty = true;
-  if (g.state !== 'done' && [...g.players.values()].every((q) => q.cashed !== null)) settle(g, now);
+  const balance = pay(g, p, Math.min(multAt(t - g.flyAt), g.crash));
+  if (g.state !== 'done' && allCashed(g)) settle(g, now);
   return { ok: true, game: g, player: p, balance, late: t >= g.crashAt };
 }
 
-// Prochain décollage ou crash, pour une minuterie à la milliseconde (la minuterie commune ne passe que toutes les 500 ms).
+// Prochain décollage, encaissement auto ou crash, pour une minuterie à la milliseconde (la minuterie commune ne passe que
+// toutes les 500 ms).
 function nextEvent() {
   let at = Infinity;
   for (const g of rounds.values()) {
     if (g.state === 'boarding') at = Math.min(at, g.launchAt);
-    else if (g.state === 'flying') at = Math.min(at, g.crashAt);
+    else if (g.state === 'flying') {
+      at = Math.min(at, g.crashAt);
+      for (const p of g.players.values()) { const due = autoDue(g, p); if (due !== null) at = Math.min(at, due); }
+    }
   }
   return at === Infinity ? null : at;
 }
@@ -117,6 +152,7 @@ function sweep(now = Date.now()) {
     if (g.state === 'done') { if (now - g.endedAt > FINISHED_MS) rounds.delete(g.id); else if (g.dirty) out.push(g); continue; }
     if (g.state === 'boarding' && now >= g.launchAt) { g.state = 'flying'; g.flyAt = now; g.crashAt = now + msFor(g.crash); g.dirty = true; }
     if (g.state === 'flying' && now >= g.crashAt) settle(g, now);
+    else if (g.state === 'flying') { autoCash(g, now); if (allCashed(g)) settle(g, now); }
     if (g.dirty || (g.state === 'flying' && now - g.shownAt >= EDIT_MS)) out.push(g);
   }
   return out;
@@ -139,6 +175,7 @@ function list(lines) {
   return lines.length > SHOWN ? [...lines.slice(0, SHOWN), `… et ${lines.length - SHOWN} autre(s)`].join('\n') : lines.join('\n');
 }
 const players = (g) => [...g.players.values()];
+const autoTag = (p) => (p.auto !== null ? ` · auto ${x(p.auto)}` : '');
 
 function gameMessage(g, now = Date.now(), rand = Math.random) {
   if (g.state === 'done') return resultMessage(g, rand);
@@ -150,8 +187,8 @@ function gameMessage(g, now = Date.now(), rand = Math.random) {
         title: '🚀 Crash · embarquement',
         description: [
           `Décollage <t:${Math.ceil(g.launchAt / 1000)}:R> · monte à bord avec \`/crash\` ou le bouton.`,
-          `**Passagers (${g.players.size})**\n${list(players(g).map((p) => `<@${p.id}> · ${fmt(p.bet)}`))}`,
-          'Le multiplicateur double toutes les 7 s. Encaisse avant le crash, sinon ta mise part en fumée.',
+          `**Passagers (${g.players.size})**\n${list(players(g).map((p) => `<@${p.id}> · ${fmt(p.bet)}${autoTag(p)}`))}`,
+          'Le multiplicateur double toutes les 7 s. Encaisse avant le crash (ou d\'office avec l\'encaissement auto), sinon ta mise part en fumée.',
         ].join('\n\n'),
         footer: { text: `${MIN_BET} à ${fmt(MAX_BET)} $CUM · ×${MAX_MULT} maximum` },
       }],
@@ -162,7 +199,7 @@ function gameMessage(g, now = Date.now(), rand = Math.random) {
   const m = Math.min(multAt(now - g.flyAt), g.crash);
   const lines = players(g).map((p) => (p.cashed !== null
     ? `✅ <@${p.id}> ${x(p.cashed)} · **${signed(p.payout - p.bet)}**`
-    : `🚀 <@${p.id}> ${fmt(p.bet)} → ${fmt(Math.floor(p.bet * m + 1e-9))}`));
+    : `🚀 <@${p.id}> ${fmt(p.bet)} → ${fmt(Math.floor(p.bet * m + 1e-9))}${autoTag(p)}`));
   return {
     content: '',
     embeds: [{ color: 0x57f287, title: `🚀 ${x(m)}`, description: list(lines), footer: { text: 'Encaisse avant le crash !' } }],
@@ -189,15 +226,19 @@ function resultMessage(g, rand = Math.random) {
   };
 }
 
-// Fenêtre de mise (custom_id cr:mod:<id>), pré-remplie avec la dernière mise du joueur.
+// Fenêtre de mise (custom_id cr:mod:<id>), pré-remplie avec la dernière mise et le dernier encaissement auto du joueur.
 function betModal(id, userId) {
   if (!get(id)) return null;
+  const auto = lastAuto.get(userId);
   return {
     custom_id: `cr:mod:${id}`,
     title: 'Crash · ta mise',
     components: [{ type: 1, components: [{
       type: 4, custom_id: 'bet', style: 1, required: true, min_length: 1, max_length: 12,
       label: `Ta mise (${MIN_BET} à ${fmt(MAX_BET)}, ou « max »)`, value: String(lastBet.get(userId) || 100),
+    }] }, { type: 1, components: [{
+      type: 4, custom_id: 'auto', style: 1, required: false, max_length: 8, placeholder: 'ex. 2 pour ×2 · vide = à la main',
+      label: 'Encaissement auto (facultatif)', ...(auto ? { value: String(auto).replace('.', ',') } : {}),
     }] }],
   };
 }
@@ -208,12 +249,15 @@ function commandPayload() {
     name: COMMAND_NAME,
     description: 'Crash à $CUM : le multiplicateur monte, encaisse avant qu\'il s\'écrase (manche à plusieurs)',
     dm_permission: false,
-    options: [{ type: 4, name: 'mise', description: `Ta mise en $CUM (${MIN_BET} à ${fmt(MAX_BET)})`, required: true, min_value: MIN_BET, max_value: MAX_BET }],
+    options: [
+      { type: 4, name: 'mise', description: `Ta mise en $CUM (${MIN_BET} à ${fmt(MAX_BET)})`, required: true, min_value: MIN_BET, max_value: MAX_BET },
+      { type: 10, name: 'auto', description: 'Encaisse tout seul à ce multiplicateur (ex. 2 pour ×2)', required: false, min_value: MIN_AUTO, max_value: MAX_MULT },
+    ],
   };
 }
 
 module.exports = {
-  COMMAND_NAME, BUTTON_RE, MODAL_RE, MIN_BET, MAX_BET, BOARD_MS, MAX_MULT, MAX_PLAYERS, COOLDOWN_MS,
-  GRACE_MS, multAt, msFor, crashPoint, fmtMult: x, open, join, cash, sweep, nextEvent, get, busy, parseBet, resetForTests,
+  COMMAND_NAME, BUTTON_RE, MODAL_RE, MIN_BET, MAX_BET, BOARD_MS, MAX_MULT, MIN_AUTO, MAX_PLAYERS, COOLDOWN_MS,
+  GRACE_MS, multAt, msFor, crashPoint, fmtMult: x, open, join, cash, sweep, nextEvent, get, busy, parseBet, parseAuto, resetForTests,
   gameMessage, resultMessage, betModal, commandPayload,
 };
