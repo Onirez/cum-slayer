@@ -18,17 +18,17 @@ const B = '222222222222222222';
 const C = '333333333333333333';
 
 ok(T(elo.profileMessage(A)).includes('aucun jeu classé') && !elo.profileMessage(A).embeds[0].fields, 'aucun jeu : message clair');
-ok(T(elo.leaderboardMessage('duel')).includes('Aucun duel classé') && T(elo.leaderboardMessage('echecs')).includes('Aucune partie classée'), 'top 10 vide, par jeu');
+ok(T(elo.leaderboardMessage('duel')).includes('Aucun duel classé') && T(elo.leaderboardMessage('duel')).includes('Pierre-feuille-ciseaux') && T(elo.leaderboardMessage('echecs')).includes('Aucune partie classée'), 'top 10 vide, par jeu');
 
 duel.recordResult(A, B, Date.now(), process.env.DUEL_FILE);
 let m = elo.profileMessage(A);
-ok(m.embeds[0].fields.length === 1 && m.embeds[0].fields[0].name.includes('Duel') && T(m).includes('Elo') && T(m).includes('1V · 0D'), 'duel seul : une ligne Duel');
+ok(m.embeds[0].fields.length === 1 && m.embeds[0].fields[0].name.includes('Pierre-feuille-ciseaux') && T(m).includes('Elo') && T(m).includes('1V · 0D'), 'duel seul : une ligne Duel');
 duel.recordResult(A, C, Date.now(), process.env.ECHECS_FILE, true);
 m = elo.profileMessage(A);
 ok(m.embeds[0].fields.length === 2 && m.embeds[0].fields[1].name.includes('Échecs') && T(m).includes('0V · 1N · 0D'), 'duel + échecs : une ligne par jeu, nulles comptées aux échecs');
 ok(elo.profileMessage(C).embeds[0].fields.length === 1 && elo.profileMessage(B).embeds[0].fields.length === 1, 'chacun ne voit que ses jeux');
 ok(T(elo.leaderboardMessage('echecs')).includes('Classement') && T(elo.leaderboardMessage('echecs')).includes(`<@${A}>`) && elo.leaderboardMessage('echecs').allowed_mentions.parse.length === 0, 'top 10 des échecs, sans ping');
-ok(T(elo.leaderboardMessage('inconnu')).includes('Duel'), 'jeu inconnu : repli sur le duel');
+ok(T(elo.leaderboardMessage('inconnu')).includes('Pierre-feuille-ciseaux'), 'jeu inconnu : repli sur le duel');
 const cmd = elo.commandPayload();
 ok(cmd.name === 'elo' && cmd.dm_permission === false && cmd.options[0].name === 'membre' && cmd.options[1].choices.length === elo.GAMES.length, 'commande unique : membre + classement');
 

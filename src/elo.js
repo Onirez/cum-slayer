@@ -7,7 +7,7 @@ const puissance4 = require('./puissance4');
 
 const COMMAND_NAME = 'elo';
 const GAMES = [
-  { key: 'duel', label: 'Duel', icon: '⚔️', file: () => duel.file(), draws: false, unit: 'duel', empty: 'Aucun duel classé pour le moment. `/duel` pour ouvrir le bal.' },
+  { key: 'duel', label: 'Pierre-feuille-ciseaux', icon: '✊', file: () => duel.file(), draws: false, unit: 'duel', empty: 'Aucun duel classé pour le moment. `/duel` pour ouvrir le bal.' },
   { key: 'echecs', label: 'Échecs', icon: '♟️', file: () => echecs.file(), draws: true, unit: 'partie', empty: 'Aucune partie classée pour le moment. `/duel jeu:Échecs` contre un membre pour ouvrir le bal.' },
   { key: 'puissance4', label: 'Puissance 4', icon: '🔴', file: () => puissance4.file(), draws: true, unit: 'partie', empty: 'Aucune partie classée pour le moment. `/duel jeu:Puissance 4` contre un membre pour ouvrir le bal.' },
 ];
