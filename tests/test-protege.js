@@ -162,6 +162,13 @@ ok(protege.ROAST_REFUSALS.every((l) => l.length < 160) && protege.refusalLine(()
   ok(r.reply.length <= 1900, 'liste : reste sous la limite de Discord');
   protege.remove(VICTIM, file);
 
+  // ---- fichier modifié par un autre processus (script sur la box) : relu malgré le cache ----
+  ok(!protege.isProtected(OTHER, file), 'cache : pas encore protégé');
+  fs.writeFileSync(file, JSON.stringify({ users: { [OTHER]: { added_at: 1 } } }));
+  ok(protege.isProtected(OTHER, file), 'cache : écriture extérieure prise en compte');
+  fs.writeFileSync(file, JSON.stringify({ users: {} }));
+  ok(!protege.isProtected(OTHER, file), 'cache : retrait extérieur pris en compte');
+
   // ---- bridge branché ----
   const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'bridge.js'), 'utf8') + fs.readFileSync(path.join(__dirname, '..', 'src', 'slash_handlers.js'), 'utf8');
   ok(src.includes('protegeMod.commandPayload()') && src.includes('handleProtegeCommand') && src.includes('protegeFieldsFor(message, referenced)'), 'bridge : enregistrement, handler, champs webhook');

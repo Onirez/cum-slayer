@@ -165,7 +165,7 @@ function refuse(id, userId) {
 }
 
 // Un coup. status : 'waiting' (l'autre n'a pas joué), 'tie' / 'round' (manche suivante), 'done' (duel fini).
-function move(id, userId, m, now = Date.now(), rand = Math.random) {
+function move(id, userId, m, now = Date.now()) {
   const g = get(id);
   if (!g || g.state !== 'playing') return { ok: false, reason: 'gone' };
   if (userId !== g.a && userId !== g.b) return { ok: false, reason: 'not_player' };

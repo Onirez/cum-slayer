@@ -23,6 +23,8 @@ const echecs = require('../src/echecs');
     readActiveSkills: () => [], modelProvenance: {}, logPayload: noop, localTs: () => '', loadActiveSkills: () => [], compactGuildInfo: () => ({}),
   });
   const wait = (ms = 30) => new Promise((r) => setTimeout(r, ms));
+  // Attend une condition (la réponse de l'IA arrive en quelques dizaines de ms) au lieu d'une pause fixe.
+  const until = async (cond, ms = 5000) => { const end = Date.now() + ms; while (!cond() && Date.now() < end) await wait(20); };
   const edits = [];
   const message = { edit: async (o) => { edits.push(o); } };
   const out = [];
@@ -45,7 +47,7 @@ const echecs = require('../src/echecs');
   await wait();
   assert.ok(out[2].reply.flags === 64 && /ne joues pas|Pas touche/.test(out[2].reply.content), 'un tiers est refusé en privé');
   client.emit('interactionCreate', select('42', `ch:mv:${g.id}:0`, ['e2e4']));
-  await wait(2500);
+  await until(() => edits.length >= 1 && g.chess.history().length === 2);
   assert.ok(out[3].update.embeds[0].description.includes('réfléchit'), 'message « l\'IA réfléchit »');
   assert.ok(edits.length >= 1 && g.chess.history().length === 2, 'l\'IA répond en éditant le message');
 
@@ -54,7 +56,7 @@ const echecs = require('../src/echecs');
   await wait();
   assert.ok(out[4].reply.flags === 64 && out[4].reply.content.includes('pas un coup légal'), 'saisie invalide : explication privée');
   client.emit('interactionCreate', modal('42', `ch:mod:${g.id}`, 'Cf3'));
-  await wait(2500);
+  await until(() => g.chess.history().length === 4 && !g.thinking);
   assert.ok(g.chess.history().length === 4, 'saisie valide : coup joué puis réponse de l\'IA');
 
   const button = (user, id) => ({ ...base(user), isChatInputCommand: () => false, isButton: () => true, isStringSelectMenu: () => false, isModalSubmit: () => false, customId: id });

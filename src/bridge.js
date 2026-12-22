@@ -56,6 +56,7 @@ const elo = require('./elo');
 const rappelMod = require('./rappel');
 const annivMod = require('./anniv');
 const { PRESENCE_TZ, parisDateKey, zonedTimeToUtc } = require('./paris_time');
+const recentCache = require('./recent_cache');
 const CREATOR_USER_ID = config.CREATOR_ID;
 const followSessions = new followMod.FollowSessions({
   enabled: config.FOLLOW,
@@ -519,7 +520,9 @@ function hasExplicitMentionToken(message, botRoleIds) {
 
 async function isReplyToBot(message, client) {
   if (!client.user) return false;
-  if (message.mentions.repliedUser?.id === client.user.id) return true;
+  // Discord joint le message cité à la réponse : son auteur suffit, sans relire le message.
+  const replied = message.mentions.repliedUser;
+  if (replied) return replied.id === client.user.id;
   const refId = message.reference?.messageId;
   if (!refId) return false;
   try {
@@ -573,6 +576,8 @@ function toRecentItem(m) {
 }
 
 async function recentMessages(message, limit = RECENT_LIMIT) {
+  const cached = recentCache.fromCache(message.channel, limit);
+  if (cached) return cached.map(toRecentItem);
   try {
     const fetched = await message.channel.messages.fetch({ limit });
     return [...fetched.values()]
@@ -1030,6 +1035,7 @@ client.on('shardError', (err) => {
 
 client.on('shardReady', (id) => {
   log(`shard ready id=${id}`);
+  recentCache.markLive(); // nouvelle session : les messages créés à partir de maintenant arrivent tous en direct
   autoVoice.clearAsserted();
   autoVoice.startAutoVoiceResync();
   try {

@@ -210,10 +210,11 @@ function isGentle(userId) {
   try { return require('./protege').isProtected(userId); } catch { return false; }
 }
 
-function genericPoolFor(userId) {
+const DEFAULT_POOL = [...GREETINGS, ...HARD_GREETINGS];
+function genericPoolFor(userId, gentle = isGentle(userId)) {
   if (isOnirez(userId)) return ONIREZ_GREETINGS;
-  if (isGentle(userId)) return PROTEGE_GREETINGS;
-  return [...GREETINGS, ...HARD_GREETINGS];
+  if (gentle) return PROTEGE_GREETINGS;
+  return DEFAULT_POOL;
 }
 
 function pickAvoiding(templates, name, lastText, roll) {

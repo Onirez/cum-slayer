@@ -134,7 +134,7 @@ function append(userId, entry) {
   return serialize(id, async () => {
     if (pgStore.isEnabled()) {
       const entries = (pgStore.getLog(id) || []).concat([entry]);
-      let size = entries.reduce((s, e) => s + JSON.stringify(e).length + 1, 0);
+      const size = entries.reduce((s, e) => s + JSON.stringify(e).length + 1, 0);
       let next = entries;
       if (entries.length >= COMPACT_AT || size > MAX_FILE_BYTES) {
         if (size > MAX_FILE_BYTES) {

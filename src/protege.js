@@ -20,8 +20,10 @@
  * propriétaire, bot lui-même), qu'on ne touche pas.
  */
 
+const fs = require('fs');
 const path = require('path');
 const dataIo = require('./data_io');
+const pgStore = require('./pg_store');
 
 let DATA_DIR;
 try { DATA_DIR = require('./config').DATA_DIR; } catch { DATA_DIR = path.join(__dirname, '..', 'data'); }
@@ -71,20 +73,34 @@ function protectedFile() {
   return process.env.PROTECTED_FILE || path.join(DATA_DIR, 'protected.json');
 }
 
+// load() sert à chaque message et à chaque phrase de salut vocal : le fichier n'est relu que s'il a changé
+// (date ou taille), et save() vide le cache. Avec Postgres, data_io lit déjà en mémoire.
+let fileCache = null;
+function readDoc(file) {
+  if (pgStore.isEnabled()) return dataIo.readJson(file, null);
+  let st;
+  try { st = fs.statSync(file); } catch { return null; }
+  if (!fileCache || fileCache.file !== file || fileCache.mtimeMs !== st.mtimeMs || fileCache.size !== st.size) {
+    fileCache = { file, mtimeMs: st.mtimeMs, size: st.size, doc: dataIo.readJson(file, null) };
+  }
+  return fileCache.doc;
+}
+
 function load(file = protectedFile()) {
-  const doc = dataIo.readJson(file, null);
+  const doc = readDoc(file);
   const users = doc && typeof doc === 'object' && doc.users && typeof doc.users === 'object' ? doc.users : {};
   const clean = {};
   for (const [id, v] of Object.entries(users)) {
     if (!SNOWFLAKE.test(id)) continue;
     const entry = v && typeof v === 'object' ? v : {};
     if (num(entry.until) && entry.until <= Date.now()) continue; // protection temporaire terminée
-    clean[id] = entry;
+    clean[id] = { ...entry };
   }
   return { users: clean };
 }
 
 function save(doc, file = protectedFile()) {
+  fileCache = null;
   dataIo.writeJsonAtomic(file, { users: doc.users }, { space: 1 });
 }
 
