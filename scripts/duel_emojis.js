@@ -11,10 +11,11 @@ const config = require('../src/config');
 const duel = require('../src/duel');
 const blackjack = require('../src/blackjack');
 const echecs = require('../src/echecs');
+const puissance4 = require('../src/puissance4');
 
 // Emojis du /duel (assets/duel-emojis) et cartes + jeton du /blackjack (assets/cards).
 const ASSETS = path.join(__dirname, '..', 'assets');
-const SETS = [['duel-emojis', duel.EMOJI_KEYS], ['cards', blackjack.EMOJI_KEYS], ['chess-emojis', echecs.EMOJI_KEYS]];
+const SETS = [['duel-emojis', duel.EMOJI_KEYS], ['cards', blackjack.EMOJI_KEYS], ['chess-emojis', echecs.EMOJI_KEYS], ['p4-emojis', puissance4.EMOJI_KEYS]];
 const API = 'https://discord.com/api/v10';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
