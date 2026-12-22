@@ -194,5 +194,45 @@ const assertUnpublished = (ranking, reason) => {
   }, PUBLIC, 'joined-private');
   assert.equal(listed.threads.length, 1);
   assert.ok(archivedCalls[1].endsWith('before=' + ARCHIVE), 'joined private archives paginate by snowflake');
+
+  // Synchro légère : un salon sans nouveau message n'est pas relu, la liste des fils archivés attend une heure.
+  const reads = new Map();
+  let archivedLists = 0;
+  const lastOf = (ch) => messages.get(ch).reduce((m, msg) => (!m || BigInt(msg.id) > BigInt(m) ? msg.id : m), null);
+  async function lightApi(resource) {
+    const url = new URL(resource, 'https://discord.test');
+    if (url.pathname === '/guilds/' + GUILD + '/channels') return ok([{ id: PUBLIC, type: 0, name: 'public', last_message_id: lastOf(PUBLIC) }]);
+    if (url.pathname.includes('/archived/')) archivedLists++;
+    if (url.pathname.endsWith('/threads/archived/public')) {
+      return ok({ threads: [{
+        id: ARCHIVE, name: 'archives publiques', type: 11, parent_id: PUBLIC, last_message_id: lastOf(ARCHIVE),
+        thread_metadata: { archived: true, archive_timestamp: '2026-09-10T00:00:00.000Z' },
+      }], has_more: false });
+    }
+    const channel = /^\/channels\/(\d+)\/messages$/.exec(url.pathname)?.[1];
+    if (channel) reads.set(channel, (reads.get(channel) || 0) + 1);
+    return api(resource);
+  }
+  const light = createHistoryRanking({ file: path.join(tmp, 'ranking-light.sqlite'), guildId: GUILD, api: lightApi, now: () => now });
+  const total = (id) => light.leaderboard('tout', canRead, noOptout).rows.find((r) => r.id === id)?.count;
+  await light.refresh();
+  const lists = archivedLists;
+  const publicReads = reads.get(PUBLIC);
+  const aliceTotal = total(ALICE);
+  assert.ok(lists > 0 && publicReads > 0 && reads.get(ARCHIVE) === 1 && total(BOB) === 3, 'first sync reads everything');
+  now += 10 * 60_000;
+  await light.refresh();
+  assert.equal(archivedLists, lists, 'within the hour, archived threads are not listed again');
+  assert.equal(reads.get(PUBLIC), publicReads, 'a channel without new messages is not read again');
+  assert.ok(total(BOB) === 3 && total(ALICE) === aliceTotal, 'archived threads stay in the leaderboard');
+  assert.equal(light.leaderboard('tout', canRead, noOptout).updatedAt, now, 'the light sync is published');
+  post(PUBLIC, ALICE, now - 100);
+  now += 10 * 60_000;
+  await light.refresh();
+  assert.ok(reads.get(PUBLIC) === publicReads + 1 && total(ALICE) === aliceTotal + 1, 'a new message gets the channel read again');
+  now += 60 * 60_000;
+  await light.refresh();
+  assert.ok(archivedLists > lists && reads.get(ARCHIVE) === 1 && total(BOB) === 3, 'after an hour, archived threads are listed again (without re-reading them)');
+  light.close();
   console.log('test-ranking-history: ok');
 })().catch((error) => { console.error(error); process.exitCode = 1; });
