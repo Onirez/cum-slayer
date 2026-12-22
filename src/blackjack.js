@@ -7,6 +7,7 @@
 // La mise est débitée au départ (economy.hold) et le paiement se règle à la fin. Les parties vivent en mémoire.
 // Pas de modèle, pas de Discord ici : slash_handlers.js applique les messages.
 const crypto = require('crypto');
+const { newId, createTable } = require('./game_table');
 const economy = require('./economy');
 const appEmojis = require('./app_emojis');
 
@@ -42,13 +43,11 @@ const isSoft = (hand) => hand.some((c) => c.r === 'A') && hand.reduce((sum, c) =
 
 // ---------- parties ----------
 // g.hands : une main (ou deux après séparation) { cards, bet, doubled, locked } ; g.active : la main en cours.
-const games = new Map();
+const table = createTable((g) => [g.userId]); // id -> partie (src/game_table.js)
+const games = table.games;
+const { get, busy } = table;
 const finished = new Map(); // id -> { userId, channelId, bet, at } : parties terminées qu'on peut rejouer
-let seq = 0;
-const newId = () => (Date.now().toString(16) + (seq++).toString(16)).slice(-8).padStart(8, '0');
-function resetForTests() { games.clear(); finished.clear(); seq = 0; shoe.length = 0; }
-const get = (id) => games.get(id) || null;
-const busy = (userId) => [...games.values()].some((g) => g.userId === userId);
+function resetForTests() { table.reset(); finished.clear(); shoe.length = 0; }
 const cur = (g) => g.hands[g.active];
 const totalBet = (g) => g.hands.reduce((s, h) => s + h.bet, 0);
 

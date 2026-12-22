@@ -5,12 +5,12 @@
 // plateau), ou saisie d'un coup (« e2e4 », « Cf3 ») dans une fenêtre. Règles complètes par chess.js (roque, prise en passant,
 // promotion, mat, pat, nulles automatiques). L'IA calcule dans un worker (src/echecs_ai.js). Parties en mémoire, aucun modèle,
 // aucune modification Discord : slash_handlers.js applique les messages.
-const crypto = require('crypto');
 const { Chess } = require('chess.js');
 const duel = require('./duel');
 const ranked = require('./ranked');
 const ai = require('./echecs_ai');
 const appEmojis = require('./app_emojis');
+const table = require('./game_table');
 
 const COMMAND_NAME = 'echecs';
 const BUTTON_RE = /^ch:(acc|ref|sel|mv|clr|res|typ|nul|ok|no):([a-f0-9]{8})(?::(\d))?$/;
@@ -32,13 +32,9 @@ const frSan = (san) => san.replace(/^[NBRQK]/, (c) => LETTER_FR[c]).replace(/=([
 const enSan = (txt) => txt.replace(/^[CFTDR]/, (c) => LETTER_EN[c]).replace(/=([CFTD])/, (_, c) => `=${LETTER_EN[c]}`);
 
 // ---------- parties ----------
-const games = new Map();
-let seq = 0;
-const newId = () => (Date.now().toString(16) + (seq++).toString(16)).slice(-8).padStart(8, '0');
-function resetForTests() { games.clear(); seq = 0; }
-const get = (id) => games.get(id) || null;
-const live = (g) => g.state !== 'done';
-const busy = (userId) => [...games.values()].some((g) => live(g) && (g.a === userId || g.b === userId || g.w === userId || g.bl === userId));
+const games = table.createTable((g) => [g.a, g.b, g.w, g.bl]);
+const { get, busy } = games;
+const resetForTests = () => games.reset();
 const other = (c) => (c === 'w' ? 'b' : 'w');
 // g.w / g.bl : id du joueur blanc / noir (null = IA) ; g.level : niveau de l'IA ou null
 const playerOf = (g, color) => (color === 'w' ? g.w : g.bl);
@@ -46,47 +42,28 @@ const colorOf = (g, userId) => (g.w === userId ? 'w' : g.bl === userId ? 'b' : n
 const turn = (g) => g.chess.turn();
 const humanTurn = (g) => playerOf(g, turn(g)) !== null;
 
+// g.log : coups joués (objets de chess.js), tenu ici car chess.history() rejoue toute la partie à chaque appel.
 function make(fields) {
-  return { id: newId(), state: 'playing', chess: new Chess(), selected: null, last: null, drawOffer: null, thinking: false, message: null, result: null, deadline: 0, ...fields };
-}
-// Défi à un membre : les couleurs sont tirées à l'acceptation.
-function challenge({ channelId, a, b, now = Date.now() }) {
-  if (busy(a) || busy(b)) return { ok: false, reason: 'busy' };
-  const g = make({ channelId, state: 'challenge', a, b, w: null, bl: null, level: null, deadline: now + CHALLENGE_MS });
-  games.set(g.id, g);
-  return { ok: true, game: g };
+  return { id: table.newId(), state: 'playing', chess: new Chess(), w: null, bl: null, level: null, log: [], selected: null, last: null, drawOffer: null, thinking: false, message: null, result: null, deadline: 0, ...fields };
 }
 // Partie contre l'IA : color = 'w' | 'b' | 'r' (au hasard).
 function startAI({ channelId, userId, level = 'moyen', color = 'w', now = Date.now(), rand = Math.random }) {
   if (busy(userId)) return { ok: false, reason: 'busy' };
   if (!ai.LEVELS[level]) level = 'moyen';
   const human = color === 'r' ? (rand() < 0.5 ? 'w' : 'b') : color;
-  const g = make({ channelId, level, w: human === 'w' ? userId : null, bl: human === 'b' ? userId : null, deadline: now + MOVE_MS });
-  games.set(g.id, g);
-  return { ok: true, game: g };
+  return { ok: true, game: games.add(make({ channelId, level, w: human === 'w' ? userId : null, bl: human === 'b' ? userId : null, deadline: now + MOVE_MS })) };
 }
-function accept(id, userId, now = Date.now(), rand = Math.random) {
-  const g = get(id);
-  if (!g || g.state !== 'challenge') return { ok: false, reason: 'gone' };
-  if (g.b !== userId) return { ok: false, reason: 'not_target' };
-  const flip = rand() < 0.5;
-  g.w = flip ? g.a : g.b; g.bl = flip ? g.b : g.a;
-  g.state = 'playing'; g.deadline = now + MOVE_MS;
-  return { ok: true, game: g };
-}
-function refuse(id, userId) {
-  const g = get(id);
-  if (!g || g.state !== 'challenge') return { ok: false, reason: 'gone' };
-  if (g.b !== userId && g.a !== userId) return { ok: false, reason: 'not_target' };
-  finish(g, g.a === userId ? 'annule' : 'refus', null);
-  return { ok: true, game: g };
-}
+// Défi à un membre (src/game_table.js) : les couleurs sont tirées à l'acceptation ; au temps, le joueur au trait perd.
+const { challenge, accept, refuse, sweep } = table.duelFlow({
+  table: games, make, finish, other, toMove: turn, wait: (g) => g.thinking, challengeMs: CHALLENGE_MS, moveMs: MOVE_MS,
+  seat: (g, flip) => { g.w = flip ? g.a : g.b; g.bl = flip ? g.b : g.a; },
+});
 
 const MIN_RANKED_PLIES = 4; // en dessous, l'abandon ou le mat éclair ne compte pas (anti-triche)
 // Classement Elo (src/ranked.js : même système et mêmes rangs que /duel) : parties entre deux membres seulement.
 function rate(g, kind, winner) {
   if (g.level || !g.w || !g.bl) return null;
-  if (g.chess.history().length < MIN_RANKED_PLIES) return { ranked: false, short: true };
+  if (g.log.length < MIN_RANKED_PLIES) return { ranked: false, short: true };
   const draw = winner === null;
   const wId = draw ? g.w : playerOf(g, winner);
   const lId = draw ? g.bl : playerOf(g, other(winner));
@@ -108,13 +85,16 @@ function checkEnd(g) {
   else if (c.isDraw()) finish(g, 'cinquante', null);
 }
 
-// Coups légaux regroupés par case de départ.
+// Coups légaux regroupés par case de départ, gardés pour la position en cours (un affichage en a besoin plusieurs fois).
 function movesByFrom(g) {
+  const fen = g.chess.fen();
+  if (g.byFrom && g.byFrom.fen === fen) return g.byFrom.map;
   const map = new Map();
   for (const m of g.chess.moves({ verbose: true })) {
     if (!map.has(m.from)) map.set(m.from, []);
     map.get(m.from).push(m);
   }
+  g.byFrom = { fen, map };
   return map;
 }
 // Contrôle commun : la partie est en cours et c'est bien le tour de ce joueur.
@@ -144,6 +124,7 @@ function clear(id, userId) {
 }
 function apply(g, move, now) {
   const m = g.chess.move(move);
+  g.log.push(m);
   g.selected = null; g.last = { from: m.from, to: m.to }; g.drawOffer = null; g.deadline = now + MOVE_MS;
   checkEnd(g);
   return m;
@@ -166,7 +147,7 @@ function playText(id, userId, text, now = Date.now()) {
     const promo = uci[3] ? ({ d: 'q', t: 'r', f: 'b', c: 'n' }[uci[3].toLowerCase()] || uci[3].toLowerCase()) : undefined;
     move = { from: uci[1], to: uci[2], promotion: promo };
   } else {
-    const legal = g.chess.moves({ verbose: true });
+    const legal = [...movesByFrom(g).values()].flat();
     const san = enSan(raw.replace(/^0-0-0$/, 'O-O-O').replace(/^0-0$/, 'O-O'));
     const bare = (t) => t.replace(/[+#]/g, '');
     const found = legal.find((m) => bare(m.san) === bare(san)) || legal.find((m) => m.promotion === 'q' && bare(m.san).replace(/=Q$/, '') === bare(san));
@@ -174,7 +155,7 @@ function playText(id, userId, text, now = Date.now()) {
     move = { from: found.from, to: found.to, promotion: found.promotion };
   }
   // Pion qui arrive sur la dernière rangée sans pièce choisie : dame.
-  if (!move.promotion && g.chess.moves({ verbose: true }).some((m) => m.from === move.from && m.to === move.to && m.promotion)) move.promotion = 'q';
+  if (!move.promotion && (movesByFrom(g).get(move.from) || []).some((m) => m.to === move.to && m.promotion)) move.promotion = 'q';
   return play(id, userId, move, now);
 }
 // Tour de l'IA : calcule dans un worker puis joue. Renvoie la partie (peut déjà être terminée par abandon/temps).
@@ -212,26 +193,15 @@ function answerDraw(id, userId, yes) {
   return { ok: true, game: g };
 }
 // État affiché dans le message (voir stale) : si une modification Discord se perd, le balayage la renvoie.
-const signature = (g) => `${g.state}|${g.chess.history().length}|${g.thinking}|${g.selected}|${g.drawOffer}`;
+const signature = (g) => `${g.state}|${g.log.length}|${g.thinking}|${g.selected}|${g.drawOffer}`;
 const MAX_HEALS = 5;
 function stale() {
-  return [...games.values()].filter((g) => g.message && g.shown && !g.thinking && !g.inflight && g.shown !== signature(g) && (g.heals || 0) < MAX_HEALS);
-}
-// Délais : défi non répondu, tour non joué (le joueur dont c'est le tour perd).
-function sweep(now = Date.now()) {
-  const out = [];
-  for (const g of [...games.values()]) {
-    if (g.state === 'done') { if (now - g.endedAt > 10 * 60_000) games.delete(g.id); continue; }
-    if (g.thinking || now < g.deadline) continue;
-    if (g.state === 'challenge') finish(g, 'expire', null); else finish(g, 'temps', other(turn(g)));
-    out.push(g);
-  }
-  return out;
+  return [...games.games.values()].filter((g) => g.message && g.shown && !g.thinking && !g.inflight && g.shown !== signature(g) && (g.heals || 0) < MAX_HEALS);
 }
 
 // ---------- affichage ----------
 const NO_PING = { parse: [] };
-const COLOR = { play: 0x769656, win: 0x57f287, draw: 0x4f545c, lose: 0xed4245, ask: 0x5865f2 };
+const COLOR = { play: 0x769656, win: 0x57f287, draw: 0x4f545c, lose: 0xed4245 };
 const mention = (id) => `<@${id}>`;
 const who = (g, color) => { const id = playerOf(g, color); return id ? mention(id) : `🤖 **IA ${ai.LEVELS[g.level].label}**`; };
 const sideName = (color) => (color === 'w' ? '⬜ Blancs' : '⬛ Noirs');
@@ -280,7 +250,7 @@ function boardText(g) {
 }
 
 function historyText(g) {
-  const hist = g.chess.history();
+  const hist = g.log.map((m) => m.san);
   if (!hist.length) return null;
   const from = Math.max(0, hist.length - 8);
   const parts = [];
@@ -292,8 +262,7 @@ function historyText(g) {
 }
 
 function movePhrase(g) {
-  const hist = g.chess.history({ verbose: true });
-  const m = hist[hist.length - 1];
+  const m = g.log[g.log.length - 1];
   if (!m) return null;
   return `**Dernier coup** : ${frSan(m.san)} (${NAME_FR[m.piece]} ${m.from} → ${m.to})`;
 }
@@ -350,21 +319,8 @@ function components(g) {
   return rows;
 }
 
-function challengeMessage(g) {
-  return {
-    content: mention(g.b),
-    embeds: [{
-      color: COLOR.ask,
-      title: '♟️ Défi d\'échecs',
-      description: `${mention(g.a)} défie ${mention(g.b)} aux échecs.\nLes couleurs sont tirées au sort.\n\n${mention(g.b)}, tu acceptes ? Réponse <t:${Math.floor(g.deadline / 1000)}:R>`,
-    }],
-    components: [{ type: 1, components: [
-      { type: 2, style: 3, label: 'Accepter', emoji: { name: '✅' }, custom_id: `ch:acc:${g.id}` },
-      { type: 2, style: 4, label: 'Refuser', emoji: { name: '✖️' }, custom_id: `ch:ref:${g.id}` },
-    ] }],
-    allowed_mentions: { parse: [], users: [g.b] },
-  };
-}
+const CHALLENGE_TITLE = '♟️ Défi d\'échecs';
+const challengeMessage = (g) => table.challengeMessage(g, { prefix: 'ch', title: CHALLENGE_TITLE, game: 'aux échecs', text: 'Les couleurs sont tirées au sort.' });
 
 function resultLine(g) {
   const r = g.result;
@@ -408,10 +364,8 @@ function ratingText(g) {
 }
 function endMessage(g, head, last, rand) {
   const r = g.result;
-  if (r.kind === 'expire' || r.kind === 'refus' || r.kind === 'annule') {
-    const text = { expire: `⏱️ ${mention(g.b)} n'a pas répondu : défi expiré.`, refus: `✖️ ${mention(g.b)} refuse le défi de ${mention(g.a)}.`, annule: `✖️ ${mention(g.a)} annule son défi.` }[r.kind];
-    return { content: '', embeds: [{ color: COLOR.draw, title: '♟️ Défi d\'échecs', description: text }], components: [], allowed_mentions: NO_PING };
-  }
+  const ended = table.challengeEnd(g, CHALLENGE_TITLE);
+  if (ended) return ended;
   let color = COLOR.draw;
   let extra = null;
   if (r.winner) {
@@ -419,7 +373,8 @@ function endMessage(g, head, last, rand) {
     color = humanWon ? COLOR.win : COLOR.lose;
     if (g.level) extra = pickOne(humanWon ? AI_LOSS : AI_WIN, rand).replace('{level}', ai.LEVELS[g.level].label.toLowerCase());
   }
-  const pgn = g.chess.history().length ? g.chess.pgn().split('\n').filter((l) => !l.startsWith('[')).join(' ').trim().slice(0, 900) : '';
+  const plies = g.log.length;
+  const pgn = plies ? g.chess.pgn().split('\n').filter((l) => !l.startsWith('[')).join(' ').trim().slice(0, 900) : '';
   const lines = [head, boardText(g), resultLine(g)];
   if (last) lines.push(last);
   if (extra) lines.push(`*${extra}*`);
@@ -427,7 +382,7 @@ function endMessage(g, head, last, rand) {
   else if (g.rating) lines.push(ratingText(g));
   return {
     content: '',
-    embeds: [{ color, title: '♟️ Partie terminée', description: lines.join('\n\n'), ...(pgn ? { footer: { text: `${g.chess.history().length} coup${g.chess.history().length > 1 ? 's' : ''}` } } : {}), ...(pgn ? { fields: [{ name: 'Partie (PGN)', value: `\`\`\`\n${pgn}\n\`\`\`` }] } : {}) }],
+    embeds: [{ color, title: '♟️ Partie terminée', description: lines.join('\n\n'), ...(pgn ? { footer: { text: `${plies} coup${plies > 1 ? 's' : ''}` } } : {}), ...(pgn ? { fields: [{ name: 'Partie (PGN)', value: `\`\`\`\n${pgn}\n\`\`\`` }] } : {}) }],
     components: [],
     allowed_mentions: NO_PING,
   };
