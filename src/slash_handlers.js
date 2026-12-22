@@ -396,13 +396,36 @@ function createSlash(deps) {
     }
   }
 
+  const BJ_WHY = { gone: 'Cette partie est terminée.', not_player: 'Pas touche : ce n\'est pas ta partie.', cant: 'Cette action n\'est pas possible maintenant.', funds: 'Pas assez de jetons pour ça.', busy: 'Tu as déjà une partie en cours : finis-la d\'abord.', bet: `Mise entre ${blackjack.MIN_BET} et ${economy.fmt(blackjack.MAX_BET)} jetons.` };
+  // « Rejouer » / « Autre mise » : la nouvelle partie remplace le message de fin.
+  async function replayBlackjack(interaction, id, bet) {
+    const res = blackjack.replay(id, interaction.user.id, bet);
+    if (!res.ok) {
+      await interaction.reply({ content: BJ_WHY[res.reason] || 'Action impossible.', flags: 64 }).catch(() => {});
+      return;
+    }
+    log(`blackjack replay user=${interaction.user.id} bet=${res.game.baseBet} id=${res.game.id}${res.game.state === 'done' ? ` instant=${res.game.result.outcome}` : ''}`);
+    await interaction.update(duelOpts(blackjack.gameMessage(res.game))).catch((err) => log(`blackjack replay update failed: ${err.message}`));
+    res.game.message = interaction.message;
+  }
+  async function handleBlackjackModal(interaction, id) {
+    const bet = blackjack.parseBet(interaction.fields.getTextInputValue('bet'));
+    await replayBlackjack(interaction, id, bet === null ? 0 : bet);
+  }
+
   async function handleBlackjackButton(interaction, action, id) {
     const priv = (content) => interaction.reply({ content, flags: 64 }).catch(() => {});
-    const act = { hit: blackjack.hit, std: blackjack.stand, dbl: blackjack.double }[action];
+    if (action === 'again') { await replayBlackjack(interaction, id, null); return; }
+    if (action === 'other') {
+      const modal = blackjack.betModal(id, interaction.user.id);
+      if (!modal) { await priv(BJ_WHY.not_player); return; }
+      await interaction.showModal(modal).catch((err) => log(`blackjack modal failed: ${err.message}`));
+      return;
+    }
+    const act = { hit: blackjack.hit, std: blackjack.stand, dbl: blackjack.double, spl: blackjack.split }[action];
     const res = act(id, interaction.user.id);
     if (!res.ok) {
-      const why = { gone: 'Cette partie est terminée.', not_player: 'Pas touche : ce n\'est pas ta partie.', cant: 'Tu ne peux plus doubler.', funds: 'Pas assez de jetons pour doubler.' };
-      await priv(why[res.reason] || 'Action impossible.');
+      await priv(BJ_WHY[res.reason] || 'Action impossible.');
       return;
     }
     const g = res.game;
@@ -713,6 +736,11 @@ function createSlash(deps) {
           await modelProvenance.handleCommand(interaction, slashAllowed(interaction));
           return;
         }
+      }
+      if (interaction.isModalSubmit && interaction.isModalSubmit()) {
+        const mod = blackjack.MODAL_RE.exec(interaction.customId || '');
+        if (mod) await handleBlackjackModal(interaction, mod[1]);
+        return;
       }
       if (!interaction.isButton()) return;
       const bj = blackjack.BUTTON_RE.exec(interaction.customId || '');

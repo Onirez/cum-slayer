@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-// Publie les emojis d'application du /duel (assets/duel-emojis/*.png) sur l'application Discord du bot.
+// Publie les emojis d'application du /duel et du /blackjack (assets/duel-emojis, assets/cards) sur l'application Discord du bot.
 // À lancer à la main, une fois (sur la box : flyctl ssh console -C "node scripts/duel_emojis.js"). Les emojis déjà publiés
 // sont laissés tels quels ; --force supprime puis recrée ceux qui existent (changement de design). Des noms en argument
 // limitent l'opération à ces emojis : node scripts/duel_emojis.js --force duel_pierre duel_feuille.
@@ -9,8 +9,11 @@ const fs = require('fs');
 const path = require('path');
 const config = require('../src/config');
 const duel = require('../src/duel');
+const blackjack = require('../src/blackjack');
 
-const DIR = path.join(__dirname, '..', 'assets', 'duel-emojis');
+// Emojis du /duel (assets/duel-emojis) et cartes + jeton du /blackjack (assets/cards).
+const ASSETS = path.join(__dirname, '..', 'assets');
+const SETS = [['duel-emojis', duel.EMOJI_KEYS], ['cards', blackjack.EMOJI_KEYS]];
 const API = 'https://discord.com/api/v10';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -34,8 +37,8 @@ async function main() {
   const only = process.argv.slice(2).filter((a) => !a.startsWith('--'));
   const app = config.BOT_APP_ID;
   const existing = new Map(((await call('GET', `/applications/${app}/emojis`)).items || []).map((e) => [e.name, e]));
-  for (const key of duel.EMOJI_KEYS.filter((k) => !only.length || only.includes(k))) {
-    const file = path.join(DIR, `${key}.png`);
+  for (const [dir, key] of SETS.flatMap(([d, keys]) => keys.filter((k) => !only.length || only.includes(k)).map((k) => [d, k]))) {
+    const file = path.join(ASSETS, dir, `${key}.png`);
     if (!fs.existsSync(file)) { console.log(`manquant   ${key} (pas de fichier)`); continue; }
     if (existing.has(key) && !force) { console.log(`déjà là    ${key}`); continue; }
     if (existing.has(key)) await call('DELETE', `/applications/${app}/emojis/${existing.get(key).id}`);

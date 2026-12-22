@@ -6,6 +6,7 @@ const path = require('path');
 const dataIo = require('./data_io');
 const phrases = require('./duel_phrases');
 const config = require('./config');
+const appEmojis = require('./app_emojis');
 
 const COMMAND_NAME = 'duel';
 const BUTTON_RE = /^duel:(acc|ref|mv):([a-f0-9]{8})(?::([pfc]))?$/;
@@ -45,14 +46,9 @@ const FALLBACK = {
   bar_plein: '🟨', bar_vide: '⬜', duel_epees: '⚔️', duel_vs: '🆚', elo_hausse: '🔺', elo_baisse: '🔻',
 };
 const EMOJI_KEYS = Object.keys(FALLBACK);
-const custom = new Map(); // clé -> { id, name, animated }
-function setEmojis(list) {
-  custom.clear();
-  for (const e of list || []) if (e && FALLBACK[e.name] && e.id) custom.set(e.name, { id: String(e.id), name: e.name, animated: Boolean(e.animated) });
-}
-const emoji = (key) => { const e = custom.get(key); return e ? `<${e.animated ? 'a' : ''}:${e.name}:${e.id}>` : FALLBACK[key]; };
-// Emoji d'un bouton : objet { id, name } ou { name } (emoji standard).
-const buttonEmoji = (key) => { const e = custom.get(key); return e ? { id: e.id, name: e.name, animated: e.animated } : { name: FALLBACK[key] }; };
+const setEmojis = appEmojis.set;
+const emoji = (key) => appEmojis.markup(key, FALLBACK[key]);
+const buttonEmoji = (key) => appEmojis.button(key, FALLBACK[key]);
 
 function duelFile() { return process.env.DUEL_FILE || path.join(config.DATA_DIR, 'duel.json'); }
 
