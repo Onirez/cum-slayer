@@ -464,6 +464,13 @@ function createSlash(deps) {
       await interaction.reply({ content: 'Serveur non autorisé.', flags: 64 }).catch(() => {});
       return;
     }
+    const sub = interaction.options.getSubcommand();
+    if (sub === 'classement' || sub === 'profil') {
+      const who = sub === 'profil' ? (interaction.options.getUser('membre') || interaction.user) : null;
+      const m = sub === 'classement' ? echecs.leaderboardMessage() : echecs.profileMessage(who.id, who.displayAvatarURL ? who.displayAvatarURL({ size: 128 }) : null);
+      await interaction.reply(duelOpts(m)).catch((err) => log(`slash /echecs ${sub} reply failed: ${err.message}`));
+      return;
+    }
     const userId = interaction.user.id;
     const target = interaction.options.getUser('adversaire');
     const vsAI = !target || target.id === client.user?.id;

@@ -2,6 +2,11 @@
 // /echecs de bout en bout avec un faux client : lancement contre l'IA, menu de la pièce, menu de la case, réponse de l'IA,
 // saisie d'un coup par fenêtre, refus d'un tiers, abandon.
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+process.env.ECHECS_FILE = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'echecs-h-')), 'echecs.json');
 const { EventEmitter } = require('node:events');
 const { createSlash } = require('../src/slash_handlers');
 const echecs = require('../src/echecs');
@@ -23,7 +28,7 @@ const echecs = require('../src/echecs');
   const base = (user) => ({ user: { id: user }, guildId: '1', channelId: 'c1', message, reply: async (r) => { out.push({ reply: r }); }, update: async (r) => { out.push({ update: r }); } });
 
   const cmd = { ...base('42'), isChatInputCommand: () => true, isButton: () => false, commandName: 'echecs', fetchReply: async () => message,
-    options: { getUser: () => null, getString: (n) => (n === 'niveau' ? 'facile' : n === 'couleur' ? 'w' : null) } };
+    options: { getSubcommand: () => 'jouer', getUser: () => null, getString: (n) => (n === 'niveau' ? 'facile' : n === 'couleur' ? 'w' : null) } };
   client.emit('interactionCreate', cmd);
   await wait();
   assert.equal(out.length, 1, 'partie lancée');
@@ -59,5 +64,9 @@ const echecs = require('../src/echecs');
   client.emit('interactionCreate', button('42', `ch:res:${g.id}`));
   await wait();
   assert.ok(/terminée/.test(out[out.length - 1].reply.content), 'bouton d\'une partie finie : réponse privée');
+  const cl = { ...base('42'), isChatInputCommand: () => true, isButton: () => false, commandName: 'echecs', options: { getSubcommand: () => 'classement' } };
+  client.emit('interactionCreate', cl);
+  await wait();
+  assert.ok(JSON.stringify(out[out.length - 1].reply).includes('Classement des échecs'), 'classement affiché');
   console.log('echecs-handlers: ok');
 })().catch((err) => { console.error(err); process.exit(1); });

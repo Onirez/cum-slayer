@@ -7,6 +7,9 @@
 // aucune modification Discord : slash_handlers.js applique les messages.
 const crypto = require('crypto');
 const { Chess } = require('chess.js');
+const path = require('path');
+const duel = require('./duel');
+const config = require('./config');
 const ai = require('./echecs_ai');
 const appEmojis = require('./app_emojis');
 
@@ -80,7 +83,19 @@ function refuse(id, userId) {
   return { ok: true, game: g };
 }
 
+const echecsFile = () => process.env.ECHECS_FILE || path.join(config.DATA_DIR, 'echecs.json');
+const MIN_RANKED_PLIES = 4; // en dessous, l'abandon ou le mat éclair ne compte pas (anti-triche)
+// Classement Elo (même système et mêmes rangs que /duel, fichier à part) : parties entre deux membres seulement.
+function rate(g, kind, winner) {
+  if (g.level || !g.w || !g.bl) return null;
+  if (g.chess.history().length < MIN_RANKED_PLIES) return { ranked: false, short: true };
+  const draw = winner === null;
+  const wId = draw ? g.w : playerOf(g, winner);
+  const lId = draw ? g.bl : playerOf(g, other(winner));
+  return duel.recordResult(wId, lId, Date.now(), echecsFile(), draw);
+}
 function finish(g, kind, winner) {
+  if (g.state === 'playing') g.rating = rate(g, kind, winner);
   g.state = 'done'; g.selected = null; g.drawOffer = null; g.thinking = false;
   g.result = { kind, winner };
   g.endedAt = Date.now();
@@ -374,6 +389,18 @@ function gameMessage(g, rand = Math.random) {
     allowed_mentions: NO_PING,
   };
 }
+// Variation d'Elo des deux joueurs (comme /duel).
+function ratingText(g) {
+  const r = g.rating;
+  if (r.short) return '_Partie trop courte (moins de 2 coups chacun) : elle ne compte pas pour le classement._';
+  if (!r.ranked) return `_Ce duo a déjà fait ${duel.PAIR_RANKED_PER_DAY} parties classées aujourd'hui : celle-ci ne compte pas._`;
+  const draw = g.result.winner === null;
+  const wId = draw ? g.w : playerOf(g, g.result.winner);
+  const lId = draw ? g.bl : playerOf(g, other(g.result.winner));
+  const sign = (n) => (n > 0 ? `+${n}` : n < 0 ? `${n}` : '±0');
+  const line = (id, p, d, before, after) => `${d > 0 ? '🔺' : d < 0 ? '🔻' : '➖'} ${mention(id)} **${sign(d)}**\n**${p.elo} Elo** · ${duel.tag(after)}${after.name !== before.name ? ` (était ${duel.tag(before)})` : ''}\n${duel.rankBar(p.elo)}`;
+  return [line(wId, r.winner, r.gain, r.before.w, r.after.w), line(lId, r.loser, -r.loss, r.before.l, r.after.l)].join('\n\n');
+}
 function endMessage(g, head, last, rand) {
   const r = g.result;
   if (r.kind === 'expire' || r.kind === 'refus' || r.kind === 'annule') {
@@ -391,6 +418,8 @@ function endMessage(g, head, last, rand) {
   const lines = [head, boardText(g), resultLine(g)];
   if (last) lines.push(last);
   if (extra) lines.push(`*${extra}*`);
+  if (g.level) lines.push('_Partie contre l\'IA : non classée._');
+  else if (g.rating) lines.push(ratingText(g));
   return {
     content: '',
     embeds: [{ color, title: '♟️ Partie terminée', description: lines.join('\n\n'), ...(pgn ? { footer: { text: `${g.chess.history().length} coups` } } : {}), ...(pgn ? { fields: [{ name: 'Partie (PGN)', value: `\`\`\`\n${pgn}\n\`\`\`` }] } : {}) }],
@@ -408,15 +437,29 @@ function moveModal(id) {
   };
 }
 
+function leaderboardMessage() {
+  return duel.leaderboardMessage(duel.load(echecsFile()), { title: '🏆 Classement des échecs', empty: 'Aucune partie classée pour le moment. `/echecs jouer` contre un membre pour ouvrir le bal.' });
+}
+function profileMessage(userId, avatarUrl = null) {
+  return duel.profileMessage(userId, avatarUrl, duel.load(echecsFile()), { title: '📊 Profil d\'échecs', noun: 'partie', draws: true });
+}
+
 function commandPayload() {
   return {
     name: COMMAND_NAME,
-    description: 'Une partie d\'échecs dans le salon, contre un membre ou contre l\'IA',
+    description: 'Échecs dans le salon, contre un membre (classé à l\'Elo) ou contre l\'IA',
     dm_permission: false,
     options: [
-      { type: 6, name: 'adversaire', description: 'Le membre à défier (vide = contre l\'IA du bot)', required: false },
-      { type: 3, name: 'niveau', description: 'Niveau de l\'IA (par défaut : moyen)', required: false, choices: Object.entries(ai.LEVELS).map(([value, l]) => ({ name: l.label, value })) },
-      { type: 3, name: 'couleur', description: 'Ta couleur contre l\'IA (par défaut : blancs)', required: false, choices: [{ name: 'Blancs', value: 'w' }, { name: 'Noirs', value: 'b' }, { name: 'Au hasard', value: 'r' }] },
+      {
+        type: 1, name: 'jouer', description: 'Lancer une partie',
+        options: [
+          { type: 6, name: 'adversaire', description: 'Le membre à défier (vide = contre l\'IA du bot, non classé)', required: false },
+          { type: 3, name: 'niveau', description: 'Niveau de l\'IA (par défaut : moyen)', required: false, choices: Object.entries(ai.LEVELS).map(([value, l]) => ({ name: l.label, value })) },
+          { type: 3, name: 'couleur', description: 'Ta couleur contre l\'IA (par défaut : blancs)', required: false, choices: [{ name: 'Blancs', value: 'w' }, { name: 'Noirs', value: 'b' }, { name: 'Au hasard', value: 'r' }] },
+        ],
+      },
+      { type: 1, name: 'classement', description: 'Voir le top 10' },
+      { type: 1, name: 'profil', description: 'Voir un rang et un Elo', options: [{ type: 6, name: 'membre', description: 'Par défaut, toi', required: false }] },
     ],
   };
 }
@@ -424,5 +467,5 @@ function commandPayload() {
 module.exports = {
   COMMAND_NAME, BUTTON_RE, MODAL_RE, COOLDOWN_MS, MOVE_MS, CHALLENGE_MS, EMOJI_KEYS,
   challenge, startAI, accept, refuse, get, busy, checkTurn, aiToMove, select, clear, play, playText, aiMove, resign, offerDraw, answerDraw, sweep, resetForTests,
-  gameMessage, moveModal, commandPayload, boardText, frSan,
+  gameMessage, moveModal, commandPayload, leaderboardMessage, profileMessage, boardText, frSan,
 };

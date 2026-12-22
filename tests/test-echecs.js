@@ -1,7 +1,11 @@
 'use strict';
 // Échecs : règles (mat, pat, promotion, roque), tour de jeu, menus, saisie, nulle, abandon, délais, IA, plateau en emojis.
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'echecs-'));
+process.env.ECHECS_FILE = path.join(tmp, 'echecs.json');
 const { Chess } = require('chess.js');
 const ch = require('../src/echecs');
 const ai = require('../src/echecs_ai');
@@ -65,6 +69,13 @@ const T = (m) => JSON.stringify(m);
   ok(ch.gameMessage(g2).components.length === 0 && T(ch.gameMessage(g2)).includes('PGN'), 'fin : plus de boutons, PGN affiché');
   ok(!ch.busy(A) && !ch.busy(B), 'joueurs libérés après la partie');
 
+  // ---- classement Elo ----
+  ok(g.rating && g.rating.ranked && T(ch.gameMessage(g)).includes('Elo'), 'nulle classée : Elo affiché');
+  ok(g2.rating.ranked && g2.rating.gain > 0 && g2.rating.winner.wins === 1 && T(ch.gameMessage(g2)).includes('🔺') && T(ch.gameMessage(g2)).includes('Elo'), 'mat classé : Elo du vainqueur en hausse');
+  const board = require('../src/duel').load(process.env.ECHECS_FILE);
+  ok(board.players[A].games === 2 && board.players[B].games === 2 && board.players[A].wins === 1 && board.players[B].draws === 1, 'fichier à part : 2 parties chacun, une victoire, une nulle');
+  ok(T(ch.leaderboardMessage()).includes('Classement des échecs') && T(ch.profileMessage(A)).includes('1V · 1N · 0D'), 'classement et profil d\'échecs');
+
   // ---- promotion, pat, roque (positions de test) ----
   const g3 = ch.challenge({ channelId: '1', a: A, b: B }).game;
   ch.accept(g3.id, B, Date.now(), () => 0.1);
@@ -88,6 +99,7 @@ const T = (m) => JSON.stringify(m);
   ok(ch.playText(g6.id, '888888888888888881', 'O-O').ok && g6.chess.get('g1').type === 'k', 'roque');
   ch.resign(g6.id, '888888888888888882');
   ok(g6.result.kind === 'abandon' && g6.result.winner === 'w', 'abandon : victoire de l\'adversaire');
+  ok(g6.rating.short && T(ch.gameMessage(g6)).includes('trop courte') && !require('../src/duel').load(process.env.ECHECS_FILE).players['888888888888888881'], 'partie trop courte : pas classée'); 
 
   // ---- délais ----
   const c2 = ch.challenge({ channelId: '5', a: '999999999999999991', b: '999999999999999992' }).game;
@@ -102,6 +114,7 @@ const T = (m) => JSON.stringify(m);
   ch.resetForTests();
   const r = ch.startAI({ channelId: '7', userId: A, level: 'facile', color: 'w' });
   const a = r.game;
+  ok(T(ch.gameMessage(r.game)).includes('IA Facile'), 'IA : niveau affiché');
   ok(r.ok && a.level === 'facile' && T(ch.gameMessage(a)).includes('IA Facile') && ch.offerDraw(a.id, A).reason === 'cant', 'IA : partie lancée, pas de nulle proposée');
   ok(!T(ch.gameMessage(a)).includes('ch:nul:'), 'IA : pas de bouton nulle');
   const p = ch.play(a.id, A, { from: 'e2', to: 'e4' });
@@ -130,10 +143,11 @@ const T = (m) => JSON.stringify(m);
 
   // ---- commande ----
   const cmd = ch.commandPayload();
-  ok(cmd.name === 'echecs' && cmd.dm_permission === false && cmd.options.length === 3 && cmd.options[1].choices.length === 3, 'commande de salon : adversaire, niveau, couleur');
+  ok(cmd.name === 'echecs' && cmd.dm_permission === false && cmd.options.map((o) => o.name).join() === 'jouer,classement,profil' && cmd.options[0].options[1].choices.length === 3, 'commande de salon : jouer, classement, profil');
   const modal = ch.moveModal('abcdef12');
   ok(ch.MODAL_RE.test(modal.custom_id) && modal.components[0].components[0].type === 4, 'fenêtre de saisie');
 
+  fs.rmSync(tmp, { recursive: true, force: true });
   if (fail) { console.log(`${fail} échec(s)`); process.exit(1); }
   console.log('echecs: ok');
 })();
