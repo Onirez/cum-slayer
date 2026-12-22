@@ -17,6 +17,7 @@ const crash = require('./crash');
 const reflexe = require('./reflexe');
 const quiadit = require('./quiadit');
 const braquage = require('./braquage');
+const stakes = require('./duel_stakes');
 const elo = require('./elo');
 
 const fmt = economy.fmt;
@@ -31,14 +32,14 @@ const wantsGames = (text) => TOPIC_RE.test(plain(text));
 // ---------- règles (chiffres tirés des modules) ----------
 const range = (g) => `${g.MIN_BET} à ${fmt(g.MAX_BET)} $CUM`;
 const RULES = {
-  cum: `$CUM : monnaie de jeu du serveur, sans aucune valeur réelle. Départ ${fmt(economy.START)}, /cum quotidien donne ${economy.DAILY} par jour (minuit, heure de Paris), ${economy.TALK} par message en parlant (une fois par minute, ${economy.TALK_DAILY_CAP} par jour). /cum solde, /cum classement, /cum donner (don à un membre). Les mises sont débitées au départ et rendues si le bot redémarre en pleine partie.`,
+  cum: `$CUM : monnaie de jeu du serveur, sans aucune valeur réelle. Départ ${fmt(economy.START)}, /cum quotidien donne ${economy.DAILY} par jour (minuit, heure de Paris), ${economy.TALK} par message en parlant (une fois par minute, ${economy.TALK_DAILY_CAP} par jour). /cum solde (avec le bilan casino : parties, bilan, record par jeu), /cum classement, /cum donner (don à un membre), /cum ajouter (créer des $CUM, réservé au créateur du bot). Les mises sont débitées au départ et rendues si le bot redémarre en pleine partie.`,
   blackjack: `/blackjack mise (${range(blackjack)}) : contre le croupier, boutons Tirer, Rester, Doubler, Séparer (une paire, une fois). Le croupier joue carte par carte quand tu as fini : il retourne sa carte, tire à 16 et reste à 17. Blackjack payé 3:2, victoire 1:1, égalité = mise rendue, pas d'assurance. Vrai sabot de 52 cartes partagé (remélangé sous 20 cartes, carte rouge). 2 min par tour.`,
   mines: `/mines mise mines (${range(mines)}, ${mines.MIN_MINES} à ${mines.MAX_MINES} mines, ${mines.DEFAULT_MINES} par défaut) : grille de ${mines.CELLS} cases ; chaque case sûre fait monter le gain (×0,97 · C(20, k) / C(20 − mines, k)), on encaisse quand on veut, une mine fait tout perdre. Gain plafonné à ${fmt(mines.MAX_PAYOUT)}. 2 min par coup.`,
   pont: `/pont mise (${range(pont)}) : pont de verre de ${pont.STEPS} rangées de deux vitres, une tient et une casse. Gauche ou Droite à chaque rangée ; le gain monte (×${String(pont.multiplier(1)).replace('.', ',')}, ×${String(pont.multiplier(2)).replace('.', ',')}… ×${String(pont.multiplier(pont.STEPS)).replace('.', ',')} au bout) ; on encaisse quand on veut, une vitre qui casse fait tout perdre. Gain plafonné à ${fmt(pont.MAX_PAYOUT)}. 2 min par pas.`,
   crash: `/crash mise auto (${range(crash)}) : une manche collective par salon, ${crash.BOARD_MS / 1000} s d'embarquement (${crash.MAX_PLAYERS} joueurs max, les autres montent avec le bouton Miser), puis le multiplicateur double toutes les 7 s jusqu'au crash (P(≥ x) ≈ 0,97 / x, plafond ×${crash.MAX_MULT}). On encaisse avec le bouton avant le crash ; auto = encaissement automatique à ×${String(crash.MIN_AUTO).replace('.', ',')}–×${crash.MAX_MULT}.`,
   reflexe: `/reflexe : un bouton gris passe au vert entre ${reflexe.MIN_WAIT_MS / 1000} et ${reflexe.MAX_WAIT_MS / 1000} s (parfois après un faux signal bleu). Cliquer trop tôt élimine ; le premier clic sur le vert gagne (1 point de saison, ${reflexe.WIN_JETONS} $CUM). Gains seulement à ${reflexe.MIN_PLAYERS} joueurs ou plus.`,
   'qui-a-dit': `/qui-a-dit manches (1 à ${quiadit.MAX_ROUNDS}, ${quiadit.DEFAULT_ROUNDS} par défaut) : le bot cite un vrai message d'un membre, le salon devine l'auteur parmi 4 noms, ${quiadit.ROUND_MS / 1000} s par manche ; le premier qui trouve gagne la manche (1 point de saison, ${quiadit.WIN_JETONS} $CUM). Une réponse par manche et par personne. Gains seulement à ${quiadit.MIN_PLAYERS} joueurs ou plus.`,
-  duel: `/duel membre jeu : défi à un membre (il accepte ou refuse). Pierre-feuille-ciseaux par défaut (premier à 2 manches), ou échecs, ou puissance 4 (ces deux-là aussi contre l'IA du bot sans membre, niveau facile / moyen / difficile, non classé). Classé à l'Elo entre membres : départ à 0, rangs Bronze, Argent (100), Or (250), Platine (500), Diamant (800), Champion pour le top 3 ; ${duel.PAIR_RANKED_PER_DAY} parties classées par jour et par duo. Gains : victoire ${ranked.BASE.win}, nulle ${ranked.BASE.draw}, défaite ${ranked.BASE.loss} $CUM (${ranked.DAILY_CAP} par jour max), plus un bonus par palier atteint dans la saison.`,
+  duel: `/duel membre jeu mise : défi à un membre (il accepte ou refuse). Pierre-feuille-ciseaux par défaut (premier à 2 manches), ou échecs, ou puissance 4 (ces deux-là aussi contre l'IA du bot sans membre, niveau facile / moyen / difficile, non classé). Classé à l'Elo entre membres : départ à 0, rangs Bronze, Argent (100), Or (250), Platine (500), Diamant (800), Champion pour le top 3 ; ${duel.PAIR_RANKED_PER_DAY} parties classées par jour et par duo. Gains : victoire ${ranked.BASE.win}, nulle ${ranked.BASE.draw}, défaite ${ranked.BASE.loss} $CUM (${ranked.DAILY_CAP} par jour max), plus un bonus par palier atteint dans la saison. Mise facultative entre membres (option mise, ${stakes.MIN} à ${fmt(stakes.MAX)} $CUM) : chacun mise pareil, le gagnant empoche tout ; nulle, refus ou défi expiré : mises rendues.`,
   braquage: `/braquage membre : ${Math.round(braquage.SUCCESS * 100)} % de réussite ; réussi, tu lui voles ${Math.round(braquage.SHARE * 100)} % de son solde (${fmt(braquage.MAX_STEAL)} max) et il est à l'abri 1 h ; raté, tu lui paies ${Math.round(braquage.SHARE * 100)} % du tien (${fmt(braquage.MAX_FINE)} max). Une tentative par heure, ${braquage.MIN_BALANCE} $CUM minimum des deux côtés.`,
   saisons: `Saisons = mois civils (heure de Paris). En fin de mois, le podium de chaque jeu classé (${seasons.PRIZES.game.map(fmt).join(' / ')} $CUM) et du général (${seasons.PRIZES.general.map(fmt).join(' / ')}) est récompensé (${seasons.MIN_GAMES} parties minimum), puis tout repart de zéro. Réflexe et qui-a-dit ont leurs points de saison à part. /elo pour voir son Elo et les classements.`,
 };
@@ -99,6 +100,12 @@ function memberStats(id, nameOf, now, full) {
   };
   const party = Object.fromEntries([reflexe.GAME, quiadit.GAME].map((g) => [g, (partyScores.top(g, 1e6, now).find((r) => r.id === id) || {}).points || 0]).filter(([, v]) => v));
   if (Object.keys(party).length) out.points_saison = party;
+  const casino = economy.casinoOf(id);
+  if (Object.keys(casino).length) {
+    out.casino = Object.fromEntries(Object.entries(casino).map(([k, s]) => [k, {
+      parties: s.games, total_mise: s.bet, bilan: s.net, plus_gros_gain: s.best, ...(s.mult ? { meilleur_multiplicateur: s.mult } : {}),
+    }]));
+  }
   if (full) {
     out.cum.quotidien = eco.daily_available ? 'disponible : /cum quotidien' : `déjà pris, prochain ${stamp(economy.nextDailyAt(now))}`;
     out.cum.gagne_en_parlant_aujourd_hui = `${eco.talk_today}/${economy.TALK_DAILY_CAP}`;

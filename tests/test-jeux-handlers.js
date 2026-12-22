@@ -202,6 +202,27 @@ const duel = require('../src/duel');
   await wait();
   assert.ok(last().reply.flags === 64 && eco.balance(A) === ga - 50, '/cum donner : au-delà du solde, refus privé');
 
+  // /cum ajouter : le créateur du bot seulement.
+  const CREATOR = require('../src/config').CREATOR_ID;
+  const mint = (user, amount, target = null) => ({ ...cmd(user, 'cum'), user: { id: user }, options: { getSubcommand: () => 'ajouter', getUser: () => target, getMember: () => (target ? {} : null), getInteger: () => amount, getString: () => null } });
+  const aBefore = eco.balance(A);
+  client.emit('interactionCreate', mint(A, 5000));
+  await wait();
+  assert.ok(last().reply.flags === 64 && /créateur/.test(last().reply.content) && eco.balance(A) === aBefore, '/cum ajouter : refusé à un membre');
+  const cBefore = eco.balance(CREATOR);
+  client.emit('interactionCreate', mint(CREATOR, 5000));
+  await wait();
+  assert.ok(!last().reply.flags && /ajoutés/.test(last().reply.embeds[0].title) && eco.balance(CREATOR) === cBefore + 5000 && last().reply.allowedMentions.users.length === 0, '/cum ajouter : le créateur s\'ajoute des $CUM, sans ping');
+  client.emit('interactionCreate', mint(CREATOR, 300, { id: B, bot: false }));
+  await wait();
+  assert.ok(/<@222222222222222222>/.test(last().reply.embeds[0].description) && last().reply.allowedMentions.users.join() === B, '/cum ajouter : pour un membre, seul lui est notifié');
+
+  // /duel avec mise : contre l'IA, refusée.
+  const duelAI = { ...cmd(A, 'duel'), options: { getUser: () => null, getMember: () => null, getInteger: (n) => (n === 'mise' ? 100 : null), getString: (n) => (n === 'jeu' ? 'echecs' : null) } };
+  client.emit('interactionCreate', duelAI);
+  await wait();
+  assert.ok(last().reply.flags === 64 && /entre deux membres/.test(last().reply.content), '/duel : pas de mise contre l\'IA');
+
   // Serveur non autorisé
   client.emit('interactionCreate', { ...cmd(A, 'mines', { mise: 100 }), guildId: '2' });
   await wait();

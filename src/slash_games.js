@@ -18,9 +18,14 @@ const crash = require('./crash');
 const reflexe = require('./reflexe');
 const quiadit = require('./quiadit');
 const braquage = require('./braquage');
+const stakes = require('./duel_stakes');
 const scope = require('./scope');
 const jeuxChat = require('./jeux_chat');
 
+// Refus d'une mise de duel (src/duel_stakes.js) : montant hors limites, ou solde insuffisant.
+const stakeText = (res, mine = true) => (res.reason === 'stake'
+  ? `Mise entre ${stakes.MIN} et ${economy.fmt(stakes.MAX)} $CUM.`
+  : `${mine ? 'Pas assez de $CUM pour cette mise' : 'Pas assez de $CUM pour suivre la mise'} : il t'en manque ${economy.fmt(res.need - res.balance)} (solde ${economy.money(res.balance, false)}).`);
 const fundsText = (bet, balance) => `Pas assez de $CUM : il t'en manque ${economy.fmt(bet - balance)} (solde ${economy.money(balance, false)}). \`/cum quotidien\` t'en donne ${economy.DAILY} par jour.`;
 const nameOf = (u, m) => String((m && m.displayName) || u.globalName || u.username).replace(/[*_`~|>\\]/g, '').slice(0, 32) || 'joueur';
 // « Qui a dit ça ? » ne cite que des salons que @everyone peut lire (ni NSFW, ni fil privé).
@@ -33,7 +38,7 @@ function everyoneReads(guild) {
   };
 }
 
-function createGames({ client, log, slashAllowed }) {
+function createGames({ client, log, slashAllowed, creatorId = null }) {
   // ---- /duel : pierre-feuille-ciseaux classé (src/duel.js) ----
   // Les messages de duel.js sont au format API ; discord.js veut `allowedMentions`.
   const duelOpts = (m) => ({ content: m.content ?? '', embeds: m.embeds || [], components: m.components, allowedMentions: m.allowed_mentions });
@@ -55,10 +60,11 @@ function createGames({ client, log, slashAllowed }) {
     const cd = slash.checkCooldown(duel.COMMAND_NAME, userId, duel.COOLDOWN_MS);
     if (!cd.ok) { await refuse('Doucement, laisse-moi respirer entre deux duels.'); return; }
     const names = { [userId]: nameOf(interaction.user, interaction.member), [target.id]: nameOf(target, interaction.options.getMember('membre')) };
-    const res = duel.challenge({ channelId: interaction.channelId, a: userId, b: target.id, names });
-    if (!res.ok) { await refuse('Toi ou lui avez déjà un duel en cours. Finissez-le d\'abord.'); return; }
+    const stake = interaction.options.getInteger('mise') || 0;
+    const res = duel.challenge({ channelId: interaction.channelId, a: userId, b: target.id, names, stake });
+    if (!res.ok) { await refuse(res.reason === 'busy' ? 'Toi ou lui avez déjà un duel en cours. Finissez-le d\'abord.' : stakeText(res)); return; }
     slash.markCooldown(duel.COMMAND_NAME, userId);
-    log(`slash /duel pfc user=${userId} target=${target.id} channel=${interaction.channelId} id=${res.game.id}`);
+    log(`slash /duel pfc user=${userId} target=${target.id}${stake ? ` stake=${stake}` : ''} channel=${interaction.channelId} id=${res.game.id}`);
     try {
       await interaction.reply(duelOpts(duel.challengeMessage(res.game)));
       res.game.message = await interaction.fetchReply();
@@ -75,7 +81,7 @@ function createGames({ client, log, slashAllowed }) {
       if (!slash.checkCooldown(duel.COMMAND_NAME, clicker, duel.COOLDOWN_MS).ok) { await priv('Doucement, laisse-moi respirer entre deux duels.'); return; }
       const res = duel.rematch(id, clicker);
       if (!res.ok) {
-        await priv({ gone: 'Ce duel est trop vieux : relance avec `/duel`.', not_player: 'Seuls les deux joueurs de ce duel peuvent rejouer.', busy: 'Toi ou ton adversaire avez déjà un duel en cours.' }[res.reason] || 'Action impossible.');
+        await priv({ gone: 'Ce duel est trop vieux : relance avec `/duel`.', not_player: 'Seuls les deux joueurs de ce duel peuvent rejouer.', busy: 'Toi ou ton adversaire avez déjà un duel en cours.' }[res.reason] || stakeText(res));
         return;
       }
       slash.markCooldown(duel.COMMAND_NAME, clicker);
@@ -96,7 +102,7 @@ function createGames({ client, log, slashAllowed }) {
     if (action === 'acc' || action === 'ref') {
       if (clicker !== g.b) { await priv('Pas touche : seul le défié peut répondre.'); return; }
       const res = duel.accept(id, clicker);
-      if (!res.ok) { await priv('Ce duel est terminé ou expiré.'); return; }
+      if (!res.ok) { await priv(res.reason === 'funds' ? stakeText(res, false) : 'Ce duel est terminé ou expiré.'); return; }
       log(`duel accepted id=${id} a=${g.a} b=${g.b}`);
       // Un seul message pour toute la partie : on le modifie à chaque étape (pas de suppression ni de nouveau message).
       await interaction.update(duelOpts(duel.roundMessage(g))).catch((err) => log(`duel accept update failed: ${err.message}`));
@@ -148,6 +154,18 @@ function createGames({ client, log, slashAllowed }) {
       }
       log(`slash /cum donner user=${interaction.user.id} target=${target.id} amount=${amount}`);
       m = economy.giveMessage(interaction.user.id, target.id, res);
+    } else if (sub === 'ajouter') {
+      // Créer des $CUM : le créateur du bot seulement, pour lui ou pour un membre encore sur le serveur.
+      const refuse = (content) => interaction.reply({ content, flags: 64 }).catch(() => {});
+      if (!creatorId || interaction.user.id !== creatorId) { await refuse('Seul le créateur du bot peut créer des $CUM. Pour en avoir : `/cum quotidien`, ou parler sur le serveur.'); return; }
+      const target = interaction.options.getUser('membre') || interaction.user;
+      if (target.bot) { await refuse('Les bots n\'ont pas de $CUM.'); return; }
+      if (target.id !== interaction.user.id && !interaction.options.getMember('membre')) { await refuse('Ce membre n\'est plus sur le serveur.'); return; }
+      const amount = interaction.options.getInteger('montant');
+      if (!Number.isInteger(amount) || amount < 1 || amount > economy.MINT_MAX) { await refuse(`Entre 1 et ${economy.fmt(economy.MINT_MAX)} $CUM.`); return; }
+      const balance = economy.credit(target.id, amount);
+      log(`slash /cum ajouter user=${interaction.user.id} target=${target.id} amount=${amount}`);
+      m = economy.mintMessage(interaction.user.id, target.id, amount, balance);
     } else if (sub === 'quotidien') {
       m = economy.dailyMessage(economy.claimDaily(interaction.user.id));
     } else if (sub === 'classement') {
@@ -279,7 +297,7 @@ function createGames({ client, log, slashAllowed }) {
   // ---- échecs, lancés par /duel jeu:Échecs (src/echecs.js, src/echecs_ai.js) ----
   const ECHECS_WHY = {
     gone: 'Cette partie est terminée (ou le bot a redémarré).', not_player: 'Pas touche : tu ne joues pas cette partie.', not_turn: 'Ce n\'est pas ton tour.',
-    thinking: 'L\'IA réfléchit, patience.', cant: 'Action impossible maintenant.', illegal: 'Coup impossible. Regarde les cases marquées ou utilise le menu.', not_target: 'Ce défi n\'est pas pour toi.',
+    thinking: 'L\'IA réfléchit, patience.', cant: 'Action impossible maintenant.', funds: 'Pas assez de $CUM pour suivre la mise de ce défi.', illegal: 'Coup impossible. Regarde les cases marquées ou utilise le menu.', not_target: 'Ce défi n\'est pas pour toi.',
   };
   const echecsReply = (interaction, content) => interaction.reply({ content, flags: 64 }).catch(() => {});
   // Affiche l'état de la partie en éditant le message cliqué ; si c'est à l'IA de jouer, elle calcule (message « réfléchit »)
@@ -319,14 +337,16 @@ function createGames({ client, log, slashAllowed }) {
     const refuse = (content) => interaction.reply({ content, flags: 64 }).catch(() => {});
     if (!vsAI && target.id === userId) { await refuse('Jouer contre toi-même : même ton cerveau ne veut pas. Choisis quelqu\'un d\'autre ou laisse vide pour affronter l\'IA.'); return null; }
     if (!vsAI && target.bot) { await refuse('Je ne fais jouer que les humains (et moi-même). Laisse vide pour affronter mon IA.'); return null; }
+    const stake = interaction.options.getInteger('mise') || 0;
+    if (vsAI && stake) { await refuse('La mise se joue entre deux membres : contre mon IA, c\'est pour l\'honneur.'); return null; }
     const cd = slash.checkCooldown(game.COMMAND_NAME, userId, game.COOLDOWN_MS);
     if (!cd.ok) { await refuse('Doucement, une partie à la fois.'); return null; }
     const res = vsAI
       ? game.startAI({ channelId: interaction.channelId, userId, level: interaction.options.getString('niveau') || 'moyen', color: interaction.options.getString('couleur') || 'w' })
-      : game.challenge({ channelId: interaction.channelId, a: userId, b: target.id });
-    if (!res.ok) { await refuse(`Toi ou ton adversaire avez déjà une partie ${label} en cours. Finissez-la d'abord.`); return null; }
+      : game.challenge({ channelId: interaction.channelId, a: userId, b: target.id, stake });
+    if (!res.ok) { await refuse(res.reason === 'busy' ? `Toi ou ton adversaire avez déjà une partie ${label} en cours. Finissez-la d'abord.` : stakeText(res)); return null; }
     slash.markCooldown(game.COMMAND_NAME, userId);
-    log(`slash /duel ${name} user=${userId} ${vsAI ? `ia=${res.game.level}` : `target=${target.id}`} channel=${interaction.channelId} id=${res.game.id}`);
+    log(`slash /duel ${name} user=${userId} ${vsAI ? `ia=${res.game.level}` : `target=${target.id}`}${stake ? ` stake=${stake}` : ''} channel=${interaction.channelId} id=${res.game.id}`);
     return res.game;
   }
   // Abandon en deux temps (échecs, puissance 4) : le bouton ouvre une confirmation privée ; « Oui, j'abandonne » termine la
@@ -414,7 +434,7 @@ function createGames({ client, log, slashAllowed }) {
   }
 
   // ---- puissance 4, lancé par /duel jeu:Puissance 4 (src/puissance4.js) ----
-  const P4_WHY = { gone: 'Cette partie est terminée (ou le bot a redémarré).', not_player: 'Pas touche : tu ne joues pas cette partie.', not_turn: 'Ce n\'est pas ton tour.', full: 'Cette colonne est pleine.', not_target: 'Ce défi n\'est pas pour toi.' };
+  const P4_WHY = { funds: 'Pas assez de $CUM pour suivre la mise de ce défi.', gone: 'Cette partie est terminée (ou le bot a redémarré).', not_player: 'Pas touche : tu ne joues pas cette partie.', not_turn: 'Ce n\'est pas ton tour.', full: 'Cette colonne est pleine.', not_target: 'Ce défi n\'est pas pour toi.' };
   async function handlePuissance4Command(interaction) {
     const g = await startVersus(interaction, puissance4, 'puissance4', 'de puissance 4');
     if (!g) return;

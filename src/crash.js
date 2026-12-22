@@ -25,6 +25,7 @@ const HOUSE = 0.97;
 const MAX_PLAYERS = 20;
 const EDIT_MS = 1_000; // rafraîchissement du message pendant le vol
 const GRACE_MS = 500; // délai d'affichage du crash : un clic fait avant est payé au point de crash
+const STATS_MS = GRACE_MS + 5_000; // après le crash, plus aucun clic tardif ne peut être payé : bilan casino de la manche
 const FINISHED_MS = 30 * 60_000;
 const COOLDOWN_MS = 3_000;
 
@@ -149,7 +150,11 @@ function nextEvent() {
 function sweep(now = Date.now()) {
   const out = [];
   for (const g of [...rounds.values()]) {
-    if (g.state === 'done') { if (now - g.endedAt > FINISHED_MS) rounds.delete(g.id); else if (g.dirty) out.push(g); continue; }
+    if (g.state === 'done') {
+      if (!g.recorded && now - g.endedAt >= STATS_MS) { g.recorded = true; for (const p of g.players.values()) economy.recordCasino(p.id, COMMAND_NAME, p.bet, p.payout, p.cashed); }
+      if (now - g.endedAt > FINISHED_MS) rounds.delete(g.id); else if (g.dirty) out.push(g);
+      continue;
+    }
     if (g.state === 'boarding' && now >= g.launchAt) { g.state = 'flying'; g.flyAt = now; g.crashAt = now + msFor(g.crash); g.dirty = true; }
     if (g.state === 'flying' && now >= g.crashAt) settle(g, now);
     else if (g.state === 'flying') { autoCash(g, now); if (allCashed(g)) settle(g, now); }

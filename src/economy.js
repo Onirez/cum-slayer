@@ -14,6 +14,7 @@ const COMMAND_NAME = 'cum';
 const UNIT = '$CUM';
 const START = 1000;
 const DAILY = 500;
+const MINT_MAX = 1_000_000; // /cum ajouter, par commande
 const TOP = 10;
 const CHIP = '🪙';
 // La pièce d'or à la tête du bot (assets/cards/cum.png, publiée avec scripts/duel_emojis.js) ; repli 🪙.
@@ -133,6 +134,34 @@ function talk(id, now = Date.now()) {
 }
 function resetTalkForTests() { talkAt.clear(); }
 
+// Bilan des jeux de casino par membre (demandé par le créateur le 22 déc. 2026), dans le même fichier que les soldes :
+// parties, total misé, gain net, plus gros gain d'une partie, meilleur multiplicateur encaissé (mines, pont, crash).
+const CASINO = { blackjack: '🃏 Blackjack', mines: '💣 Mines', pont: '🌉 Pont de verre', crash: '🚀 Crash' };
+const MULT_GAMES = new Set(['mines', 'pont', 'crash']);
+function recordCasino(id, game, bet, payout, mult = null) {
+  if (!CASINO[game] || !(bet > 0)) return;
+  const doc = load(); const p = player(doc, id);
+  const casino = p.casino || (p.casino = {});
+  const s = casino[game] || (casino[game] = { games: 0, bet: 0, net: 0, best: 0, mult: 0 });
+  const net = payout - bet;
+  s.games += 1; s.bet += bet; s.net += net;
+  if (net > s.best) s.best = net;
+  if (MULT_GAMES.has(game) && payout > 0 && mult > s.mult) s.mult = mult;
+  save(doc);
+}
+const casinoOf = (id) => (load().players[id] || {}).casino || {};
+const multText = (m) => `×${String(m).replace('.', ',')}`;
+// Une ligne par jeu joué, ou null si aucun.
+function casinoLines(id) {
+  const casino = casinoOf(id);
+  const lines = Object.keys(CASINO).filter((k) => casino[k]).map((k) => {
+    const s = casino[k];
+    const net = s.net > 0 ? `+${fmt(s.net)}` : s.net < 0 ? `-${fmt(-s.net)}` : '±0';
+    return `${CASINO[k]} · ${fmt(s.games)} partie${s.games > 1 ? 's' : ''} · bilan **${net}**${s.best > 0 ? ` · record +${fmt(s.best)}` : ''}${s.mult ? ` (meilleur ${multText(s.mult)})` : ''}`;
+  });
+  return lines.length ? lines.join('\n') : null;
+}
+
 function claimDaily(id, now = Date.now()) {
   const doc = load(); const p = player(doc, id); const today = parisDay(now);
   if (p.daily === today) return { ok: false, balance: p.balance };
@@ -156,9 +185,10 @@ function balanceMessage(userId, avatarUrl = null, now = Date.now()) {
   const p = load().players[userId] || { balance: START, daily: null };
   const daily = p.daily === parisDay(now) ? `🎁 Prochaine récompense du jour ${nextDaily(now)}` : '🎁 Récompense du jour disponible : `/cum quotidien`';
   const talked = p.talkDay === parisDay(now) ? p.talk || 0 : 0;
+  const casino = casinoLines(userId);
   return msg({
     color: 0xf5b400, title: `${coin()} Solde`,
-    description: `<@${userId}>\n\n${coin()} ${money(p.balance)}\n\n${daily}\n💬 En parlant aujourd'hui : ${fmt(talked)}/${fmt(TALK_DAILY_CAP)} ${UNIT}`,
+    description: `<@${userId}>\n\n${coin()} ${money(p.balance)}\n\n${daily}\n💬 En parlant aujourd'hui : ${fmt(talked)}/${fmt(TALK_DAILY_CAP)} ${UNIT}${casino ? `\n\n**🎰 Casino**\n${casino}` : ''}`,
     ...(avatarUrl ? { thumbnail: { url: avatarUrl } } : {}),
     footer: { text: `+${DAILY} ${UNIT} par jour avec /cum quotidien · jeux : ${GAMES}` },
   });
@@ -179,6 +209,21 @@ function giveMessage(fromId, toId, res) {
     }],
     components: [],
     allowed_mentions: { parse: [], users: [toId] },
+  };
+}
+
+// /cum ajouter (créateur du bot seulement) : des $CUM créés, publics ; seul celui qui reçoit est notifié, et pas soi-même.
+function mintMessage(fromId, toId, amount, balance) {
+  const self = fromId === toId;
+  return {
+    content: '',
+    embeds: [{
+      color: 0x57f287,
+      title: `${coin()} $CUM ajoutés`,
+      description: `${self ? `<@${fromId}> s'ajoute` : `<@${fromId}> ajoute`} ${coin()} ${money(amount)}${self ? '' : ` à <@${toId}>`}.\n\nNouveau solde : ${money(balance)}`,
+    }],
+    components: [],
+    allowed_mentions: { parse: [], users: self ? [] : [toId] },
   };
 }
 
@@ -206,12 +251,16 @@ function commandPayload() {
         { type: 6, name: 'membre', description: 'Qui reçoit', required: true },
         { type: 4, name: 'montant', description: 'Combien de $CUM', required: true, min_value: 1 },
       ] },
+      { type: 1, name: 'ajouter', description: 'Créer des $CUM (réservé au créateur du bot)', options: [
+        { type: 4, name: 'montant', description: 'Combien de $CUM créer', required: true, min_value: 1, max_value: MINT_MAX },
+        { type: 6, name: 'membre', description: 'Par défaut, toi', required: false },
+      ] },
     ],
   };
 }
 
 module.exports = {
   COMMAND_NAME, UNIT, START, DAILY, CHIP, EMOJI_KEYS, TALK, TALK_EVERY_MS, TALK_DAILY_CAP, fmt, money, coin,
-  balance, summary, nextDailyAt, debit, credit, hold, addToHold, release, refundPending, claimDaily, ladder, load, parseBet, transfer, give, talk, resetTalkForTests,
-  balanceMessage, dailyMessage, giveMessage, leaderboardMessage, commandPayload,
+  CASINO, recordCasino, casinoOf, balance, summary, nextDailyAt, debit, credit, hold, addToHold, release, refundPending, claimDaily, ladder, load, parseBet, transfer, give, talk, resetTalkForTests,
+  MINT_MAX, balanceMessage, dailyMessage, giveMessage, mintMessage, leaderboardMessage, commandPayload,
 };

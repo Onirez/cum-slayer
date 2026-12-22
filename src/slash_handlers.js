@@ -79,7 +79,7 @@ function createSlash(deps) {
   }
 
   // Jeux (/duel, /cum, /braquage, /blackjack, /mines, /pont, /crash, /reflexe, /qui-a-dit, /elo) : src/slash_games.js.
-  const games = createGames({ client, log, slashAllowed });
+  const games = createGames({ client, log, slashAllowed, creatorId: CREATOR_USER_ID });
 
   let statsRendering = false;
 

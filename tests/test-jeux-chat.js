@@ -32,6 +32,7 @@ eco.claimDaily(A, NOW);
 eco.talk(A, NOW);
 ranked.record('duel', A, B, { now: NOW });
 braquage.rob({ thiefId: A, targetId: B, now: NOW, rand: () => 0 });
+eco.recordCasino(A, 'mines', 100, 300, 3);
 ok(Object.keys(j.payloadFields({ text: 'salut', authorId: A, nameOf, now: NOW })).length === 0, 'pas de champ games hors sujet');
 const f = j.payloadFields({ text: 'mon solde et mon elo ? et celui de <@222222222222222222>', authorId: A, otherIds: [B, A], nameOf, now: NOW }).games;
 ok(f && /sans inventer/.test(f.note) && /"game"/.test(f.note) && /ne ping personne/.test(f.note), 'consigne : données réelles, pas de ping, champ game');
@@ -44,6 +45,8 @@ const richest = eco.balance(A) > eco.balance(B) ? 'Alice' : 'Bob';
 ok(f.top.cum[0].nom === richest && f.top.cum[0].place === 1 && f.top.cum[0].solde === Math.max(eco.balance(A), eco.balance(B)) && f.top.elo_general[0].nom === 'Alice' && Array.isArray(f.top.elo_echecs), 'classements : $CUM, Elo général, par jeu');
 ok(/carte par carte/.test(f.rules.blackjack) && /tire à 16 et reste à 17/.test(f.rules.blackjack) && /×993,28/.test(f.rules.pont) && /40 %/.test(f.rules.braquage) && f.rules.saisons, 'règles des jeux');
 ok(/10 à 10000/.test(f.launch.blackjack.mise) && /pfc \| echecs \| puissance4/.test(f.launch.duel.jeu) && /donner/.test(f.launch.cum.sous_commande) && 'manches' in f.launch['qui-a-dit'], 'options de lancement tirées des commandes');
+ok(f.author.casino && f.author.casino.mines.bilan === 200 && f.author.casino.mines.meilleur_multiplicateur === 3 && !f.others[0].casino, 'bilan casino de l\'auteur');
+ok(/le gagnant empoche/.test(f.launch.duel.mise) && /ajouter/.test(f.launch.cum.sous_commande) && /mises rendues/.test(f.rules.duel), 'mise de duel et /cum ajouter dans les options');
 ok(JSON.stringify(f).length < 12_000, `champ games compact (${JSON.stringify(f).length} caractères)`);
 
 // ---- champ game d'act.sh ----

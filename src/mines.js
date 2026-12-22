@@ -64,6 +64,7 @@ function settle(g, outcome, { hit = null, timeout = false } = {}) {
   const payout = outcome === 'boom' ? 0 : outcome === 'refund' ? g.bet : cashValue(g);
   const balance = payout ? economy.credit(g.userId, payout) : economy.balance(g.userId);
   economy.release(g.id);
+  if (outcome !== 'refund') economy.recordCasino(g.userId, COMMAND_NAME, g.bet, payout, multiplier(g.mines, g.picks.length));
   games.delete(g.id);
   finished.set(g.id, { userId: g.userId, channelId: g.channelId, bet: g.bet, mines: g.mines, at: Date.now() });
   g.state = 'done';

@@ -1,7 +1,10 @@
 'use strict';
 // Socle des jeux en mémoire (/duel, blackjack, échecs, puissance 4) : identifiants de partie et table des parties.
 // Pour les jeux à deux avec défi (échecs, puissance 4) : défi accepter / refuser, délais et messages de défi.
-// Chaque jeu garde ses règles et son affichage.
+// Chaque jeu garde ses règles et son affichage. Mise en $CUM facultative entre les deux joueurs (src/duel_stakes.js) : le jeu
+// règle la mise dans son finish (stakes.settle).
+const stakes = require('./duel_stakes');
+
 let seq = 0;
 const newId = () => (Date.now().toString(16) + (seq++).toString(16)).slice(-8).padStart(8, '0');
 const DONE_KEEP_MS = 10 * 60_000; // une partie finie reste en mémoire 10 min (clics tardifs sur le message)
@@ -21,15 +24,21 @@ function createTable(seats) {
 // Jeux à deux avec défi. o = { table, make(fields), seat(g, flip) (place les joueurs à l'acceptation),
 // finish(g, kind, winner), toMove(g) (camp au trait), other(camp), wait(g) (délai suspendu), challengeMs, moveMs }.
 function duelFlow(o) {
-  function challenge({ channelId, a, b, now = Date.now() }) {
+  // stake : mise de chaque joueur (0 = sans mise), débitée tout de suite au défieur.
+  function challenge({ channelId, a, b, now = Date.now(), stake = 0 }) {
     if (o.table.busy(a) || o.table.busy(b)) return { ok: false, reason: 'busy' };
-    return { ok: true, game: o.table.add(o.make({ channelId, state: 'challenge', a, b, deadline: now + o.challengeMs })) };
+    const g = o.make({ channelId, state: 'challenge', a, b, deadline: now + o.challengeMs });
+    const st = stakes.open(g, stake);
+    if (!st.ok) return st;
+    return { ok: true, game: o.table.add(g) };
   }
   // Le défié accepte : qui commence est tiré au sort.
   function accept(id, userId, now = Date.now(), rand = Math.random) {
     const g = o.table.get(id);
     if (!g || g.state !== 'challenge') return { ok: false, reason: 'gone' };
     if (g.b !== userId) return { ok: false, reason: 'not_target' };
+    const st = stakes.join(g);
+    if (!st.ok) return st;
     o.seat(g, rand() < 0.5);
     g.state = 'playing'; g.deadline = now + o.moveMs;
     return { ok: true, game: g };
@@ -69,7 +78,7 @@ function challengeMessage(g, { prefix, title, game, text }) {
     embeds: [{
       color: ASK_COLOR,
       title,
-      description: `${mention(g.a)} défie ${mention(g.b)} ${game}.\n${text}\n\n${mention(g.b)}, tu acceptes ? Réponse <t:${Math.floor(g.deadline / 1000)}:R>`,
+      description: `${mention(g.a)} défie ${mention(g.b)} ${game}.\n${text}${g.stake ? `\n${stakes.line(g)}` : ''}\n\n${mention(g.b)}, tu acceptes ? Réponse <t:${Math.floor(g.deadline / 1000)}:R>`,
     }],
     components: [{ type: 1, components: [
       { type: 2, style: 3, label: 'Accepter', emoji: { name: '✅' }, custom_id: `${prefix}:acc:${g.id}` },
@@ -86,7 +95,8 @@ function challengeEnd(g, title) {
     annule: `✖️ ${mention(g.a)} annule son défi.`,
   }[g.result.kind];
   if (!text) return null;
-  return { content: '', embeds: [{ color: GREY, title, description: text }], components: [], allowed_mentions: NO_PING };
+  const back = stakes.result(g, mention);
+  return { content: '', embeds: [{ color: GREY, title, description: back ? `${text}\n${back}` : text }], components: [], allowed_mentions: NO_PING };
 }
 
 module.exports = { newId, createTable, duelFlow, challengeMessage, challengeEnd, DONE_KEEP_MS };

@@ -1,7 +1,8 @@
 'use strict';
 // /duel : pierre-feuille-ciseaux entre deux membres, directement dans le salon (boutons secrets, jamais en DM),
 // classé à l'Elo. Une partie : premier à 2 manches. Les parties en cours vivent en mémoire ; les scores
-// sont dans data/duel.json. Pas de modèle, pas de Discord ici : slash_handlers.js applique les messages.
+// sont dans data/duel.json. Mise en $CUM facultative entre les deux joueurs (src/duel_stakes.js). Pas de modèle, pas de
+// Discord ici : slash_handlers.js applique les messages.
 const path = require('path');
 const dataIo = require('./data_io');
 const phrases = require('./duel_phrases');
@@ -9,6 +10,7 @@ const config = require('./config');
 const appEmojis = require('./app_emojis');
 const economy = require('./economy');
 const { newId, createTable } = require('./game_table');
+const stakes = require('./duel_stakes');
 const { LEVELS: AI_LEVELS } = require('./echecs_ai'); // les niveaux de l'IA (facile, moyen, difficile) sont communs aux jeux
 
 const COMMAND_NAME = 'duel';
@@ -142,12 +144,15 @@ const games = table.games;
 const { get, busy } = table;
 const finished = new Map(); // id -> duel joué jusqu'au bout (pour « Rejouer »)
 const resetForTests = () => { table.reset(); finished.clear(); };
-const ended = (g, now) => finished.set(g.id, { a: g.a, b: g.b, names: g.names, channelId: g.channelId, endedAt: now });
+const ended = (g, now) => finished.set(g.id, { a: g.a, b: g.b, names: g.names, channelId: g.channelId, stake: g.stake ? g.stake.amount : 0, endedAt: now });
 
-function challenge({ channelId, a, b, names = null, now = Date.now() }) {
+// stake : mise de chaque joueur en $CUM (0 = sans mise), débitée tout de suite au défieur.
+function challenge({ channelId, a, b, names = null, now = Date.now(), stake = 0 }) {
   if (a === b) return { ok: false, reason: 'self' };
   if (busy(a) || busy(b)) return { ok: false, reason: 'busy' };
   const g = { id: newId(), channelId, a, b, state: 'pending', score: { [a]: 0, [b]: 0 }, rounds: 0, moves: {}, history: [], names, deadline: now + CHALLENGE_MS, message: null };
+  const st = stakes.open(g, stake);
+  if (!st.ok) return st;
   games.set(g.id, g);
   return { ok: true, game: g };
 }
@@ -156,6 +161,8 @@ function accept(id, userId, now = Date.now()) {
   const g = get(id);
   if (!g || g.state !== 'pending') return { ok: false, reason: 'gone' };
   if (userId !== g.b) return { ok: false, reason: 'not_target' };
+  const st = stakes.join(g);
+  if (!st.ok) return st;
   g.state = 'playing'; g.rounds = 1; g.moves = {}; g.deadline = now + ROUND_MS;
   return { ok: true, game: g };
 }
@@ -164,7 +171,7 @@ function rematch(id, userId, now = Date.now()) {
   const f = finished.get(id);
   if (!f || now - f.endedAt > REMATCH_MS) return { ok: false, reason: 'gone' };
   if (userId !== f.a && userId !== f.b) return { ok: false, reason: 'not_player' };
-  const res = challenge({ channelId: f.channelId, a: userId, b: userId === f.a ? f.b : f.a, names: f.names, now });
+  const res = challenge({ channelId: f.channelId, a: userId, b: userId === f.a ? f.b : f.a, names: f.names, now, stake: f.stake });
   if (res.ok) finished.delete(id);
   return res;
 }
@@ -175,6 +182,7 @@ function refuse(id, userId) {
   if (!g || g.state !== 'pending') return { ok: false, reason: 'gone' };
   if (userId !== g.b && userId !== g.a) return { ok: false, reason: 'not_target' };
   games.delete(id);
+  stakes.settle(g);
   return { ok: true, game: g, cancelled: userId === g.a };
 }
 
@@ -195,7 +203,7 @@ function move(id, userId, m, now = Date.now()) {
   if (roundWinner) g.score[roundWinner] += 1;
   const winner = [g.a, g.b].find((u) => g.score[u] >= WIN_ROUNDS) || null;
   if (winner) return { ok: true, status: 'done', game: g, roundWinner, winner, loser: winner === g.a ? g.b : g.a, ...finish(g, winner, now) };
-  if (g.rounds >= MAX_ROUNDS) { games.delete(g.id); ended(g, now); return { ok: true, status: 'draw', game: g, roundWinner }; }
+  if (g.rounds >= MAX_ROUNDS) { games.delete(g.id); ended(g, now); stakes.settle(g); return { ok: true, status: 'draw', game: g, roundWinner }; }
   g.rounds += 1; g.deadline = now + ROUND_MS;
   return { ok: true, status: roundWinner ? 'round' : 'tie', game: g, roundWinner };
 }
@@ -203,6 +211,7 @@ function finish(g, winner, now) {
   games.delete(g.id);
   ended(g, now);
   const loser = winner === g.a ? g.b : g.a;
+  stakes.settle(g, winner);
   return { result: require('./ranked').record('duel', winner, loser, { now }) }; // chargé ici : ranked.js s'appuie sur ce fichier
 }
 
@@ -212,12 +221,12 @@ function sweep(now = Date.now()) {
   for (const [id, f] of finished) if (now - f.endedAt > REMATCH_MS) finished.delete(id);
   for (const g of [...games.values()]) {
     if (now < g.deadline) continue;
-    if (g.state === 'pending') { games.delete(g.id); out.push({ game: g, kind: 'expired' }); continue; }
+    if (g.state === 'pending') { games.delete(g.id); stakes.settle(g); out.push({ game: g, kind: 'expired' }); continue; }
     const played = [g.a, g.b].filter((u) => g.moves[u]);
     if (played.length === 1) {
       const winner = played[0];
       out.push({ game: g, kind: 'forfeit', winner, loser: winner === g.a ? g.b : g.a, result: finish(g, winner, now).result });
-    } else { games.delete(g.id); out.push({ game: g, kind: 'cancelled' }); }
+    } else { games.delete(g.id); stakes.settle(g); out.push({ game: g, kind: 'cancelled' }); }
   }
   return out;
 }
@@ -265,7 +274,7 @@ function challengeMessage(g) {
       title: '⚔️ Défi de duel',
       description: blocks(
         `${who(g, g.a)} défie ${who(g, g.b)} au **pierre-feuille-ciseaux**.`,
-        `🎯 Premier à **${WIN_ROUNDS}** manches\n📈 Points **Elo** en jeu (classé)\n⏱️ Réponse <t:${unix(g.deadline)}:R>`,
+        `🎯 Premier à **${WIN_ROUNDS}** manches\n📈 Points **Elo** en jeu (classé)${g.stake ? `\n${stakes.line(g)}` : ''}\n⏱️ Réponse <t:${unix(g.deadline)}:R>`,
         `_${plain(g, g.b)}, accepte ou dégonfle-toi avec les boutons._`,
       ),
     }],
@@ -304,7 +313,7 @@ function roundMessage(g, note = g.lastNote || '') {
       historyBlock(g, 'Manches précédentes', g.history.slice(0, -1)),
       `Choisis ton coup avec les boutons, **personne ne le voit**.\n⏱️ Fin de la manche <t:${unix(g.deadline)}:R>`,
     ),
-    footer: { text: `Premier à ${WIN_ROUNDS} manches · égalité = on rejoue` },
+    footer: { text: `Premier à ${WIN_ROUNDS} manches · égalité = on rejoue${g.stake ? ` · mise ${economy.fmt(g.stake.amount)} ${economy.UNIT} chacun` : ''}` },
   }, moveButtons(g));
 }
 
@@ -316,7 +325,7 @@ function afterMove(res, rand = Math.random) {
     return roundMessage(g, `🔥 ${phrases.fill(phrases.pick(phrases.ROUND_WIN, rand), { w: who(g, w), l: who(g, l) })}`);
   }
   if (res.status === 'draw') {
-    return msg({ color: COLOR.grey, title: '🤝 Duel annulé', description: blocks('Trop de manches nulles. Aucun point en jeu.', historyBlock(g, 'Manches jouées')) }, againButton(g));
+    return msg({ color: COLOR.grey, title: '🤝 Duel annulé', description: blocks('Trop de manches nulles. Aucun point en jeu.', stakes.result(g, (id) => who(g, id)), historyBlock(g, 'Manches jouées')) }, againButton(g));
   }
   return doneMessage(g, res, phrases.MATCH_WIN, rand);
 }
@@ -324,7 +333,7 @@ function afterMove(res, rand = Math.random) {
 function doneMessage(g, res, pool, rand = Math.random) {
   const vars = { w: who(g, res.winner), l: who(g, res.loser) };
   const r = res.result;
-  const parts = [scoreBoard(g), phrases.fill(phrases.pick(pool, rand), vars), historyBlock(g, 'Manches jouées')];
+  const parts = [scoreBoard(g), phrases.fill(phrases.pick(pool, rand), vars), stakes.result(g, (id) => who(g, id)), historyBlock(g, 'Manches jouées')];
   if (r && r.ranked) {
     const line = (icon, id, p, d, before, after) => `${icon} **${plain(g, id)}** ${d}\n**${eloText(p)}** · ${tag(after)}${after.name !== before.name ? ` (était ${tag(before)})` : ''}\n${rankBar(p.elo)}`;
     parts.push(line(emoji('elo_hausse'), res.winner, r.winner, `**+${r.gain}**`, r.before.w, r.after.w));
@@ -341,13 +350,15 @@ function doneMessage(g, res, pool, rand = Math.random) {
 function sweepMessage(item, rand = Math.random) {
   const g = item.game;
   const vars = { t: who(g, g.b), c: who(g, g.a) };
-  if (item.kind === 'expired') return msg({ color: COLOR.grey, title: '⌛ Défi expiré', description: phrases.fill(phrases.pick(phrases.EXPIRED, rand), vars) });
-  if (item.kind === 'cancelled') return msg({ color: COLOR.grey, title: '⌛ Duel annulé', description: phrases.NO_FIGHT });
+  const back = stakes.result(g, (id) => who(g, id));
+  if (item.kind === 'expired') return msg({ color: COLOR.grey, title: '⌛ Défi expiré', description: blocks(phrases.fill(phrases.pick(phrases.EXPIRED, rand), vars), back) });
+  if (item.kind === 'cancelled') return msg({ color: COLOR.grey, title: '⌛ Duel annulé', description: blocks(phrases.NO_FIGHT, back) });
   return doneMessage(g, item, phrases.FORFEIT, rand);
 }
 function declinedMessage(g, rand = Math.random, cancelled = false) {
-  if (cancelled) return msg({ color: COLOR.grey, title: '✖️ Défi retiré', description: `${who(g, g.a)} retire son défi. ${who(g, g.b)} peut souffler.` });
-  return msg({ color: COLOR.grey, title: '🏳️ Défi refusé', description: phrases.fill(phrases.pick(phrases.DECLINED, rand), { t: who(g, g.b), c: who(g, g.a) }) });
+  const back = stakes.result(g, (id) => who(g, id));
+  if (cancelled) return msg({ color: COLOR.grey, title: '✖️ Défi retiré', description: blocks(`${who(g, g.a)} retire son défi. ${who(g, g.b)} peut souffler.`, back) });
+  return msg({ color: COLOR.grey, title: '🏳️ Défi refusé', description: blocks(phrases.fill(phrases.pick(phrases.DECLINED, rand), { t: who(g, g.b), c: who(g, g.a) }), back) });
 }
 
 function leaderboardMessage(doc = load(), { title = '🏆 Classement des duels', empty = 'Aucun duel classé pour le moment. `/duel` pour ouvrir le bal.', footer = `Top ${TOP} · Elo de départ ${ELO_START}`, draws = false, viewerId = null } = {}) {
@@ -374,6 +385,7 @@ function commandPayload() {
       { type: 3, name: 'jeu', description: 'Le jeu (par défaut : pierre-feuille-ciseaux)', required: false, choices: GAMES.map((g) => ({ name: g.label, value: g.value })) },
       { type: 3, name: 'niveau', description: 'Contre l\'IA : son niveau (par défaut : moyen)', required: false, choices: Object.entries(AI_LEVELS).map(([value, l]) => ({ name: l.label, value })) },
       { type: 3, name: 'couleur', description: 'Contre l\'IA : qui commence (par défaut : toi)', required: false, choices: [{ name: 'Je commence (blancs / rouge)', value: 'w' }, { name: 'L\'IA commence (noirs / jaune)', value: 'b' }, { name: 'Au hasard', value: 'r' }] },
+      { type: 4, name: 'mise', description: `Contre un membre : ta mise en $CUM, il mise pareil, le gagnant empoche tout (${stakes.MIN} à ${economy.fmt(stakes.MAX)})`, required: false, min_value: stakes.MIN, max_value: stakes.MAX },
     ],
   };
 }

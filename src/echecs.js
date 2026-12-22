@@ -8,6 +8,7 @@
 const { Chess } = require('chess.js');
 const duel = require('./duel');
 const ranked = require('./ranked');
+const stakes = require('./duel_stakes');
 const ai = require('./echecs_ai');
 const appEmojis = require('./app_emojis');
 const table = require('./game_table');
@@ -71,6 +72,7 @@ function rate(g, winner) {
 }
 function finish(g, kind, winner) {
   if (g.state === 'playing') g.rating = rate(g, winner);
+  stakes.settle(g, winner ? playerOf(g, winner) : null);
   g.state = 'done'; g.selected = null; g.drawOffer = null; g.thinking = false;
   g.result = { kind, winner };
   g.endedAt = Date.now();
@@ -337,6 +339,9 @@ const pickOne = (list, rand = Math.random) => list[Math.floor(rand() * list.leng
 
 function gameMessage(g, rand = Math.random) {
   if (g.state === 'challenge') return challengeMessage(g);
+  // Défi fini sans partie (refusé, retiré, expiré) : pas encore de couleurs, le plateau ne s'affiche pas.
+  const ended = g.state === 'done' && table.challengeEnd(g, CHALLENGE_TITLE);
+  if (ended) return ended;
   const head = `${sideName('w')} : ${who(g, 'w')}\n${sideName('b')} : ${who(g, 'b')}`;
   const last = movePhrase(g);
   if (g.state === 'done') return endMessage(g, head, last, rand);
@@ -347,6 +352,7 @@ function gameMessage(g, rand = Math.random) {
   else if (g.selected) lines.push(`**${NAME_FR[g.chess.get(g.selected).type]} ${g.selected}** choisi : indique la case d'arrivée (cases marquées sur le plateau).`);
   else lines.push(`Au tour de ${who(g, t)} (${sideName(t)}) · ⏱️ <t:${Math.floor(g.deadline / 1000)}:R>`);
   if (g.drawOffer) lines.push(`🤝 ${who(g, g.drawOffer)} propose la nulle. ${who(g, other(g.drawOffer))} peut accepter ou refuser.`);
+  if (g.stake) lines.push(stakes.line(g));
   const hist = historyText(g);
   return {
     content: '',
@@ -378,6 +384,7 @@ function endMessage(g, head, last, rand) {
   const lines = [head, boardText(g), resultLine(g)];
   if (last) lines.push(last);
   if (extra) lines.push(`*${extra}*`);
+  if (g.stake) lines.push(stakes.result(g, (id) => `<@${id}>`));
   if (g.level) lines.push('_Partie contre l\'IA : non classée._');
   else if (g.rating) lines.push(ratingText(g));
   return {

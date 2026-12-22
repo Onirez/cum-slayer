@@ -148,6 +148,19 @@ ok(crash.sweep(LAUNCH + 31 * 60_000 + 10_000).length >= 0 && crash.get(k.id) && 
 crash.sweep(LAUNCH + 62 * 60_000);
 ok(crash.get(k.id) === null, 'manche finie oubliée après 30 min');
 
+// Bilan casino : enregistré quelques secondes après le crash (plus aucun clic tardif possible), une seule fois.
+reset();
+const cr = open(A, 100, { crash: 3 }).game;
+open(B, 50);
+crash.sweep(LAUNCH);
+crash.cash(cr.id, A, LAUNCH + crash.msFor(2));
+crash.sweep(LAUNCH + crash.msFor(3));
+ok(!eco.casinoOf(A).crash, 'bilan casino : pas encore écrit juste après le crash');
+crash.sweep(LAUNCH + crash.msFor(3) + 6_000);
+crash.sweep(LAUNCH + crash.msFor(3) + 7_000);
+const ca = eco.casinoOf(A).crash; const cb2 = eco.casinoOf(B).crash;
+ok(ca && ca.games === 1 && ca.net === 100 && ca.mult === 2 && cb2.games === 1 && cb2.net === -50 && cb2.mult === 0, 'bilan casino de la manche : encaissé ×2, perdu au crash, une seule fois');
+
 fs.rmSync(tmp, { recursive: true, force: true });
 if (fail) { console.log(`${fail} échec(s)`); process.exit(1); }
 console.log('ok crash');
