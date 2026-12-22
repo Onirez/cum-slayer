@@ -37,6 +37,8 @@ assets/*
 !assets/chess-emojis/*.png
 !assets/p4-emojis
 !assets/p4-emojis/*.png
+!assets/pont-emojis
+!assets/pont-emojis/*.png
 site/demo
 site/bridge
 site/README.md
