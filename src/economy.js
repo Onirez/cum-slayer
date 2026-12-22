@@ -14,7 +14,7 @@ const COMMAND_NAME = 'cum';
 const UNIT = '$CUM';
 const START = 1000;
 const DAILY = 500;
-const MINT_MAX = 1_000_000; // /cum ajouter, par commande
+const MINT_MAX = 1_000_000; // /cum ajouter et /cum retirer, par commande
 const TOP = 10;
 const CHIP = '🪙';
 // La pièce d'or à la tête du bot (assets/cards/cum.png, publiée avec scripts/duel_emojis.js) ; repli 🪙.
@@ -108,6 +108,14 @@ function transfer(from, to, amount) {
   const moved = Math.max(0, Math.min(Math.floor(amount), a.balance));
   a.balance -= moved; b.balance += moved; save(doc);
   return moved;
+}
+
+// /cum retirer (créateur du bot) : au plus le solde, jamais sous 0. Renvoie le montant retiré et le nouveau solde.
+function burn(id, amount) {
+  const doc = load(); const p = player(doc, id);
+  const removed = Math.max(0, Math.min(Math.floor(amount), p.balance));
+  if (removed) { p.balance -= removed; save(doc); }
+  return { amount: removed, balance: p.balance };
 }
 
 // Don d'un membre à un autre (/cum donner) : montant entier, au plus son solde, jamais à soi-même.
@@ -214,15 +222,17 @@ function giveMessage(fromId, toId, res) {
   };
 }
 
-// /cum ajouter (créateur du bot seulement) : des $CUM créés, publics ; seul celui qui reçoit est notifié, et pas soi-même.
-function mintMessage(fromId, toId, amount, balance) {
+// /cum ajouter et /cum retirer (créateur du bot seulement) : des $CUM créés ou retirés, publics ; seul l'autre membre est
+// notifié, jamais soi-même.
+function mintMessage(fromId, toId, amount, balance, removed = false) {
   const self = fromId === toId;
+  const verb = removed ? (self ? 'se retire' : 'retire') : (self ? 's\'ajoute' : 'ajoute');
   return {
     content: '',
     embeds: [{
-      color: 0x57f287,
-      title: `${coin()} $CUM ajoutés`,
-      description: `${self ? `<@${fromId}> s'ajoute` : `<@${fromId}> ajoute`} ${coin()} ${money(amount)}${self ? '' : ` à <@${toId}>`}.\n\nNouveau solde : ${money(balance)}`,
+      color: removed ? 0xed4245 : 0x57f287,
+      title: `${coin()} $CUM ${removed ? 'retirés' : 'ajoutés'}`,
+      description: `<@${fromId}> ${verb} ${coin()} ${money(amount)}${self ? '' : ` à <@${toId}>`}.\n\nNouveau solde : ${money(balance)}`,
     }],
     components: [],
     allowed_mentions: { parse: [], users: self ? [] : [toId] },
@@ -257,12 +267,16 @@ function commandPayload() {
         { type: 4, name: 'montant', description: 'Combien de $CUM créer', required: true, min_value: 1, max_value: MINT_MAX },
         { type: 6, name: 'membre', description: 'Par défaut, toi', required: false },
       ] },
+      { type: 1, name: 'retirer', description: 'Retirer des $CUM (réservé au créateur du bot)', options: [
+        { type: 4, name: 'montant', description: 'Combien de $CUM retirer (au plus le solde)', required: true, min_value: 1, max_value: MINT_MAX },
+        { type: 6, name: 'membre', description: 'Par défaut, toi', required: false },
+      ] },
     ],
   };
 }
 
 module.exports = {
   COMMAND_NAME, UNIT, START, DAILY, CHIP, EMOJI_KEYS, TALK, TALK_EVERY_MS, TALK_DAILY_CAP, fmt, money, coin,
-  CASINO, recordCasino, casinoOf, balance, summary, nextDailyAt, debit, credit, hold, addToHold, release, refundPending, claimDaily, ladder, load, parseBet, transfer, give, talk, resetTalkForTests,
+  CASINO, recordCasino, casinoOf, balance, summary, nextDailyAt, debit, credit, burn, hold, addToHold, release, refundPending, claimDaily, ladder, load, parseBet, transfer, give, talk, resetTalkForTests,
   MINT_MAX, balanceMessage, dailyMessage, giveMessage, mintMessage, leaderboardMessage, commandPayload,
 };
