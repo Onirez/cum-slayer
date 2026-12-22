@@ -74,6 +74,8 @@ const SPECIAL_RE = [
   // Image / media creation without the usual noun, and DMs to send
   /\bg[eé]n[eè]r(?:e|er|ez)\b/iu,
   /\b(?:fais|faites|fait)(?:[- ]moi|[- ]nous)?\s+(?:un|une)\s+(?:portrait|dessin|image|photo|avatar|logo|montage|meme|vid[eé]o|gif|ascii)\b/iu,
+  // External MCP servers (connect, list tools, call tools) need the full routine
+  /\bmcps?\b|\/mcp\b/iu,
   // Any GitHub action (issues, PRs, forks, commits, reviews, releases...) needs the full routine, for any member
   /\b(?:git\s?hub|gh|issues?|forks?|forker|fork[eé]\w*|commits?|commiter|commit[eé]\w*|gists?|milestones?)\b|github\.com\//iu,
   /\b(?:ouvr\w*|fai[st]\w*|cr[eé]\w*|envoi\w*|balanc\w*|pouss\w*|ajout\w*|ferm\w*|[eé]dit\w*|commente\w*|open|make|create|send|submit|add|close|push)\b[\s\S]{0,25}\b(?:une|un|des|ta|ma|la|le|les|the|a|an)?\s*(?:pr|prs|tickets?|branche?s?|repos?|d[eé]p[oô]ts?|depots?|releases?|labels?|reviews?)\b/iu,

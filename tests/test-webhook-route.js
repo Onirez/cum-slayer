@@ -297,6 +297,10 @@ check(route.fullRouteWord(p({ content: 'tu peux me dire ça' })) === 'tu_peux', 
 check(route.fullRouteWord(p({ content: 'pourquoi le serveur est aussi nul que toi depuis hier soir' })) === 'pourquoi', 'question keyword is the interrogative word');
 check(route.fullRouteWord(p({ content: 'a'.repeat(200) })) === null, 'long messages log no keyword');
 
+for (const c of ['connecte-toi au mcp https://blockbench-mcp-bloop.gaetanhus.fr/mcp', 'utilise le MCP de gaëtan', 'branche-toi sur https://example.com/mcp', 'liste les outils des mcps']) {
+  check(route.resolveWebhookTarget({ fastConfigured: true, payload: p({ content: c }) }) === 'full', 'mcp request is full: ' + c);
+}
+
 // The module itself must not print URLs if a test payload contained one.
 route.resolveWebhookTarget({
   fastConfigured: true,
