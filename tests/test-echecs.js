@@ -5,6 +5,7 @@ const os = require('os');
 const path = require('path');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'echecs-'));
+process.env.DATA_DIR = path.dirname(path.join(tmp, 'echecs.json'));
 process.env.ECHECS_FILE = path.join(tmp, 'echecs.json');
 const { Chess } = require('chess.js');
 const ch = require('../src/echecs');

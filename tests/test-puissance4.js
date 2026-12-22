@@ -5,6 +5,7 @@ const os = require('os');
 const path = require('path');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'p4-'));
+process.env.DATA_DIR = path.dirname(path.join(tmp, 'p4.json'));
 process.env.P4_FILE = path.join(tmp, 'p4.json');
 const p4 = require('../src/puissance4');
 const ai = require('../src/puissance4_ai');

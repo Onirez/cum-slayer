@@ -85,12 +85,12 @@ function position(doc, id) { return ladder(doc).findIndex((p) => p.id === id) + 
 
 // Applique le résultat d'un duel (ou d'une partie d'échecs : autre fichier, nulle possible). Au-delà de PAIR_RANKED_PER_DAY
 // parties par jour pour le même duo, elle ne compte plus. En cas de nulle, « winner » et « loser » ne sont que les deux joueurs.
-function recordResult(winnerId, loserId, now = Date.now(), file = duelFile(), draw = false) {
+function recordResult(winnerId, loserId, now = Date.now(), file = duelFile(), draw = false, cap = PAIR_RANKED_PER_DAY) {
   const doc = load(file);
   const key = [winnerId, loserId].sort().join(':');
   const d = day(now);
   const pair = doc.pairs[key] && doc.pairs[key].day === d ? doc.pairs[key] : { day: d, n: 0 };
-  if (pair.n >= PAIR_RANKED_PER_DAY) return { ranked: false };
+  if (pair.n >= cap) return { ranked: false };
   pair.n += 1;
   doc.pairs[key] = pair;
   const w = doc.players[winnerId] || fresh();
@@ -109,6 +109,18 @@ function recordResult(winnerId, loserId, now = Date.now(), file = duelFile(), dr
   return { ranked: true, gain, loss: lossApplied, winner: w, loser: l, before, after };
 }
 
+// Lignes ajoutées par src/ranked.js : Elo général et jetons gagnés (r.general, r.rewards), avec le nom de chaque joueur.
+function bonusText(r, wId, lId, name = mention) {
+  const out = [];
+  const sign = (n) => (n > 0 ? `+${n}` : n < 0 ? `${n}` : '±0');
+  if (r.general) out.push(`🌐 Elo général : ${name(wId)} **${sign(r.general.gain)}** · ${name(lId)} **${sign(-r.general.loss)}**`);
+  if (r.rewards) {
+    out.push(`🪙 Jetons : ${name(wId)} **+${r.rewards.w.amount}** · ${name(lId)} **+${r.rewards.l.amount}**`);
+    for (const [id, x] of [[wId, r.rewards.w], [lId, r.rewards.l]]) if (x.bonus) out.push(`🎉 ${name(id)} atteint ${x.rank} : **+${x.bonus}** jetons de bonus`);
+  }
+  return out.join('\n');
+}
+
 // Texte de fin d'une partie classée (échecs, puissance 4…) : variation d'Elo, rang et progression des deux joueurs.
 // r = résultat de recordResult ou { short: true } ; wId / lId = joueurs (vainqueur / perdant, ou les deux en cas de nulle).
 function ratingText(r, wId, lId, shortReason = 'Partie trop courte') {
@@ -116,7 +128,7 @@ function ratingText(r, wId, lId, shortReason = 'Partie trop courte') {
   if (!r.ranked) return `_Ce duo a déjà fait ${PAIR_RANKED_PER_DAY} parties classées aujourd'hui : celle-ci ne compte pas._`;
   const sign = (n) => (n > 0 ? `+${n}` : n < 0 ? `${n}` : '±0');
   const line = (id, p, d, before, after) => `${d > 0 ? '🔺' : d < 0 ? '🔻' : '➖'} ${mention(id)} **${sign(d)}**\n**${eloText(p)}** · ${tag(after)}${after.name !== before.name ? ` (était ${tag(before)})` : ''}\n${rankBar(p.elo)}`;
-  return [line(wId, r.winner, r.gain, r.before.w, r.after.w), line(lId, r.loser, -r.loss, r.before.l, r.after.l)].join('\n\n');
+  return [line(wId, r.winner, r.gain, r.before.w, r.after.w), line(lId, r.loser, -r.loss, r.before.l, r.after.l), bonusText(r, wId, lId)].filter(Boolean).join('\n\n');
 }
 
 // ---------- parties en cours (mémoire) ----------
@@ -174,7 +186,7 @@ function move(id, userId, m, now = Date.now(), rand = Math.random) {
 function finish(g, winner, now) {
   games.delete(g.id);
   const loser = winner === g.a ? g.b : g.a;
-  return { result: recordResult(winner, loser, now) };
+  return { result: require('./ranked').record('duel', winner, loser, { now }) }; // chargé ici : ranked.js s'appuie sur ce fichier
 }
 
 // Parties dont le délai est dépassé. Un seul coup joué = forfait de l'autre ; aucun = annulé ; défi sans réponse = expiré.
@@ -301,6 +313,7 @@ function doneMessage(g, res, pool, rand = Math.random) {
     if (r.after.w.name !== r.before.w.name) ups.push(`🎉 ${who(g, res.winner)} passe ${tag(r.after.w)} !`);
     if (r.after.l.name !== r.before.l.name) ups.push(`🔻 ${who(g, res.loser)} tombe ${tag(r.after.l)}.`);
     parts.push(ups.join('\n'));
+    parts.push(bonusText(r, res.winner, res.loser, (id) => `**${plain(g, id)}**`));
   } else if (r) parts.push(`_Ce duo a déjà fait ${PAIR_RANKED_PER_DAY} duels classés aujourd'hui : celui-ci ne compte pas._`);
   return msg({ color: COLOR.win, title: `🏁 ${plain(g, res.winner)} remporte le duel`, description: blocks(...parts) });
 }
@@ -316,12 +329,12 @@ function declinedMessage(g, rand = Math.random) {
   return msg({ color: COLOR.grey, title: '🏳️ Défi refusé', description: phrases.fill(phrases.pick(phrases.DECLINED, rand), { t: who(g, g.b), c: who(g, g.a) }) });
 }
 
-function leaderboardMessage(doc = load(), { title = '🏆 Classement des duels', empty = 'Aucun duel classé pour le moment. `/duel` pour ouvrir le bal.' } = {}) {
+function leaderboardMessage(doc = load(), { title = '🏆 Classement des duels', empty = 'Aucun duel classé pour le moment. `/duel` pour ouvrir le bal.', footer = `Top ${TOP} · Elo de départ ${ELO_START}` } = {}) {
   const rows = ladder(doc).slice(0, TOP);
   const description = rows.length
     ? rows.map((p, i) => `${MEDALS[i] || `\`${String(i + 1).padStart(2, ' ')}.\``} ${tag(rankFor(p.elo, i + 1))} ${mention(p.id)}\n┗ **${eloText(p)}** · ${p.wins}V/${p.losses}D`).join('\n\n')
     : empty;
-  return msg({ color: COLOR.gold, title, description, footer: { text: `Top ${TOP} · Elo de départ ${ELO_START}` } });
+  return msg({ color: COLOR.gold, title, description, footer: { text: footer } });
 }
 
 // Jeux proposés par /duel : « pfc » est joué ici (src/duel.js), les autres dans leur module (src/echecs.js, src/puissance4.js).
@@ -343,7 +356,7 @@ function commandPayload() {
 
 module.exports = {
   COMMAND_NAME, BUTTON_RE, COOLDOWN_MS, ELO_START, K, K_PLACEMENT, PLACEMENT_GAMES, PAIR_RANKED_PER_DAY, MAX_ROUNDS, MOVES, RANKS,
-  EMOJI_KEYS, setEmojis, emoji, expected, eloChange, rankFor, load, ladder, recordResult,
+  EMOJI_KEYS, setEmojis, emoji, expected, eloChange, rankFor, load, save, ladder, recordResult,
   challenge, get, accept, refuse, move, sweep, busy, resetForTests,
   file: duelFile, ratingText, tag, rankBar, position, challengeMessage, roundMessage, afterMove, sweepMessage, declinedMessage, leaderboardMessage, commandPayload, moveButtons,
 };

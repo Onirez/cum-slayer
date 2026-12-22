@@ -4,9 +4,8 @@
 // édité à chaque coup, un bouton par colonne. Classement Elo comme les autres jeux (membres seulement). Contre l'IA le coup de
 // l'IA est joué tout de suite : un seul affichage par tour. Parties en mémoire, aucun modèle, aucune modification Discord.
 const crypto = require('crypto');
-const path = require('path');
 const duel = require('./duel');
-const config = require('./config');
+const ranked = require('./ranked');
 const ai = require('./puissance4_ai');
 const appEmojis = require('./app_emojis');
 
@@ -77,12 +76,11 @@ function refuse(id, userId) {
 }
 
 // Classement Elo (même système que /duel, fichier à part) : parties entre deux membres seulement.
-const p4File = () => process.env.P4_FILE || path.join(config.DATA_DIR, 'puissance4.json');
 function rate(g, winner) {
   if (g.level || !g.p1 || !g.p2) return null;
   if (g.moves.length < MIN_RANKED_MOVES) return { ranked: false, short: true };
   const draw = winner === null;
-  return duel.recordResult(draw ? g.p1 : playerOf(g, winner), draw ? g.p2 : playerOf(g, other(winner)), Date.now(), p4File(), draw);
+  return ranked.record('puissance4', draw ? g.p1 : playerOf(g, winner), draw ? g.p2 : playerOf(g, other(winner)), { draw });
 }
 function finish(g, kind, winner) {
   if (g.state === 'playing') g.rating = rate(g, winner);
@@ -259,5 +257,5 @@ function endMessage(g, head, rand) {
 
 module.exports = {
   COMMAND_NAME, BUTTON_RE, COOLDOWN_MS, MOVE_MS, CHALLENGE_MS, EMOJI_KEYS, LEVELS: ai.LEVELS,
-  challenge, startAI, accept, refuse, get, busy, play, resign, sweep, resetForTests, gameMessage, boardText, file: p4File,
+  challenge, startAI, accept, refuse, get, busy, play, resign, sweep, resetForTests, gameMessage, boardText,
 };
