@@ -1,5 +1,5 @@
 'use strict';
-// Commandes et boutons des jeux : /duel (pierre-feuille-ciseaux, échecs, puissance 4), /cum, /braquage, /blackjack, /mines, /crash,
+// Commandes et boutons des jeux : /duel (pierre-feuille-ciseaux, échecs, puissance 4), /cum, /braquage, /blackjack, /mines, /pont, /crash,
 // /reflexe, /qui-a-dit, /elo, avec une minuterie commune pour les délais et les saisons. Extrait de slash_handlers.js ;
 // le pont fournit client, log et slashAllowed. Aucun modèle, aucune modification Discord.
 const { ChannelType, PermissionFlagsBits } = require('discord.js');
@@ -12,6 +12,7 @@ const elo = require('./elo');
 const puissance4 = require('./puissance4');
 const seasons = require('./seasons');
 const mines = require('./mines');
+const pont = require('./pont');
 const crash = require('./crash');
 const reflexe = require('./reflexe');
 const quiadit = require('./quiadit');
@@ -544,6 +545,48 @@ function createGames({ client, log, slashAllowed }) {
     }
   }
 
+  // ---- /pont (src/pont.js) : pont de verre, une vitre sur deux casse ----
+  const PONT_WHY = {
+    gone: 'Cette partie est terminée.', not_player: 'Pas touche : ce n\'est pas ta partie.', cant: 'Action impossible maintenant.',
+    busy: 'Tu es déjà sur un pont : finis ta partie d\'abord.', bet: `Mise entre ${pont.MIN_BET} et ${economy.fmt(pont.MAX_BET)} $CUM.`,
+    funds: 'Pas assez de $CUM pour ça.',
+  };
+  async function handlePontCommand(interaction) {
+    if (!(await ready(interaction, pont, 'Doucement, une partie à la fois.'))) return;
+    const bet = interaction.options.getInteger('mise');
+    const res = pont.start({ userId: interaction.user.id, channelId: interaction.channelId, bet });
+    if (!res.ok) { await priv(interaction, res.reason === 'funds' ? fundsText(bet, res.balance) : PONT_WHY[res.reason]); return; }
+    log(`slash /pont user=${interaction.user.id} bet=${bet} channel=${interaction.channelId} id=${res.game.id}`);
+    await replyGame(interaction, res.game, pont.gameMessage, pont.COMMAND_NAME);
+  }
+  async function replayPont(interaction, id, bet) {
+    const res = pont.replay(id, interaction.user.id, bet);
+    if (!res.ok) { await priv(interaction, PONT_WHY[res.reason] || 'Action impossible.'); return; }
+    log(`pont replay user=${interaction.user.id} bet=${res.game.bet} id=${res.game.id}`);
+    await replaceGame(interaction, res.game, pont.gameMessage, 'pont');
+  }
+  async function handlePontButton(interaction, action, id) {
+    if (action === 'again') { await replayPont(interaction, id, null); return; }
+    if (action === 'other') {
+      const modal = pont.betModal(id, interaction.user.id);
+      if (!modal) { await priv(interaction, PONT_WHY.not_player); return; }
+      await interaction.showModal(modal).catch((err) => log(`pont modal failed: ${err.message}`));
+      return;
+    }
+    const res = action === 'cash' ? pont.cashOut(id, interaction.user.id) : pont.step(id, interaction.user.id, action);
+    if (!res.ok) { await priv(interaction, PONT_WHY[res.reason] || 'Action impossible.'); return; }
+    const g = res.game;
+    if (g.state === 'done') log(`pont done id=${id} outcome=${g.result.outcome} steps=${g.steps.length} net=${g.result.net}`);
+    await interaction.update(duelOpts(pont.gameMessage(g))).catch((err) => log(`pont update failed: ${err.message}`));
+    g.message = interaction.message;
+  }
+  function sweepPont() {
+    for (const g of pont.sweep()) {
+      log(`pont timeout id=${g.id} outcome=${g.result.outcome} net=${g.result.net}`);
+      if (g.message) g.message.edit(duelOpts(pont.gameMessage(g))).catch((err) => log(`pont sweep edit failed: ${err.message}`));
+    }
+  }
+
   // ---- /crash (src/crash.js) : une manche collective par salon ----
   const CRASH_WHY = {
     gone: 'Cette manche est terminée depuis trop longtemps : relance avec `/crash`.', bet: `Mise entre ${crash.MIN_BET} et ${economy.fmt(crash.MAX_BET)} $CUM.`,
@@ -685,7 +728,7 @@ function createGames({ client, log, slashAllowed }) {
   let nextSeason = Date.now() + SEASON_EVERY_MS;
   setInterval(() => {
     ticks += 1;
-    for (const job of [sweepDuel, sweepCrash, sweepReflexe, sweepQuiadit, ...(ticks % 2 ? [] : [sweepEchecs, sweepPuissance4, sweepBlackjack, sweepMines])]) {
+    for (const job of [sweepDuel, sweepCrash, sweepReflexe, sweepQuiadit, ...(ticks % 2 ? [] : [sweepEchecs, sweepPuissance4, sweepBlackjack, sweepMines, sweepPont])]) {
       try { job(); } catch (err) { log(`${job.name} error: ${err.message}`); }
     }
     if (Date.now() >= nextSeason) { nextSeason = Date.now() + SEASON_EVERY_MS; checkSeason(); }
@@ -697,6 +740,7 @@ function createGames({ client, log, slashAllowed }) {
     [braquage.COMMAND_NAME]: handleBraquageCommand,
     [blackjack.COMMAND_NAME]: handleBlackjackCommand,
     [mines.COMMAND_NAME]: handleMinesCommand,
+    [pont.COMMAND_NAME]: handlePontCommand,
     [crash.COMMAND_NAME]: handleCrashCommand,
     [reflexe.COMMAND_NAME]: handleReflexeCommand,
     [quiadit.COMMAND_NAME]: handleQuiaditCommand,
@@ -719,6 +763,8 @@ function createGames({ client, log, slashAllowed }) {
       if (em) { await handleEchecsModal(interaction, em[1]); return true; }
       const mm = mines.MODAL_RE.exec(id);
       if (mm) { await handleMinesModal(interaction, mm[1]); return true; }
+      const pm = pont.MODAL_RE.exec(id);
+      if (pm) { await replayPont(interaction, pm[1], pont.parseBet(interaction.fields.getTextInputValue('bet'), economy.balance(interaction.user.id)) ?? 0); return true; }
       const cm = crash.MODAL_RE.exec(id);
       if (cm) { await handleCrashModal(interaction, cm[1]); return true; }
       return false;
@@ -735,6 +781,8 @@ function createGames({ client, log, slashAllowed }) {
     if (bj) { await handleBlackjackButton(interaction, bj[1], bj[2]); return true; }
     const mn = mines.BUTTON_RE.exec(id);
     if (mn) { await handleMinesButton(interaction, mn[1], mn[2], mn[3]); return true; }
+    const pt = pont.BUTTON_RE.exec(id);
+    if (pt) { await handlePontButton(interaction, pt[1], pt[2]); return true; }
     const cr = crash.BUTTON_RE.exec(id);
     if (cr) { await handleCrashButton(interaction, cr[1], cr[2]); return true; }
     const rx = reflexe.BUTTON_RE.exec(id);

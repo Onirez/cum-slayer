@@ -1,0 +1,216 @@
+'use strict';
+// /pont mise:<$CUM> : un pont de 10 rangées de deux vitres. Dans chaque rangée, une vitre tient et l'autre casse ; le joueur
+// choisit gauche ou droite, rangée après rangée. Chaque vitre qui tient fait monter le gain ; on encaisse quand on veut, une
+// vitre qui casse fait tout perdre. Multiplicateur juste moins 3 % pour la maison : après k rangées, ×0,97 · 2^k. Gain plafonné
+// à MAX_PAYOUT (encaissé d'office), pont traversé = encaissé d'office. La mise est débitée au départ (economy.hold), remboursée
+// si le pont redémarre. Pas de modèle, pas de Discord ici : slash_games.js applique les messages.
+const crypto = require('crypto');
+const { newId, createTable } = require('./game_table');
+const economy = require('./economy');
+
+const COMMAND_NAME = 'pont';
+const BUTTON_RE = /^pt:(L|R|cash|again|other):([a-f0-9]{8})$/;
+const MODAL_RE = /^pt:mod:([a-f0-9]{8})$/;
+const STEPS = 10;
+const MIN_BET = 10;
+const MAX_BET = 10_000;
+const MAX_PAYOUT = 250_000;
+const HOUSE = 0.97;
+const ACTION_MS = 120_000;
+const FINISHED_MS = 30 * 60_000; // « Rejouer » reste possible 30 min
+const COOLDOWN_MS = 5_000;
+const SIDES = { L: 0, R: 1 };
+
+const table = createTable((g) => [g.userId]);
+const games = table.games;
+const { get, busy } = table;
+const finished = new Map(); // id -> { userId, channelId, bet, at }
+function resetForTests() { table.reset(); finished.clear(); }
+
+// Multiplicateur après `steps` rangées traversées (arrondi au centième inférieur, comme l'affichage).
+const multiplier = (steps) => Math.floor(HOUSE * 2 ** steps * 100 + 1e-9) / 100;
+const cashValue = (g, steps = g.steps.length) => Math.min(MAX_PAYOUT, Math.floor(g.bet * multiplier(steps) + 1e-9));
+
+// solid : côté de la vitre qui tient dans chaque rangée (0 = gauche, 1 = droite), tiré au départ.
+function start({ userId, channelId, bet, now = Date.now(), solid = null }) {
+  if (!Number.isInteger(bet) || bet < MIN_BET || bet > MAX_BET) return { ok: false, reason: 'bet' };
+  if (busy(userId)) return { ok: false, reason: 'busy' };
+  const id = newId();
+  const held = economy.hold(userId, id, bet);
+  if (!held.ok) return { ok: false, reason: 'funds', balance: held.balance };
+  const g = { id, userId, channelId, bet, solid: solid || Array.from({ length: STEPS }, () => crypto.randomInt(2)), steps: [], state: 'playing', deadline: now + ACTION_MS, message: null, result: null };
+  games.set(id, g);
+  return { ok: true, game: g };
+}
+
+// Fin de partie : outcome 'cash' (encaissé), 'cross' (pont traversé), 'cap' (plafond), 'fall' (vitre cassée), 'refund' (délai
+// dépassé sans avoir avancé : mise rendue).
+function settle(g, outcome, { fell = null, timeout = false } = {}) {
+  const payout = outcome === 'fall' ? 0 : outcome === 'refund' ? g.bet : cashValue(g);
+  const balance = payout ? economy.credit(g.userId, payout) : economy.balance(g.userId);
+  economy.release(g.id);
+  games.delete(g.id);
+  finished.set(g.id, { userId: g.userId, channelId: g.channelId, bet: g.bet, at: Date.now() });
+  g.state = 'done';
+  g.result = { outcome, payout, net: payout - g.bet, balance, fell, timeout, mult: multiplier(g.steps.length) };
+  return g;
+}
+
+function check(id, userId) {
+  const g = get(id);
+  if (!g || g.state !== 'playing') return { ok: false, reason: 'gone' };
+  if (g.userId !== userId) return { ok: false, reason: 'not_player' };
+  return { ok: true, game: g };
+}
+// Un pas sur la vitre de gauche ('L') ou de droite ('R') de la rangée suivante.
+function step(id, userId, side, now = Date.now()) {
+  const c = check(id, userId); if (!c.ok) return c;
+  const g = c.game;
+  if (!(side in SIDES)) return { ok: false, reason: 'cant' };
+  const s = SIDES[side];
+  if (g.solid[g.steps.length] !== s) return { ok: true, game: settle(g, 'fall', { fell: s }) };
+  g.steps.push(s);
+  if (g.steps.length >= STEPS) settle(g, 'cross');
+  else if (cashValue(g) >= MAX_PAYOUT) settle(g, 'cap');
+  else g.deadline = now + ACTION_MS;
+  return { ok: true, game: g };
+}
+function cashOut(id, userId) {
+  const c = check(id, userId); if (!c.ok) return c;
+  if (!c.game.steps.length) return { ok: false, reason: 'cant' };
+  return { ok: true, game: settle(c.game, 'cash') };
+}
+// Rejouer depuis un message de fin : même mise, ou une autre. Seul le joueur de la partie le peut.
+function replay(id, userId, bet = null) {
+  const f = finished.get(id);
+  if (!f) return { ok: false, reason: 'gone' };
+  if (f.userId !== userId) return { ok: false, reason: 'not_player' };
+  const res = start({ userId, channelId: f.channelId, bet: bet ?? f.bet });
+  if (res.ok) finished.delete(id);
+  return res;
+}
+const parseBet = (text, balance = 0) => economy.parseBet(text, balance, MAX_BET);
+// Délai dépassé : on encaisse ce qui est gagné, ou on rend la mise si le joueur n'a pas avancé.
+function sweep(now = Date.now()) {
+  const out = [];
+  for (const [id, f] of finished) if (now - f.at > FINISHED_MS) finished.delete(id);
+  for (const g of [...games.values()]) if (now >= g.deadline) out.push(settle(g, g.steps.length ? 'cash' : 'refund', { timeout: true }));
+  return out;
+}
+
+// ---------- messages ----------
+const NO_PING = { parse: [] };
+const fmt = economy.fmt;
+const x = (m) => `×${m.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const signed = (n) => (n > 0 ? `+${fmt(n)}` : n < 0 ? `-${fmt(-n)}` : '±0');
+const pick = (list, rand = Math.random) => list[Math.floor(rand() * list.length)];
+const COLOR = { playing: 0x5865f2, cash: 0x57f287, cross: 0xfee75c, cap: 0xfee75c, fall: 0xed4245, refund: 0x4f545c };
+const TITLE = { cash: '💰 Encaissé', cross: '🏁 Pont traversé', cap: '💰 Plafond atteint', fall: '💥 Crac', refund: '⏱️ Partie annulée' };
+const PHRASES = {
+  cash: ['Tu redescends du pont avec le magot. Prudent, ou froussard.', 'Tu t\'arrêtes là. Les vitres te remercient.', 'Encaissé avant le grand plongeon. Pas mal.'],
+  cross: ['Tout le pont traversé. Tu as signé un pacte avec qui ?', 'Dix rangées, zéro chute. Respect.'],
+  cap: ['Plafond atteint, la banque te fait descendre du pont.'],
+  fall: ['Crac. Mauvaise vitre.', 'Chute libre. Tes $CUM aussi.', 'La vitre était fragile. Comme ton jugement.', 'Il fallait encaisser. Évidemment.'],
+  refund: ['Tu n\'as pas posé un pied sur le pont, je te rends ta mise.'],
+  timeout: ['Tu t\'es figé sur le pont, j\'ai encaissé pour toi.'],
+};
+const LEGEND = '🟩 traversée · 🟦 tenait · 🟥 cassante · 💥 chute';
+
+// Le pont vu d'en haut : l'arrivée en haut, le départ en bas, une rangée par ligne avec son multiplicateur.
+function bridge(g) {
+  const done = g.state === 'done';
+  const here = g.steps.length; // rangée suivante
+  const pane = (row, side) => {
+    if (row < here) return g.steps[row] === side ? (!done && row === here - 1 ? '🧍' : '🟩') : done ? '🟥' : '⬜';
+    if (done && row === here && g.result.fell !== null) return side === g.result.fell ? '💥' : '🟦';
+    if (done) return g.solid[row] === side ? '🟦' : '🟥';
+    return '⬜';
+  };
+  const lines = [];
+  for (let row = STEPS - 1; row >= 0; row--) {
+    const mark = !done && row === here ? ' ◀️' : '';
+    lines.push(`\`${String(row + 1).padStart(2, '0')}\` ${pane(row, 0)}${pane(row, 1)} ${x(multiplier(row + 1))}${mark}`);
+  }
+  lines.push(`${!done && !here ? '🧍' : '🚩'} Départ`);
+  return lines.join('\n');
+}
+
+function gameMessage(g, rand = Math.random) {
+  if (g.state === 'done') return resultMessage(g, rand);
+  const steps = g.steps.length;
+  const now = cashValue(g);
+  const next = cashValue(g, steps + 1);
+  return {
+    content: '',
+    embeds: [{
+      color: COLOR.playing,
+      title: '🌉 Pont de verre',
+      description: [
+        `Partie de <@${g.userId}> · mise ${economy.coin()} ${economy.money(g.bet)}`,
+        bridge(g),
+        steps ? `💰 Encaisser maintenant : **${fmt(now)}** (${x(multiplier(steps))})` : '💰 Choisis ta première vitre.',
+        `➡️ Rangée ${steps + 1}/${STEPS} : **${fmt(next)}** (${x(multiplier(steps + 1))}) · une vitre sur deux casse`,
+        `⏱️ Fin du tour <t:${Math.floor(g.deadline / 1000)}:R>`,
+      ].join('\n\n'),
+      footer: { text: `Gain plafonné à ${fmt(MAX_PAYOUT)} $CUM` },
+    }],
+    components: [{ type: 1, components: [
+      { type: 2, style: 1, label: 'Gauche', emoji: { name: '⬅️' }, custom_id: `pt:L:${g.id}` },
+      { type: 2, style: 1, label: 'Droite', emoji: { name: '➡️' }, custom_id: `pt:R:${g.id}` },
+      { type: 2, style: 3, label: steps ? `Encaisser ${fmt(now)}` : 'Encaisser', emoji: { name: '💰' }, custom_id: `pt:cash:${g.id}`, disabled: !steps },
+    ] }],
+    allowed_mentions: NO_PING,
+  };
+}
+
+function resultMessage(g, rand = Math.random) {
+  const r = g.result;
+  const phrase = r.timeout && r.outcome === 'cash' ? pick(PHRASES.timeout, rand) : pick(PHRASES[r.outcome], rand);
+  const broke = r.balance < MIN_BET ? `\nPlus de $CUM ? \`/cum quotidien\` en donne ${economy.DAILY} par jour.` : '';
+  const steps = g.steps.length;
+  return {
+    content: '',
+    embeds: [{
+      color: COLOR[r.outcome],
+      title: `${TITLE[r.outcome]} · ${signed(r.net)}`,
+      description: [
+        `Partie de <@${g.userId}> · ${steps} rangée${steps > 1 ? 's' : ''} traversée${steps > 1 ? 's' : ''}${r.outcome === 'fall' || r.outcome === 'refund' ? '' : ` (${x(r.mult)})`}`,
+        bridge(g),
+        `*${phrase}*`,
+        `${economy.coin()} Mise **${fmt(g.bet)}** → **${signed(r.net)}** · Solde ${economy.money(r.balance)}${broke}`,
+      ].join('\n\n'),
+      footer: { text: LEGEND },
+    }],
+    components: [{ type: 1, components: [
+      { type: 2, style: 3, label: `Rejouer (${fmt(g.bet)})`, emoji: { name: '🔁' }, custom_id: `pt:again:${g.id}`, disabled: r.balance < g.bet },
+      { type: 2, style: 2, label: 'Autre mise', emoji: { name: '🎚️' }, custom_id: `pt:other:${g.id}`, disabled: r.balance < MIN_BET },
+    ] }],
+    allowed_mentions: NO_PING,
+  };
+}
+
+// Fenêtre « Autre mise » (custom_id pt:mod:<id>), pré-remplie avec la mise de la dernière partie.
+function betModal(id, userId) {
+  const f = finished.get(id);
+  if (!f || f.userId !== userId) return null;
+  return {
+    custom_id: `pt:mod:${id}`,
+    title: 'Pont de verre · autre mise',
+    components: [{ type: 1, components: [{ type: 4, custom_id: 'bet', style: 1, required: true, min_length: 1, max_length: 12, label: `Ta mise (${MIN_BET} à ${fmt(MAX_BET)}, ou « max »)`, value: String(f.bet) }] }],
+  };
+}
+
+function commandPayload() {
+  return {
+    name: COMMAND_NAME,
+    description: 'Pont de verre à $CUM : une vitre sur deux casse, encaisse avant de tomber',
+    dm_permission: false,
+    options: [{ type: 4, name: 'mise', description: `Ta mise en $CUM (${MIN_BET} à ${fmt(MAX_BET)})`, required: true, min_value: MIN_BET, max_value: MAX_BET }],
+  };
+}
+
+module.exports = {
+  COMMAND_NAME, BUTTON_RE, MODAL_RE, STEPS, MIN_BET, MAX_BET, MAX_PAYOUT, ACTION_MS, COOLDOWN_MS,
+  multiplier, start, get, busy, step, cashOut, replay, parseBet, sweep, resetForTests,
+  gameMessage, resultMessage, betModal, commandPayload,
+};
