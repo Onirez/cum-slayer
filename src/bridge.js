@@ -50,6 +50,8 @@ const voiceContext = require('./voice_context');
 const protegeMod = require('./protege');
 const mesDonnees = require('./mesdonnees');
 const duel = require('./duel');
+const economy = require('./economy');
+const blackjack = require('./blackjack');
 const rappelMod = require('./rappel');
 const annivMod = require('./anniv');
 const { PRESENCE_TZ, parisDateKey, zonedTimeToUtc } = require('./paris_time');
@@ -942,7 +944,7 @@ async function registerSlashCommands(c) {
         restart.commandPayload(), slash.statsPayload(), slash.fichePayload(),
         rafaleMod.commandPayload(), rafaleMod.massacreCommandPayload(), modelSwitchMod.commandPayload(),
         modelProvenanceMod.commandPayload(), silenceMod.commandPayload(),
-        protegeMod.commandPayload(), mesDonnees.commandPayload(), duel.commandPayload(),
+        protegeMod.commandPayload(), mesDonnees.commandPayload(), duel.commandPayload(), economy.commandPayload(), blackjack.commandPayload(),
       ],
       log,
     });
