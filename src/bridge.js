@@ -59,6 +59,7 @@ const reflexe = require('./reflexe');
 const quiadit = require('./quiadit');
 const braquage = require('./braquage');
 const elo = require('./elo');
+const jeuxChat = require('./jeux_chat');
 const rappelMod = require('./rappel');
 const annivMod = require('./anniv');
 const { PRESENCE_TZ, parisDateKey, zonedTimeToUtc } = require('./paris_time');
@@ -305,6 +306,23 @@ function protegeFieldsFor(message, referenced) {
     });
   } catch (err) {
     log(`warn: protege fields failed: ${err.message}`);
+    return {};
+  }
+}
+
+/** Champ `games` du payload (règles, stats, lancement d'un jeu), seulement quand le message parle de jeux : src/jeux_chat.js. */
+function gamesFieldFor(message) {
+  try {
+    if (!message.guildId || message.author?.bot) return {};
+    const members = client.guilds.cache.get(message.guildId)?.members.cache;
+    return jeuxChat.payloadFields({
+      text: message.content,
+      authorId: message.author.id,
+      otherIds: collectMentionedUserIds(message, client.user?.id),
+      nameOf: (id) => members?.get(id)?.displayName || null,
+    });
+  } catch (err) {
+    log(`warn: games fields failed: ${err.message}`);
     return {};
   }
 }
@@ -1232,6 +1250,7 @@ async function fireFollow(message) {
     // earlier video can be analysed even if the current message has no media.
     const payload = {
       ...protegeFieldsFor(message, referenced),
+      ...gamesFieldFor(message),
       guild_id: message.guildId || null,
       channel_id: message.channelId,
       message_id: message.id,
@@ -1314,7 +1333,7 @@ require('./message_handler').createMessageHandler({
   channelInAgents, webhookConfigured, postWebhook, recordTrigger, isSlashResponse, tryReminder,
   maybeScheduleFollow, markTriggered, isReplyToBot, isBotMentioned, hasKeyword, hasBotAlias,
   hasExplicitMentionToken, getMessageConversation, compactMentions, compactGuildInfo, checkRateLimits,
-  authorName, voiceContextOf, protegeFieldsFor, loadUserContext, loadPrefetchedMemory, loadActiveSkills,
+  authorName, voiceContextOf, protegeFieldsFor, gamesFieldFor, loadUserContext, loadPrefetchedMemory, loadActiveSkills,
   logPayload, shrinkPayload, getHallOfFame: () => hallOfFame,
 });
 
@@ -1383,7 +1402,7 @@ function startDailyRoast() {
 }
 
 // ---- slash commands, plan and data-delete buttons (src/slash_handlers.js) ----
-require('./slash_handlers').createSlash({
+const slashApi = require('./slash_handlers').createSlash({
   client,
   log,
   healthLog,
@@ -1587,6 +1606,8 @@ function startActHttp() {
         if (packet.tool === 'act' && packet.result.status === 0) {
           const quiet = silenceMod.silentActChannel(packet.stdin);
           if (quiet) stopTypingLoop(quiet);
+          // Jeu demandé dans la conversation : lancé après la réponse (src/jeux_chat.js).
+          slashApi.games.chatGame(packet.stdin, packet.result.stdout).catch((err) => log(`chat game failed: ${err.message}`));
         }
       },
       silence,

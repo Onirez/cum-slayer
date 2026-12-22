@@ -1,6 +1,6 @@
 'use strict';
 // Braquage : réussite (10 % du solde de la victime, 2 000 au plus) et échec (amende de 10 %, 1 000 au plus), une tentative
-// par heure, victime à l'abri une heure, refus (soi-même, protégé, soldes trop maigres), message qui ne notifie que la victime.
+// par heure, victime à l'abri une heure, refus (soi-même, soldes trop maigres), membres protégés braquables, message qui ne notifie que la victime.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -22,7 +22,9 @@ const win = () => 0; const lose = () => 0.99;
 
 ok(braquage.rob({ thiefId: A, targetId: A, now: NOW }).reason === 'self', 'pas soi-même');
 protege.add(P, A, NOW);
-ok(braquage.rob({ thiefId: A, targetId: P, now: NOW }).reason === 'protected', 'membre protégé refusé');
+const Q = '555555555555555555';
+const rp = braquage.rob({ thiefId: Q, targetId: P, now: NOW, rand: win });
+ok(rp.ok && rp.success && eco.balance(P) === 900, 'un membre protégé peut être braqué');
 
 // Réussite : 10 % du solde de la victime.
 let r = braquage.rob({ thiefId: A, targetId: B, now: NOW, rand: win });

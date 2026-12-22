@@ -1,7 +1,8 @@
 'use strict';
 // Commandes et boutons des jeux : /duel (pierre-feuille-ciseaux, échecs, puissance 4), /cum, /braquage, /blackjack, /mines, /pont, /crash,
 // /reflexe, /qui-a-dit, /elo, avec une minuterie commune pour les délais et les saisons. Extrait de slash_handlers.js ;
-// le pont fournit client, log et slashAllowed. Aucun modèle, aucune modification Discord.
+// le pont fournit client, log et slashAllowed. Aucun modèle, aucune modification Discord. chatGame lance aussi ces commandes
+// depuis la conversation (src/jeux_chat.js).
 const { ChannelType, PermissionFlagsBits } = require('discord.js');
 const slash = require('./slash');
 const duel = require('./duel');
@@ -17,6 +18,8 @@ const crash = require('./crash');
 const reflexe = require('./reflexe');
 const quiadit = require('./quiadit');
 const braquage = require('./braquage');
+const scope = require('./scope');
+const jeuxChat = require('./jeux_chat');
 
 const fundsText = (bet, balance) => `Pas assez de $CUM : il t'en manque ${economy.fmt(bet - balance)} (solde ${economy.money(balance, false)}). \`/cum quotidien\` t'en donne ${economy.DAILY} par jour.`;
 const nameOf = (u, m) => String((m && m.displayName) || u.globalName || u.username).replace(/[*_`~|>\\]/g, '').slice(0, 32) || 'joueur';
@@ -184,7 +187,7 @@ function createGames({ client, log, slashAllowed }) {
     }
   }
 
-  const BJ_WHY = { gone: 'Cette partie est terminée.', not_player: 'Pas touche : ce n\'est pas ta partie.', cant: 'Cette action n\'est pas possible maintenant.', funds: 'Pas assez de $CUM pour ça.', busy: 'Tu as déjà une partie en cours : finis-la d\'abord.', bet: `Mise entre ${blackjack.MIN_BET} et ${economy.fmt(blackjack.MAX_BET)} $CUM.` };
+  const BJ_WHY = { gone: 'Cette partie est terminée.', not_player: 'Pas touche : ce n\'est pas ta partie.', cant: 'Cette action n\'est pas possible maintenant.', funds: 'Pas assez de $CUM pour ça.', busy: 'Tu as déjà une partie en cours : finis-la d\'abord.', dealer: 'Le croupier joue, patience.', bet: `Mise entre ${blackjack.MIN_BET} et ${economy.fmt(blackjack.MAX_BET)} $CUM.` };
   // « Rejouer » / « Autre mise » : la nouvelle partie remplace le message de fin.
   async function replayBlackjack(interaction, id, bet) {
     const res = blackjack.replay(id, interaction.user.id, bet);
@@ -217,9 +220,13 @@ function createGames({ client, log, slashAllowed }) {
       return;
     }
     const g = res.game;
-    if (g.state === 'done') log(`blackjack done id=${id} outcome=${g.result.outcome} net=${g.result.net}`);
-    await interaction.update(duelOpts(blackjack.gameMessage(g))).catch((err) => log(`blackjack update failed: ${err.message}`));
+    if (g.state === 'done') { g.logged = true; log(`blackjack done id=${id} outcome=${g.result.outcome} net=${g.result.net}`); }
+    // Le croupier joue ensuite au rythme de la minuterie (pushLive) : ses gestes attendent la fin de cette mise à jour.
     g.message = interaction.message;
+    g.pushing = true;
+    await interaction.update(duelOpts(blackjack.gameMessage(g))).catch((err) => log(`blackjack update failed: ${err.message}`));
+    g.pushing = false;
+    if (g.dirty) pushLive(g, blackjack.gameMessage, 'blackjack');
   }
 
   // ---- /braquage (src/braquage.js) : refus en privé, résultat public qui ne notifie que la victime ----
@@ -234,7 +241,6 @@ function createGames({ client, log, slashAllowed }) {
       const at = (t) => `<t:${Math.ceil(t / 1000)}:R>`;
       await refuse({
         self: 'Te braquer toi-même ? Même toi tu vaux mieux que ça.',
-        protected: 'Ce membre est protégé : pas touche.',
         cooldown: `Tu sors d'un braquage. Prochaine tentative ${res.until ? at(res.until) : 'dans un moment'}.`,
         shield: `Cette personne vient de se faire braquer : laisse-la souffler, retente ${res.until ? at(res.until) : 'plus tard'}.`,
         poor: `Il te faut au moins ${economy.money(braquage.MIN_BALANCE, false)} pour payer l'amende si ça rate.`,
@@ -449,12 +455,6 @@ function createGames({ client, log, slashAllowed }) {
     for (const g of puissance4.sweep()) {
       log(`puissance4 timeout id=${g.id} result=${g.result.kind}`);
       if (g.message) g.message.edit(duelOpts(puissance4.gameMessage(g))).catch((err) => log(`puissance4 sweep edit failed: ${err.message}`));
-    }
-  }
-  function sweepBlackjack() {
-    for (const g of blackjack.sweep()) {
-      log(`blackjack timeout id=${g.id} outcome=${g.result.outcome}`);
-      if (g.message) g.message.edit(duelOpts(blackjack.gameMessage(g))).catch((err) => log(`blackjack sweep edit failed: ${err.message}`));
     }
   }
 
@@ -720,6 +720,8 @@ function createGames({ client, log, slashAllowed }) {
   }
   const sweepReflexe = liveSweep(reflexe, 'reflexe', (g) => `winner=${g.result.winner ? g.result.winner.id : 'none'} players=${g.result.players}`);
   const sweepQuiadit = liveSweep(quiadit, 'qui-a-dit', (g) => `players=${g.result.players} counted=${g.result.counted ? 'yes' : 'no'}`);
+  // Blackjack : le croupier tire carte par carte, et un tour trop long le fait jouer.
+  const sweepBlackjack = liveSweep(blackjack, 'blackjack', (g) => `outcome=${g.result.outcome} net=${g.result.net}${g.result.timeout ? ' timeout' : ''}`);
 
   // ---- minuterie commune : délais du duel et jeux en direct toutes les 500 ms (le message réagit dès la fin du décompte),
   // délais des autres jeux chaque seconde, saisons chaque heure. Les tables des parties en cours sont minuscules.
@@ -728,7 +730,7 @@ function createGames({ client, log, slashAllowed }) {
   let nextSeason = Date.now() + SEASON_EVERY_MS;
   setInterval(() => {
     ticks += 1;
-    for (const job of [sweepDuel, sweepCrash, sweepReflexe, sweepQuiadit, ...(ticks % 2 ? [] : [sweepEchecs, sweepPuissance4, sweepBlackjack, sweepMines, sweepPont])]) {
+    for (const job of [sweepDuel, sweepCrash, sweepReflexe, sweepQuiadit, sweepBlackjack, ...(ticks % 2 ? [] : [sweepEchecs, sweepPuissance4, sweepMines, sweepPont])]) {
       try { job(); } catch (err) { log(`${job.name} error: ${err.message}`); }
     }
     if (Date.now() >= nextSeason) { nextSeason = Date.now() + SEASON_EVERY_MS; checkSeason(); }
@@ -794,7 +796,62 @@ function createGames({ client, log, slashAllowed }) {
     return false;
   }
 
-  return { command, component };
+  // ---- jeux lancés en parlant au bot (src/jeux_chat.js) ----
+  // La routine ajoute "game" à son act.sh ; une fois la réponse postée, la commande est lancée comme si l'auteur du message
+  // déclencheur l'avait tapée : même salon, mêmes contrôles et refus, affichés en réponse à son message (pas de message privé).
+  // Le joueur est toujours l'auteur du déclencheur, jamais un membre choisi par le modèle ; un seul jeu par message.
+  const chatUsed = new Set();
+  function chatInteraction(channel, messageId, member, name, sub, values, users) {
+    let sent = null;
+    const send = async (opts) => {
+      const o = typeof opts === 'string' ? { content: opts } : { ...opts };
+      delete o.flags;
+      o.allowedMentions = { ...(o.allowedMentions || { parse: [] }), repliedUser: false };
+      sent = await channel.send({ ...o, reply: { messageReference: messageId, failIfNotExists: false } });
+      return sent;
+    };
+    return {
+      commandName: name, user: member.user, member, guild: channel.guild, guildId: channel.guildId, channelId: channel.id, channel,
+      createdTimestamp: Date.now(), isChatInputCommand: () => true, isModalSubmit: () => false, isButton: () => false,
+      options: {
+        getInteger: (k) => values[k] ?? null, getNumber: (k) => values[k] ?? null, getString: (k) => values[k] ?? null,
+        getUser: (k) => (users[k] ? users[k].user : null), getMember: (k) => (users[k] ? users[k].member : null), getSubcommand: () => sub,
+      },
+      reply: send, followUp: send, fetchReply: async () => sent,
+    };
+  }
+  async function chatGame(stdin, stdout, now = Date.now()) {
+    const req = jeuxChat.fromAct(stdin, stdout);
+    if (!req) return null;
+    const trig = scope.triggerRecord(req.messageId);
+    const why = jeuxChat.triggerRefusal(trig, req.channelId, now) || (chatUsed.has(req.messageId) ? 'used' : null);
+    if (why) { log(`chat game refused message=${req.messageId} reason=${why}`); return { ok: false, reason: why }; }
+    chatUsed.add(req.messageId);
+    if (chatUsed.size > 500) chatUsed.delete(chatUsed.values().next().value);
+    const channel = await client.channels.fetch(req.channelId).catch(() => null);
+    const member = channel && channel.guild ? await channel.guild.members.fetch(trig.author_id).catch(() => null) : null;
+    if (!member || member.user.bot) { log(`chat game refused message=${req.messageId} reason=author`); return { ok: false, reason: 'author' }; }
+    const spec = jeuxChat.parseGame(req.game, economy.balance(member.id));
+    const resolved = {};
+    let text = spec.ok ? null : spec.text;
+    for (const [k, id] of Object.entries(spec.ok ? spec.users : {})) {
+      const m = await channel.guild.members.fetch(id).catch(() => null);
+      const user = m ? m.user : await client.users.fetch(id).catch(() => null);
+      if (!user) { text = 'Je ne trouve pas ce membre.'; break; }
+      resolved[k] = { user, member: m };
+    }
+    const interaction = chatInteraction(channel, req.messageId, member, spec.name, spec.sub, spec.values || {}, resolved);
+    if (text) {
+      log(`chat game refused message=${req.messageId} reason=options`);
+      await interaction.reply({ content: text }).catch((err) => log(`chat game reply failed: ${err.message}`));
+      return { ok: false, reason: 'options' };
+    }
+    log(`chat game /${spec.name}${spec.sub ? ` ${spec.sub}` : ''} user=${member.id} channel=${req.channelId} message=${req.messageId}`);
+    await COMMANDS[spec.name](interaction);
+    return { ok: true, name: spec.name };
+  }
+
+  return { command, component, chatGame };
 
 }
 

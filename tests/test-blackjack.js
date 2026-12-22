@@ -18,6 +18,14 @@ const card = (s) => ({ r: s.slice(0, -1), s: s.slice(-1) });
 const rig = (...cs) => cs.map(card).reverse();
 const reset = (balance = 1000) => { bj.resetForTests(); fs.rmSync(process.env.ECONOMY_FILE, { force: true }); if (balance !== 1000) { eco.credit(U, 0); eco.debit(U, 1000 - balance); } };
 const play = (bet, cards, uid = U) => bj.start({ userId: uid, channelId: '5', bet, now: NOW, deck: rig(...cards) });
+// Le croupier joue à son rythme (sweep, une carte par seconde) : fin() le fait jouer jusqu'au bout.
+const T = (m) => `${m.content}\n${JSON.stringify(m.embeds)}`;
+const fin = (res) => { const g = res && res.game; while (g && g.state === 'dealer') bj.dealerStep(g, g.dealerAt); return res; };
+const stand = (...a) => fin(bj.stand(...a));
+const hit = (...a) => fin(bj.hit(...a));
+const double = (...a) => fin(bj.double(...a));
+const split = (...a) => fin(bj.split(...a));
+const sweep = (now) => bj.sweep(now).map((g) => fin({ game: g }).game);
 
 // Valeurs
 const t = (...c) => bj.total(c.map(card));
@@ -38,10 +46,10 @@ reset();
 let r = play(100, ['10♠', '9♥', '10♦', '7♣']);
 ok(r.ok && eco.balance(U) === 900 && bj.busy(U), 'mise débitée, partie en cours');
 ok(play(50, ['10♠', '9♥', '10♦', '7♣']).reason === 'busy', 'une partie à la fois');
-ok(bj.stand(r.game.id, V).reason === 'not_player', 'un autre joueur ne peut pas jouer');
-let g = bj.stand(r.game.id, U).game;
+ok(stand(r.game.id, V).reason === 'not_player', 'un autre joueur ne peut pas jouer');
+let g = stand(r.game.id, U).game;
 ok(g.result.outcome === 'win' && g.result.net === 100 && eco.balance(U) === 1100 && !bj.busy(U), '19 contre 17 : gagné, +100');
-ok(bj.stand(g.id, U).reason === 'gone', 'partie finie : plus d\'action');
+ok(stand(g.id, U).reason === 'gone', 'partie finie : plus d\'action');
 
 // Blackjack 3:2
 reset();
@@ -65,115 +73,133 @@ ok(g.result.outcome === 'push' && eco.balance(U) === 1000, 'deux blackjacks : é
 // Sauter
 reset();
 r = play(100, ['10♠', '6♥', '10♦', '7♣', '10♣']);
-g = bj.hit(r.game.id, U, NOW).game;
+g = hit(r.game.id, U, NOW).game;
 ok(g.state === 'done' && g.result.outcome === 'bust' && eco.balance(U) === 900 && g.dealer.length === 2, 'plus de 21 : perdu, le croupier ne joue pas');
 
 // Égalité
 reset();
 r = play(100, ['10♠', '8♥', '10♦', '8♣']);
-g = bj.stand(r.game.id, U).game;
+g = stand(r.game.id, U).game;
 ok(g.result.outcome === 'push' && eco.balance(U) === 1000, '18 contre 18 : mise rendue');
 
-// Le croupier tire jusqu'à 17 et s'arrête sur tous les 17
+// Le croupier tire à 16 et s'arrête sur tous les 17
 reset();
 r = play(100, ['10♠', '9♥', '10♦', '6♣', '5♠']);
-g = bj.stand(r.game.id, U).game;
+g = stand(r.game.id, U).game;
 ok(g.dealer.length === 3 && bj.total(g.dealer) === 21 && g.result.outcome === 'lose', 'croupier à 16 : il tire (21), il gagne');
 reset();
 r = play(100, ['10♠', '9♥', 'A♦', '6♣', '5♠']);
-g = bj.stand(r.game.id, U).game;
+g = stand(r.game.id, U).game;
 ok(g.dealer.length === 2 && bj.total(g.dealer) === 17 && g.result.outcome === 'win', 'croupier à 17 (as + 6) : il s\'arrête');
+
+// Le croupier joue carte par carte : il retourne sa carte, puis une carte par seconde
+reset();
+r = play(100, ['10♠', '9♥', '10♦', '4♣', '2♠', 'A♣']);
+g = bj.stand(r.game.id, U, NOW).game;
+const dm = bj.gameMessage(g);
+ok(g.state === 'dealer' && bj.busy(U) && T(dm).includes('retourne sa carte') && !T(dm).includes('4♣') && dm.components[0].components.every((b) => b.disabled), 'rester : le croupier va retourner sa carte, boutons grisés');
+ok(bj.hit(g.id, U, NOW).reason === 'dealer' && bj.stand(g.id, U, NOW).reason === 'dealer', 'pendant que le croupier joue, plus d\'action');
+ok(bj.sweep(NOW + bj.DEALER_STEP_MS - 1).length === 0, 'le croupier prend son temps');
+ok(bj.sweep(NOW + bj.DEALER_STEP_MS).length === 1 && g.dealer.length === 2 && T(bj.gameMessage(g)).includes('4♣') && T(bj.gameMessage(g)).includes('il tire'), 'carte retournée (14) : il annonce qu\'il tire');
+bj.sweep(NOW + 2 * bj.DEALER_STEP_MS);
+ok(g.state === 'dealer' && g.dealer.length === 3 && bj.total(g.dealer) === 16 && eco.balance(U) === 900, 'une seule carte à la fois (16), rien n\'est encore payé');
+ok(bj.sweep(NOW + 3 * bj.DEALER_STEP_MS).length === 1 && g.state === 'done' && g.dealer.length === 4 && bj.total(g.dealer) === 17 && g.result.outcome === 'win' && eco.balance(U) === 1100 && !bj.busy(U), 'à 17 il s\'arrête : partie réglée');
+reset();
+r = play(100, ['10♠', '9♥', '10♦', '8♣']);
+g = bj.stand(r.game.id, U, NOW).game;
+bj.sweep(NOW + bj.DEALER_STEP_MS);
+ok(g.state === 'done' && g.dealer.length === 2 && g.result.outcome === 'win', 'carte retournée à 18 : il reste, partie réglée');
 
 // Tirer sans sauter, tirer à 21
 reset();
 r = play(100, ['5♠', '6♥', '10♦', '7♣', '10♣', '5♦']);
-g = bj.hit(r.game.id, U, NOW).game;
+g = hit(r.game.id, U, NOW).game;
 ok(g.state === 'done' && bj.total(g.hands[0].cards) === 21 && g.result.outcome === 'win', 'tirer jusqu\'à 21 : on reste automatiquement');
 
 // Doubler
 reset();
 r = play(100, ['5♠', '6♥', '10♦', '7♣', '10♣']);
-g = bj.double(r.game.id, U).game;
+g = double(r.game.id, U).game;
 ok(g.state === 'done' && g.hands[0].bet === 200 && g.hands[0].doubled && g.result.outcome === 'win' && g.result.net === 200 && eco.balance(U) === 1200, 'doubler : mise doublée, une carte, +200');
 reset();
 r = play(100, ['2♠', '3♥', '10♦', '7♣', '4♣', '10♣']);
-bj.hit(r.game.id, U, NOW);
-ok(bj.double(r.game.id, U).reason === 'cant', 'doubler impossible après avoir tiré');
-bj.stand(r.game.id, U);
+hit(r.game.id, U, NOW);
+ok(double(r.game.id, U).reason === 'cant', 'doubler impossible après avoir tiré');
+stand(r.game.id, U);
 reset(150);
 r = play(100, ['5♠', '6♥', '10♦', '7♣', '10♣']);
-ok(bj.double(r.game.id, U).reason === 'funds' && bj.get(r.game.id).hands[0].bet === 100, 'doubler impossible sans assez de jetons');
-bj.stand(r.game.id, U);
+ok(double(r.game.id, U).reason === 'funds' && bj.get(r.game.id).hands[0].bet === 100, 'doubler impossible sans assez de jetons');
+stand(r.game.id, U);
 
 // Séparer
 reset();
 r = play(100, ['10♠', '9♥', '10♦', '7♣']);
-ok(bj.split(r.game.id, U).reason === 'cant', 'séparer impossible avec deux valeurs différentes');
+ok(split(r.game.id, U).reason === 'cant', 'séparer impossible avec deux valeurs différentes');
 reset();
 r = play(100, ['8♠', '8♥', '10♦', '7♣', '10♣', '9♠']);
 ok(bj.gameMessage(r.game).components[0].components.some((b) => b.custom_id.startsWith('bj:spl:')), 'bouton Séparer proposé avec une paire');
-g = bj.split(r.game.id, U).game;
+g = split(r.game.id, U).game;
 ok(g.hands.length === 2 && g.active === 0 && eco.balance(U) === 800 && g.hands[0].bet === 100 && g.hands[1].bet === 100, 'séparation : 2 mains, 2e mise débitée');
 ok(bj.total(g.hands[0].cards) === 18 && bj.total(g.hands[1].cards) === 17, 'chaque main reçoit une carte');
-ok(!bj.gameMessage(g).components[0].components.some((b) => b.custom_id.startsWith('bj:spl:')) && bj.split(r.game.id, U).reason === 'cant', 'une seule séparation');
+ok(!bj.gameMessage(g).components[0].components.some((b) => b.custom_id.startsWith('bj:spl:')) && split(r.game.id, U).reason === 'cant', 'une seule séparation');
 let m = JSON.stringify(bj.gameMessage(g).embeds);
 ok(m.includes('Main 1') && m.includes('Main 2') && m.includes('▶'), 'les deux mains sont affichées, la main en cours est repérée');
-bj.stand(g.id, U);
+stand(g.id, U);
 ok(g.active === 1, 'on passe à la 2e main');
-bj.stand(g.id, U);
+stand(g.id, U);
 ok(g.state === 'done' && g.result.hands.map((x) => x.outcome).join() === 'win,push' && g.result.net === 100 && eco.balance(U) === 1100 && g.result.outcome === 'win', 'main 1 gagnée (18 contre 17), main 2 égalité : +100 au total');
 m = JSON.stringify(bj.gameMessage(g).embeds);
 ok(m.includes('Main 1') && m.includes('🏆') && m.includes('🤝') && m.includes('Mise **200**'), 'résultat par main');
 
 reset(150);
 r = play(100, ['8♠', '8♥', '10♦', '7♣']);
-ok(bj.split(r.game.id, U).reason === 'funds' && r.game.hands.length === 1, 'séparer impossible sans assez de jetons');
+ok(split(r.game.id, U).reason === 'funds' && r.game.hands.length === 1, 'séparer impossible sans assez de jetons');
 ok(bj.gameMessage(r.game).components[0].components.find((b) => b.custom_id.startsWith('bj:spl:')).disabled === true, 'bouton Séparer grisé sans assez de jetons');
 reset();
 r = play(100, ['10♠', 'K♥', '10♦', '7♣', '5♦', '9♠']);
-ok(bj.split(r.game.id, U).ok, 'séparer deux figures de même valeur (10 et roi)');
-bj.stand(r.game.id, U); bj.stand(r.game.id, U);
+ok(split(r.game.id, U).ok, 'séparer deux figures de même valeur (10 et roi)');
+stand(r.game.id, U); stand(r.game.id, U);
 
 // Séparer des as : une carte par main, tout est réglé tout de suite, 21 = 1:1
 reset();
 r = play(100, ['A♠', 'A♥', '10♦', '7♣', '9♠', 'K♣']);
-g = bj.split(r.game.id, U).game;
+g = split(r.game.id, U).game;
 ok(g.state === 'done' && g.result.hands.map((x) => x.outcome).join() === 'win,win' && g.result.net === 200 && eco.balance(U) === 1200, 'as séparés : une carte chacun, 21 payé 1:1 (pas blackjack)');
 
 // Mains successives : sauter, puis doubler la 2e main
 reset();
 r = play(100, ['8♠', '8♥', '10♦', '7♣', '5♦', '3♠', '10♣', '9♦']);
-bj.split(r.game.id, U);
-g = bj.hit(r.game.id, U, NOW).game;
+split(r.game.id, U);
+g = hit(r.game.id, U, NOW).game;
 ok(g.active === 1 && g.state === 'playing' && bj.total(g.hands[0].cards) === 23, 'main 1 sautée : on passe à la 2e');
-g = bj.double(r.game.id, U).game;
+g = double(r.game.id, U).game;
 ok(g.state === 'done' && g.hands[1].bet === 200 && g.result.hands.map((x) => x.outcome).join() === 'bust,win' && g.result.net === 100 && eco.balance(U) === 1100, 'doubler sur la 2e main : 100 perdus, 200 gagnés');
 
 // Toutes les mains sautent : le croupier ne joue pas
 reset();
 r = play(100, ['8♠', '8♥', '10♦', '6♣', '5♦', '4♠', '10♣', 'K♥']);
-bj.split(r.game.id, U);
-bj.hit(r.game.id, U, NOW);
-g = bj.hit(r.game.id, U, NOW).game;
+split(r.game.id, U);
+hit(r.game.id, U, NOW);
+g = hit(r.game.id, U, NOW).game;
 ok(g.state === 'done' && g.dealer.length === 2 && g.result.net === -200 && g.result.outcome === 'lose', 'deux mains sautées : le croupier ne tire pas');
 
 // Délai pendant une séparation, redémarrage avec mise doublée
 reset();
 r = play(100, ['8♠', '8♥', '10♦', '7♣', '10♣', '9♠']);
-bj.split(r.game.id, U, NOW);
+split(r.game.id, U, NOW);
 ok(eco.balance(U) === 800, 'deux mises en jeu');
-const timed = bj.sweep(NOW + bj.ACTION_MS + 1);
+const timed = sweep(NOW + bj.ACTION_MS + 1);
 ok(timed.length === 1 && timed[0].result.timeout && timed[0].result.hands.length === 2 && eco.balance(U) === 1100, 'délai : on reste sur les deux mains');
 reset();
 r = play(100, ['8♠', '8♥', '10♦', '7♣', '10♣', '9♠']);
-bj.split(r.game.id, U);
+split(r.game.id, U);
 ok(eco.refundPending() === 1 && eco.balance(U) === 1000, 'redémarrage après séparation : les deux mises sont rendues');
 
 // Délai : on reste
 reset();
 play(100, ['10♠', '9♥', '10♦', '7♣']);
-ok(bj.sweep(NOW + 1000).length === 0, 'partie encore valide');
-const done = bj.sweep(NOW + bj.ACTION_MS + 1);
+ok(sweep(NOW + 1000).length === 0, 'partie encore valide');
+const done = sweep(NOW + bj.ACTION_MS + 1);
 ok(done.length === 1 && done[0].result.timeout && done[0].result.outcome === 'win' && !bj.busy(U), 'délai dépassé : on reste, le croupier joue');
 
 // Redémarrage : la mise en cours est rendue
@@ -185,14 +211,13 @@ ok(eco.refundPending() === 1 && eco.balance(U) === 1000, 'redémarrage en pleine
 // Messages
 reset();
 r = play(100, ['10♠', '9♥', 'K♦', '7♣']);
-const T = (m) => `${m.content}\n${JSON.stringify(m.embeds)}`;
 m = bj.gameMessage(r.game);
 ok(T(m).includes('`K♦`') && !T(m).includes('7♣') && T(m).includes('`?`'), 'la 2e carte du croupier reste cachée');
 ok(m.components[0].components.length === 3 && !m.components[0].components[2].disabled && m.allowed_mentions.parse.length === 0, 'trois boutons, aucun ping');
 reset(100);
 r = play(100, ['10♠', '9♥', 'K♦', '7♣']);
 ok(bj.gameMessage(r.game).components[0].components[2].disabled === true, 'doubler grisé sans assez de jetons');
-g = bj.stand(r.game.id, U).game;
+g = stand(r.game.id, U).game;
 m = bj.gameMessage(g);
 ok(T(m).includes('7♣') && m.components[0].components.length === 2 && T(m).includes('Solde'), 'fin : toutes les cartes, solde, plus de boutons');
 // ---- Rejouer / Autre mise ----
@@ -209,18 +234,18 @@ ok(bj.replay(g.id, U, 5).reason === 'bet' && bj.get(g.id) === null, 'rejouer : m
 const again = bj.replay(g.id, U, 50);
 ok(again.ok && again.game.baseBet === 50, 'rejouer avec une autre mise');
 ok(bj.replay(g.id, U).reason === 'gone', 'un message de fin ne rejoue qu\'une fois');
-bj.stand(again.game.id, U);
+stand(again.game.id, U);
 
 // ---- Emojis de cartes ----
 const am = require('../src/app_emojis');
 am.set([]);
 const r3 = play(10, ['10♠', '9♥', 'K♦', '7♣']);
 ok(T(bj.gameMessage(r3.game)).includes('`10♠`'), 'sans emojis d\'application : cartes en texte');
-bj.stand(r3.game.id, U);
+stand(r3.game.id, U);
 am.set([{ id: '123456789012345678', name: 'c_10_s' }, { id: '223456789012345678', name: 'c_back' }]);
 const r4 = play(10, ['10♠', '9♥', 'K♦', '7♣']);
 const mm = T(bj.gameMessage(r4.game));
-bj.stand(r4.game.id, U);
+stand(r4.game.id, U);
 ok(mm.includes('<:c_10_s:123456789012345678>') && mm.includes('<:c_back:223456789012345678>'), 'avec emojis d\'application : cartes et dos');
 am.set([]);
 ok(bj.EMOJI_KEYS.length === 54 && bj.EMOJI_KEYS.every((k) => fs.existsSync(require('path').join(__dirname, '..', 'assets', 'cards', `${k}.png`))), '54 images de cartes présentes');
@@ -233,19 +258,19 @@ ok(cmd.name === 'blackjack' && cmd.dm_permission === false && cmd.options[0].min
 bj.resetForTests();
 const s1 = bj.start({ userId: U, channelId: '1', bet: 10 });
 ok(s1.ok && s1.game.reshuffled && s1.game.deck.length <= 48, 'sabot : mélangé au premier tirage');
-if (s1.game.state === 'playing') bj.stand(s1.game.id, U);
+if (s1.game.state === 'playing') stand(s1.game.id, U);
 const left = s1.game.deck.length;
 const s2 = bj.start({ userId: U, channelId: '1', bet: 10 });
 ok(s2.ok && s2.game.deck === s1.game.deck && !s2.game.reshuffled && s2.game.deck.length < left + 1, 'sabot : même jeu d\'une partie à l\'autre, sans remélange');
 ok(JSON.stringify(bj.gameMessage(s2.game).embeds[0].footer).includes('Sabot : ') && JSON.stringify(bj.gameMessage(s2.game).embeds[0].footer).includes('/52'), 'sabot : cartes restantes affichées');
-if (s2.game.state === 'playing') bj.stand(s2.game.id, U);
+if (s2.game.state === 'playing') stand(s2.game.id, U);
 s2.game.deck.length = 5;
 const s3 = bj.start({ userId: U, channelId: '1', bet: 10 });
 ok(s3.game.reshuffled && JSON.stringify(bj.gameMessage(s3.game).embeds[0].footer).includes('remélangé'), 'sabot : remélangé quand il reste peu de cartes');
-if (s3.game.state === 'playing') bj.stand(s3.game.id, U);
+if (s3.game.state === 'playing') stand(s3.game.id, U);
 const s4 = bj.start({ userId: U, channelId: '1', bet: 10 });
 ok(!JSON.stringify(bj.gameMessage(s4.game)).includes('Carte rouge'), 'carte rouge : rien tant que le sabot est plein');
-if (s4.game.state === 'playing') bj.stand(s4.game.id, U);
+if (s4.game.state === 'playing') stand(s4.game.id, U);
 const s5 = bj.start({ userId: U, channelId: '1', bet: 10, deck: bj.newDeck().slice(0, 18) });
 ok(JSON.stringify(bj.gameMessage(s5.game)).includes('Carte rouge'), 'carte rouge : annoncée sous le seuil');
 
