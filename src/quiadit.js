@@ -1,9 +1,10 @@
 'use strict';
 // /qui-a-dit manches:<1-10> : le bot cite un vrai message du serveur, tiré de la mémoire par membre (src/usermem.js), et le salon
 // devine l'auteur parmi 4 noms (boutons). Le premier qui trouve gagne la manche ; une seule réponse par manche et par personne ;
-// l'auteur de la citation ne peut pas répondre. 20 s par manche, puis la réponse reste affichée 4 s.
+// l'auteur de la citation ne peut pas répondre. 20 s par manche, puis la réponse reste affichée 4 s. Aucune réponse privée aux
+// clics : les ratés s'affichent dans le message de la partie, les clics refusés sont ignorés.
 // Citations possibles : membres encore sur le serveur, humains, ni en opt-out ni protégés (/protection) ; messages d'au moins
-// 4 mots et 20 lettres, vieux d'au moins un jour, sans lien, mention, pièce jointe, bloc de code ni donnée sensible, venant d'un
+// 4 mots et 20 lettres, vieux d'au moins un jour, sans lien, mention (y compris « @nom », la forme gardée en mémoire), pièce jointe, bloc de code ni donnée sensible, venant d'un
 // salon que @everyone peut lire (le pont fournit canQuote : pas de NSFW, pas de fil privé). Les autres noms proposés viennent
 // des mêmes membres. 1 point de saison et 20 $CUM par manche gagnée (src/party_scores.js), s'il y a eu au moins 2 joueurs.
 // Pas de modèle, pas de Discord ici : slash_games.js applique les messages.
@@ -54,7 +55,7 @@ function eligible(members) {
   });
 }
 
-const BAD = /https?:\/\/|<[@#][!&]?\d+>|@everyone|@here|\[\d+ pièce\(s\) jointe\(s\)\]|\[embed|\[token masqué\]|```/i;
+const BAD = /https?:\/\/|<[@#][!&]?\d+>|@\S|\[\d+ pièce\(s\) jointe\(s\)\]|\[embed|\[token masqué\]|```/i;
 function quotable(e, canQuote, now = Date.now()) {
   const c = typeof e.c === 'string' ? e.c.trim() : '';
   return Boolean(c) && !e.b && c.length <= MAX_QUOTE && now - Number(e.t) >= MIN_AGE_MS && !BAD.test(c)
@@ -105,7 +106,7 @@ function answer(id, userId, round, choice, now = Date.now()) {
   const c = r.choices[choice];
   if (!c) return { ok: false, reason: 'late' };
   g.players.add(userId);
-  if (c.id !== r.authorId) { r.wrong.add(userId); return { ok: true, correct: false, game: g }; }
+  if (c.id !== r.authorId) { r.wrong.add(userId); g.dirty = true; return { ok: true, correct: false, game: g }; }
   r.winner = userId;
   g.scores.set(userId, (g.scores.get(userId) || 0) + 1);
   g.state = 'reveal'; g.deadline = now + REVEAL_MS; g.dirty = true;
@@ -169,7 +170,7 @@ function gameMessage(g, rand = Math.random) {
     `📅 <t:${Math.floor(r.t / 1000)}:D>`,
     reveal
       ? `${r.winner ? `✅ <@${r.winner}> a trouvé` : '⏱️ Personne n\'a trouvé'} : c'était **${clean(author.name)}** (<@${r.authorId}>).${r.wrong.size ? ` ❌ ${r.wrong.size} mauvaise${r.wrong.size > 1 ? 's' : ''} réponse${r.wrong.size > 1 ? 's' : ''}.` : ''}\n*${pick(r.winner ? PHRASES.found : PHRASES.none, rand)}*\n${last ? 'Résultats' : 'Manche suivante'} <t:${Math.ceil(g.deadline / 1000)}:R>`
-      : `Le premier qui trouve gagne la manche · une seule réponse par personne.\n⏱️ Fin de la manche <t:${Math.ceil(g.deadline / 1000)}:R>`,
+      : `Le premier qui trouve gagne la manche · une seule réponse par personne · l'auteur ne joue pas.${r.wrong.size ? `\n❌ Raté : ${[...r.wrong].map((id) => `<@${id}>`).join(', ')}` : ''}\n⏱️ Fin de la manche <t:${Math.ceil(g.deadline / 1000)}:R>`,
     scoresLine(g),
   ];
   return {

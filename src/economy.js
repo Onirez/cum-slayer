@@ -1,6 +1,7 @@
 'use strict';
 // Économie du serveur : la monnaie $CUM (appelée « jetons » dans le code), un solde par membre dans data/economy.json.
-// Départ à 1000, +500 par jour (jour de Paris) avec /cum quotidien, et quelques $CUM en parlant (talk).
+// Départ à 1000, +500 par jour (jour de Paris) avec /cum quotidien, quelques $CUM en parlant (talk), et des dons entre membres
+// (/cum donner).
 // Les mises en cours (blackjack…) sont débitées tout de suite et notées dans `pending` : si le pont redémarre en pleine
 // partie, elles sont remboursées au démarrage. Pas de Discord ici : slash_games.js applique les messages.
 const path = require('path');
@@ -99,6 +100,16 @@ function transfer(from, to, amount) {
   return moved;
 }
 
+// Don d'un membre à un autre (/cum donner) : montant entier, au plus son solde, jamais à soi-même.
+function give(from, to, amount) {
+  if (from === to) return { ok: false, reason: 'self' };
+  if (!Number.isInteger(amount) || amount < 1) return { ok: false, reason: 'amount' };
+  const have = balance(from);
+  if (have < amount) return { ok: false, reason: 'funds', balance: have };
+  transfer(from, to, amount);
+  return { ok: true, amount, from: balance(from), to: balance(to) };
+}
+
 // Un message d'un membre sur le serveur : TALK $CUM, une fois par minute, plafonné par jour. Le délai d'une minute vit en
 // mémoire (aucune lecture du fichier entre deux gains) ; le plafond du jour est dans le fichier.
 const talkAt = new Map();
@@ -150,6 +161,20 @@ function dailyMessage(res, now = Date.now()) {
     ? msg({ color: 0x57f287, title: `${coin()} Récompense du jour`, description: `**+${fmt(res.amount)}** ${UNIT}\nNouveau solde : ${money(res.balance)}\n\nProchaine récompense ${nextDaily(now)}` })
     : msg({ color: 0x4f545c, title: `${coin()} Déjà récupéré`, description: `Tu as déjà pris ta récompense aujourd'hui.\nSolde : ${money(res.balance)}\nProchaine récompense ${nextDaily(now)} (minuit, heure de Paris), à demain.` });
 }
+// Don public : seul celui qui reçoit est notifié.
+function giveMessage(fromId, toId, res) {
+  return {
+    content: `<@${toId}>`,
+    embeds: [{
+      color: 0x57f287,
+      title: `${coin()} Don`,
+      description: `<@${fromId}> donne ${coin()} ${money(res.amount)} à <@${toId}>.\n\nSoldes : <@${fromId}> ${money(res.from)} · <@${toId}> ${money(res.to)}`,
+    }],
+    components: [],
+    allowed_mentions: { parse: [], users: [toId] },
+  };
+}
+
 // Top 10 ; viewerId hors du top : sa place est ajoutée en dessous.
 function leaderboardMessage(doc = load(), viewerId = null) {
   const all = ladder(doc);
@@ -164,18 +189,22 @@ function leaderboardMessage(doc = load(), viewerId = null) {
 function commandPayload() {
   return {
     name: COMMAND_NAME,
-    description: 'Tes $CUM : solde, récompense du jour, classement',
+    description: 'Tes $CUM : solde, récompense du jour, classement, dons',
     dm_permission: false,
     options: [
       { type: 1, name: 'solde', description: 'Voir un solde', options: [{ type: 6, name: 'membre', description: 'Par défaut, toi', required: false }] },
       { type: 1, name: 'quotidien', description: `Récupérer tes ${DAILY} $CUM du jour` },
       { type: 1, name: 'classement', description: 'Voir les plus riches' },
+      { type: 1, name: 'donner', description: 'Donner des $CUM à un membre', options: [
+        { type: 6, name: 'membre', description: 'Qui reçoit', required: true },
+        { type: 4, name: 'montant', description: 'Combien de $CUM', required: true, min_value: 1 },
+      ] },
     ],
   };
 }
 
 module.exports = {
   COMMAND_NAME, UNIT, START, DAILY, CHIP, EMOJI_KEYS, TALK, TALK_EVERY_MS, TALK_DAILY_CAP, fmt, money, coin,
-  balance, debit, credit, hold, addToHold, release, refundPending, claimDaily, ladder, load, parseBet, transfer, talk, resetTalkForTests,
-  balanceMessage, dailyMessage, leaderboardMessage, commandPayload,
+  balance, debit, credit, hold, addToHold, release, refundPending, claimDaily, ladder, load, parseBet, transfer, give, talk, resetTalkForTests,
+  balanceMessage, dailyMessage, giveMessage, leaderboardMessage, commandPayload,
 };
