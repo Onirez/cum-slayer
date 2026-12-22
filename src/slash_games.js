@@ -66,6 +66,20 @@ function createGames({ client, log, slashAllowed }) {
   async function handleDuelButton(interaction, action, id, moveKey) {
     const clicker = interaction.user.id;
     const priv = (content) => interaction.reply({ content, flags: 64 }).catch(() => {});
+    if (action === 'again') {
+      // « Rejouer » : un nouveau défi dans un nouveau message (pour notifier l'adversaire), le résultat reste affiché sans le bouton.
+      if (!slash.checkCooldown(duel.COMMAND_NAME, clicker, duel.COOLDOWN_MS).ok) { await priv('Doucement, laisse-moi respirer entre deux duels.'); return; }
+      const res = duel.rematch(id, clicker);
+      if (!res.ok) {
+        await priv({ gone: 'Ce duel est trop vieux : relance avec `/duel`.', not_player: 'Seuls les deux joueurs de ce duel peuvent rejouer.', busy: 'Toi ou ton adversaire avez déjà un duel en cours.' }[res.reason] || 'Action impossible.');
+        return;
+      }
+      slash.markCooldown(duel.COMMAND_NAME, clicker);
+      log(`duel rematch user=${clicker} id=${res.game.id} from=${id}`);
+      await interaction.update({ components: [] }).catch((err) => log(`duel rematch update failed: ${err.message}`));
+      res.game.message = await interaction.followUp(duelOpts(duel.challengeMessage(res.game))).catch((err) => { log(`duel rematch reply failed: ${err.message}`); return null; });
+      return;
+    }
     const g = duel.get(id);
     if (!g) { await priv('Ce duel est terminé ou expiré.'); return; }
     if (action === 'ref' && (clicker === g.a || clicker === g.b)) {
@@ -536,25 +550,38 @@ function createGames({ client, log, slashAllowed }) {
     joined: 'Tu es déjà à bord de cette manche.', busy: 'Tu es déjà dans une manche de crash, peut-être dans un autre salon.',
     flying: 'Une manche est en vol dans ce salon : attends le crash pour monter à bord.', full: `La fusée est pleine (${crash.MAX_PLAYERS} joueurs).`,
     not_player: 'Tu n\'as pas misé sur cette manche.', boarding: 'On n\'a pas encore décollé !', crashed: '💥 Trop tard, ça a crashé.', already: 'Tu as déjà encaissé.',
+    auto: `Encaissement auto entre ×${String(crash.MIN_AUTO).replace('.', ',')} et ×${crash.MAX_MULT} (ex. 2 ou 1,5), ou vide pour encaisser à la main.`,
   };
-  const boarded = (g, bet) => `🎟️ À bord avec ${economy.money(bet)}. Décollage <t:${Math.ceil(g.launchAt / 1000)}:R>.`;
+  // La manche s'affiche là où le joueur la regarde : sa commande, ou le message dont il a cliqué « Miser ». L'ancien message de la
+  // manche est supprimé (une manche relancée plus haut dans le salon restait invisible, sans bouton pour encaisser).
+  async function showCrashHere(interaction, g) {
+    const old = g.message;
+    if (interaction.isChatInputCommand()) await replyGame(interaction, g, crash.gameMessage, crash.COMMAND_NAME);
+    else await replaceGame(interaction, g, crash.gameMessage, 'crash');
+    if (old && g.message && old.id !== g.message.id) old.delete().catch((err) => log(`crash old message delete failed: ${err.message}`));
+  }
   async function handleCrashCommand(interaction) {
     if (!(await ready(interaction, crash, 'Doucement, laisse la fusée respirer.'))) return;
     const bet = interaction.options.getInteger('mise');
-    const res = crash.open({ channelId: interaction.channelId, userId: interaction.user.id, bet });
+    const auto = interaction.options.getNumber('auto');
+    const res = crash.open({ channelId: interaction.channelId, userId: interaction.user.id, bet, auto });
+    if (!res.ok && res.reason === 'joined') { await showCrashHere(interaction, res.game); return; } // déjà à bord : la manche revient ici
     if (!res.ok) { await priv(interaction, res.reason === 'funds' ? fundsText(bet, res.balance) : CRASH_WHY[res.reason]); return; }
-    log(`slash /crash user=${interaction.user.id} bet=${bet} channel=${interaction.channelId} id=${res.game.id}${res.created ? ' new' : ''}`);
-    if (!res.created) { slash.markCooldown(crash.COMMAND_NAME, interaction.user.id); await priv(interaction, boarded(res.game, bet)); return; }
-    await replyGame(interaction, res.game, crash.gameMessage, crash.COMMAND_NAME);
+    log(`slash /crash user=${interaction.user.id} bet=${bet}${auto ? ` auto=${auto}` : ''} channel=${interaction.channelId} id=${res.game.id}${res.created ? ' new' : ''}`);
+    await showCrashHere(interaction, res.game);
   }
   async function handleCrashModal(interaction, id) {
     const bet = crash.parseBet(interaction.fields.getTextInputValue('bet'), economy.balance(interaction.user.id)) ?? 0;
-    const res = crash.join(id, interaction.user.id, bet);
+    const auto = crash.parseAuto(interaction.fields.getTextInputValue('auto'));
+    const res = crash.join(id, interaction.user.id, bet, auto);
     if (!res.ok) { await priv(interaction, res.reason === 'funds' ? fundsText(bet, res.balance) : CRASH_WHY[res.reason]); return; }
-    log(`crash join user=${interaction.user.id} bet=${bet} id=${res.game.id}${res.created ? ' new' : ''}`);
-    // Depuis un message de fin, la nouvelle manche le remplace ; sinon on monte dans la manche affichée ailleurs.
-    if (res.created) await replaceGame(interaction, res.game, crash.gameMessage, 'crash');
-    else await priv(interaction, boarded(res.game, bet));
+    log(`crash join user=${interaction.user.id} bet=${bet}${auto ? ` auto=${auto}` : ''} id=${res.game.id}${res.created ? ' new' : ''}`);
+    // Depuis le message de la manche : il se met à jour, sans message privé. Sinon (message de fin, manche affichée ailleurs),
+    // la manche vient s'afficher dans le message cliqué.
+    if (interaction.message && res.game.message && interaction.message.id === res.game.message.id) {
+      await interaction.deferUpdate().catch(() => {});
+      pushLive(res.game, crash.gameMessage, 'crash');
+    } else await showCrashHere(interaction, res.game);
   }
   async function handleCrashButton(interaction, action, id) {
     const user = interaction.user.id;
@@ -565,15 +592,15 @@ function createGames({ client, log, slashAllowed }) {
       await interaction.showModal(modal).catch((err) => log(`crash modal failed: ${err.message}`));
       return;
     }
+    // Pas de message privé : l'encaissement s'affiche dans le message de la manche, un clic refusé (trop tard, déjà encaissé,
+    // pas à bord) est simplement ignoré.
     const res = crash.cash(id, user, Date.now(), interaction.createdTimestamp);
-    if (!res.ok) { await priv(interaction, CRASH_WHY[res.reason] || 'Action impossible.'); return; }
-    const p = res.player;
-    if (res.late || res.game.state === 'done') pushLive(res.game, crash.gameMessage, 'crash'); // clic d'avant l'affichage du crash
-    await priv(interaction, `💰 Encaissé${res.late ? ' de justesse' : ''} à ${crash.fmtMult(p.cashed)} : **+${economy.fmt(p.payout - p.bet)}** $CUM (solde ${economy.money(res.balance, false)}).`);
+    await interaction.deferUpdate().catch(() => {});
+    if (res.ok) pushLive(res.game, crash.gameMessage, 'crash');
   }
 
   // ---- /reflexe (src/reflexe.js) ----
-  const REFLEXE_WHY = { gone: 'Trop tard, la manche est finie.', out: 'Tu es éliminé de cette manche.', already: 'Tu as déjà cliqué.', late: 'Trop tard !', busy: 'Une manche de réflexe est déjà en cours dans ce salon.' };
+  const REFLEXE_WHY = { busy: 'Une manche de réflexe est déjà en cours dans ce salon.' };
   async function handleReflexeCommand(interaction) {
     if (!(await ready(interaction, reflexe, 'Doucement, une manche à la fois.'))) return;
     const res = reflexe.start({ channelId: interaction.channelId, hostId: interaction.user.id });
@@ -589,10 +616,10 @@ function createGames({ client, log, slashAllowed }) {
       await replaceGame(interaction, res.game, reflexe.gameMessage, 'reflexe');
       return;
     }
+    // Pas de message privé : les éliminés s'affichent dans le message de la manche, les temps dans le podium de fin.
     const res = reflexe.click(id, interaction.user.id, action);
-    if (!res.ok) { await priv(interaction, REFLEXE_WHY[res.reason] || 'Action impossible.'); return; }
-    if (res.early) { await priv(interaction, '💀 Trop tôt ! Éliminé de cette manche.'); return; }
-    await priv(interaction, `⚡ ${reflexe.secs(res.ms)} · ${res.place === 1 ? '1er !' : `${res.place}e`}`);
+    await interaction.deferUpdate().catch(() => {});
+    if (res.ok && res.early) pushLive(res.game, reflexe.gameMessage, 'reflexe');
   }
 
   // ---- /qui-a-dit (src/quiadit.js) ----

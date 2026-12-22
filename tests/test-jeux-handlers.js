@@ -17,6 +17,7 @@ const crash = require('../src/crash');
 const reflexe = require('../src/reflexe');
 const quiadit = require('../src/quiadit');
 const usermem = require('../src/usermem');
+const duel = require('../src/duel');
 
 (async () => {
   const client = new EventEmitter();
@@ -31,7 +32,9 @@ const usermem = require('../src/usermem');
   });
   const wait = (ms = 30) => new Promise((r) => setTimeout(r, ms));
   const edits = [];
-  const message = { edit: async (o) => { edits.push(o); } };
+  const deleted = [];
+  const msgObj = (id) => ({ id, edit: async (o) => { edits.push(o); }, delete: async () => { deleted.push(id); } });
+  const message = msgObj('m0');
   const out = [];
   const last = () => out[out.length - 1];
   const guild = { members: { cache: new Map() }, channels: { cache: new Map() }, roles: { everyone: {} } };
@@ -41,9 +44,9 @@ const usermem = require('../src/usermem');
     deferUpdate: async () => { out.push({ defer: true }); }, showModal: async (m) => { out.push({ modal: m }); }, fetchReply: async () => message,
     isChatInputCommand: () => false, isButton: () => false, isStringSelectMenu: () => false, isModalSubmit: () => false,
   });
-  const cmd = (user, name, ints = {}, channelId) => ({ ...base(user, channelId), isChatInputCommand: () => true, commandName: name, options: { getInteger: (n) => ints[n] ?? null, getString: () => null, getUser: () => null } });
-  const button = (user, id) => ({ ...base(user), isButton: () => true, customId: id });
-  const modal = (user, id, fields) => ({ ...base(user), isModalSubmit: () => true, customId: id, fields: { getTextInputValue: (k) => fields[k] } });
+  const cmd = (user, name, ints = {}, channelId) => ({ ...base(user, channelId), isChatInputCommand: () => true, commandName: name, options: { getInteger: (n) => ints[n] ?? null, getNumber: (n) => ints[n] ?? null, getString: () => null, getUser: () => null } });
+  const button = (user, id, msg = message) => ({ ...base(user), message: msg, isButton: () => true, customId: id });
+  const modal = (user, id, fields, msg = message) => ({ ...base(user), message: msg, isModalSubmit: () => true, customId: id, fields: { getTextInputValue: (k) => fields[k] ?? '' } });
   const A = '111111111111111111'; const B = '222222222222222222';
 
   // /mines : partie lancée, case jouée, encaissement, fenêtre « Autre mise ».
@@ -70,31 +73,50 @@ const usermem = require('../src/usermem');
   const re = mines.get(last().update.components[4].components[0].custom_id.split(':')[2]);
   assert.ok(re && re.bet === 50 && re.mines === 4, 'mines : nouvelle partie avec la mise et les mines saisies');
 
-  // /crash : manche ouverte, un 2e joueur monte à bord en privé, encaisser avant le décollage refusé.
-  client.emit('interactionCreate', cmd(A, 'crash', { mise: 100 }, 'c2'));
+  // /crash : manche ouverte ; un 2e joueur qui monte avec /crash la fait redescendre sous sa commande (l'ancien message est
+  // supprimé) ; clics sans message privé ; encaissement auto.
+  const C = '333333333333333333';
+  const m1 = msgObj('m1'); const m2 = msgObj('m2'); const m3 = msgObj('m3');
+  client.emit('interactionCreate', { ...cmd(A, 'crash', { mise: 100 }, 'c2'), fetchReply: async () => m1 });
   await wait();
   const crashId = last().reply.components[0].components[0].custom_id.split(':')[2];
-  assert.ok(crash.get(crashId) && /embarquement/.test(last().reply.embeds[0].title), 'crash : manche ouverte');
-  client.emit('interactionCreate', cmd(B, 'crash', { mise: 200 }, 'c2'));
+  const cg = crash.get(crashId);
+  assert.ok(cg && /embarquement/.test(last().reply.embeds[0].title) && cg.message === m1, 'crash : manche ouverte');
+  client.emit('interactionCreate', { ...cmd(B, 'crash', { mise: 200, auto: 1.5 }, 'c2'), fetchReply: async () => m2 });
   await wait();
-  assert.ok(last().reply.flags === 64 && /À bord/.test(last().reply.content) && crash.get(crashId).players.size === 2, 'crash : 2e joueur à bord');
-  client.emit('interactionCreate', button(B, `cr:cash:${crashId}`));
+  assert.ok(!last().reply.flags && /Passagers \(2\)/.test(last().reply.embeds[0].description) && /auto ×1,50/.test(last().reply.embeds[0].description), 'crash : 2e joueur à bord, la manche est réaffichée sous sa commande');
+  assert.ok(cg.message === m2 && deleted.includes('m1') && cg.players.get(B).auto === 1.5, 'crash : ancien message supprimé, encaissement auto noté');
+  let n = out.length;
+  client.emit('interactionCreate', button(B, `cr:cash:${crashId}`, m2));
   await wait();
-  assert.ok(/pas encore décollé/.test(last().reply.content), 'crash : encaisser avant le décollage refusé');
-  client.emit('interactionCreate', button(B, `cr:bet:${crashId}`));
+  assert.ok(out.length === n + 1 && last().defer, 'crash : encaisser avant le décollage, clic ignoré sans message privé');
+  client.emit('interactionCreate', button(B, `cr:bet:${crashId}`, m2));
   await wait();
   assert.ok(/déjà dans une manche/.test(last().reply.content), 'crash : déjà à bord, pas de fenêtre de mise');
+  client.emit('interactionCreate', modal(C, `cr:mod:${crashId}`, { bet: '50', auto: 'x2' }, m2));
+  await wait();
+  assert.ok(last().defer && cg.players.get(C).auto === 2, 'crash : « Miser » depuis le message de la manche, mis à jour sans message privé');
+  client.emit('interactionCreate', modal(C, `cr:mod:${crashId}`, { bet: '50', auto: 'beaucoup' }, m2));
+  await wait();
+  assert.ok(last().reply.flags === 64 && /Encaissement auto/.test(last().reply.content), 'crash : encaissement auto illisible refusé en privé');
+  client.emit('interactionCreate', { ...cmd(C, 'crash', { mise: 500 }, 'c2'), fetchReply: async () => m3 });
+  await wait();
+  assert.ok(!last().reply.flags && cg.message === m3 && deleted.includes('m2') && cg.players.get(C).bet === 50, 'crash : déjà à bord, /crash fait revenir la manche sans remiser');
   await wait(600);
-  assert.ok(edits.some((e) => /Passagers \(2\)/.test(e.embeds[0].description)), 'crash : la minuterie met à jour le message (2 passagers)');
+  assert.ok(edits.some((e) => /Passagers \(3\)/.test(e.embeds[0].description)), 'crash : la minuterie met à jour le message (3 passagers)');
 
-  // /reflexe : manche lancée, clic trop tôt éliminé en privé.
+  // /reflexe : manche lancée, clic trop tôt éliminé sans message privé.
   client.emit('interactionCreate', cmd(A, 'reflexe', {}, 'c3'));
   await wait();
   const rxId = last().reply.components[0].components[0].custom_id.split(':')[2];
   assert.ok(reflexe.get(rxId).state === 'wait', 'réflexe : manche lancée');
+  n = out.length;
   client.emit('interactionCreate', button(B, `rx:early:${rxId}`));
   await wait();
-  assert.ok(last().reply.flags === 64 && /Trop tôt/.test(last().reply.content) && reflexe.get(rxId).out.has(B), 'réflexe : clic trop tôt éliminé');
+  client.emit('interactionCreate', button(B, `rx:early:${rxId}`));
+  await wait();
+  assert.ok(out.slice(n).every((o) => o.defer) && reflexe.get(rxId).out.has(B), 'réflexe : clic trop tôt éliminé, clics acquittés sans message privé');
+  assert.ok(edits.some((e) => new RegExp(`Trop tôt : <@${B}>`).test(e.embeds[0].description)), 'réflexe : l\'éliminé s\'affiche dans le message de la manche');
 
   // /qui-a-dit : sans membres citables, refus privé.
   client.emit('interactionCreate', cmd(A, 'qui-a-dit', {}, 'c4'));
@@ -121,6 +143,20 @@ const usermem = require('../src/usermem');
   await wait(100);
   assert.ok(out.slice(before).every((o) => o.defer) && out.length === before + 2, 'qui-a-dit : clics acquittés sans message privé');
   assert.ok(edits.some((e) => new RegExp(`Raté : <@${A}>`).test(e.embeds[0].description)), 'qui-a-dit : le raté s\'affiche dans le message de la partie');
+
+  // /duel : « Rejouer » sur un duel fini relance un défi dans un nouveau message (qui notifie l'adversaire), le résultat reste
+  // affiché sans le bouton.
+  const dg = duel.challenge({ channelId: 'c6', a: A, b: B }).game;
+  duel.accept(dg.id, B);
+  for (let i = 0; i < 2; i++) { duel.move(dg.id, A, 'p'); duel.move(dg.id, B, 'c'); }
+  const m4 = msgObj('m4');
+  client.emit('interactionCreate', { ...button(B, `duel:again:${dg.id}`), followUp: async (r) => { out.push({ followUp: r }); return m4; } });
+  await wait();
+  const rematch = last().followUp;
+  assert.ok(out[out.length - 2].update.components.length === 0 && rematch.content.includes(`<@${A}>`) && rematch.allowedMentions.users.join() === A && duel.busy(A), 'duel : Rejouer relance un défi');
+  client.emit('interactionCreate', button(A, `duel:again:${dg.id}`));
+  await wait();
+  assert.ok(last().reply.flags === 64, 'duel : Rejouer une seule fois');
 
   // /cum et /braquage
   const sub = (user, name, subName, target = null) => ({ ...cmd(user, name), options: { getSubcommand: () => subName, getUser: () => target, getMember: () => (target ? {} : null), getInteger: () => null, getString: () => null } });

@@ -46,7 +46,14 @@ ok(r.status === 'done' && r.winner === A && r.loser === B, 'A gagne 2-0');
 ok(r.result.ranked && r.result.gain === 24 && r.result.loss === 0 && r.result.winner.elo === 24 && r.result.loser.elo === 0, 'Elo : +24, le perdant reste à 0 (jamais négatif)');
 ok(!duel.busy(A) && !duel.busy(B), 'joueurs libérés');
 const msg = duel.afterMove(r);
-ok(T(msg).includes('+24') && msg.embeds.length === 1 && msg.content === '' && msg.components.length === 0 && msg.allowed_mentions.parse.length === 0, 'message final : embed avec le gain, sans ping');
+ok(T(msg).includes('+24') && msg.embeds.length === 1 && msg.content === '' && msg.allowed_mentions.parse.length === 0, 'message final : embed avec le gain, sans ping');
+const againId = msg.components[0].components[0].custom_id;
+ok(againId === `duel:again:${g.id}` && duel.BUTTON_RE.test(againId), 'message final : bouton Rejouer');
+// Rejouer : un des deux joueurs redéfie l'autre (qui doit accepter), une seule fois, pendant 30 min.
+ok(duel.rematch(g.id, C, NOW).reason === 'not_player' && duel.rematch(g.id, A, NOW + 31 * 60_000).reason === 'gone', 'rejouer : seulement les joueurs, et pas après 30 min');
+const re = duel.rematch(g.id, B, NOW);
+ok(re.ok && re.game.a === B && re.game.b === A && re.game.state === 'pending' && duel.rematch(g.id, A, NOW).reason === 'gone', 'rejouer : nouveau défi de B à A, une seule fois');
+duel.refuse(re.game.id, A);
 
 // Égalité : on rejoue, puis B gagne 2-1
 g = start(B, A);
@@ -72,6 +79,7 @@ ok(duel.load().players[A].games === before + (cap - 2), "l'Elo n'a pas bougé po
 g = start(A, C);
 let last; for (let i = 0; i < duel.MAX_ROUNDS; i++) last = play(g, 'p', 'p');
 ok(last.status === 'draw' && !duel.busy(A), 'trop de nulles : duel annulé sans Elo');
+ok(duel.afterMove(last).components[0].components[0].custom_id === `duel:again:${g.id}`, 'duel annulé : bouton Rejouer');
 
 // Défi : refus et expiration
 const c = duel.challenge({ channelId: '5', a: A, b: C, now: NOW });
