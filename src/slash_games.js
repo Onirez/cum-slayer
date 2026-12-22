@@ -219,7 +219,7 @@ function createGames({ client, log, slashAllowed, creatorId = null }) {
   }
   async function handleBlackjackModal(interaction, id) {
     const bet = blackjack.parseBet(interaction.fields.getTextInputValue('bet'), economy.balance(interaction.user.id));
-    await replayBlackjack(interaction, id, bet === null ? 0 : bet);
+    await replayBlackjack(interaction, id, bet ?? -1); // illisible : refusé
   }
 
   async function handleBlackjackButton(interaction, action, id) {
@@ -541,7 +541,7 @@ function createGames({ client, log, slashAllowed, creatorId = null }) {
   async function handleMinesModal(interaction, id) {
     const bet = mines.parseBet(interaction.fields.getTextInputValue('bet'), economy.balance(interaction.user.id));
     const count = Number(String(interaction.fields.getTextInputValue('mines')).trim());
-    await replayMines(interaction, id, bet === null ? 0 : bet, Number.isInteger(count) ? count : 0);
+    await replayMines(interaction, id, bet ?? -1, Number.isInteger(count) ? count : 0);
   }
   async function handleMinesButton(interaction, action, id, cellIdx) {
     if (action === 'again') { await replayMines(interaction, id, null, null); return; }
@@ -634,7 +634,7 @@ function createGames({ client, log, slashAllowed, creatorId = null }) {
     await showCrashHere(interaction, res.game);
   }
   async function handleCrashModal(interaction, id) {
-    const bet = crash.parseBet(interaction.fields.getTextInputValue('bet'), economy.balance(interaction.user.id)) ?? 0;
+    const bet = crash.parseBet(interaction.fields.getTextInputValue('bet'), economy.balance(interaction.user.id)) ?? -1;
     const auto = crash.parseAuto(interaction.fields.getTextInputValue('auto'));
     const res = crash.join(id, interaction.user.id, bet, auto);
     if (!res.ok) { await priv(interaction, res.reason === 'funds' ? fundsText(bet, res.balance) : CRASH_WHY[res.reason]); return; }
@@ -786,7 +786,7 @@ function createGames({ client, log, slashAllowed, creatorId = null }) {
       const mm = mines.MODAL_RE.exec(id);
       if (mm) { await handleMinesModal(interaction, mm[1]); return true; }
       const pm = pont.MODAL_RE.exec(id);
-      if (pm) { await replayPont(interaction, pm[1], pont.parseBet(interaction.fields.getTextInputValue('bet'), economy.balance(interaction.user.id)) ?? 0); return true; }
+      if (pm) { await replayPont(interaction, pm[1], pont.parseBet(interaction.fields.getTextInputValue('bet'), economy.balance(interaction.user.id)) ?? -1); return true; }
       const cm = crash.MODAL_RE.exec(id);
       if (cm) { await handleCrashModal(interaction, cm[1]); return true; }
       return false;

@@ -17,7 +17,7 @@ const COMMAND_NAME = 'blackjack';
 const BUTTON_RE = /^bj:(hit|std|dbl|spl|again|other):([a-f0-9]{8})$/;
 const MODAL_RE = /^bj:mod:([a-f0-9]{8})$/;
 const FINISHED_MS = 30 * 60_000; // durée pendant laquelle « Rejouer » reste possible
-const MIN_BET = 10;
+const MIN_BET = 0; // 0 : partie pour le fun, sans $CUM en jeu (demandé par le créateur le 22 déc. 2026)
 const MAX_BET = 10_000;
 const ACTION_MS = 120_000;
 const COOLDOWN_MS = 5_000;
@@ -55,15 +55,21 @@ const cur = (g) => g.hands[g.active];
 const totalBet = (g) => g.hands.reduce((s, h) => s + h.bet, 0);
 
 // Sabot : un vrai jeu de 52 cartes partagé entre les parties, remélangé quand il reste moins de RESHUFFLE_AT cartes.
+// Comme à une vraie table, les cartes encore devant les joueurs des parties en cours ne reviennent pas dans le sabot remélangé.
 const RESHUFFLE_AT = 20;
 const shoe = [];
-const draw = (deck) => { if (!deck.length) deck.push(...newDeck()); return deck.pop(); };
+function freshShoe() {
+  const inPlay = new Set();
+  for (const g of games.values()) for (const c of [...g.dealer, ...g.hands.flatMap((h) => h.cards)]) inPlay.add(c.r + c.s);
+  return newDeck().filter((c) => !inPlay.has(c.r + c.s));
+}
+const draw = (deck) => { if (!deck.length) deck.push(...freshShoe()); return deck.pop(); };
 function start({ userId, channelId, bet, now = Date.now(), deck = null }) {
   if (!Number.isInteger(bet) || bet < MIN_BET || bet > MAX_BET) return { ok: false, reason: 'bet' };
   if (busy(userId)) return { ok: false, reason: 'busy' };
   let reshuffled = false;
   if (!deck) {
-    if (shoe.length < RESHUFFLE_AT) { shoe.length = 0; shoe.push(...newDeck()); reshuffled = true; }
+    if (shoe.length < RESHUFFLE_AT) { shoe.length = 0; shoe.push(...freshShoe()); reshuffled = true; }
     deck = shoe;
   }
   const id = newId();
@@ -269,7 +275,7 @@ function replayButtons(g) {
   const bal = g.result.balance;
   return [{ type: 1, components: [
     { type: 2, style: 3, label: `Rejouer (${fmt(bet)})`, emoji: { name: '🔁' }, custom_id: `bj:again:${g.id}`, disabled: bal < bet },
-    { type: 2, style: 2, label: 'Autre mise', emoji: { name: '🎚️' }, custom_id: `bj:other:${g.id}`, disabled: bal < MIN_BET },
+    { type: 2, style: 2, label: 'Autre mise', emoji: { name: '🎚️' }, custom_id: `bj:other:${g.id}` },
   ] }];
 }
 
@@ -305,7 +311,7 @@ function resultMessage(g, rand = Math.random) {
   const r = g.result;
   const phrase = r.timeout && r.outcome !== 'win' ? pick(PHRASES.timeout, rand) : pick(PHRASES[r.outcome], rand);
   const doubled = g.hands.some((h) => h.doubled);
-  const broke = r.balance < MIN_BET ? `\n\nPlus de $CUM ? \`/cum quotidien\` en donne ${economy.DAILY} par jour.` : '';
+  const broke = r.balance <= 0 ? `\n\nPlus de $CUM ? \`/cum quotidien\` en donne ${economy.DAILY} par jour, ou rejoue avec une mise de 0.` : '';
   return {
     content: '',
     embeds: [{

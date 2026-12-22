@@ -25,7 +25,14 @@ ok(up, 'le gain monte à chaque case sûre');
 
 // Mises et nombre de mines
 reset();
-ok(play(5).reason === 'bet' && play(20_000).reason === 'bet', 'mise hors limites refusée');
+ok(play(-5).reason === 'bet' && play(20_000).reason === 'bet', 'mise hors limites refusée');
+// Mise de 0 : une partie pour le fun, même sans $CUM.
+eco.debit(U, 1000);
+const z0 = play(0).game;
+ok(z0 && eco.balance(U) === 0 && Object.keys(eco.load().pending).length === 0, 'mise de 0 : partie possible sans $CUM, rien de bloqué');
+mines.reveal(z0.id, U, 5); mines.cashOut(z0.id, U);
+ok(z0.state === 'done' && z0.result.payout === 0 && eco.balance(U) === 0 && !eco.casinoOf(U).mines && /mise de 0/.test(JSON.stringify(mines.gameMessage(z0).embeds)), 'mise de 0 : encaissé sans rien toucher, hors bilan casino');
+reset();
 ok(mines.start({ userId: U, channelId: '5', bet: 100, mines: 0 }).reason === 'mines' && mines.start({ userId: U, channelId: '5', bet: 100, mines: 16 }).reason === 'mines', 'nombre de mines hors limites refusé');
 eco.debit(U, 950);
 ok(play(100).reason === 'funds', 'solde insuffisant refusé');

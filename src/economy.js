@@ -64,6 +64,7 @@ function credit(id, amount) {
 // Mise en jeu : débit + note « en cours ». release() une fois la partie réglée (le paiement se fait avec credit()).
 function hold(id, gameId, amount) {
   const doc = load(); const p = player(doc, id);
+  if (amount === 0) return { ok: true, balance: p.balance }; // partie à 0 $CUM : rien à bloquer
   if (!Number.isInteger(amount) || amount <= 0 || p.balance < amount) return { ok: false, balance: p.balance };
   p.balance -= amount;
   doc.pending[gameId] = { id, amount };
@@ -72,6 +73,7 @@ function hold(id, gameId, amount) {
 }
 function addToHold(id, gameId, amount) {
   const doc = load(); const p = player(doc, id);
+  if (amount === 0) return { ok: true, balance: p.balance };
   if (!doc.pending[gameId] || p.balance < amount) return { ok: false, balance: p.balance };
   p.balance -= amount; doc.pending[gameId].amount += amount; save(doc);
   return { ok: true, balance: p.balance };
