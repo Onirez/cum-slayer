@@ -25,7 +25,7 @@ const duel = require('../src/duel');
   client.user = { id: '999' };
   const logs = [];
   const noop = () => {};
-  createSlash({
+  const slashApi = createSlash({
     client, log: (l) => logs.push(l), allowedGuilds: new Set(['1']), rafaleState: {}, webhookConfigured: () => false, postWebhook: noop,
     modelSwitch: { isActive: () => false }, channelInAgents: () => false, USERMEM_AUTHOR_LIMIT: 1, USERMEM_OTHER_LIMIT: 1, USERMEM_HINT: '',
     USERMEM_ENABLED: false, RECENT_LIMIT: 1, toRecentItem: noop, stopConversation: noop, startTypingLoop: noop, silence: {}, shrinkPayload: (p) => p,
@@ -207,6 +207,38 @@ const duel = require('../src/duel');
   await wait();
   assert.ok(/non autorisé/.test(last().reply.content), 'serveur non autorisé refusé');
   assert.ok(logs.some((l) => l.startsWith('slash /mines user=')) && logs.some((l) => l.startsWith('slash /crash user=')) && logs.some((l) => l.startsWith('slash /pont user=')), logs.join('\n'));
+
+  // Jeux lancés en parlant au bot : le champ game d'un act.sh réussi lance la commande pour l'auteur du message déclencheur.
+  const P = '444444444444444444'; const Q = '555555555555555555'; const BOT2 = '666666666666666666';
+  const mem = (id, bot = false) => ({ id, displayName: `n${id.slice(0, 2)}`, user: { id, bot, username: `u${id.slice(0, 2)}`, displayAvatarURL: () => null } });
+  const people = new Map([[P, mem(P)], [Q, mem(Q)], [BOT2, mem(BOT2, true)]]);
+  const chatGuild = { id: '1', members: { cache: new Map(), fetch: async (id) => { if (people.has(id)) return people.get(id); throw new Error('Unknown Member'); } }, channels: { cache: new Map() }, roles: { everyone: {} } };
+  const sentChat = [];
+  const chatChannel = { id: 'c9', guildId: '1', guild: chatGuild, send: async (o) => { const m = msgObj(`s${sentChat.length}`); sentChat.push(o); return m; } };
+  client.channels = { fetch: async (id) => (id === 'c9' ? chatChannel : null) };
+  client.users = { fetch: async () => { throw new Error('Unknown User'); } };
+  const trigger = (id, author, extra = {}) => ({ message_id: id, channel_id: 'c9', guild_id: '1', author_id: author, trigger: 'mention', at: Date.now(), ...extra });
+  fs.writeFileSync(path.join(tmp, 'triggers.json'), JSON.stringify({ triggers: [trigger('t1', P), trigger('t2', P), trigger('t3', BOT2), trigger('t4', P, { trigger: 'rafale' }), trigger('t5', P), trigger('t6', P)] }));
+  const ACT_OK = '{"ok":true,"dryRun":false,"results":{"reply":{"ok":true}}}';
+  const act = (messageId, game, out = ACT_OK) => slashApi.games.chatGame(JSON.stringify({ channel_id: 'c9', message_id: messageId, reply: 'Vas-y.', game }), out);
+  const chatBefore = eco.balance(P);
+  let chat = await act('t1', { name: 'pont', mise: 100 });
+  const pontMsg = sentChat[sentChat.length - 1];
+  assert.ok(chat.ok && pont.busy(P) && eco.balance(P) === chatBefore - 100, 'chat : /pont lancé pour l\'auteur du message, mise débitée');
+  assert.ok(pontMsg.reply.messageReference === 't1' && pontMsg.allowedMentions.repliedUser === false && /pt:/.test(JSON.stringify(pontMsg.components)), 'chat : partie postée en réponse au message, sans ping');
+  assert.equal((await act('t1', { name: 'pont', mise: 100 })).reason, 'used', 'chat : un seul jeu par message');
+  assert.equal(await act('t2', { name: 'pont' }, '{"ok":true,"dryRun":false,"results":{"skipped":"duplicate_reply"}}'), null, 'chat : réponse en double, pas de jeu');
+  assert.equal((await act('t3', { name: 'pont' })).reason, 'author', 'chat : un bot ne lance pas de jeu');
+  assert.equal((await act('t4', { name: 'pont' })).reason, 'trigger', 'chat : pas de jeu depuis une rafale');
+  assert.equal((await act('zz', { name: 'pont' })).reason, 'no_trigger', 'chat : message déclencheur exigé');
+  chat = await act('t2', { name: 'mines', mise: 5 });
+  assert.ok(chat.reason === 'options' && /invalide/.test(sentChat[sentChat.length - 1].content) && sentChat[sentChat.length - 1].flags === undefined, 'chat : option invalide, refus en réponse publique');
+  chat = await act('t5', { name: 'braquage', membre: Q });
+  const robbed = sentChat[sentChat.length - 1];
+  assert.ok(chat.ok && /Braquage/.test(robbed.embeds[0].title) && robbed.allowedMentions.users.join() === Q, 'chat : /braquage d\'un membre par son id');
+  chat = await act('t6', { name: 'cum', sous_commande: 'donner', membre: '777777777777777777', montant: 10 });
+  assert.ok(chat.reason === 'options' && /trouve pas/.test(sentChat[sentChat.length - 1].content), 'chat : membre introuvable refusé');
+  assert.ok(logs.some((l) => l.startsWith('chat game /pont user=444444444444444444 channel=c9 message=t1')), 'chat : lancement journalisé');
 
   fs.rmSync(tmp, { recursive: true, force: true });
   console.log('ok jeux handlers');

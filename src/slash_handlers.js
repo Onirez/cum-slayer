@@ -597,6 +597,8 @@ function createSlash(deps) {
       } catch { /* ignore */ }
     }
   });
+
+  return { games };
 }
 
 module.exports = { createSlash };

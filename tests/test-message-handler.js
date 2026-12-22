@@ -36,7 +36,7 @@ const deps = {
   isBotMentioned: () => true, hasKeyword: () => false, hasBotAlias: () => false, hasExplicitMentionToken: () => true,
   getMessageConversation: async (m) => ({ content: m.content, referenced: null, recent: [], conversation: undefined }),
   compactMentions: () => ({}), compactGuildInfo: () => null, checkRateLimits: () => ({ ok: true }),
-  authorName: () => 'Humain', voiceContextOf: () => null, protegeFieldsFor: () => ({}),
+  authorName: () => 'Humain', voiceContextOf: () => null, protegeFieldsFor: () => ({}), gamesFieldFor: () => ({}),
   loadUserContext: () => undefined, loadPrefetchedMemory: () => undefined, loadActiveSkills: () => [],
   logPayload: noop, shrinkPayload: noop,
 };

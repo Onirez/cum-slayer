@@ -1,13 +1,13 @@
 'use strict';
 // /braquage membre : tenter de voler des $CUM à un membre. 40 % de réussite : tu lui prends 10 % de son solde (2 000 au plus),
 // et il est à l'abri des braquages pendant une heure. Raté : tu lui paies une amende de 10 % de ton solde (1 000 au plus).
-// Une tentative par heure et par braqueur. Refusés : soi-même, les bots, les membres protégés (/protection), et les soldes
-// sous 100 (des deux côtés). Délais dans data/braquage.json. Pas de modèle, pas de Discord ici : slash_games.js applique les messages.
+// Une tentative par heure et par braqueur. Refusés : soi-même, les bots et les soldes sous 100 (des deux côtés) ; les membres
+// protégés (/protection) peuvent être braqués (demandé par le créateur le 22 déc. 2026). Délais dans data/braquage.json.
+// Pas de modèle, pas de Discord ici : slash_games.js applique les messages.
 const path = require('path');
 const config = require('./config');
 const dataIo = require('./data_io');
 const economy = require('./economy');
-const protege = require('./protege');
 
 const COMMAND_NAME = 'braquage';
 const SUCCESS = 0.4;
@@ -26,7 +26,6 @@ function load() {
 
 function rob({ thiefId, targetId, now = Date.now(), rand = Math.random }) {
   if (thiefId === targetId) return { ok: false, reason: 'self' };
-  if (protege.isProtected(targetId)) return { ok: false, reason: 'protected' };
   const st = load();
   const next = (st.tries[thiefId] || 0) + COOLDOWN_MS;
   if (now < next) return { ok: false, reason: 'cooldown', until: next };
@@ -46,6 +45,14 @@ function rob({ thiefId, targetId, now = Date.now(), rand = Math.random }) {
   if (success) shield[targetId] = now + SHIELD_MS;
   dataIo.writeJsonAtomic(file(), { tries, shield }, { space: 1 });
   return { ok: true, success, amount, thief: economy.balance(thiefId), target: economy.balance(targetId) };
+}
+
+// Délais en cours d'un membre (jeux par la conversation) : prochaine tentative possible, fin de son abri (null sinon).
+function status(id, now = Date.now()) {
+  const st = load();
+  const next = (st.tries[id] || 0) + COOLDOWN_MS;
+  const shield = st.shield[id] || 0;
+  return { next_try: now < next ? next : null, shielded_until: now < shield ? shield : null };
 }
 
 // ---------- messages ----------
@@ -82,4 +89,4 @@ function commandPayload() {
   };
 }
 
-module.exports = { COMMAND_NAME, SUCCESS, SHARE, MAX_STEAL, MAX_FINE, MIN_BALANCE, COOLDOWN_MS, SHIELD_MS, rob, resultMessage, commandPayload };
+module.exports = { COMMAND_NAME, SUCCESS, SHARE, MAX_STEAL, MAX_FINE, MIN_BALANCE, COOLDOWN_MS, SHIELD_MS, rob, status, resultMessage, commandPayload };

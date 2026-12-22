@@ -35,10 +35,17 @@ function load() {
 function save(doc) { dataIo.writeJsonAtomic(file(), doc, { space: 1 }); }
 const parisDay = (now) => new Date(now).toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' });
 const player = (doc, id) => doc.players[id] || (doc.players[id] = { balance: START, daily: null });
-// Prochaine récompense du jour (minuit, heure de Paris) au format Discord « dans 5 heures ».
-const nextDaily = (now = Date.now()) => `<t:${Math.floor((now + msUntilNextParisMidnight(now)) / 1000)}:R>`;
+// Prochaine récompense du jour (minuit, heure de Paris), et au format Discord « dans 5 heures ».
+const nextDailyAt = (now = Date.now()) => now + msUntilNextParisMidnight(now);
+const nextDaily = (now = Date.now()) => `<t:${Math.floor(nextDailyAt(now) / 1000)}:R>`;
 
 function balance(id) { return (load().players[id] || { balance: START }).balance; }
+// Un membre en bref (jeux par la conversation) : solde, récompense du jour disponible, gains en parlant aujourd'hui.
+function summary(id, now = Date.now()) {
+  const p = load().players[id] || { balance: START, daily: null };
+  const today = parisDay(now);
+  return { balance: p.balance, daily_available: p.daily !== today, talk_today: p.talkDay === today ? p.talk || 0 : 0 };
+}
 
 // Débit : refusé si le solde ne couvre pas le montant.
 function debit(id, amount) {
@@ -205,6 +212,6 @@ function commandPayload() {
 
 module.exports = {
   COMMAND_NAME, UNIT, START, DAILY, CHIP, EMOJI_KEYS, TALK, TALK_EVERY_MS, TALK_DAILY_CAP, fmt, money, coin,
-  balance, debit, credit, hold, addToHold, release, refundPending, claimDaily, ladder, load, parseBet, transfer, give, talk, resetTalkForTests,
+  balance, summary, nextDailyAt, debit, credit, hold, addToHold, release, refundPending, claimDaily, ladder, load, parseBet, transfer, give, talk, resetTalkForTests,
   balanceMessage, dailyMessage, giveMessage, leaderboardMessage, commandPayload,
 };

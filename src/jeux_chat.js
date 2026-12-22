@@ -1,0 +1,209 @@
+'use strict';
+// Jeux par la conversation (demandé par le créateur le 22 déc. 2026) : quand un message parle de jeux ou de $CUM, le payload
+// de la routine reçoit un champ `games` (règles, stats réelles de l'auteur et des membres mentionnés, classements), et la
+// routine peut lancer un jeu en ajoutant `"game": { "name": …, …options }` à son act.sh. Le pont (slash_games.js chatGame)
+// lance alors la commande comme si l'auteur du message déclencheur l'avait tapée, avec les mêmes contrôles et refus.
+// Ici : le texte, les données et la lecture des options, sans Discord.
+const economy = require('./economy');
+const duel = require('./duel');
+const games = require('./games');
+const seasons = require('./seasons');
+const ranked = require('./ranked');
+const partyScores = require('./party_scores');
+const blackjack = require('./blackjack');
+const mines = require('./mines');
+const pont = require('./pont');
+const crash = require('./crash');
+const reflexe = require('./reflexe');
+const quiadit = require('./quiadit');
+const braquage = require('./braquage');
+const elo = require('./elo');
+
+const fmt = economy.fmt;
+const plain = (s) => String(s ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+const stamp = (ms) => (ms ? `<t:${Math.floor(ms / 1000)}:R>` : null);
+
+// Le message parle de jeux, de $CUM ou de classements (texte sans accents). « cum » seul est le nom du bot : il ne compte
+// que précédé de « $ » ou d'un mot comme « mes », « de », « combien ».
+const TOPIC_RE = /\$\s?cum|\b(?:mes|tes|ses|nos|vos|leurs?|de|des|du|en|combien)\s+(?:de\s+)?cums?\b|\b(?:jeux?|jou(?:e|er|es|ons|ez)|partie|parties|games?|blackjack|black jack|bj|mines?|pont|vitres?|crash|fusee|reflexe|qui[ -]a[ -]dit|duels?|pfc|pierre[ -]feuille|echecs?|puissance ?4|p4|braqu\w*|solde|thunes?|classements?|elo|rangs?|stats?|statistiques?|scores?|mise[rs]?|pari\w*|casino|quotidien|daily|saisons?|palmares|jetons?|riches?)\b/;
+const wantsGames = (text) => TOPIC_RE.test(plain(text));
+
+// ---------- règles (chiffres tirés des modules) ----------
+const range = (g) => `${g.MIN_BET} à ${fmt(g.MAX_BET)} $CUM`;
+const RULES = {
+  cum: `$CUM : monnaie de jeu du serveur, sans aucune valeur réelle. Départ ${fmt(economy.START)}, /cum quotidien donne ${economy.DAILY} par jour (minuit, heure de Paris), ${economy.TALK} par message en parlant (une fois par minute, ${economy.TALK_DAILY_CAP} par jour). /cum solde, /cum classement, /cum donner (don à un membre). Les mises sont débitées au départ et rendues si le bot redémarre en pleine partie.`,
+  blackjack: `/blackjack mise (${range(blackjack)}) : contre le croupier, boutons Tirer, Rester, Doubler, Séparer (une paire, une fois). Le croupier joue carte par carte quand tu as fini : il retourne sa carte, tire à 16 et reste à 17. Blackjack payé 3:2, victoire 1:1, égalité = mise rendue, pas d'assurance. Vrai sabot de 52 cartes partagé (remélangé sous 20 cartes, carte rouge). 2 min par tour.`,
+  mines: `/mines mise mines (${range(mines)}, ${mines.MIN_MINES} à ${mines.MAX_MINES} mines, ${mines.DEFAULT_MINES} par défaut) : grille de ${mines.CELLS} cases ; chaque case sûre fait monter le gain (×0,97 · C(20, k) / C(20 − mines, k)), on encaisse quand on veut, une mine fait tout perdre. Gain plafonné à ${fmt(mines.MAX_PAYOUT)}. 2 min par coup.`,
+  pont: `/pont mise (${range(pont)}) : pont de verre de ${pont.STEPS} rangées de deux vitres, une tient et une casse. Gauche ou Droite à chaque rangée ; le gain monte (×${String(pont.multiplier(1)).replace('.', ',')}, ×${String(pont.multiplier(2)).replace('.', ',')}… ×${String(pont.multiplier(pont.STEPS)).replace('.', ',')} au bout) ; on encaisse quand on veut, une vitre qui casse fait tout perdre. Gain plafonné à ${fmt(pont.MAX_PAYOUT)}. 2 min par pas.`,
+  crash: `/crash mise auto (${range(crash)}) : une manche collective par salon, ${crash.BOARD_MS / 1000} s d'embarquement (${crash.MAX_PLAYERS} joueurs max, les autres montent avec le bouton Miser), puis le multiplicateur double toutes les 7 s jusqu'au crash (P(≥ x) ≈ 0,97 / x, plafond ×${crash.MAX_MULT}). On encaisse avec le bouton avant le crash ; auto = encaissement automatique à ×${String(crash.MIN_AUTO).replace('.', ',')}–×${crash.MAX_MULT}.`,
+  reflexe: `/reflexe : un bouton gris passe au vert entre ${reflexe.MIN_WAIT_MS / 1000} et ${reflexe.MAX_WAIT_MS / 1000} s (parfois après un faux signal bleu). Cliquer trop tôt élimine ; le premier clic sur le vert gagne (1 point de saison, ${reflexe.WIN_JETONS} $CUM). Gains seulement à ${reflexe.MIN_PLAYERS} joueurs ou plus.`,
+  'qui-a-dit': `/qui-a-dit manches (1 à ${quiadit.MAX_ROUNDS}, ${quiadit.DEFAULT_ROUNDS} par défaut) : le bot cite un vrai message d'un membre, le salon devine l'auteur parmi 4 noms, ${quiadit.ROUND_MS / 1000} s par manche ; le premier qui trouve gagne la manche (1 point de saison, ${quiadit.WIN_JETONS} $CUM). Une réponse par manche et par personne. Gains seulement à ${quiadit.MIN_PLAYERS} joueurs ou plus.`,
+  duel: `/duel membre jeu : défi à un membre (il accepte ou refuse). Pierre-feuille-ciseaux par défaut (premier à 2 manches), ou échecs, ou puissance 4 (ces deux-là aussi contre l'IA du bot sans membre, niveau facile / moyen / difficile, non classé). Classé à l'Elo entre membres : départ à 0, rangs Bronze, Argent (100), Or (250), Platine (500), Diamant (800), Champion pour le top 3 ; ${duel.PAIR_RANKED_PER_DAY} parties classées par jour et par duo. Gains : victoire ${ranked.BASE.win}, nulle ${ranked.BASE.draw}, défaite ${ranked.BASE.loss} $CUM (${ranked.DAILY_CAP} par jour max), plus un bonus par palier atteint dans la saison.`,
+  braquage: `/braquage membre : ${Math.round(braquage.SUCCESS * 100)} % de réussite ; réussi, tu lui voles ${Math.round(braquage.SHARE * 100)} % de son solde (${fmt(braquage.MAX_STEAL)} max) et il est à l'abri 1 h ; raté, tu lui paies ${Math.round(braquage.SHARE * 100)} % du tien (${fmt(braquage.MAX_FINE)} max). Une tentative par heure, ${braquage.MIN_BALANCE} $CUM minimum des deux côtés.`,
+  saisons: `Saisons = mois civils (heure de Paris). En fin de mois, le podium de chaque jeu classé (${seasons.PRIZES.game.map(fmt).join(' / ')} $CUM) et du général (${seasons.PRIZES.general.map(fmt).join(' / ')}) est récompensé (${seasons.MIN_GAMES} parties minimum), puis tout repart de zéro. Réflexe et qui-a-dit ont leurs points de saison à part. /elo pour voir son Elo et les classements.`,
+};
+
+// ---------- commandes lançables (définitions des commandes slash) ----------
+const COMMANDS = Object.fromEntries([duel, economy, braquage, blackjack, mines, pont, crash, reflexe, quiadit, elo].map((m) => [m.COMMAND_NAME, m.commandPayload()]));
+// Noms courants envoyés par la routine : un jeu de /duel, ou une sous-commande de /cum.
+const ALIASES = {
+  pfc: ['duel', { jeu: 'pfc' }], 'pierre-feuille-ciseaux': ['duel', { jeu: 'pfc' }], echecs: ['duel', { jeu: 'echecs' }], puissance4: ['duel', { jeu: 'puissance4' }],
+  p4: ['duel', { jeu: 'puissance4' }], quiadit: ['qui-a-dit', {}], solde: ['cum', { sous_commande: 'solde' }], quotidien: ['cum', { sous_commande: 'quotidien' }],
+  donner: ['cum', { sous_commande: 'donner' }], classement: ['cum', { sous_commande: 'classement' }],
+};
+const TYPE = { 3: 'texte', 4: 'entier', 6: 'id du membre', 10: 'nombre' };
+function optionText(o) {
+  const parts = [TYPE[o.type] || 'valeur'];
+  if (o.choices) parts.push(o.choices.map((c) => c.value).join(' | '));
+  if (o.min_value != null && o.max_value != null) parts.push(`${o.min_value} à ${o.max_value}`);
+  else if (o.min_value != null) parts.push(`${o.min_value} minimum`);
+  parts.push(o.required ? 'obligatoire' : 'facultatif');
+  return `${parts.join(', ')} · ${o.description}`;
+}
+// { blackjack: { mise: "entier, 10 à 10000, obligatoire · …" }, cum: { sous_commande: "solde | …", … }, … }
+const LAUNCH = Object.fromEntries(Object.entries(COMMANDS).map(([name, def]) => {
+  const subs = (def.options || []).filter((o) => o.type === 1);
+  if (!subs.length) return [name, Object.fromEntries((def.options || []).map((o) => [o.name, optionText(o)]))];
+  const spec = { sous_commande: subs.map((s) => s.name).join(' | ') };
+  for (const s of subs) for (const o of s.options || []) spec[o.name] = `${optionText({ ...o, required: false })} (${s.name})`;
+  return [name, spec];
+}));
+
+const NOTE = [
+  'Jeux et $CUM : données réelles du pont, à jour. Question sur un jeu, ses règles, un solde, un Elo, un rang ou un classement : réponds avec ces données (rules, author, others, top), sans inventer de chiffre ; écris les noms en clair, ne ping personne. Les dates <t:…:R> s\'affichent telles quelles sur Discord.',
+  'Lancer un jeu : seulement si l\'auteur le demande clairement pour lui-même (« lance-moi un blackjack à 500 », « je veux jouer au pont », « défie Untel aux échecs », « braque Untel », « donne 200 à Untel », « mon solde »). Ajoute alors à ton act.sh le champ "game": {"name": <commande>, <option>: <valeur>…} (commandes et options dans launch ; membre = son id). Le pont lance la partie dans ce salon, au nom de l\'auteur, en réponse à son message, une seule par message, avec les mêmes refus que la commande. Mise non précisée : 100.',
+  'Avec game, ta reply reste une courte phrase pour lancer la partie : n\'annonce jamais de résultat ni de chiffre de la partie (elle se joue avec les boutons). Sans demande claire, pas de game. On ne lance rien pour un autre membre ni pour un bot.',
+].join(' ');
+
+// ---------- stats ----------
+function eloLines(id) {
+  return [games.GENERAL, ...games.GAMES].map((g) => {
+    const doc = duel.load(g.file());
+    const p = doc.players[id];
+    if (!p) return null;
+    const pos = duel.position(doc, id);
+    return {
+      jeu: g.label, elo: p.elo, rang: duel.rankFor(p.elo, pos).name, position: pos, classes: Object.keys(doc.players).length,
+      victoires: p.wins, defaites: p.losses, ...(g.draws ? { nulles: p.draws || 0 } : {}), parties: p.games,
+    };
+  }).filter(Boolean);
+}
+function memberStats(id, nameOf, now, full) {
+  const eco = economy.summary(id, now);
+  const rich = economy.ladder();
+  const pos = rich.findIndex((p) => p.id === id) + 1;
+  const out = {
+    id, nom: nameOf(id) || 'membre',
+    cum: { solde: eco.balance, ...(pos ? { position: pos, sur: rich.length } : {}) },
+    elo: eloLines(id),
+  };
+  const party = Object.fromEntries([reflexe.GAME, quiadit.GAME].map((g) => [g, (partyScores.top(g, 1e6, now).find((r) => r.id === id) || {}).points || 0]).filter(([, v]) => v));
+  if (Object.keys(party).length) out.points_saison = party;
+  if (full) {
+    out.cum.quotidien = eco.daily_available ? 'disponible : /cum quotidien' : `déjà pris, prochain ${stamp(economy.nextDailyAt(now))}`;
+    out.cum.gagne_en_parlant_aujourd_hui = `${eco.talk_today}/${economy.TALK_DAILY_CAP}`;
+  }
+  const br = braquage.status(id, now);
+  if (br.next_try || br.shielded_until) out.braquage = { ...(br.next_try ? { prochaine_tentative: stamp(br.next_try) } : {}), ...(br.shielded_until ? { a_l_abri_jusqu_a: stamp(br.shielded_until) } : {}) };
+  return out;
+}
+function tops(nameOf, now) {
+  const named = (rows, value) => rows.slice(0, 5).map((r, i) => ({ place: i + 1, nom: nameOf(r.id) || 'membre', ...value(r, i + 1) }));
+  return {
+    cum: named(economy.ladder(), (r) => ({ solde: r.balance })),
+    elo_general: named(duel.ladder(duel.load(games.GENERAL.file())), (r, pos) => ({ elo: r.elo, rang: duel.rankFor(r.elo, pos).name })),
+    ...Object.fromEntries(games.GAMES.map((g) => [`elo_${g.key}`, named(duel.ladder(duel.load(g.file())), (r) => ({ elo: r.elo }))])),
+    ...Object.fromEntries([reflexe.GAME, quiadit.GAME].map((g) => [`points_${g}`, named(partyScores.top(g, 5, now), (r) => ({ points: r.points }))])),
+  };
+}
+
+// Champ `games` du payload, seulement si le message parle de jeux (sinon {}).
+function payloadFields({ text, authorId, otherIds = [], nameOf = () => null, now = Date.now() }) {
+  if (!authorId || !wantsGames(text)) return {};
+  const others = [...new Set(otherIds.filter((id) => id && id !== authorId))].slice(0, 3);
+  return {
+    games: {
+      note: NOTE,
+      saison: { actuelle: seasons.seasonKey(now), fin: stamp(seasons.nextSeasonStart(now)) },
+      author: memberStats(authorId, nameOf, now, true),
+      ...(others.length ? { others: others.map((id) => memberStats(id, nameOf, now, false)) } : {}),
+      top: tops(nameOf, now),
+      rules: RULES,
+      launch: LAUNCH,
+    },
+  };
+}
+
+// ---------- lancement depuis act.sh ----------
+// La demande de jeu d'un act.sh réussi : { channelId, messageId, game }, ou null (pas de game, act refusé, essai à blanc,
+// réponse en double). stdout : la dernière ligne JSON d'act.js.
+function fromAct(stdin, stdout) {
+  let body;
+  try { body = JSON.parse(stdin); } catch { return null; }
+  if (!body || typeof body.game !== 'object' || !body.game || !body.message_id || !body.channel_id) return null;
+  const line = String(stdout || '').trim().split('\n').reverse().find((l) => l.startsWith('{'));
+  let out;
+  try { out = JSON.parse(line); } catch { return null; }
+  if (!out || !out.ok || out.dryRun || (out.results && out.results.skipped)) return null;
+  return { channelId: String(body.channel_id), messageId: String(body.message_id), game: body.game };
+}
+
+// Le message déclencheur autorise le lancement : enregistré par le pont, dans ce salon d'un serveur, il y a moins de 15 min,
+// pas une rafale ni un roast. Renvoie la raison d'un refus, ou null.
+const TRIGGER_MS = 15 * 60_000;
+const NOT_A_REQUEST = new Set(['rafale', 'rafale_start', 'daily_roast', 'dm']);
+function triggerRefusal(trig, channelId, now = Date.now()) {
+  if (!trig) return 'no_trigger';
+  if (!trig.guild_id || trig.channel_id !== channelId) return 'channel';
+  if (!(now - trig.at < TRIGGER_MS)) return 'old';
+  if (NOT_A_REQUEST.has(trig.trigger)) return 'trigger';
+  return null;
+}
+
+// Lit le champ game : { ok, name, sub, values: { option: valeur }, users: { option: id } } ou { ok: false, text } (refus à afficher).
+function parseGame(game, balance = 0) {
+  if (!game || typeof game !== 'object') return { ok: false, text: 'Je n\'ai pas compris quel jeu lancer.' };
+  const opts = { ...game };
+  let name = plain(opts.name).replace(/^\//, '').replace(/[\s_]+/g, '-').trim();
+  delete opts.name;
+  if (ALIASES[name]) { const [to, set] = ALIASES[name]; name = to; for (const [k, v] of Object.entries(set)) if (opts[k] == null) opts[k] = v; }
+  const def = COMMANDS[name];
+  if (!def) return { ok: false, text: 'Je ne connais pas ce jeu.' };
+  let options = def.options || [];
+  let sub = null;
+  if (options.some((o) => o.type === 1)) {
+    sub = plain(opts.sous_commande ?? opts.sub ?? opts.subcommand ?? 'solde').trim();
+    const s = options.find((o) => o.type === 1 && o.name === sub);
+    if (!s) return { ok: false, text: `/${name} : ${options.map((o) => o.name).join(', ')}.` };
+    options = s.options || [];
+  }
+  const values = {}; const users = {};
+  for (const o of options) {
+    const raw = opts[o.name];
+    if (raw == null || raw === '') {
+      if (o.name === 'mise') values.mise = 100;
+      else if (o.required) return { ok: false, text: `Il manque « ${o.name} » pour /${name}.` };
+      continue;
+    }
+    const bad = { ok: false, text: `« ${o.name} » invalide pour /${name} : ${optionText(o).split(' · ')[0].replace(/, (?:obligatoire|facultatif)$/, '')}.` };
+    if (o.type === 6) {
+      const id = /\d{17,20}/.exec(String(raw));
+      if (!id) return bad;
+      users[o.name] = id[0];
+    } else if (o.type === 4 || o.type === 10) {
+      const n = o.type === 4
+        ? (typeof raw === 'number' ? raw : economy.parseBet(raw, balance, o.max_value ?? Number.MAX_SAFE_INTEGER))
+        : Number(String(raw).trim().replace(/^[x×]/i, '').replace(',', '.'));
+      if (!Number.isFinite(n) || (o.type === 4 && !Number.isInteger(n)) || (o.min_value != null && n < o.min_value) || (o.max_value != null && n > o.max_value)) return bad;
+      values[o.name] = n;
+    } else if (o.choices) {
+      const key = plain(raw).replace(/[^a-z0-9]/g, '');
+      const c = o.choices.find((ch) => plain(ch.value).replace(/[^a-z0-9]/g, '') === key) || o.choices.find((ch) => key && plain(ch.name).replace(/[^a-z0-9]/g, '').includes(key));
+      if (!c) return bad;
+      values[o.name] = c.value;
+    } else values[o.name] = String(raw).slice(0, 100);
+  }
+  return { ok: true, name, sub, values, users };
+}
+
+module.exports = { RULES, LAUNCH, NOTE, TRIGGER_MS, wantsGames, payloadFields, fromAct, triggerRefusal, parseGame };

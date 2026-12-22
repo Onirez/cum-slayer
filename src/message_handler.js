@@ -19,7 +19,7 @@ function createMessageHandler(deps) {
     channelInAgents, webhookConfigured, postWebhook, recordTrigger, isSlashResponse, tryReminder,
     maybeScheduleFollow, markTriggered, isReplyToBot, isBotMentioned, hasKeyword, hasBotAlias,
     hasExplicitMentionToken, getMessageConversation, compactMentions, compactGuildInfo, checkRateLimits,
-    authorName, voiceContextOf, protegeFieldsFor, loadUserContext, loadPrefetchedMemory, loadActiveSkills,
+    authorName, voiceContextOf, protegeFieldsFor, gamesFieldFor, loadUserContext, loadPrefetchedMemory, loadActiveSkills,
     logPayload, shrinkPayload, getHallOfFame,
   } = deps;
 
@@ -279,6 +279,7 @@ function createMessageHandler(deps) {
       // earlier video can be analysed even if the current message has no media.
       const payload = {
         ...protegeFieldsFor(message, referenced),
+        ...(rafaleRec ? {} : gamesFieldFor(message)),
         guild_id: message.guildId || null,
         channel_id: message.channelId,
         message_id: message.id,

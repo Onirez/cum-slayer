@@ -1,9 +1,11 @@
 'use strict';
 // /blackjack mise:<$CUM> : une partie contre le croupier (le bot), jouée dans le salon avec des boutons.
-// Règles : le croupier tire jusqu'à 17 et s'arrête sur tous les 17 ; blackjack payé 3:2 ; victoire 1:1 ; égalité = mise rendue ;
+// Règles : le croupier tire à 16 et s'arrête sur tous les 17 ; blackjack payé 3:2 ; victoire 1:1 ; égalité = mise rendue ;
 // doubler avec les deux premières cartes d'une main (une seule carte puis on reste) ; séparer deux cartes de même valeur
 // (une seule séparation, mise égale sur la 2e main, doubler permis ensuite, un 21 après séparation paie 1:1 ; après une
 // séparation d'as, une seule carte par main) ; pas d'assurance.
+// Comme un vrai croupier, il joue carte par carte quand les mains sont finies : il retourne sa carte cachée, puis tire une
+// carte par seconde (DEALER_STEP_MS, avancé par sweep) jusqu'à 17 ou plus.
 // La mise est débitée au départ (economy.hold) et le paiement se règle à la fin. Les parties vivent en mémoire.
 // Pas de modèle, pas de Discord ici : slash_handlers.js applique les messages.
 const crypto = require('crypto');
@@ -19,6 +21,7 @@ const MIN_BET = 10;
 const MAX_BET = 10_000;
 const ACTION_MS = 120_000;
 const COOLDOWN_MS = 5_000;
+const DEALER_STEP_MS = 1_000; // pause entre deux gestes du croupier
 
 const SUITS = ['♠', '♥', '♦', '♣'];
 const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
@@ -72,11 +75,25 @@ function start({ userId, channelId, bet, now = Date.now(), deck = null }) {
   return { ok: true, game: g };
 }
 
-// Passe à la main suivante ; saute celles qui n'ont plus rien à jouer (21, main verrouillée). Fin des mains : on règle.
+// Passe à la main suivante ; saute celles qui n'ont plus rien à jouer (21, main verrouillée). Fin des mains : le croupier joue.
 function advance(g, now = Date.now(), moved = true) {
   if (moved) g.active++;
   while (g.active < g.hands.length && (total(cur(g).cards) >= 21 || cur(g).locked)) g.active++;
-  if (g.active >= g.hands.length) settle(g); else g.deadline = now + ACTION_MS;
+  if (g.active >= g.hands.length) endHands(g, now); else g.deadline = now + ACTION_MS;
+}
+// Mains finies : s'il en reste une sous 22, le croupier joue à son rythme (état « dealer ») ; sinon on règle tout de suite.
+function endHands(g, now = Date.now(), timeout = false) {
+  if (!g.hands.some((h) => total(h.cards) <= 21)) return settle(g, timeout);
+  g.active = g.hands.length;
+  g.state = 'dealer'; g.revealed = false; g.timedOut = timeout; g.dealerAt = now + DEALER_STEP_MS;
+  return g;
+}
+// Un geste du croupier : retourner sa carte cachée, puis tirer une carte ; à 17 ou plus il s'arrête et la partie se règle.
+function dealerStep(g, now = Date.now()) {
+  if (g.revealed) g.dealer.push(draw(g.deck)); else g.revealed = true;
+  if (total(g.dealer) >= 17) return settle(g, g.timedOut);
+  g.dealerAt = now + DEALER_STEP_MS;
+  return g;
 }
 
 // Règle la partie : le croupier joue s'il reste une main vivante, on paie chaque main, on libère la mise.
@@ -113,7 +130,8 @@ function settle(g, timeout = false) {
 
 function check(id, userId) {
   const g = get(id);
-  if (!g || g.state !== 'playing') return { ok: false, reason: 'gone' };
+  if (!g || g.state === 'done') return { ok: false, reason: 'gone' };
+  if (g.state === 'dealer') return { ok: false, reason: 'dealer' };
   if (g.userId !== userId) return { ok: false, reason: 'not_player' };
   return { ok: true, game: g };
 }
@@ -171,11 +189,14 @@ function replay(id, userId, bet = null) {
 }
 // Texte saisi dans la fenêtre « Autre mise » (voir economy.parseBet), « max » plafonné à MAX_BET.
 const parseBet = (text, balance = 0) => economy.parseBet(text, balance, MAX_BET);
-// Délai dépassé : on reste partout (le croupier joue).
+// Gestes du croupier, et délai dépassé : on reste partout (le croupier joue). Renvoie les parties dont l'affichage change.
 function sweep(now = Date.now()) {
   const out = [];
   for (const [id, f] of finished) if (now - f.at > FINISHED_MS) finished.delete(id);
-  for (const g of [...games.values()]) if (now >= g.deadline) out.push(settle(g, true));
+  for (const g of [...games.values()]) {
+    if (g.state === 'dealer' && now >= g.dealerAt) out.push(dealerStep(g, now));
+    else if (g.state === 'playing' && now >= g.deadline) out.push(endHands(g, now, true));
+  }
   return out;
 }
 
@@ -226,6 +247,12 @@ function playerLines(g, done) {
 }
 
 function buttons(g, bal) {
+  if (g.state === 'dealer') {
+    return [{ type: 1, components: [
+      { type: 2, style: 1, label: 'Tirer', emoji: { name: '🃏' }, custom_id: `bj:hit:${g.id}`, disabled: true },
+      { type: 2, style: 3, label: 'Rester', emoji: { name: '✋' }, custom_id: `bj:std:${g.id}`, disabled: true },
+    ] }];
+  }
   const h = cur(g);
   const row = [
     { type: 2, style: 1, label: 'Tirer', emoji: { name: '🃏' }, custom_id: `bj:hit:${g.id}` },
@@ -249,6 +276,10 @@ function gameMessage(g, rand = Math.random) {
   if (g.state === 'done') return resultMessage(g, rand);
   const multi = g.hands.length > 1;
   const bal = economy.balance(g.userId);
+  const dealing = g.state === 'dealer';
+  const turn = dealing
+    ? (g.revealed ? `🎴 Le croupier a **${total(g.dealer)}**, il tire…` : '🎴 Le croupier retourne sa carte…')
+    : `${multi ? `Joue la main ${g.active + 1}.` : 'Tire, reste, double ou sépare.'} ⏱️ Fin du tour <t:${Math.floor(g.deadline / 1000)}:R>`;
   return {
     content: '',
     embeds: [{
@@ -256,13 +287,13 @@ function gameMessage(g, rand = Math.random) {
       title: '🃏 Blackjack',
       description: [
         `Partie de <@${g.userId}>`,
-        dealerLine(g, true),
+        dealerLine(g, !(dealing && g.revealed)),
         playerLines(g, false),
         `${chip()} Mise **${fmt(totalBet(g))}** · Solde **${fmt(bal)}**`,
         redCard(g),
-        `${multi ? `Joue la main ${g.active + 1}.` : 'Tire, reste, double ou sépare.'} ⏱️ Fin du tour <t:${Math.floor(g.deadline / 1000)}:R>`,
+        turn,
       ].filter(Boolean).join('\n\n'),
-      footer: { text: `${sabot(g)} · blackjack payé 3:2 · le croupier s'arrête à 17` },
+      footer: { text: `${sabot(g)} · blackjack payé 3:2 · le croupier tire à 16, reste à 17` },
     }],
     components: buttons(g, bal),
     allowed_mentions: NO_PING,
@@ -318,7 +349,7 @@ function commandPayload() {
 }
 
 module.exports = {
-  COMMAND_NAME, BUTTON_RE, MODAL_RE, MIN_BET, MAX_BET, COOLDOWN_MS, ACTION_MS, EMOJI_KEYS,
-  newDeck, total, isBlackjack, start, get, busy, hit, stand, double, split, replay, parseBet, sweep, resetForTests,
+  COMMAND_NAME, BUTTON_RE, MODAL_RE, MIN_BET, MAX_BET, COOLDOWN_MS, ACTION_MS, DEALER_STEP_MS, EMOJI_KEYS,
+  newDeck, total, isBlackjack, start, get, busy, hit, stand, double, split, dealerStep, replay, parseBet, sweep, resetForTests,
   gameMessage, resultMessage, betModal, commandPayload,
 };
