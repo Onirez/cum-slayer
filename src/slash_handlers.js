@@ -24,6 +24,7 @@ const blackjack = require('./blackjack');
 const echecs = require('./echecs');
 const elo = require('./elo');
 const puissance4 = require('./puissance4');
+const seasons = require('./seasons');
 
 const CREATOR_USER_ID = config.CREATOR_ID;
 const BOT_APP_ID = config.BOT_APP_ID;
@@ -433,6 +434,18 @@ function createSlash(deps) {
     await interaction.update(duelOpts(blackjack.gameMessage(g))).catch((err) => log(`blackjack update failed: ${err.message}`));
     g.message = interaction.message;
   }
+
+  // ---- saisons mensuelles (src/seasons.js) : vérifiées au démarrage puis chaque heure ----
+  const checkSeason = () => {
+    try {
+      const closed = seasons.ensure();
+      if (closed) log(`season closed ${closed.season} prizes=${closed.prizes.length}`);
+    } catch (err) {
+      log(`season check failed: ${err.message}`);
+    }
+  };
+  checkSeason();
+  setInterval(checkSeason, 60 * 60 * 1000).unref();
 
   // ---- /elo (src/elo.js) : l'Elo sur tous les jeux classés ----
   async function handleEloCommand(interaction) {

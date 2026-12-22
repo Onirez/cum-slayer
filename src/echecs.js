@@ -7,9 +7,8 @@
 // aucune modification Discord : slash_handlers.js applique les messages.
 const crypto = require('crypto');
 const { Chess } = require('chess.js');
-const path = require('path');
 const duel = require('./duel');
-const config = require('./config');
+const ranked = require('./ranked');
 const ai = require('./echecs_ai');
 const appEmojis = require('./app_emojis');
 
@@ -83,16 +82,15 @@ function refuse(id, userId) {
   return { ok: true, game: g };
 }
 
-const echecsFile = () => process.env.ECHECS_FILE || path.join(config.DATA_DIR, 'echecs.json');
 const MIN_RANKED_PLIES = 4; // en dessous, l'abandon ou le mat éclair ne compte pas (anti-triche)
-// Classement Elo (même système et mêmes rangs que /duel, fichier à part) : parties entre deux membres seulement.
+// Classement Elo (src/ranked.js : même système et mêmes rangs que /duel) : parties entre deux membres seulement.
 function rate(g, kind, winner) {
   if (g.level || !g.w || !g.bl) return null;
   if (g.chess.history().length < MIN_RANKED_PLIES) return { ranked: false, short: true };
   const draw = winner === null;
   const wId = draw ? g.w : playerOf(g, winner);
   const lId = draw ? g.bl : playerOf(g, other(winner));
-  return duel.recordResult(wId, lId, Date.now(), echecsFile(), draw);
+  return ranked.record('echecs', wId, lId, { draw });
 }
 function finish(g, kind, winner) {
   if (g.state === 'playing') g.rating = rate(g, kind, winner);
@@ -447,5 +445,5 @@ function moveModal(id) {
 module.exports = {
   COMMAND_NAME, BUTTON_RE, MODAL_RE, COOLDOWN_MS, MOVE_MS, CHALLENGE_MS, EMOJI_KEYS,
   challenge, startAI, accept, refuse, get, busy, checkTurn, aiToMove, signature, stale, select, clear, play, playText, aiMove, resign, offerDraw, answerDraw, sweep, resetForTests,
-  gameMessage, moveModal, file: echecsFile, boardText, frSan,
+  gameMessage, moveModal,  boardText, frSan,
 };

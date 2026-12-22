@@ -5,6 +5,7 @@ const os = require('os');
 const path = require('path');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'duel-'));
+process.env.DATA_DIR = path.dirname(path.join(tmp, 'duel.json'));
 process.env.DUEL_FILE = path.join(tmp, 'duel.json');
 const duel = require('../src/duel');
 

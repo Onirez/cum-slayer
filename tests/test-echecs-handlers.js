@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
+process.env.DATA_DIR = path.dirname(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'echecs-h-')), 'echecs.json'));
 process.env.ECHECS_FILE = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'echecs-h-')), 'echecs.json');
 const { EventEmitter } = require('node:events');
 const { createSlash } = require('../src/slash_handlers');

@@ -1,59 +1,77 @@
 'use strict';
-// /elo : l'Elo d'un membre sur tous les jeux classés (duel, échecs…), ou le top 10 d'un jeu. Une seule commande pour tous les jeux :
-// un nouveau jeu classé s'ajoute simplement à GAMES (fichier de scores au format de src/duel.js).
+// /elo : l'Elo d'un membre sur tous les jeux classés + l'Elo général, le top 10 d'un jeu ou du général, le palmarès des saisons.
+// Les jeux sont déclarés dans src/games.js ; les récompenses et les saisons dans src/ranked.js et src/seasons.js.
 const duel = require('./duel');
-const echecs = require('./echecs');
-const puissance4 = require('./puissance4');
+const games = require('./games');
+const seasons = require('./seasons');
 
 const COMMAND_NAME = 'elo';
-const GAMES = [
-  { key: 'duel', label: 'Pierre-feuille-ciseaux', icon: '✊', file: () => duel.file(), draws: false, unit: 'duel', empty: 'Aucun duel classé pour le moment. `/duel` pour ouvrir le bal.' },
-  { key: 'echecs', label: 'Échecs', icon: '♟️', file: () => echecs.file(), draws: true, unit: 'partie', empty: 'Aucune partie classée pour le moment. `/duel jeu:Échecs` contre un membre pour ouvrir le bal.' },
-  { key: 'puissance4', label: 'Puissance 4', icon: '🔴', file: () => puissance4.file(), draws: true, unit: 'partie', empty: 'Aucune partie classée pour le moment. `/duel jeu:Puissance 4` contre un membre pour ouvrir le bal.' },
-];
+const PALMARES = 'palmares';
 const NO_PING = { parse: [] };
+const MEDALS = ['🥇', '🥈', '🥉'];
 const msg = (embed) => ({ content: '', embeds: [embed], components: [], allowed_mentions: NO_PING });
+const seasonLine = (now) => `Saison **${seasons.seasonKey(now)}** · se termine <t:${Math.floor(seasons.nextSeasonStart(now) / 1000)}:R>`;
 
-// Une ligne par jeu auquel le membre a joué : rang, Elo, place, résultats, progression.
-function profileMessage(userId, avatarUrl = null) {
-  const fields = [];
-  for (const game of GAMES) {
-    const doc = duel.load(game.file());
-    const p = doc.players[userId];
-    if (!p) continue;
-    const pos = duel.position(doc, userId);
-    const record = game.draws ? `${p.wins}V · ${p.draws || 0}N · ${p.losses}D` : `${p.wins}V · ${p.losses}D`;
-    const left = duel.PLACEMENT_GAMES - p.games;
-    fields.push({
-      name: `${game.icon} ${game.label}`,
-      value: [`${duel.tag(duel.rankFor(p.elo, pos))} · **${p.elo} Elo** · #${pos}`, `${record} · ${p.games} ${game.unit}${p.games > 1 ? 's' : ''}${left > 0 ? ` · placement : encore ${left}` : ''}`, duel.rankBar(p.elo)].join('\n'),
-    });
-  }
+// Une ligne par classement où le membre figure : général d'abord, puis chaque jeu joué.
+function profileField(game, userId) {
+  const doc = duel.load(game.file());
+  const p = doc.players[userId];
+  if (!p) return null;
+  const pos = duel.position(doc, userId);
+  const record = game.draws ? `${p.wins}V · ${p.draws || 0}N · ${p.losses}D` : `${p.wins}V · ${p.losses}D`;
+  const left = duel.PLACEMENT_GAMES - p.games;
+  return {
+    name: `${game.icon} ${game.label}`,
+    value: [`${duel.tag(duel.rankFor(p.elo, pos))} · **${p.elo} Elo** · #${pos}`, `${record} · ${p.games} ${game.unit}${p.games > 1 ? 's' : ''}${left > 0 ? ` · placement : encore ${left}` : ''}`, duel.rankBar(p.elo)].join('\n'),
+  };
+}
+function profileMessage(userId, avatarUrl = null, now = Date.now()) {
+  seasons.ensure(now);
+  const fields = [games.GENERAL, ...games.GAMES].map((g) => profileField(g, userId)).filter(Boolean);
+  const intro = fields.length ? `<@${userId}>` : `<@${userId}> n'a encore joué à aucun jeu classé cette saison.\nEssaie \`/duel\` : pierre-feuille-ciseaux, échecs ou puissance 4.`;
   return msg({
     color: 0x5865f2,
     title: '📊 Elo',
-    description: fields.length ? `<@${userId}>` : `<@${userId}> n'a encore joué à aucun jeu classé.\nEssaie \`/duel\` : pierre-feuille-ciseaux, échecs ou puissance 4.`,
+    description: `${intro}\n\n${seasonLine(now)}`,
     ...(avatarUrl ? { thumbnail: { url: avatarUrl } } : {}),
     ...(fields.length ? { fields } : {}),
-    footer: { text: 'Départ à 0 · Bronze, Argent, Or, Platine, Diamant, Champion (top 3)' },
+    footer: { text: 'Départ à 0 chaque saison · Bronze, Argent, Or, Platine, Diamant, Champion (top 3)' },
   });
 }
 
-function leaderboardMessage(key) {
-  const game = GAMES.find((g) => g.key === key) || GAMES[0];
-  return duel.leaderboardMessage(duel.load(game.file()), { title: `🏆 Classement · ${game.icon} ${game.label}`, empty: game.empty });
+// Palmarès de la dernière saison terminée : le podium de chaque classement.
+function palmaresMessage(now = Date.now()) {
+  seasons.ensure(now);
+  const last = seasons.lastClosed();
+  if (!last) return msg({ color: 0xfee75c, title: '🏅 Palmarès des saisons', description: `Aucune saison terminée pour le moment.\n\n${seasonLine(now)}\nÀ la fin du mois, le podium de chaque classement gagne des jetons.` });
+  const fields = [games.GENERAL, ...games.GAMES].map((game) => {
+    const rows = (last.games[game.key] || []).slice(0, 3);
+    return { name: `${game.icon} ${game.label}`, value: rows.length ? rows.map((p, i) => `${MEDALS[i]} <@${p.id}> · **${p.elo} Elo** · ${p.wins}V/${p.losses}D`).join('\n') : 'Personne n\'a joué.' };
+  });
+  return msg({ color: 0xfee75c, title: `🏅 Palmarès · saison ${last.season}`, description: `${seasonLine(now)}\nPodiums récompensés en jetons (5 parties minimum).`, fields });
+}
+
+// Top 10 d'un jeu (ou du général) de la saison en cours ; PALMARES renvoie le palmarès.
+function leaderboardMessage(key, now = Date.now()) {
+  if (key === PALMARES) return palmaresMessage(now);
+  seasons.ensure(now);
+  const game = games.byKey(key) || games.GAMES[0];
+  return duel.leaderboardMessage(duel.load(game.file()), { title: `🏆 Classement · ${game.icon} ${game.label}`, empty: game.empty, footer: `Saison ${seasons.seasonKey(now)} · Top 10` });
 }
 
 function commandPayload() {
   return {
     name: COMMAND_NAME,
-    description: 'Ton Elo (ou celui d\'un membre) sur tous les jeux classés',
+    description: 'Ton Elo (ou celui d\'un membre), les classements et le palmarès des saisons',
     dm_permission: false,
     options: [
       { type: 6, name: 'membre', description: 'Par défaut, toi', required: false },
-      { type: 3, name: 'classement', description: 'Voir le top 10 d\'un jeu', required: false, choices: GAMES.map((g) => ({ name: `${g.icon} ${g.label}`, value: g.key })) },
+      {
+        type: 3, name: 'classement', description: 'Voir un top 10 ou le palmarès des saisons', required: false,
+        choices: [games.GENERAL, ...games.GAMES].map((g) => ({ name: `${g.icon} ${g.label}`, value: g.key })).concat([{ name: '🏅 Palmarès des saisons', value: PALMARES }]),
+      },
     ],
   };
 }
 
-module.exports = { COMMAND_NAME, GAMES, profileMessage, leaderboardMessage, commandPayload };
+module.exports = { COMMAND_NAME, GAMES: games.GAMES, profileMessage, leaderboardMessage, palmaresMessage, commandPayload };
