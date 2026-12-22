@@ -46,19 +46,28 @@ const games = new Map();
 const finished = new Map(); // id -> { userId, channelId, bet, at } : parties terminées qu'on peut rejouer
 let seq = 0;
 const newId = () => (Date.now().toString(16) + (seq++).toString(16)).slice(-8).padStart(8, '0');
-function resetForTests() { games.clear(); finished.clear(); seq = 0; }
+function resetForTests() { games.clear(); finished.clear(); seq = 0; shoe.length = 0; }
 const get = (id) => games.get(id) || null;
 const busy = (userId) => [...games.values()].some((g) => g.userId === userId);
 const cur = (g) => g.hands[g.active];
 const totalBet = (g) => g.hands.reduce((s, h) => s + h.bet, 0);
 
-function start({ userId, channelId, bet, now = Date.now(), deck = newDeck() }) {
+// Sabot : un vrai jeu de 52 cartes partagé entre les parties, remélangé quand il reste moins de RESHUFFLE_AT cartes.
+const RESHUFFLE_AT = 20;
+const shoe = [];
+const draw = (deck) => { if (!deck.length) deck.push(...newDeck()); return deck.pop(); };
+function start({ userId, channelId, bet, now = Date.now(), deck = null }) {
   if (!Number.isInteger(bet) || bet < MIN_BET || bet > MAX_BET) return { ok: false, reason: 'bet' };
   if (busy(userId)) return { ok: false, reason: 'busy' };
+  let reshuffled = false;
+  if (!deck) {
+    if (shoe.length < RESHUFFLE_AT) { shoe.length = 0; shoe.push(...newDeck()); reshuffled = true; }
+    deck = shoe;
+  }
   const id = newId();
   const held = economy.hold(userId, id, bet);
   if (!held.ok) return { ok: false, reason: 'funds', balance: held.balance };
-  const g = { id, userId, channelId, deck, baseBet: bet, hands: [{ cards: [deck.pop(), deck.pop()], bet, doubled: false, locked: false }], active: 0, dealer: [deck.pop(), deck.pop()], state: 'playing', deadline: now + ACTION_MS, message: null, result: null };
+  const g = { id, userId, channelId, deck, baseBet: bet, hands: [{ cards: [draw(deck), draw(deck)], bet, doubled: false, locked: false }], active: 0, dealer: [draw(deck), draw(deck)], reshuffled, state: 'playing', deadline: now + ACTION_MS, message: null, result: null };
   games.set(id, g);
   if (isBlackjack(g.hands[0].cards) || isBlackjack(g.dealer)) settle(g);
   return { ok: true, game: g };
@@ -76,7 +85,7 @@ function settle(g, timeout = false) {
   const natural = g.hands.length === 1 && isBlackjack(g.hands[0].cards);
   const dealerNatural = isBlackjack(g.dealer);
   if (!natural && !dealerNatural && g.hands.some((h) => total(h.cards) <= 21)) {
-    while (total(g.dealer) < 17) g.dealer.push(g.deck.pop());
+    while (total(g.dealer) < 17) g.dealer.push(draw(g.deck));
   }
   const dt = total(g.dealer);
   const results = g.hands.map((h) => {
@@ -112,7 +121,7 @@ function check(id, userId) {
 function hit(id, userId, now = Date.now()) {
   const c = check(id, userId); if (!c.ok) return c;
   const g = c.game;
-  cur(g).cards.push(g.deck.pop());
+  cur(g).cards.push(draw(g.deck));
   if (total(cur(g).cards) >= 21) advance(g, now); else g.deadline = now + ACTION_MS;
   return { ok: true, game: g };
 }
@@ -129,7 +138,7 @@ function double(id, userId, now = Date.now()) {
   const more = economy.addToHold(userId, g.id, h.bet);
   if (!more.ok) return { ok: false, reason: 'funds', balance: more.balance };
   h.bet *= 2; h.doubled = true;
-  h.cards.push(g.deck.pop());
+  h.cards.push(draw(g.deck));
   advance(g, now);
   return { ok: true, game: g };
 }
@@ -145,8 +154,8 @@ function split(id, userId, now = Date.now()) {
   const [a, b] = g.hands[0].cards;
   const aces = a.r === 'A';
   g.hands = [
-    { cards: [a, g.deck.pop()], bet, doubled: false, locked: aces },
-    { cards: [b, g.deck.pop()], bet, doubled: false, locked: aces },
+    { cards: [a, draw(g.deck)], bet, doubled: false, locked: aces },
+    { cards: [b, draw(g.deck)], bet, doubled: false, locked: aces },
   ];
   g.active = 0;
   advance(g, now, false);
@@ -201,6 +210,8 @@ const HAND_END = { win: '🏆', blackjack: '🃏', push: '🤝', lose: '💀', b
 const signed = (n) => (n > 0 ? `+${fmt(n)}` : n < 0 ? `-${fmt(-n)}` : '±0');
 const score = (hand) => `${total(hand)}${isSoft(hand) ? ' *(souple)*' : ''}`;
 
+const sabot = (g) => `🂠 Sabot : ${g.deck.length}/52 cartes${g.reshuffled ? ' (remélangé)' : ''}`;
+
 function dealerLine(g, hidden) {
   return hidden
     ? `**Croupier** · ${total(g.dealer.slice(0, 1))}\n${cardIcon(g.dealer[0])} ${backIcon()}`
@@ -252,7 +263,7 @@ function gameMessage(g, rand = Math.random) {
         `${chip()} Mise **${fmt(totalBet(g))}** · Solde **${fmt(economy.balance(g.userId))}**`,
         `${multi ? `Joue la main ${g.active + 1}.` : 'Tire, reste, double ou sépare.'} ⏱️ Fin du tour <t:${Math.floor(g.deadline / 1000)}:R>`,
       ].join('\n\n'),
-      footer: { text: 'Blackjack payé 3:2 · le croupier s\'arrête à 17' },
+      footer: { text: `${sabot(g)} · blackjack payé 3:2 · le croupier s'arrête à 17` },
     }],
     components: buttons(g),
     allowed_mentions: NO_PING,
@@ -276,6 +287,7 @@ function resultMessage(g, rand = Math.random) {
         `*${phrase}*`,
         `${chip()} Mise **${fmt(totalBet(g))}**${doubled ? ' (doublée)' : ''} → **${signed(r.net)}** · Solde **${fmt(r.balance)}**${broke}`,
       ].join('\n\n'),
+      footer: { text: sabot(g) },
     }],
     components: replayButtons(g),
     allowed_mentions: NO_PING,

@@ -228,6 +228,21 @@ ok(ids.length === 3 && ids.every((x) => bj.BUTTON_RE.test(x)), 'identifiants de 
 const cmd = bj.commandPayload();
 ok(cmd.name === 'blackjack' && cmd.dm_permission === false && cmd.options[0].min_value === 10, 'commande de salon avec mise minimale');
 
+// ---- Sabot partagé ----
+bj.resetForTests();
+const s1 = bj.start({ userId: U, channelId: '1', bet: 10 });
+ok(s1.ok && s1.game.reshuffled && s1.game.deck.length <= 48, 'sabot : mélangé au premier tirage');
+if (s1.game.state === 'playing') bj.stand(s1.game.id, U);
+const left = s1.game.deck.length;
+const s2 = bj.start({ userId: U, channelId: '1', bet: 10 });
+ok(s2.ok && s2.game.deck === s1.game.deck && !s2.game.reshuffled && s2.game.deck.length < left + 1, 'sabot : même jeu d\'une partie à l\'autre, sans remélange');
+ok(JSON.stringify(bj.gameMessage(s2.game).embeds[0].footer).includes('Sabot : ') && JSON.stringify(bj.gameMessage(s2.game).embeds[0].footer).includes('/52'), 'sabot : cartes restantes affichées');
+if (s2.game.state === 'playing') bj.stand(s2.game.id, U);
+s2.game.deck.length = 5;
+const s3 = bj.start({ userId: U, channelId: '1', bet: 10 });
+ok(s3.game.reshuffled && JSON.stringify(bj.gameMessage(s3.game).embeds[0].footer).includes('remélangé'), 'sabot : remélangé quand il reste peu de cartes');
+if (s3.game.state === 'playing') bj.stand(s3.game.id, U);
+
 fs.rmSync(tmp, { recursive: true, force: true });
 if (fail) { console.log(`${fail} échec(s)`); process.exit(1); }
 console.log('blackjack: ok');
