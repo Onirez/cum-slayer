@@ -36,7 +36,17 @@ ok(bj.newDeck(() => 0).length === 52, 'mélange avec tirage injectable');
 
 // Mises
 reset();
-ok(play(5, ['10♠', '9♥', '10♦', '7♣']).reason === 'bet' && play(20000, ['10♠', '9♥', '10♦', '7♣']).reason === 'bet', 'mise hors limites refusée');
+ok(play(-5, ['10♠', '9♥', '10♦', '7♣']).reason === 'bet' && play(20000, ['10♠', '9♥', '10♦', '7♣']).reason === 'bet', 'mise hors limites refusée');
+// Mise de 0 : une partie pour le fun, même sans $CUM.
+reset(0);
+const z0 = play(0, ['10♠', '9♥', '10♦', '7♣']);
+ok(z0.ok && eco.balance(U) === 0 && Object.keys(eco.load().pending).length === 0, 'mise de 0 : partie possible sans $CUM, rien de bloqué');
+stand(z0.game.id, U);
+ok(z0.game.result.outcome === 'win' && z0.game.result.payout === 0 && eco.balance(U) === 0 && !eco.casinoOf(U).blackjack && /mise de 0/.test(T(bj.gameMessage(z0.game))), 'mise de 0 : gagnée sans rien toucher, hors bilan casino');
+reset(0);
+const zd = double(play(0, ['5♠', '6♥', '10♦', '7♣', '10♣']).game.id, U);
+ok(zd.ok && zd.game.state === 'done' && zd.game.result.outcome === 'win' && eco.balance(U) === 0, 'mise de 0 : doubler possible');
+reset();
 ok(play(1000, ['10♠', '9♥', '10♦', '7♣']).ok, 'tapis (toute sa mise) accepté');
 reset(100);
 ok(play(500, ['10♠', '9♥', '10♦', '7♣']).reason === 'funds', 'solde insuffisant refusé');
@@ -230,7 +240,7 @@ const modal = bj.betModal(g.id, U);
 ok(bj.MODAL_RE.test(modal.custom_id) && modal.components[0].components[0].type === 4 && modal.components[0].components[0].value === '100', 'fenêtre de saisie préremplie avec la dernière mise');
 ok(bj.parseBet('1 000') === 1000 && bj.parseBet('250 jetons') === 250 && bj.parseBet('abc') === null && bj.parseBet('-5') === null && bj.parseBet('') === null, 'saisie de la mise tolérante');
 ok(bj.parseBet('2k') === 2000 && bj.parseBet('1,5k') === 1500 && bj.parseBet('2.5 k') === 2500 && bj.parseBet('max', 3456) === 3456 && bj.parseBet('Tapis', 50_000) === bj.MAX_BET && bj.parseBet('tout', 0) === 0, 'mise : « 2k », « 1,5k », « max » / « tapis » (solde plafonné)');
-ok(bj.replay(g.id, U, 5).reason === 'bet' && bj.get(g.id) === null, 'rejouer : mise invalide refusée, rejouable ensuite');
+ok(bj.replay(g.id, U, -1).reason === 'bet' && bj.get(g.id) === null, 'rejouer : mise invalide refusée, rejouable ensuite');
 const again = bj.replay(g.id, U, 50);
 ok(again.ok && again.game.baseBet === 50, 'rejouer avec une autre mise');
 ok(bj.replay(g.id, U).reason === 'gone', 'un message de fin ne rejoue qu\'une fois');
@@ -252,7 +262,7 @@ ok(bj.EMOJI_KEYS.length === 54 && bj.EMOJI_KEYS.every((k) => fs.existsSync(requi
 const ids = bj.gameMessage(play(10, ['10♠', '9♥', 'K♦', '7♣']).game).components[0].components.map((x) => x.custom_id);
 ok(ids.length === 3 && ids.every((x) => bj.BUTTON_RE.test(x)), 'identifiants de boutons conformes');
 const cmd = bj.commandPayload();
-ok(cmd.name === 'blackjack' && cmd.dm_permission === false && cmd.options[0].min_value === 10, 'commande de salon avec mise minimale');
+ok(cmd.name === 'blackjack' && cmd.dm_permission === false && cmd.options[0].min_value === 0, 'commande de salon, mise de 0 permise');
 
 // ---- Sabot partagé ----
 bj.resetForTests();
@@ -271,6 +281,20 @@ if (s3.game.state === 'playing') stand(s3.game.id, U);
 const s4 = bj.start({ userId: U, channelId: '1', bet: 10 });
 ok(!JSON.stringify(bj.gameMessage(s4.game)).includes('Carte rouge'), 'carte rouge : rien tant que le sabot est plein');
 if (s4.game.state === 'playing') stand(s4.game.id, U);
+// Remélange pendant une autre partie : les cartes encore sur la table ne reviennent pas dans le sabot.
+let reshuffles = 0; let leaked = 0;
+for (let t = 0; t < 200; t++) {
+  bj.resetForTests();
+  const a = bj.start({ userId: `a${t}`, channelId: '1', bet: 10 });
+  if (a.game.state !== 'playing') continue;
+  a.game.deck.length = 5;
+  const b = bj.start({ userId: `b${t}`, channelId: '1', bet: 10 });
+  const onTable = new Set([...a.game.dealer, ...a.game.hands[0].cards].map((c) => c.r + c.s));
+  reshuffles += b.game.reshuffled ? 1 : 0;
+  leaked += [...b.game.deck, ...b.game.dealer, ...b.game.hands[0].cards].filter((c) => onTable.has(c.r + c.s)).length;
+}
+bj.resetForTests();
+ok(reshuffles > 100 && leaked === 0, 'sabot remélangé : les cartes encore sur la table n\'y reviennent pas');
 const s5 = bj.start({ userId: U, channelId: '1', bet: 10, deck: bj.newDeck().slice(0, 18) });
 ok(JSON.stringify(bj.gameMessage(s5.game)).includes('Carte rouge'), 'carte rouge : annoncée sous le seuil');
 

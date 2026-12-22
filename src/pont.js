@@ -13,7 +13,7 @@ const COMMAND_NAME = 'pont';
 const BUTTON_RE = /^pt:(L|R|cash|again|other):([a-f0-9]{8})$/;
 const MODAL_RE = /^pt:mod:([a-f0-9]{8})$/;
 const STEPS = 10;
-const MIN_BET = 10;
+const MIN_BET = 0; // 0 : partie pour le fun, sans $CUM en jeu (demandé par le créateur le 22 déc. 2026)
 const MAX_BET = 10_000;
 const MAX_PAYOUT = 250_000;
 const HOUSE = 0.97;
@@ -174,7 +174,7 @@ function gameMessage(g, rand = Math.random) {
 function resultMessage(g, rand = Math.random) {
   const r = g.result;
   const phrase = r.timeout && r.outcome === 'cash' ? pick(PHRASES.timeout, rand) : pick(PHRASES[r.outcome], rand);
-  const broke = r.balance < MIN_BET ? `\nPlus de $CUM ? \`/cum quotidien\` en donne ${economy.DAILY} par jour.` : '';
+  const broke = r.balance <= 0 ? `\nPlus de $CUM ? \`/cum quotidien\` en donne ${economy.DAILY} par jour, ou rejoue avec une mise de 0.` : '';
   const steps = g.steps.length;
   return {
     content: '',
@@ -191,7 +191,7 @@ function resultMessage(g, rand = Math.random) {
     }],
     components: [{ type: 1, components: [
       { type: 2, style: 3, label: `Rejouer (${fmt(g.bet)})`, emoji: { name: '🔁' }, custom_id: `pt:again:${g.id}`, disabled: r.balance < g.bet },
-      { type: 2, style: 2, label: 'Autre mise', emoji: { name: '🎚️' }, custom_id: `pt:other:${g.id}`, disabled: r.balance < MIN_BET },
+      { type: 2, style: 2, label: 'Autre mise', emoji: { name: '🎚️' }, custom_id: `pt:other:${g.id}` },
     ] }],
     allowed_mentions: NO_PING,
   };

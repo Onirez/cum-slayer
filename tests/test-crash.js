@@ -28,7 +28,7 @@ ok(Math.abs(wins / n - 0.485) < 0.01 && draws / n < 0.05, `≈ 48,5 % des manche
 
 // Embarquement
 reset();
-ok(open(A, 5).reason === 'bet' && open(A, 20_000).reason === 'bet', 'mise hors limites refusée');
+ok(open(A, -5).reason === 'bet' && open(A, 20_000).reason === 'bet', 'mise hors limites refusée');
 let r = open(A, 100, { crash: 3 });
 const g = r.game;
 ok(r.ok && r.created && g.state === 'boarding' && eco.balance(A) === 900, 'manche ouverte, mise débitée');
@@ -64,7 +64,7 @@ r = crash.join(g.id, B, 50, null, LAUNCH + 60_000);
 ok(r.ok && r.created && r.game !== g && r.game.channelId === 'c1', 'nouvelle manche dans le même salon');
 ok(crash.betModal(g.id, B).components[0].components[0].value === '50', 'mise pré-remplie avec la dernière');
 
-// Heure du clic chez Discord : un clic fait avant le crash compte même s'il arrive après ; un clic fait dans la demi-seconde
+// Heure du clic chez Discord : un clic fait avant le crash compte même s'il arrive après ; un clic fait dans le quart de seconde
 // qui suit le crash (pas encore affiché) est payé au point de crash ; une horloge douteuse retombe sur l'heure d'arrivée.
 reset();
 const q = open(A, 100, { crash: 2 }).game;
@@ -76,7 +76,7 @@ ok(q.state === 'done' && q.dirty, 'crash réglé à l\'heure');
 q.dirty = false;
 r = crash.cash(q.id, A, q.crashAt + 400, q.crashAt - 1000);
 ok(r.ok && !r.late && r.player.cashed === crash.multAt(q.crashAt - 1000 - q.flyAt) && q.dirty, 'clic fait avant le crash, arrivé après : payé à son multiplicateur');
-r = crash.cash(q.id, B, q.crashAt + 700, q.crashAt + 300);
+r = crash.cash(q.id, B, q.crashAt + 700, q.crashAt + 200);
 ok(r.ok && r.late && r.player.cashed === 2 && eco.balance(B) === 1100, 'clic dans la tolérance : payé au point de crash');
 r = crash.cash(q.id, C, q.crashAt + 600, q.crashAt + 60_000);
 ok(!r.ok && r.reason === 'crashed' && eco.balance(C) === 900, 'horloge douteuse (clic dans le futur) : heure d\'arrivée, trop tard');
@@ -160,6 +160,16 @@ crash.sweep(LAUNCH + crash.msFor(3) + 6_000);
 crash.sweep(LAUNCH + crash.msFor(3) + 7_000);
 const ca = eco.casinoOf(A).crash; const cb2 = eco.casinoOf(B).crash;
 ok(ca && ca.games === 1 && ca.net === 100 && ca.mult === 2 && cb2.games === 1 && cb2.net === -50 && cb2.mult === 0, 'bilan casino de la manche : encaissé ×2, perdu au crash, une seule fois');
+
+// Mise de 0 : une manche pour le fun, même sans $CUM.
+reset();
+eco.debit(C, 1000);
+const z0 = open(C, 0, { crash: 3 }).game;
+ok(z0 && eco.balance(C) === 0 && Object.keys(eco.load().pending).length === 0, 'mise de 0 : manche possible sans $CUM, rien de bloqué');
+crash.sweep(LAUNCH);
+r = crash.cash(z0.id, C, LAUNCH + 7000);
+crash.sweep(LAUNCH + 60_000);
+ok(r.ok && r.player.cashed === 2 && r.player.payout === 0 && eco.balance(C) === 0 && !eco.casinoOf(C).crash, 'mise de 0 : encaissé sans rien toucher, hors bilan casino');
 
 fs.rmSync(tmp, { recursive: true, force: true });
 if (fail) { console.log(`${fail} échec(s)`); process.exit(1); }

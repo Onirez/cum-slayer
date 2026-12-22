@@ -252,7 +252,7 @@ const duel = require('../src/duel');
   assert.equal((await act('t3', { name: 'pont' })).reason, 'author', 'chat : un bot ne lance pas de jeu');
   assert.equal((await act('t4', { name: 'pont' })).reason, 'trigger', 'chat : pas de jeu depuis une rafale');
   assert.equal((await act('zz', { name: 'pont' })).reason, 'no_trigger', 'chat : message déclencheur exigé');
-  chat = await act('t2', { name: 'mines', mise: 5 });
+  chat = await act('t2', { name: 'mines', mise: -5 });
   assert.ok(chat.reason === 'options' && /invalide/.test(sentChat[sentChat.length - 1].content) && sentChat[sentChat.length - 1].flags === undefined, 'chat : option invalide, refus en réponse publique');
   chat = await act('t5', { name: 'braquage', membre: Q });
   const robbed = sentChat[sentChat.length - 1];
