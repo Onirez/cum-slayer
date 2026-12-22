@@ -143,7 +143,7 @@ const fmt = (n) => Number(n).toLocaleString('fr-FR');
 // « **1 250** $CUM » (gras) ou « 1 250 $CUM ».
 const money = (n, bold = true) => (bold ? `**${fmt(n)}** ${UNIT}` : `${fmt(n)} ${UNIT}`);
 const MEDALS = ['🥇', '🥈', '🥉'];
-const GAMES = '/blackjack, /mines, /crash, /braquage';
+const GAMES = '/blackjack, /mines, /pont, /crash, /braquage';
 
 function balanceMessage(userId, avatarUrl = null, now = Date.now()) {
   const p = load().players[userId] || { balance: START, daily: null };

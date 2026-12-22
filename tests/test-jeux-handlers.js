@@ -13,6 +13,7 @@ process.env.USERMEM_DIR = path.join(tmp, 'users');
 const { createSlash } = require('../src/slash_handlers');
 const eco = require('../src/economy');
 const mines = require('../src/mines');
+const pont = require('../src/pont');
 const crash = require('../src/crash');
 const reflexe = require('../src/reflexe');
 const quiadit = require('../src/quiadit');
@@ -72,6 +73,24 @@ const duel = require('../src/duel');
   await wait();
   const re = mines.get(last().update.components[4].components[0].custom_id.split(':')[2]);
   assert.ok(re && re.bet === 50 && re.mines === 4, 'mines : nouvelle partie avec la mise et les mines saisies');
+
+  // /pont : partie lancée, un pas sur la vitre qui tient, encaissement.
+  client.emit('interactionCreate', cmd(A, 'pont', { mise: 100 }));
+  await wait();
+  const pg = pont.get(last().reply.components[0].components[0].custom_id.split(':')[2]);
+  assert.ok(pg && /Pont de verre/.test(last().reply.embeds[0].title), 'pont : partie lancée');
+  client.emit('interactionCreate', button(B, `pt:L:${pg.id}`));
+  await wait();
+  assert.ok(last().reply.flags === 64 && pg.steps.length === 0, 'pont : un tiers est refusé en privé');
+  client.emit('interactionCreate', button(A, `pt:${pg.solid[0] ? 'R' : 'L'}:${pg.id}`));
+  await wait();
+  assert.ok(last().update && pg.steps.length === 1, 'pont : vitre qui tient, message mis à jour');
+  client.emit('interactionCreate', button(A, `pt:cash:${pg.id}`));
+  await wait();
+  assert.ok(pg.state === 'done' && pg.result.outcome === 'cash' && /Encaissé/.test(last().update.embeds[0].title), 'pont : encaissé');
+  client.emit('interactionCreate', modal(A, `pt:mod:${pg.id}`, { bet: '50' }));
+  await wait();
+  assert.ok(pont.get(last().update.components[0].components[0].custom_id.split(':')[2]).bet === 50, 'pont : autre mise');
 
   // /crash : manche ouverte ; un 2e joueur qui monte avec /crash la fait redescendre sous sa commande (l'ancien message est
   // supprimé) ; clics sans message privé ; encaissement auto.
@@ -187,7 +206,7 @@ const duel = require('../src/duel');
   client.emit('interactionCreate', { ...cmd(A, 'mines', { mise: 100 }), guildId: '2' });
   await wait();
   assert.ok(/non autorisé/.test(last().reply.content), 'serveur non autorisé refusé');
-  assert.ok(logs.some((l) => l.startsWith('slash /mines user=')) && logs.some((l) => l.startsWith('slash /crash user=')), logs.join('\n'));
+  assert.ok(logs.some((l) => l.startsWith('slash /mines user=')) && logs.some((l) => l.startsWith('slash /crash user=')) && logs.some((l) => l.startsWith('slash /pont user=')), logs.join('\n'));
 
   fs.rmSync(tmp, { recursive: true, force: true });
   console.log('ok jeux handlers');
