@@ -279,10 +279,12 @@ function createSlash(deps) {
       await interaction.reply({ content: 'Serveur non autorisé.', flags: 64 }).catch(() => {});
       return;
     }
+    if (interaction.options.getString('jeu') === 'echecs') { await handleEchecsCommand(interaction); return; }
     const userId = interaction.user.id;
     const target = interaction.options.getUser('membre');
     const refuse = (content) => interaction.reply({ content, flags: 64 }).catch(() => {});
-    if (!target || target.id === userId) { await refuse('Te battre contre toi-même, très fort. Choisis quelqu\'un d\'autre.'); return; }
+    if (!target) { await refuse('Choisis un membre à défier (l\'IA du bot n\'existe qu\'aux échecs).'); return; }
+    if (target.id === userId) { await refuse('Te battre contre toi-même, très fort. Choisis quelqu\'un d\'autre.'); return; }
     if (target.bot) { await refuse('Je ne duelle pas contre les bots. Trouve un humain.'); return; }
     const cd = slash.checkCooldown(duel.COMMAND_NAME, userId, duel.COOLDOWN_MS);
     if (!cd.ok) { await refuse('Doucement, laisse-moi respirer entre deux duels.'); return; }
@@ -291,7 +293,7 @@ function createSlash(deps) {
     const res = duel.challenge({ channelId: interaction.channelId, a: userId, b: target.id, names });
     if (!res.ok) { await refuse('Toi ou lui avez déjà un duel en cours. Finissez-le d\'abord.'); return; }
     slash.markCooldown(duel.COMMAND_NAME, userId);
-    log(`slash /duel defier user=${userId} target=${target.id} channel=${interaction.channelId} id=${res.game.id}`);
+    log(`slash /duel pfc user=${userId} target=${target.id} channel=${interaction.channelId} id=${res.game.id}`);
     try {
       await interaction.reply(duelOpts(duel.challengeMessage(res.game)));
       res.game.message = await interaction.fetchReply();
@@ -441,7 +443,7 @@ function createSlash(deps) {
     await interaction.reply(duelOpts(m)).catch((err) => log(`slash /elo reply failed: ${err.message}`));
   }
 
-  // ---- /echecs (src/echecs.js, src/echecs_ai.js) ----
+  // ---- échecs, lancés par /duel jeu:Échecs (src/echecs.js, src/echecs_ai.js) ----
   const ECHECS_WHY = {
     gone: 'Cette partie est terminée (ou le bot a redémarré).', not_player: 'Pas touche : tu ne joues pas cette partie.', not_turn: 'Ce n\'est pas ton tour.',
     thinking: 'L\'IA réfléchit, patience.', cant: 'Action impossible maintenant.', illegal: 'Coup impossible. Regarde les cases marquées ou utilise le menu.', not_target: 'Ce défi n\'est pas pour toi.',
@@ -481,7 +483,7 @@ function createSlash(deps) {
       return;
     }
     const userId = interaction.user.id;
-    const target = interaction.options.getUser('adversaire');
+    const target = interaction.options.getUser('membre');
     const vsAI = !target || target.id === client.user?.id;
     if (!vsAI && target.id === userId) { await echecsReply(interaction, 'Jouer contre toi-même : même ton cerveau ne veut pas. Choisis quelqu\'un d\'autre ou laisse vide pour affronter l\'IA.'); return; }
     if (!vsAI && target.bot) { await echecsReply(interaction, 'Je ne fais jouer que les humains (et moi-même). Laisse vide pour affronter mon IA.'); return; }
@@ -493,13 +495,13 @@ function createSlash(deps) {
     if (!res.ok) { await echecsReply(interaction, 'Toi ou ton adversaire avez déjà une partie d\'échecs en cours. Finissez-la d\'abord.'); return; }
     slash.markCooldown(echecs.COMMAND_NAME, userId);
     const g = res.game;
-    log(`slash /echecs user=${userId} ${vsAI ? `ia=${g.level}` : `target=${target.id}`} channel=${interaction.channelId} id=${g.id}`);
+    log(`slash /duel echecs user=${userId} ${vsAI ? `ia=${g.level}` : `target=${target.id}`} channel=${interaction.channelId} id=${g.id}`);
     const thinking = echecs.aiToMove(g) ? echecs.aiMove(g.id) : null; // humain aux noirs : l'IA ouvre
     try {
       await interaction.reply(duelOpts(echecs.gameMessage(g)));
       g.message = await interaction.fetchReply();
     } catch (err) {
-      log(`slash /echecs reply failed: ${err.message}`);
+      log(`slash /duel echecs reply failed: ${err.message}`);
     }
     if (g.message) g.shown = echecs.signature(g);
     await echecsFinish(g, thinking);
@@ -827,10 +829,6 @@ function createSlash(deps) {
         }
         if (name === elo.COMMAND_NAME) {
           await handleEloCommand(interaction);
-          return;
-        }
-        if (name === echecs.COMMAND_NAME) {
-          await handleEchecsCommand(interaction);
           return;
         }
         if (name === duel.COMMAND_NAME) {

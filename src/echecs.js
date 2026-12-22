@@ -1,5 +1,5 @@
 'use strict';
-// /echecs : une partie d'échecs jouée dans le salon, contre un autre membre ou contre l'IA du bot.
+// Échecs (lancés par /duel jeu:Échecs) : une partie d'échecs jouée dans le salon, contre un autre membre ou contre l'IA du bot.
 // Plateau en emojis d'application (assets/chess-emojis, publiés avec scripts/duel_emojis.js ; repli en caractères Unicode),
 // un seul message édité à chaque coup. Coups : menu de la pièce, menu de la case d'arrivée (cases possibles marquées sur le
 // plateau), ou saisie d'un coup (« e2e4 », « Cf3 ») dans une fenêtre. Règles complètes par chess.js (roque, prise en passant,
@@ -449,21 +449,8 @@ function moveModal(id) {
   };
 }
 
-function commandPayload() {
-  return {
-    name: COMMAND_NAME,
-    description: 'Échecs dans le salon, contre un membre (classé à l\'Elo) ou contre l\'IA',
-    dm_permission: false,
-    options: [
-      { type: 6, name: 'adversaire', description: 'Le membre à défier (vide = contre l\'IA du bot, non classé)', required: false },
-      { type: 3, name: 'niveau', description: 'Niveau de l\'IA (par défaut : moyen)', required: false, choices: Object.entries(ai.LEVELS).map(([value, l]) => ({ name: l.label, value })) },
-      { type: 3, name: 'couleur', description: 'Ta couleur contre l\'IA (par défaut : blancs)', required: false, choices: [{ name: 'Blancs', value: 'w' }, { name: 'Noirs', value: 'b' }, { name: 'Au hasard', value: 'r' }] },
-    ],
-  };
-}
-
 module.exports = {
   COMMAND_NAME, BUTTON_RE, MODAL_RE, COOLDOWN_MS, MOVE_MS, CHALLENGE_MS, EMOJI_KEYS,
   challenge, startAI, accept, refuse, get, busy, checkTurn, aiToMove, signature, stale, select, clear, play, playText, aiMove, resign, offerDraw, answerDraw, sweep, resetForTests,
-  gameMessage, moveModal, commandPayload, file: echecsFile, boardText, frSan,
+  gameMessage, moveModal, file: echecsFile, boardText, frSan,
 };

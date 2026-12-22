@@ -161,9 +161,7 @@ const T = (m) => JSON.stringify(m);
   const viaWorker = await ai.think(new Chess().fen(), 'facile');
   ok(viaWorker && new Chess().moves({ verbose: true }).some((x) => x.from === viaWorker.from && x.to === viaWorker.to), 'worker : coup légal renvoyé');
 
-  // ---- commande ----
-  const cmd = ch.commandPayload();
-  ok(cmd.name === 'echecs' && cmd.dm_permission === false && cmd.options.map((o) => o.name).join() === 'adversaire,niveau,couleur' && cmd.options[1].choices.length === 3, 'commande de salon : adversaire, niveau, couleur');
+  // ---- fenêtre de saisie ----
   const modal = ch.moveModal('abcdef12');
   ok(ch.MODAL_RE.test(modal.custom_id) && modal.components[0].components[0].type === 4, 'fenêtre de saisie');
 

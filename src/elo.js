@@ -6,8 +6,8 @@ const echecs = require('./echecs');
 
 const COMMAND_NAME = 'elo';
 const GAMES = [
-  { key: 'duel', label: 'Duel', icon: '⚔️', file: () => duel.file(), draws: false, unit: 'duel', empty: 'Aucun duel classé pour le moment. `/duel defier` pour ouvrir le bal.' },
-  { key: 'echecs', label: 'Échecs', icon: '♟️', file: () => echecs.file(), draws: true, unit: 'partie', empty: 'Aucune partie classée pour le moment. `/echecs` contre un membre pour ouvrir le bal.' },
+  { key: 'duel', label: 'Duel', icon: '⚔️', file: () => duel.file(), draws: false, unit: 'duel', empty: 'Aucun duel classé pour le moment. `/duel` pour ouvrir le bal.' },
+  { key: 'echecs', label: 'Échecs', icon: '♟️', file: () => echecs.file(), draws: true, unit: 'partie', empty: 'Aucune partie classée pour le moment. `/duel jeu:Échecs` contre un membre pour ouvrir le bal.' },
 ];
 const NO_PING = { parse: [] };
 const msg = (embed) => ({ content: '', embeds: [embed], components: [], allowed_mentions: NO_PING });
@@ -30,7 +30,7 @@ function profileMessage(userId, avatarUrl = null) {
   return msg({
     color: 0x5865f2,
     title: '📊 Elo',
-    description: fields.length ? `<@${userId}>` : `<@${userId}> n'a encore joué à aucun jeu classé.\nEssaie \`/duel defier\` ou \`/echecs\`.`,
+    description: fields.length ? `<@${userId}>` : `<@${userId}> n'a encore joué à aucun jeu classé.\nEssaie \`/duel\` : pierre-feuille-ciseaux ou échecs.`,
     ...(avatarUrl ? { thumbnail: { url: avatarUrl } } : {}),
     ...(fields.length ? { fields } : {}),
     footer: { text: 'Départ à 0 · Bronze, Argent, Or, Platine, Diamant, Champion (top 3)' },
