@@ -398,10 +398,10 @@ function createSlash(deps) {
 
   async function handleBlackjackButton(interaction, action, id) {
     const priv = (content) => interaction.reply({ content, flags: 64 }).catch(() => {});
-    const act = { hit: blackjack.hit, std: blackjack.stand, dbl: blackjack.double }[action];
+    const act = { hit: blackjack.hit, std: blackjack.stand, dbl: blackjack.double, spl: blackjack.split }[action];
     const res = act(id, interaction.user.id);
     if (!res.ok) {
-      const why = { gone: 'Cette partie est terminée.', not_player: 'Pas touche : ce n\'est pas ta partie.', cant: 'Tu ne peux plus doubler.', funds: 'Pas assez de jetons pour doubler.' };
+      const why = { gone: 'Cette partie est terminée.', not_player: 'Pas touche : ce n\'est pas ta partie.', cant: 'Cette action n\'est pas possible maintenant.', funds: 'Pas assez de jetons pour ça.' };
       await priv(why[res.reason] || 'Action impossible.');
       return;
     }
