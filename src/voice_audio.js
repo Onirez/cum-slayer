@@ -425,14 +425,19 @@ async function pruneOrphanClips(dir, keep, { minAgeMs = 3_600_000, now = Date.no
   return out;
 }
 
-// prism-media et @discordjs/voice mettent jusqu'à 1,5 s à se charger sur la VM au démarrage : chargés avant la
-// connexion à Discord, ce temps ne gèle plus le pont alors qu'il reçoit déjà des messages. Ne lance ni ffmpeg ni audio.
+// Avant la connexion à Discord, pour ne pas geler le pont une fois en ligne : prism-media et @discordjs/voice (jusqu'à
+// 1,5 s sur la VM au démarrage), puis la première ressource audio, dont l'encodeur Opus instancie le WebAssembly
+// d'opusscript (~0,7 s). L'info ffmpeg est minimale (pas encore de sonde) : prism ne lance pas `ffmpeg -h` en synchrone,
+// et seule l'optimisation ffmpeg des entrées « arbitraires » est coupée, que les saluts n'utilisent pas (ogg-opus et PCM
+// brut). Le préchauffage installe ensuite la vraie info. Ne lance ni ffmpeg ni lecture.
 function preloadVoiceModules() {
   const t0 = Date.now();
   try {
     require('prism-media');
     require('@discordjs/voice');
   } catch { /* chargés plus tard, au premier salut */ }
+  const bin = findFfmpeg();
+  if (bin) warmAudioPipeline({ command: bin, output: '' });
   return Date.now() - t0;
 }
 
