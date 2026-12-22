@@ -50,8 +50,12 @@ const T = (m) => JSON.stringify(m);
   ok(T(ch.gameMessage(g)).includes('<:ch_pad:223456789012345678>'), 'plateau : emoji personnalisé quand il existe');
   am.set([]);
   const dir = path.join(__dirname, '..', 'assets', 'chess-emojis');
-  ok(ch.EMOJI_KEYS.length === 79 && ch.EMOJI_KEYS.every((k) => /^[a-z0-9_]{2,32}$/.test(k) && fs.existsSync(path.join(dir, `${k}.png`))), '79 images de plateau présentes');
+  ok(ch.EMOJI_KEYS.length === 87 && ch.EMOJI_KEYS.every((k) => /^[a-z0-9_]{2,32}$/.test(k) && fs.existsSync(path.join(dir, `${k}.png`))), '87 images de plateau présentes');
 
+  ok(!/\u{1F1E6}[\u{1F1E6}-\u{1F1FF}]/u.test(ch.boardText(g)) && ch.boardText(g).includes('\u200b'), 'repli : lettres séparées (pas de drapeaux)');
+  am.set([{ id: '323456789012345678', name: 'ch_fa' }]);
+  ok(ch.boardText(g).includes('<:ch_fa:323456789012345678>'), 'lettres des colonnes : emojis d\'application');
+  am.set([]);
   // ---- nulle, abandon ----
   ok(ch.offerDraw(g.id, B).ok && T(ch.gameMessage(g)).includes('ch:ok:'), 'nulle proposée : boutons Accepter / Refuser');
   ok(ch.answerDraw(g.id, B, true).reason === 'cant', 'on ne peut pas accepter sa propre nulle');
@@ -71,7 +75,7 @@ const T = (m) => JSON.stringify(m);
 
   // ---- classement Elo ----
   ok(g.rating && g.rating.ranked && T(ch.gameMessage(g)).includes('Elo'), 'nulle classée : Elo affiché');
-  ok(g2.rating.ranked && g2.rating.gain > 0 && g2.rating.winner.wins === 1 && T(ch.gameMessage(g2)).includes('🔺') && T(ch.gameMessage(g2)).includes('Elo'), 'mat classé : Elo du vainqueur en hausse');
+  ok(g2.rating.ranked && g2.rating.gain > 0 && g2.rating.winner.wins === 1 && T(ch.gameMessage(g2)).includes('🔺') && T(ch.gameMessage(g2)).includes('Elo') && !T(ch.gameMessage(g2)).includes('[Event'), 'mat classé (PGN sans en-têtes) : Elo du vainqueur en hausse');
   const board = require('../src/duel').load(process.env.ECHECS_FILE);
   ok(board.players[A].games === 2 && board.players[B].games === 2 && board.players[A].wins === 1 && board.players[B].draws === 1, 'fichier à part : 2 parties chacun, une victoire, une nulle');
   ok(T(ch.leaderboardMessage()).includes('Classement des échecs') && T(ch.profileMessage(A)).includes('1V · 1N · 0D'), 'classement et profil d\'échecs');
