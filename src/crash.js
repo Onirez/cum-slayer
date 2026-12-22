@@ -1,5 +1,5 @@
 'use strict';
-// /crash mise:<jetons> : une manche collective par salon. 10 s d'embarquement (les autres montent avec /crash ou le bouton
+// /crash mise:<$CUM> : une manche collective par salon. 10 s d'embarquement (les autres montent avec /crash ou le bouton
 // « Miser »), puis le multiplicateur décolle (×2 en 7 s, ×10 en 23 s) jusqu'à un point de crash tiré au départ. Chacun encaisse
 // avec le bouton, au multiplicateur du moment où le clic nous arrive ; après le crash, les mises encore en vol sont perdues.
 // Point de crash : P(≥ x) ≈ 0,97 / x (quelques crashs immédiats), plafonné à ×100 (ceux encore en vol sont alors payés ×100).
@@ -135,7 +135,7 @@ function gameMessage(g, now = Date.now(), rand = Math.random) {
           `**Passagers (${g.players.size})**\n${list(players(g).map((p) => `<@${p.id}> · ${fmt(p.bet)}`))}`,
           'Le multiplicateur double toutes les 7 s. Encaisse avant le crash, sinon ta mise part en fumée.',
         ].join('\n\n'),
-        footer: { text: `${MIN_BET} à ${fmt(MAX_BET)} jetons · ×${MAX_MULT} maximum` },
+        footer: { text: `${MIN_BET} à ${fmt(MAX_BET)} $CUM · ×${MAX_MULT} maximum` },
       }],
       components: [{ type: 1, components: [{ type: 2, style: 1, label: 'Miser', emoji: { name: '🎟️' }, custom_id: `cr:bet:${g.id}`, disabled: g.players.size >= MAX_PLAYERS }] }],
       allowed_mentions: NO_PING,
@@ -188,9 +188,9 @@ const parseBet = (text, balance = 0) => economy.parseBet(text, balance, MAX_BET)
 function commandPayload() {
   return {
     name: COMMAND_NAME,
-    description: 'Crash à jetons : le multiplicateur monte, encaisse avant qu\'il s\'écrase (manche à plusieurs)',
+    description: 'Crash à $CUM : le multiplicateur monte, encaisse avant qu\'il s\'écrase (manche à plusieurs)',
     dm_permission: false,
-    options: [{ type: 4, name: 'mise', description: `Ta mise en jetons (${MIN_BET} à ${fmt(MAX_BET)})`, required: true, min_value: MIN_BET, max_value: MAX_BET }],
+    options: [{ type: 4, name: 'mise', description: `Ta mise en $CUM (${MIN_BET} à ${fmt(MAX_BET)})`, required: true, min_value: MIN_BET, max_value: MAX_BET }],
   };
 }
 

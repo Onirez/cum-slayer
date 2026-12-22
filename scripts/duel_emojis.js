@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-// Publie les emojis d'application du /duel, du /blackjack et des /echecs (assets/duel-emojis, assets/cards, assets/chess-emojis) sur l'application Discord du bot.
+// Publie les emojis d'application du /duel, du /blackjack, des /echecs et de la pièce $CUM (assets/duel-emojis, assets/cards, assets/chess-emojis) sur l'application Discord du bot.
 // À lancer à la main, une fois (sur la box : flyctl ssh console -C "node scripts/duel_emojis.js"). Les emojis déjà publiés
 // sont laissés tels quels ; --force supprime puis recrée ceux qui existent (changement de design). Des noms en argument
 // limitent l'opération à ces emojis : node scripts/duel_emojis.js --force duel_pierre duel_feuille.
@@ -10,12 +10,13 @@ const path = require('path');
 const config = require('../src/config');
 const duel = require('../src/duel');
 const blackjack = require('../src/blackjack');
+const economy = require('../src/economy');
 const echecs = require('../src/echecs');
 const puissance4 = require('../src/puissance4');
 
-// Emojis du /duel (assets/duel-emojis) et cartes + jeton du /blackjack (assets/cards).
+// Emojis du /duel (assets/duel-emojis), cartes du /blackjack et pièce $CUM (assets/cards).
 const ASSETS = path.join(__dirname, '..', 'assets');
-const SETS = [['duel-emojis', duel.EMOJI_KEYS], ['cards', blackjack.EMOJI_KEYS], ['chess-emojis', echecs.EMOJI_KEYS], ['p4-emojis', puissance4.EMOJI_KEYS]];
+const SETS = [['duel-emojis', duel.EMOJI_KEYS], ['cards', blackjack.EMOJI_KEYS], ['cards', economy.EMOJI_KEYS], ['chess-emojis', echecs.EMOJI_KEYS], ['p4-emojis', puissance4.EMOJI_KEYS]];
 const API = 'https://discord.com/api/v10';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

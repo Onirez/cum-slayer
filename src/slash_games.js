@@ -1,5 +1,5 @@
 'use strict';
-// Commandes et boutons des jeux : /duel (pierre-feuille-ciseaux, échecs, puissance 4), /jetons, /blackjack, /mines, /crash,
+// Commandes et boutons des jeux : /duel (pierre-feuille-ciseaux, échecs, puissance 4), /cum, /braquage, /blackjack, /mines, /crash,
 // /reflexe, /qui-a-dit, /elo, avec une minuterie commune pour les délais et les saisons. Extrait de slash_handlers.js ;
 // le pont fournit client, log et slashAllowed. Aucun modèle, aucune modification Discord.
 const { ChannelType, PermissionFlagsBits } = require('discord.js');
@@ -15,7 +15,9 @@ const mines = require('./mines');
 const crash = require('./crash');
 const reflexe = require('./reflexe');
 const quiadit = require('./quiadit');
+const braquage = require('./braquage');
 
+const fundsText = (bet, balance) => `Pas assez de $CUM : il t'en manque ${economy.fmt(bet - balance)} (solde ${economy.money(balance, false)}). \`/cum quotidien\` t'en donne ${economy.DAILY} par jour.`;
 const nameOf = (u, m) => String((m && m.displayName) || u.globalName || u.username).replace(/[*_`~|>\\]/g, '').slice(0, 32) || 'joueur';
 // « Qui a dit ça ? » ne cite que des salons que @everyone peut lire (ni NSFW, ni fil privé).
 function everyoneReads(guild) {
@@ -104,11 +106,11 @@ function createGames({ client, log, slashAllowed }) {
     }
   }
 
-  // ---- /jetons et /blackjack (src/economy.js, src/blackjack.js) ----
+  // ---- /cum et /blackjack (src/economy.js, src/blackjack.js) ----
   const refunded = economy.refundPending();
   if (refunded) log(`economy: ${refunded} mise(s) en cours remboursée(s) au démarrage`);
 
-  async function handleJetonsCommand(interaction) {
+  async function handleCumCommand(interaction) {
     if (!slashAllowed(interaction)) {
       await interaction.reply({ content: 'Serveur non autorisé.', flags: 64 }).catch(() => {});
       return;
@@ -121,10 +123,10 @@ function createGames({ client, log, slashAllowed }) {
       m = economy.leaderboardMessage(undefined, interaction.user.id);
     } else {
       const target = interaction.options.getUser('membre') || interaction.user;
-      if (target.bot) { await interaction.reply({ content: 'Les bots n\'ont pas de jetons.', flags: 64 }).catch(() => {}); return; }
+      if (target.bot) { await interaction.reply({ content: 'Les bots n\'ont pas de $CUM.', flags: 64 }).catch(() => {}); return; }
       m = economy.balanceMessage(target.id, target.displayAvatarURL ? target.displayAvatarURL({ size: 128 }) : null);
     }
-    await interaction.reply(duelOpts(m)).catch((err) => log(`slash /jetons ${sub} reply failed: ${err.message}`));
+    await interaction.reply(duelOpts(m)).catch((err) => log(`slash /cum ${sub} reply failed: ${err.message}`));
   }
 
   async function handleBlackjackCommand(interaction) {
@@ -140,8 +142,8 @@ function createGames({ client, log, slashAllowed }) {
     const res = blackjack.start({ userId, channelId: interaction.channelId, bet });
     if (!res.ok) {
       if (res.reason === 'busy') await refuse('Tu as déjà une partie en cours : finis-la d\'abord.');
-      else if (res.reason === 'funds') await refuse(`Pas assez de jetons : il t'en manque ${economy.fmt(bet - res.balance)} (solde ${economy.fmt(res.balance)}). \`/jetons quotidien\` te donne ${economy.DAILY} jetons par jour.`);
-      else await refuse(`Mise entre ${blackjack.MIN_BET} et ${economy.fmt(blackjack.MAX_BET)} jetons.`);
+      else if (res.reason === 'funds') await refuse(fundsText(bet, res.balance));
+      else await refuse(BJ_WHY.bet);
       return;
     }
     slash.markCooldown(blackjack.COMMAND_NAME, userId);
@@ -154,7 +156,7 @@ function createGames({ client, log, slashAllowed }) {
     }
   }
 
-  const BJ_WHY = { gone: 'Cette partie est terminée.', not_player: 'Pas touche : ce n\'est pas ta partie.', cant: 'Cette action n\'est pas possible maintenant.', funds: 'Pas assez de jetons pour ça.', busy: 'Tu as déjà une partie en cours : finis-la d\'abord.', bet: `Mise entre ${blackjack.MIN_BET} et ${economy.fmt(blackjack.MAX_BET)} jetons.` };
+  const BJ_WHY = { gone: 'Cette partie est terminée.', not_player: 'Pas touche : ce n\'est pas ta partie.', cant: 'Cette action n\'est pas possible maintenant.', funds: 'Pas assez de $CUM pour ça.', busy: 'Tu as déjà une partie en cours : finis-la d\'abord.', bet: `Mise entre ${blackjack.MIN_BET} et ${economy.fmt(blackjack.MAX_BET)} $CUM.` };
   // « Rejouer » / « Autre mise » : la nouvelle partie remplace le message de fin.
   async function replayBlackjack(interaction, id, bet) {
     const res = blackjack.replay(id, interaction.user.id, bet);
@@ -190,6 +192,30 @@ function createGames({ client, log, slashAllowed }) {
     if (g.state === 'done') log(`blackjack done id=${id} outcome=${g.result.outcome} net=${g.result.net}`);
     await interaction.update(duelOpts(blackjack.gameMessage(g))).catch((err) => log(`blackjack update failed: ${err.message}`));
     g.message = interaction.message;
+  }
+
+  // ---- /braquage (src/braquage.js) : refus en privé, résultat public qui ne notifie que la victime ----
+  async function handleBraquageCommand(interaction) {
+    if (!(await allowed(interaction))) return;
+    const target = interaction.options.getUser('membre');
+    const refuse = (content) => priv(interaction, content);
+    if (target.bot) { await refuse('On ne braque pas les bots : ils n\'ont pas de $CUM.'); return; }
+    if (!interaction.options.getMember('membre')) { await refuse('Ce membre n\'est plus sur le serveur.'); return; }
+    const res = braquage.rob({ thiefId: interaction.user.id, targetId: target.id });
+    if (!res.ok) {
+      const at = (t) => `<t:${Math.ceil(t / 1000)}:R>`;
+      await refuse({
+        self: 'Te braquer toi-même ? Même toi tu vaux mieux que ça.',
+        protected: 'Ce membre est protégé : pas touche.',
+        cooldown: `Tu sors d'un braquage. Prochaine tentative ${res.until ? at(res.until) : 'dans un moment'}.`,
+        shield: `Cette personne vient de se faire braquer : laisse-la souffler, retente ${res.until ? at(res.until) : 'plus tard'}.`,
+        poor: `Il te faut au moins ${economy.money(braquage.MIN_BALANCE, false)} pour payer l'amende si ça rate.`,
+        broke: `Ce membre a moins de ${economy.money(braquage.MIN_BALANCE, false)} : rien à voler.`,
+      }[res.reason] || 'Braquage impossible.');
+      return;
+    }
+    log(`slash /braquage user=${interaction.user.id} target=${target.id} success=${res.success ? 'yes' : 'no'} amount=${res.amount}`);
+    await interaction.reply(duelOpts(braquage.resultMessage(interaction.user.id, target.id, res))).catch((err) => log(`slash /braquage reply failed: ${err.message}`));
   }
 
   // ---- saisons mensuelles (src/seasons.js) : vérifiées au démarrage puis chaque heure (minuterie commune) ----
@@ -418,7 +444,6 @@ function createGames({ client, log, slashAllowed }) {
     return false;
   };
   const priv = (interaction, content) => interaction.reply({ content, flags: 64 }).catch(() => {});
-  const fundsText = (bet, balance) => `Pas assez de jetons : il t'en manque ${economy.fmt(bet - balance)} (solde ${economy.fmt(balance)}). \`/jetons quotidien\` te donne ${economy.DAILY} jetons par jour.`;
   // Commande d'un jeu : serveur autorisé et délai entre deux lancements.
   async function ready(interaction, game, wait) {
     if (!(await allowed(interaction))) return false;
@@ -447,8 +472,8 @@ function createGames({ client, log, slashAllowed }) {
   // ---- /mines (src/mines.js) ----
   const MINES_WHY = {
     gone: 'Cette partie est terminée.', not_player: 'Pas touche : ce n\'est pas ta partie.', cant: 'Action impossible maintenant.',
-    busy: 'Tu as déjà une partie de mines en cours : finis-la d\'abord.', funds: 'Pas assez de jetons pour ça.',
-    bet: `Mise entre ${mines.MIN_BET} et ${economy.fmt(mines.MAX_BET)} jetons.`, mines: `Entre ${mines.MIN_MINES} et ${mines.MAX_MINES} mines.`,
+    busy: 'Tu as déjà une partie de mines en cours : finis-la d\'abord.', funds: 'Pas assez de $CUM pour ça.',
+    bet: `Mise entre ${mines.MIN_BET} et ${economy.fmt(mines.MAX_BET)} $CUM.`, mines: `Entre ${mines.MIN_MINES} et ${mines.MAX_MINES} mines.`,
   };
   async function handleMinesCommand(interaction) {
     if (!(await ready(interaction, mines, 'Doucement, une partie à la fois.'))) return;
@@ -494,12 +519,12 @@ function createGames({ client, log, slashAllowed }) {
 
   // ---- /crash (src/crash.js) : une manche collective par salon ----
   const CRASH_WHY = {
-    gone: 'Cette manche est terminée depuis trop longtemps : relance avec `/crash`.', bet: `Mise entre ${crash.MIN_BET} et ${economy.fmt(crash.MAX_BET)} jetons.`,
+    gone: 'Cette manche est terminée depuis trop longtemps : relance avec `/crash`.', bet: `Mise entre ${crash.MIN_BET} et ${economy.fmt(crash.MAX_BET)} $CUM.`,
     joined: 'Tu es déjà à bord de cette manche.', busy: 'Tu es déjà dans une manche de crash, peut-être dans un autre salon.',
     flying: 'Une manche est en vol dans ce salon : attends le crash pour monter à bord.', full: `La fusée est pleine (${crash.MAX_PLAYERS} joueurs).`,
     not_player: 'Tu n\'as pas misé sur cette manche.', boarding: 'On n\'a pas encore décollé !', crashed: '💥 Trop tard, ça a crashé.', already: 'Tu as déjà encaissé.',
   };
-  const boarded = (g, bet) => `🎟️ À bord avec ${economy.fmt(bet)} jetons. Décollage <t:${Math.ceil(g.launchAt / 1000)}:R>.`;
+  const boarded = (g, bet) => `🎟️ À bord avec ${economy.money(bet)}. Décollage <t:${Math.ceil(g.launchAt / 1000)}:R>.`;
   async function handleCrashCommand(interaction) {
     if (!(await ready(interaction, crash, 'Doucement, laisse la fusée respirer.'))) return;
     const bet = interaction.options.getInteger('mise');
@@ -530,7 +555,7 @@ function createGames({ client, log, slashAllowed }) {
     const res = crash.cash(id, user);
     if (!res.ok) { await priv(interaction, CRASH_WHY[res.reason] || 'Action impossible.'); return; }
     const p = res.player;
-    await priv(interaction, `💰 Encaissé à ${crash.fmtMult(p.cashed)} : **+${economy.fmt(p.payout - p.bet)}** jetons (solde ${economy.fmt(res.balance)}).`);
+    await priv(interaction, `💰 Encaissé à ${crash.fmtMult(p.cashed)} : **+${economy.fmt(p.payout - p.bet)}** $CUM (solde ${economy.money(res.balance, false)}).`);
   }
 
   // ---- /reflexe (src/reflexe.js) ----
@@ -616,7 +641,8 @@ function createGames({ client, log, slashAllowed }) {
 
   const COMMANDS = {
     [duel.COMMAND_NAME]: handleDuelCommand,
-    [economy.COMMAND_NAME]: handleJetonsCommand,
+    [economy.COMMAND_NAME]: handleCumCommand,
+    [braquage.COMMAND_NAME]: handleBraquageCommand,
     [blackjack.COMMAND_NAME]: handleBlackjackCommand,
     [mines.COMMAND_NAME]: handleMinesCommand,
     [crash.COMMAND_NAME]: handleCrashCommand,

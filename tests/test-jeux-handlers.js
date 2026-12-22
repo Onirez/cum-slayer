@@ -1,5 +1,5 @@
 'use strict';
-// /mines, /crash, /reflexe, /qui-a-dit de bout en bout avec un faux client : lancement, boutons, fenêtre de mise, refus privés.
+// /mines, /crash, /reflexe, /qui-a-dit, /cum et /braquage de bout en bout avec un faux client : lancement, boutons, fenêtre de mise, refus privés.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -98,6 +98,21 @@ const reflexe = require('../src/reflexe');
   client.emit('interactionCreate', cmd(A, 'qui-a-dit', {}, 'c4'));
   await wait();
   assert.ok(last().reply.flags === 64 && /Pas assez de membres/.test(last().reply.content), 'qui-a-dit : refus sans membres citables');
+
+  // /cum et /braquage
+  const sub = (user, name, subName, target = null) => ({ ...cmd(user, name), options: { getSubcommand: () => subName, getUser: () => target, getMember: () => (target ? {} : null), getInteger: () => null, getString: () => null } });
+  client.emit('interactionCreate', sub(A, 'cum', 'solde'));
+  await wait();
+  assert.ok(/\$CUM/.test(last().reply.embeds[0].description) && !last().reply.flags, '/cum solde : public, en $CUM');
+  client.emit('interactionCreate', sub(A, 'braquage', null, { id: '999999999999999990', bot: true }));
+  await wait();
+  assert.ok(last().reply.flags === 64 && /bots/.test(last().reply.content), '/braquage : les bots sont refusés en privé');
+  client.emit('interactionCreate', sub(A, 'braquage', null, { id: B, bot: false }));
+  await wait();
+  assert.ok(!last().reply.flags && /Braquage/.test(last().reply.embeds[0].title) && last().reply.allowedMentions.users.join() === B, '/braquage : résultat public, seule la victime notifiée');
+  client.emit('interactionCreate', sub(A, 'braquage', null, { id: B, bot: false }));
+  await wait();
+  assert.ok(last().reply.flags === 64 && /Prochaine tentative/.test(last().reply.content), '/braquage : une tentative par heure');
 
   // Serveur non autorisé
   client.emit('interactionCreate', { ...cmd(A, 'mines', { mise: 100 }), guildId: '2' });

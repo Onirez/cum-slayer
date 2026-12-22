@@ -1,6 +1,6 @@
 'use strict';
 // Jeux à plusieurs sans Elo (réflexe, qui a dit ça ?) : des points par saison (mois de Paris, comme src/seasons.js) et des
-// jetons plafonnés par jour et par joueur, tous jeux à plusieurs confondus. Tout repart de zéro au changement de mois.
+// $CUM (« jetons » dans le code) plafonnés par jour et par joueur, tous jeux à plusieurs confondus. Tout repart de zéro au changement de mois.
 // data/party_scores.json. Pas de Discord ici.
 const path = require('path');
 const config = require('./config');

@@ -1,5 +1,5 @@
 'use strict';
-// /mines mise:<jetons> mines:<1-15> : une grille de 20 cases (4 rangées de 5 boutons, la 5e rangée sert à encaisser) avec des
+// /mines mise:<$CUM> mines:<1-15> : une grille de 20 cases (4 rangées de 5 boutons, la 5e rangée sert à encaisser) avec des
 // mines cachées. Chaque case sûre fait monter le gain ; on encaisse quand on veut, une mine fait tout perdre.
 // Multiplicateur juste moins 3 % pour la maison : après k cases sûres, ×0,97 · C(20, k) / C(20 − mines, k). Gain plafonné à
 // MAX_PAYOUT (encaissé d'office). La mise est débitée au départ (economy.hold), remboursée si le pont redémarre.
@@ -123,7 +123,7 @@ const PHRASES = {
   cash: ['Tu encaisses. Lâche, mais riche.', 'Sage décision, pour une fois.', 'Tu repars avec le magot avant de tout faire sauter. Étonnant.'],
   clear: ['Toutes les cases sûres. Tricheur ou génie, on ne saura jamais.', 'Grille nettoyée. Même le démineur est jaloux.'],
   cap: ['Plafond atteint, la banque t\'arrête là. Va dépenser ça.'],
-  boom: ['Boum. Tu as marché dessus comme un grand.', 'La cupidité, ça explose à la figure.', 'Une mine. Tes jetons sont partis en fumée.', 'Il fallait encaisser. Évidemment.'],
+  boom: ['Boum. Tu as marché dessus comme un grand.', 'La cupidité, ça explose à la figure.', 'Une mine. Tes $CUM sont partis en fumée.', 'Il fallait encaisser. Évidemment.'],
   refund: ['Tu n\'as rien touché, je te rends ta mise. Reviens quand tu auras du courage.'],
   timeout: ['Tu t\'es endormi, j\'ai encaissé pour toi.'],
 };
@@ -151,12 +151,12 @@ function gameMessage(g, rand = Math.random) {
       title: '💣 Mines',
       description: [
         `Partie de <@${g.userId}> · ${g.mines} mine${g.mines > 1 ? 's' : ''} cachée${g.mines > 1 ? 's' : ''} dans ${CELLS} cases`,
-        `💎 ${picks} case${picks > 1 ? 's' : ''} sûre${picks > 1 ? 's' : ''} · mise **${fmt(g.bet)}**`,
+        `💎 ${picks} case${picks > 1 ? 's' : ''} sûre${picks > 1 ? 's' : ''} · mise ${economy.coin()} ${economy.money(g.bet)}`,
         picks ? `💰 Encaisser maintenant : **${fmt(now)}** (${x(multiplier(g.mines, picks))})` : '💰 Choisis une première case.',
         `➡️ Case suivante : **${fmt(next)}** (${x(multiplier(g.mines, picks + 1))}) · risque ${Math.round((g.mines / (CELLS - picks)) * 100)} %`,
         `⏱️ Fin du tour <t:${Math.floor(g.deadline / 1000)}:R>`,
       ].join('\n'),
-      footer: { text: `Gain plafonné à ${fmt(MAX_PAYOUT)} jetons` },
+      footer: { text: `Gain plafonné à ${fmt(MAX_PAYOUT)} $CUM` },
     }],
     components: [...grid(g, false), { type: 1, components: [
       { type: 2, style: 3, label: picks ? `Encaisser ${fmt(now)}` : 'Encaisser', emoji: { name: '💰' }, custom_id: `mn:cash:${g.id}`, disabled: !picks },
@@ -168,7 +168,7 @@ function gameMessage(g, rand = Math.random) {
 function resultMessage(g, rand = Math.random) {
   const r = g.result;
   const phrase = r.timeout && r.outcome === 'cash' ? pick(PHRASES.timeout, rand) : pick(PHRASES[r.outcome], rand);
-  const broke = r.balance < MIN_BET ? `\nPlus de jetons ? \`/jetons quotidien\` en donne ${economy.DAILY} par jour.` : '';
+  const broke = r.balance < MIN_BET ? `\nPlus de $CUM ? \`/cum quotidien\` en donne ${economy.DAILY} par jour.` : '';
   return {
     content: '',
     embeds: [{
@@ -177,7 +177,7 @@ function resultMessage(g, rand = Math.random) {
       description: [
         `Partie de <@${g.userId}> · ${g.mines} mine${g.mines > 1 ? 's' : ''} · 💎 ${g.picks.length} case${g.picks.length > 1 ? 's' : ''} sûre${g.picks.length > 1 ? 's' : ''}${r.outcome === 'boom' || r.outcome === 'refund' ? '' : ` (${x(r.mult)})`}`,
         `*${phrase}*`,
-        `Mise **${fmt(g.bet)}** → **${signed(r.net)}** · Solde **${fmt(r.balance)}**${broke}`,
+        `${economy.coin()} Mise **${fmt(g.bet)}** → **${signed(r.net)}** · Solde ${economy.money(r.balance)}${broke}`,
       ].join('\n\n'),
     }],
     components: [...grid(g, true), { type: 1, components: [
@@ -205,10 +205,10 @@ function betModal(id, userId) {
 function commandPayload() {
   return {
     name: COMMAND_NAME,
-    description: 'Démineur à jetons : chaque case sûre fait monter le gain, encaisse avant de sauter',
+    description: 'Démineur à $CUM : chaque case sûre fait monter le gain, encaisse avant de sauter',
     dm_permission: false,
     options: [
-      { type: 4, name: 'mise', description: `Ta mise en jetons (${MIN_BET} à ${fmt(MAX_BET)})`, required: true, min_value: MIN_BET, max_value: MAX_BET },
+      { type: 4, name: 'mise', description: `Ta mise en $CUM (${MIN_BET} à ${fmt(MAX_BET)})`, required: true, min_value: MIN_BET, max_value: MAX_BET },
       { type: 4, name: 'mines', description: `Nombre de mines sur ${CELLS} cases (${MIN_MINES} à ${MAX_MINES}, ${DEFAULT_MINES} par défaut)`, required: false, min_value: MIN_MINES, max_value: MAX_MINES },
     ],
   };

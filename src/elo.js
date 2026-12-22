@@ -45,12 +45,12 @@ function profileMessage(userId, avatarUrl = null, now = Date.now()) {
 function palmaresMessage(now = Date.now()) {
   seasons.ensure(now);
   const last = seasons.lastClosed();
-  if (!last) return msg({ color: 0xfee75c, title: '🏅 Palmarès des saisons', description: `Aucune saison terminée pour le moment.\n\n${seasonLine(now)}\nÀ la fin du mois, le podium de chaque classement gagne des jetons.` });
+  if (!last) return msg({ color: 0xfee75c, title: '🏅 Palmarès des saisons', description: `Aucune saison terminée pour le moment.\n\n${seasonLine(now)}\nÀ la fin du mois, le podium de chaque classement gagne des $CUM.` });
   const fields = [games.GENERAL, ...games.GAMES].map((game) => {
     const rows = (last.games[game.key] || []).slice(0, 3);
     return { name: `${game.icon} ${game.label}`, value: rows.length ? rows.map((p, i) => `${MEDALS[i]} <@${p.id}> · **${p.elo} Elo** · ${recordText(game, p, '/')}`).join('\n') : 'Personne n\'a joué.' };
   });
-  return msg({ color: 0xfee75c, title: `🏅 Palmarès · saison ${last.season}`, description: `${seasonLine(now)}\nPodiums récompensés en jetons (5 parties minimum).`, fields });
+  return msg({ color: 0xfee75c, title: `🏅 Palmarès · saison ${last.season}`, description: `${seasonLine(now)}\nPodiums récompensés en $CUM (5 parties minimum).`, fields });
 }
 
 // Top 10 d'un jeu (ou du général) de la saison en cours ; PALMARES renvoie le palmarès.

@@ -7,6 +7,7 @@ const dataIo = require('./data_io');
 const phrases = require('./duel_phrases');
 const config = require('./config');
 const appEmojis = require('./app_emojis');
+const economy = require('./economy');
 const { newId, createTable } = require('./game_table');
 const { LEVELS: AI_LEVELS } = require('./echecs_ai'); // les niveaux de l'IA (facile, moyen, difficile) sont communs aux jeux
 
@@ -112,14 +113,14 @@ function recordResult(winnerId, loserId, now = Date.now(), file = duelFile(), dr
   return { ranked: true, gain, loss: lossApplied, winner: w, loser: l, before, after, eloBefore };
 }
 
-// Lignes ajoutées par src/ranked.js : Elo général et jetons gagnés (r.general, r.rewards), avec le nom de chaque joueur.
+// Lignes ajoutées par src/ranked.js : Elo général et $CUM gagnés (r.general, r.rewards), avec le nom de chaque joueur.
 function bonusText(r, wId, lId, name = mention) {
   const out = [];
   const sign = (n) => (n > 0 ? `+${n}` : n < 0 ? `${n}` : '±0');
   if (r.general) out.push(`🌐 Elo général : ${name(wId)} **${sign(r.general.gain)}** · ${name(lId)} **${sign(-r.general.loss)}**`);
   if (r.rewards) {
-    out.push(`🪙 Jetons : ${name(wId)} **+${r.rewards.w.amount}** · ${name(lId)} **+${r.rewards.l.amount}**`);
-    for (const [id, x] of [[wId, r.rewards.w], [lId, r.rewards.l]]) if (x.bonus) out.push(`🎉 ${name(id)} atteint ${x.rank} : **+${x.bonus}** jetons de bonus`);
+    out.push(`${economy.coin()} $CUM : ${name(wId)} **+${r.rewards.w.amount}** · ${name(lId)} **+${r.rewards.l.amount}**`);
+    for (const [id, x] of [[wId, r.rewards.w], [lId, r.rewards.l]]) if (x.bonus) out.push(`🎉 ${name(id)} atteint ${x.rank} : **+${x.bonus}** $CUM de bonus`);
   }
   return out.join('\n');
 }

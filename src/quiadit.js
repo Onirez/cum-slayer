@@ -5,7 +5,7 @@
 // Citations possibles : membres encore sur le serveur, humains, ni en opt-out ni protégés (/protection) ; messages d'au moins
 // 4 mots et 20 lettres, vieux d'au moins un jour, sans lien, mention, pièce jointe, bloc de code ni donnée sensible, venant d'un
 // salon que @everyone peut lire (le pont fournit canQuote : pas de NSFW, pas de fil privé). Les autres noms proposés viennent
-// des mêmes membres. 1 point de saison et 20 jetons par manche gagnée (src/party_scores.js), s'il y a eu au moins 2 joueurs.
+// des mêmes membres. 1 point de saison et 20 $CUM par manche gagnée (src/party_scores.js), s'il y a eu au moins 2 joueurs.
 // Pas de modèle, pas de Discord ici : slash_games.js applique les messages.
 const dataIo = require('./data_io');
 const usermem = require('./usermem');
@@ -184,16 +184,16 @@ function resultMessage(g) {
   const r = g.result;
   const rows = r.ranking.slice(0, 10).map((p, i) => {
     const a = r.awards.get(p.id);
-    return `${MEDALS[i] || `${i + 1}.`} <@${p.id}> · **${p.points}** manche${p.points > 1 ? 's' : ''}${a ? (a.jetons ? ` · +${a.jetons} jetons` : ' · plafond de jetons du jour atteint') : ''}`;
+    return `${MEDALS[i] || `${i + 1}.`} <@${p.id}> · **${p.points}** manche${p.points > 1 ? 's' : ''}${a ? (a.jetons ? ` · +${a.jetons} $CUM` : ' · plafond de $CUM du jour atteint') : ''}`;
   });
-  const solo = !r.counted && r.ranking.length ? `Partie solo : pas de point ni de jetons (${MIN_PLAYERS} joueurs minimum).` : null;
+  const solo = !r.counted && r.ranking.length ? `Partie solo : pas de point ni de $CUM (${MIN_PLAYERS} joueurs minimum).` : null;
   return {
     content: '',
     embeds: [{
       color: 0xfee75c,
       title: '🕵️ Qui a dit ça ? · résultats',
       description: [rows.join('\n') || 'Personne n\'a trouvé une seule citation. Vous ne vous connaissez pas du tout.', solo, partyScores.seasonLine(GAME)].filter(Boolean).join('\n\n'),
-      footer: { text: `${g.rounds.length} manche${g.rounds.length > 1 ? 's' : ''} · ${WIN_JETONS} jetons par manche gagnée` },
+      footer: { text: `${g.rounds.length} manche${g.rounds.length > 1 ? 's' : ''} · ${WIN_JETONS} $CUM par manche gagnée` },
     }],
     components: [{ type: 1, components: [{ type: 2, style: 1, label: 'Rejouer', emoji: { name: '🔁' }, custom_id: `qd:again:${g.id}` }] }],
     allowed_mentions: NO_PING,
