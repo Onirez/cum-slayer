@@ -136,6 +136,29 @@ function createGames({ client, log, slashAllowed }) {
   const refunded = economy.refundPending();
   if (refunded) log(`economy: ${refunded} mise(s) en cours remboursée(s) au démarrage`);
 
+  // Don : /cum donner, ou /pay en plus court. Refus en privé.
+  async function handleGiveCommand(interaction) {
+    if (!(await allowed(interaction))) return;
+    const target = interaction.options.getUser('membre');
+    const amount = interaction.options.getInteger('montant');
+    if (target.bot) { await priv(interaction, `Les bots n'ont pas de ${economy.unit()}.`); return; }
+    if (!interaction.options.getMember('membre')) { await priv(interaction, 'Ce membre n\'est plus sur le serveur.'); return; }
+    const res = economy.give(interaction.user.id, target.id, amount);
+    if (!res.ok) {
+      await priv(interaction, { self: 'Te donner à toi-même, ça s\'appelle ne rien faire.', amount: 'Montant invalide.', funds: `Tu n'as que ${economy.money(res.balance ?? 0, false)}.` }[res.reason]);
+      return;
+    }
+    log(`slash /${interaction.commandName} donner user=${interaction.user.id} target=${target.id} amount=${amount}`);
+    await interaction.reply(duelOpts(economy.giveMessage(interaction.user.id, target.id, res))).catch((err) => log(`slash /${interaction.commandName} donner reply failed: ${err.message}`));
+  }
+
+  const loanWhy = (res) => ({
+    owed: `Tu as déjà un prêt : la banque reprend ${economy.money(economy.LOAN_DUE, false)} sur ton prochain quotidien, ensuite tu pourras réemprunter.`,
+    rich: `La banque prête seulement à ceux qui ont moins de ${economy.money(economy.LOAN_UNDER, false)} : tu as ${economy.money(res.balance, false)}.`,
+    daily: `Ton quotidien est prêt : prends-le d'abord avec \`/cum quotidien\` (${economy.DAILY} au moins, rien à rendre).`,
+    bank: 'La banque est à sec elle aussi : elle ne peut pas te prêter pour le moment.',
+  }[res.reason]);
+
   async function handleCumCommand(interaction) {
     if (!slashAllowed(interaction)) {
       await interaction.reply({ content: 'Serveur non autorisé.', flags: 64 }).catch(() => {});
@@ -143,25 +166,16 @@ function createGames({ client, log, slashAllowed }) {
     }
     const sub = interaction.options.getSubcommand();
     let m;
-    if (sub === 'donner') {
-      const target = interaction.options.getUser('membre');
-      const amount = interaction.options.getInteger('montant');
-      const refuse = (content) => interaction.reply({ content, flags: 64 }).catch(() => {});
-      if (target.bot) { await refuse(`Les bots n'ont pas de ${economy.unit()}.`); return; }
-      if (!interaction.options.getMember('membre')) { await refuse('Ce membre n\'est plus sur le serveur.'); return; }
-      const res = economy.give(interaction.user.id, target.id, amount);
-      if (!res.ok) {
-        await refuse({ self: 'Te donner à toi-même, ça s\'appelle ne rien faire.', amount: 'Montant invalide.', funds: `Tu n'as que ${economy.money(res.balance ?? 0, false)}.` }[res.reason]);
-        return;
-      }
-      log(`slash /cum donner user=${interaction.user.id} target=${target.id} amount=${amount}`);
-      m = economy.giveMessage(interaction.user.id, target.id, res);
-    } else if (sub === 'quotidien') {
+    if (sub === 'donner') { await handleGiveCommand(interaction); return; }
+    if (sub === 'quotidien') {
       m = economy.dailyMessage(economy.claimDaily(interaction.user.id));
     } else if (sub === 'classement') {
       m = economy.leaderboardMessage(undefined, interaction.user.id);
     } else if (sub === 'casino') {
       m = economy.casinoBoardMessage(interaction.options.getString('jeu'));
+    } else if (sub === 'stats') {
+      const target = interaction.options.getUser('membre');
+      m = economy.statsMessage(target?.id, target ? whoOf(target, interaction.options.getMember('membre')) : null);
     } else if (sub === 'braqueurs') {
       m = braquage.boardMessage();
     } else if (sub === 'boutique') {
@@ -210,12 +224,7 @@ function createGames({ client, log, slashAllowed }) {
       // Prêt de la banque, repris sur le quotidien suivant ; refus en privé.
       const res = economy.borrow(interaction.user.id);
       if (!res.ok) {
-        await priv(interaction, {
-          owed: `Tu as déjà un prêt : la banque reprend ${economy.money(economy.LOAN_DUE, false)} sur ton prochain quotidien, ensuite tu pourras réemprunter.`,
-          rich: `La banque prête seulement à ceux qui ont moins de ${economy.money(economy.LOAN_UNDER, false)} : tu as ${economy.money(res.balance, false)}.`,
-          daily: `Ton quotidien est prêt : prends-le d'abord avec \`/cum quotidien\` (${economy.DAILY} au moins, rien à rendre).`,
-          bank: 'La banque est à sec elle aussi : elle ne peut pas te prêter pour le moment.',
-        }[res.reason]);
+        await priv(interaction, loanWhy(res));
         return;
       }
       log(`slash /cum pret user=${interaction.user.id} amount=${economy.LOAN}`);
@@ -243,6 +252,25 @@ function createGames({ client, log, slashAllowed }) {
     else await priv(interaction, `Tu as déjà pris ton quotidien : prochain ${economy.nextDaily()}.`);
   }
 
+  // « Emprunter » : comme /cum pret pour qui clique. Sous son solde, le message se met à jour ; à la fin de sa partie, le bouton
+  // s'en va, « Rejouer » se réactive et le prêt s'affiche à part ; ailleurs, réponse publique sans ping. Refus privé.
+  async function handleLoanButton(interaction, where, ownerId) {
+    if (!(await allowed(interaction))) return;
+    const userId = interaction.user.id;
+    const res = economy.borrow(userId);
+    if (!res.ok) { await priv(interaction, loanWhy(res)); return; }
+    log(`cum loan button user=${userId} from=${where || 'refus'} amount=${economy.LOAN}`);
+    const failed = (err) => log(`cum loan button failed: ${err.message}`);
+    const done = duelOpts(economy.loanMessage(userId, res));
+    if (ownerId !== userId) { await interaction.reply(done).catch(failed); return; }
+    if (where === 'solde') { await interaction.update(duelOpts(economy.balanceMessage(userId, whoOf(interaction.user, interaction.member), undefined, { loan: true }))).catch(failed); return; }
+    const rows = interaction.message.components.map((r) => (r.toJSON ? r.toJSON() : r)).map((r) => ({
+      ...r, components: r.components.filter((b) => b.custom_id !== interaction.customId).map((b) => (/^\w+:again:/.test(b.custom_id || '') ? { ...b, disabled: false } : b)),
+    }));
+    await interaction.update({ components: rows }).catch(failed);
+    await interaction.followUp(done).catch(failed);
+  }
+
   async function handleBlackjackCommand(interaction) {
     if (!slashAllowed(interaction)) {
       await interaction.reply({ content: 'Serveur non autorisé.', flags: 64 }).catch(() => {});
@@ -256,7 +284,7 @@ function createGames({ client, log, slashAllowed }) {
     const res = blackjack.start({ userId, channelId: interaction.channelId, bet });
     if (!res.ok) {
       if (res.reason === 'busy') await refuse('Tu as déjà une partie en cours : finis-la d\'abord.');
-      else if (res.reason === 'funds') await refuse(fundsText(bet, res.balance));
+      else if (res.reason === 'funds') await noFunds(interaction, bet, res.balance);
       else if (res.reason === 'bank') await refuse(economy.BANK_SHORT);
       else if (res.reason === 'jail') await refuse(economy.JAIL_TEXT);
       else await refuse(BJ_WHY.bet);
@@ -320,7 +348,7 @@ function createGames({ client, log, slashAllowed }) {
     const target = interaction.options.getUser('membre');
     const refuse = (content) => priv(interaction, content);
     // Le bot lui-même : sa banque se braque en équipe, avec la mise minimale (/casse pour choisir mise et rôle).
-    if (target.bot && target.id === client.user?.id) { await openCasse(interaction, casse.MIN_STAKE); return; }
+    if (target.bot && target.id === client.user?.id) { await openCasse(interaction, casse.MIN_STAKE, undefined, true); return; }
     if (target.bot) { await refuse(`On ne braque pas les bots : ils n'ont pas de ${economy.unit()}. Le bot, lui, garde la banque.`); return; }
     if (!interaction.options.getMember('membre')) { await refuse('Ce membre n\'est plus sur le serveur.'); return; }
     const res = braquage.rob({ thiefId: interaction.user.id, targetId: target.id });
@@ -588,7 +616,9 @@ function createGames({ client, log, slashAllowed }) {
     await interaction.reply({ content: 'Serveur non autorisé.', flags: 64 }).catch(() => {});
     return false;
   };
-  const priv = (interaction, content) => interaction.reply({ content, flags: 64 }).catch(() => {});
+  const priv = (interaction, content, components = []) => interaction.reply({ content, components, flags: 64 }).catch(() => {});
+  // Pas assez de $CUM pour la mise : refus privé, avec le bouton « Emprunter » si la banque peut prêter.
+  const noFunds = (interaction, bet, balance) => priv(interaction, fundsText(bet, balance), economy.loanRow(interaction.user.id));
   // Commande d'un jeu : serveur autorisé et délai entre deux lancements.
   async function ready(interaction, game, wait) {
     if (!(await allowed(interaction))) return false;
@@ -631,7 +661,7 @@ function createGames({ client, log, slashAllowed }) {
     const bet = interaction.options.getInteger('mise');
     const count = interaction.options.getInteger('mines') ?? mines.DEFAULT_MINES;
     const res = mines.start({ userId: interaction.user.id, channelId: interaction.channelId, bet, mines: count });
-    if (!res.ok) { await priv(interaction, res.reason === 'funds' ? fundsText(bet, res.balance) : MINES_WHY[res.reason]); return; }
+    if (!res.ok) { await (res.reason === 'funds' ? noFunds(interaction, bet, res.balance) : priv(interaction, MINES_WHY[res.reason])); return; }
     log(`slash /mines user=${interaction.user.id} bet=${bet} mines=${count} channel=${interaction.channelId} id=${res.game.id}`);
     await replyGame(interaction, res.game, mines.gameMessage, mines.COMMAND_NAME);
   }
@@ -678,7 +708,7 @@ function createGames({ client, log, slashAllowed }) {
     if (!(await ready(interaction, pont, 'Doucement, une partie à la fois.'))) return;
     const bet = interaction.options.getInteger('mise');
     const res = pont.start({ userId: interaction.user.id, channelId: interaction.channelId, bet });
-    if (!res.ok) { await priv(interaction, res.reason === 'funds' ? fundsText(bet, res.balance) : PONT_WHY[res.reason]); return; }
+    if (!res.ok) { await (res.reason === 'funds' ? noFunds(interaction, bet, res.balance) : priv(interaction, PONT_WHY[res.reason])); return; }
     log(`slash /pont user=${interaction.user.id} bet=${bet} channel=${interaction.channelId} id=${res.game.id}`);
     await replyGame(interaction, res.game, pont.gameMessage, pont.COMMAND_NAME);
   }
@@ -732,7 +762,7 @@ function createGames({ client, log, slashAllowed }) {
     const auto = interaction.options.getNumber('auto');
     const res = crash.open({ channelId: interaction.channelId, userId: interaction.user.id, bet, auto });
     if (!res.ok && res.reason === 'joined') { await showCrashHere(interaction, res.game); return; } // déjà à bord : la manche revient ici
-    if (!res.ok) { await priv(interaction, res.reason === 'funds' ? fundsText(bet, res.balance) : CRASH_WHY[res.reason]); return; }
+    if (!res.ok) { await (res.reason === 'funds' ? noFunds(interaction, bet, res.balance) : priv(interaction, CRASH_WHY[res.reason])); return; }
     log(`slash /crash user=${interaction.user.id} bet=${bet}${auto ? ` auto=${auto}` : ''} channel=${interaction.channelId} id=${res.game.id}${res.created ? ' new' : ''}`);
     await showCrashHere(interaction, res.game);
   }
@@ -742,7 +772,7 @@ function createGames({ client, log, slashAllowed }) {
     const res = crash.join(id, interaction.user.id, bet, auto);
     if (!res.ok) {
       log(`crash join refused user=${interaction.user.id} bet=${bet} reason=${res.reason} from=${id}`);
-      await priv(interaction, res.reason === 'funds' ? fundsText(bet, res.balance) : CRASH_WHY[res.reason]);
+      await (res.reason === 'funds' ? noFunds(interaction, bet, res.balance) : priv(interaction, CRASH_WHY[res.reason]));
       return;
     }
     log(`crash join user=${interaction.user.id} bet=${bet}${auto ? ` auto=${auto}` : ''} id=${res.game.id}${res.created ? ' new' : ''}`);
@@ -866,16 +896,18 @@ function createGames({ client, log, slashAllowed }) {
     if (!(await ready(interaction, casse, 'Doucement, un casse, ça se prépare.'))) return;
     await openCasse(interaction, interaction.options.getInteger('mise'), interaction.options.getString('role') || undefined);
   }
-  async function openCasse(interaction, stake, role) {
+  // viaBraquage : ouvert avec /braquage sur le bot, le message rappelle la commande /casse, plus rapide.
+  async function openCasse(interaction, stake, role, viaBraquage = false) {
     const res = casse.open({ channelId: interaction.channelId, userId: interaction.user.id, stake, role });
-    if (!res.ok) { await priv(interaction, casseWhy(res, stake)); return; }
+    if (!res.ok) { await priv(interaction, casseWhy(res, stake), res.reason === 'funds' ? economy.loanRow(interaction.user.id) : []); return; }
+    res.game.viaBraquage = viaBraquage;
     log(`slash /casse user=${interaction.user.id} stake=${stake} role=${res.game.players.get(interaction.user.id).role} safe=${res.game.kind} channel=${interaction.channelId} id=${res.game.id}`);
     await replyGame(interaction, res.game, casse.gameMessage, casse.COMMAND_NAME);
   }
   async function handleCasseModal(interaction, id, role) {
     const stake = casse.parseStake(interaction.fields.getTextInputValue('bet'), economy.balance(interaction.user.id)) ?? -1;
     const res = casse.join(id, interaction.user.id, role, stake);
-    if (!res.ok) { await priv(interaction, casseWhy(res, stake)); return; }
+    if (!res.ok) { await priv(interaction, casseWhy(res, stake), res.reason === 'funds' ? economy.loanRow(interaction.user.id) : []); return; }
     log(`casse join user=${interaction.user.id} role=${role} stake=${stake} id=${id}`);
     await showCasse(interaction, res.game);
   }
@@ -953,6 +985,7 @@ function createGames({ client, log, slashAllowed }) {
   const COMMANDS = {
     [duel.COMMAND_NAME]: handleDuelCommand,
     [economy.COMMAND_NAME]: handleCumCommand,
+    [economy.PAY_NAME]: handleGiveCommand,
     [braquage.COMMAND_NAME]: handleBraquageCommand,
     [casse.COMMAND_NAME]: handleCasseCommand,
     [blackjack.COMMAND_NAME]: handleBlackjackCommand,
@@ -996,6 +1029,8 @@ function createGames({ client, log, slashAllowed }) {
     if (!interaction.isButton()) return false;
     const dy = economy.BUTTON_RE.exec(id);
     if (dy) { await handleDailyButton(interaction, dy[1]); return true; }
+    const ln = economy.LOAN_BUTTON_RE.exec(id);
+    if (ln) { await handleLoanButton(interaction, ln[1], ln[2]); return true; }
     const p4 = puissance4.BUTTON_RE.exec(id);
     if (p4) { await handlePuissance4Button(interaction, p4[1], p4[2], p4[3]); return true; }
     const bj = blackjack.BUTTON_RE.exec(id);

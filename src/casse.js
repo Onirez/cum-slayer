@@ -482,6 +482,7 @@ function lobbyMessage(g) {
     alone ? '💰 **Butin** · affiché dès que vous êtes deux' : `💰 **Butin** · ${economy.money(lootFor(g, o.mult))}${lootFor(g, o.mult) < Math.floor(potOf(g) * (o.mult - 1)) ? ` (plafond : ${pct(LOOT_SHARE)} du coffre)` : ''}`,
     alone ? null : `🎯 **Chances** · ${pct(o.chance)} si vous jouez parfaitement`,
     braquage.alarmText(alarm),
+    g.viaBraquage ? '-# 💡 Plus rapide : `/casse`, avec ta mise et ton rôle' : null,
   ], [
     row(...Object.entries(ROLES).map(([k, r]) => btn(withRole(g, k) ? 2 : 1, r.name, r.icon, `cs:role:${g.id}:${k}`, Boolean(withRole(g, k))))),
     row(btn(3, 'Lancer le casse', '🚀', `cs:go:${g.id}`, alone), btn(2, 'Quitter', '🚪', `cs:quit:${g.id}`)),
