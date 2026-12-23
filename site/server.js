@@ -8,7 +8,7 @@
  *      e.g. /health, /act, /run, so the bridge keeps handling them);
  *  - `node site/server.js` runs it standalone (PORT, default 8090).
  *
- * Owned paths: /, /login, /logout, /auth/*, /moi, /classement, /membres[/id] (/fiches redirects),
+ * Owned paths: /, /login, /logout, /auth/*, /moi, /casino[/api|/flux], /classement, /membres[/id] (/fiches redirects),
  * /hall-of-fame, /guide, /admin[/logs] (creator only), /static/*. Every page except /login, /auth/*, /static/*
  * requires a Discord session.
  */
@@ -20,6 +20,7 @@ const { createAuth } = require('./auth');
 const { MEDIA_ORIGINS } = require('./context-media');
 const { createData } = require('./data');
 const V = require('./views');
+const { createCasino, GAMES, RULES } = require('./casino');
 const HOF = require('../src/halloffame');
 
 // Demo-only placeholder avatar (no real Discord pictures in the mockup).
@@ -37,6 +38,9 @@ function demoAvatarSvg(id, name) {
 const ROOT = path.join(__dirname, '..');
 const STATIC = {
   '/static/style.css': [path.join(__dirname, 'public', 'style.css'), 'text/css; charset=utf-8'],
+  '/static/casino.js': [path.join(__dirname, 'public', 'casino.js'), 'text/javascript; charset=utf-8'],
+  '/static/cum.png': [path.join(ROOT, 'assets', 'cards', 'cum.png'), 'image/png'],
+  '/static/goutte.png': [path.join(ROOT, 'assets', 'cards', 'goutte.png'), 'image/png'],
   '/static/site.js': [path.join(__dirname, 'public', 'site.js'), 'text/javascript; charset=utf-8'],
   '/static/avatar.jpg': [path.join(ROOT, 'assets', 'avatar.jpg'), 'image/jpeg'],
   '/static/banner.png': [path.join(ROOT, 'assets', 'banner_v2.png'), 'image/png'],
@@ -47,8 +51,8 @@ const STATIC = {
   '/static/fonts/ComicNeue-Regular.ttf': [path.join(__dirname, 'public', 'fonts', 'ComicNeue-Regular.ttf'), 'font/ttf'],
   '/static/fonts/ComicNeue-Bold.ttf': [path.join(__dirname, 'public', 'fonts', 'ComicNeue-Bold.ttf'), 'font/ttf'],
 };
-const PAGES = /^\/(?:|login|logout|moi|classement|membres(?:\/\d{5,30})?|fiches(?:\/\d{5,30})?|hall-of-fame(?:\/\d{5,30})?|guide|admin(?:\/logs(?:\/feed)?)?|auth\/(?:login|callback|demo))$/;
-const RETURN_PAGES = /^\/(?:|moi|classement|membres(?:\/\d{5,30})?|fiches(?:\/\d{5,30})?|hall-of-fame(?:\/\d{5,30})?|guide|admin(?:\/logs)?)$/;
+const PAGES = /^\/(?:|login|logout|moi|casino(?:\/(?:api|flux))?|classement|membres(?:\/\d{5,30})?|fiches(?:\/\d{5,30})?|hall-of-fame(?:\/\d{5,30})?|guide|admin(?:\/logs(?:\/feed)?)?|auth\/(?:login|callback|demo))$/;
+const RETURN_PAGES = /^\/(?:|moi|casino|classement|membres(?:\/\d{5,30})?|fiches(?:\/\d{5,30})?|hall-of-fame(?:\/\d{5,30})?|guide|admin(?:\/logs)?)$/;
 const SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
@@ -65,6 +69,11 @@ function readBody(req, max = 2048) {
   });
 }
 
+// Origin est toujours envoyé par un navigateur sur un POST ; derrière le proxy, seul l'hôte compte.
+function sameOrigin(req) {
+  try { return new URL(req.headers.origin).host === req.headers.host; } catch { return false; }
+}
+
 function returnTo(value) {
   if (!value || value.length > 1024 || !value.startsWith('/') || value.startsWith('//') || /[\\\x00-\x1f]/.test(value)) return '/';
   const url = new URL(value, 'http://localhost');
@@ -79,12 +88,20 @@ function loginUrl(destination, error) {
 }
 
 function createSite({ dataDir, health = null, version = null, memberInfo = null, demoMembers = [], viewerAccess = null,
-  historyForGuild = null, contextFor = null, isPinnedChannel = null, adminIds = [], readLogs = null, readNames = null, readStats = null, readHealth = null, log = () => {}, env = process.env } = {}) {
+  historyForGuild = null, contextFor = null, isPinnedChannel = null, adminIds = [], readLogs = null, readNames = null, readStats = null, readHealth = null,
+  casino: casinoOn = false, log = () => {}, env = process.env } = {}) {
   const admins = new Set(adminIds.map(String));
   const auth = createAuth(env);
   const historyRanking = auth.configured && !auth.demo ? historyForGuild?.(auth.guildId) : null;
   const data = createData({ dataDir, health, version, memberInfo, historyRanking, demo: auth.demo });
 
+  // Seulement dans le processus qui fait tourner les parties et leurs minuteries (le pont, ou la démo).
+  const casino = casinoOn ? createCasino({ nameOf: (id) => memberInfo?.(id)?.name, log }) : null;
+
+  function sendJson(res, code, value) {
+    res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...SECURITY_HEADERS });
+    res.end(JSON.stringify(value));
+  }
   function send(res, code, html, extra = {}) {
     res.writeHead(code, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', ...SECURITY_HEADERS, ...extra });
     res.end(html);
@@ -148,13 +165,17 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
       return true;
     }
 
-    if (req.method !== 'GET') { send(res, 405, 'method not allowed'); return true; }
-    if (!RETURN_PAGES.test(p) && p !== '/admin/logs/feed') { send(res, 404, 'not found'); return true; }
+    const casinoApi = p === '/casino/api';
+    if (p.startsWith('/casino') && !casino) { send(res, 404, 'not found'); return true; }
+    if (req.method !== (casinoApi ? 'POST' : 'GET')) { send(res, 405, 'method not allowed'); return true; }
+    if (!RETURN_PAGES.test(p) && !['/admin/logs/feed', '/casino/api', '/casino/flux'].includes(p)) { send(res, 404, 'not found'); return true; }
+    // Une demande du casino engage des $CUM : elle doit venir d'une page du site (en plus du cookie SameSite).
+    if (casinoApi && (!/^application\/json\b/i.test(req.headers['content-type'] || '') || !sameOrigin(req))) { send(res, 403, 'forbidden'); return true; }
     const destination = returnTo(p + url.search);
     const sessionUser = auth.current(req);
     if (!sessionUser) return redirect(res, loginUrl(destination)), true;
     // Admin pages: creator only, checked here (never just hidden in the nav).
-    const user = admins.has(String(sessionUser.id)) && !auth.demo ? { ...sessionUser, admin: true } : sessionUser;
+    const user = { ...sessionUser, casino: Boolean(casino), admin: admins.has(String(sessionUser.id)) && !auth.demo };
     const demo = auth.demo;
     let canRead;
     try {
@@ -170,6 +191,18 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
       return redirect(res, loginUrl(destination, 'membership')), true;
     }
 
+    if (casinoApi) {
+      let body = null;
+      try { body = JSON.parse(await readBody(req)); } catch { /* demande illisible */ }
+      const result = casino.act(user, body);
+      sendJson(res, result ? 200 : 400, result || { ok: false, error: 'Demande illisible.' });
+      return true;
+    }
+    if (p === '/casino/flux') {
+      casino.stream(res, { 'Cache-Control': 'no-store', ...SECURITY_HEADERS });
+      return true;
+    }
+
     const mentionFor = data.mentionLookup();
     const readPin = (channelId) => canRead(channelId) && (demo || isPinnedChannel?.(auth.guildId, channelId));
     if (p === '/') {
@@ -177,6 +210,9 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
       const pin = clash ? null : data.pinnedJokes(readPin)[0];
       send(res, 200, V.home({ user, demo, status: data.status(), ov: data.overview(canRead), clash, pin,
         lb: data.leaderboard('7j', canRead), mentionFor }));
+    } else if (p === '/casino') {
+      const jeu = GAMES.includes(url.searchParams.get('jeu')) ? url.searchParams.get('jeu') : GAMES[0];
+      send(res, 200, V.casino({ user, demo, jeu, state: casino.state(user, jeu, { fresh: true }), rules: RULES }));
     } else if (p === '/classement') {
       const period = ['7j', '30j', 'tout'].includes(url.searchParams.get('periode')) ? url.searchParams.get('periode') : '7j';
       send(res, 200, V.ranking({ user, demo, period, lb: data.leaderboard(period, canRead), ov: data.overview(canRead) }));
@@ -251,8 +287,7 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
         try { names = readNames([...ids].slice(0, 400)) || {}; } catch { /* ignore */ }
       }
       if (p === '/admin/logs/feed') {
-        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...SECURITY_HEADERS });
-        res.end(JSON.stringify(V.logFeed({ lines, stats, health, q, names })));
+        sendJson(res, 200, V.logFeed({ lines, stats, health, q, names }));
         return true;
       }
       send(res, 200, V.adminLogs({ user, demo, lines, q, limit, period: t, stats, health, names }));
@@ -279,9 +314,14 @@ if (require.main === module) {
     dataDir = demo.dir;
     demoMembers = demo.members;
     process.env.USERMEM_DIR = path.join(dataDir, 'users');
+    // Casino de démo : soldes jetables, banque garnie, et la minuterie que le pont fournit d'habitude.
+    process.env.ECONOMY_FILE = path.join(dataDir, 'economy.json');
+    require('../src/economy').setBankForTests(30_000);
+    const tables = GAMES.map((name) => require(`../src/${name}`));
+    setInterval(() => { for (const t of tables) t.sweep(); }, 50);
   }
   if (!dataDir) { console.error('Set SITE_DATA_DIR (or SITE_DEMO=1 for the mockup).'); process.exit(1); }
-  const site = createSite({ dataDir, demoMembers, version: demoMode ? (process.env.SITE_BOT_VERSION || 'v64 (démo)') : null, log: (m) => console.log(m) });
+  const site = createSite({ dataDir, demoMembers, casino: demoMode, version: demoMode ? (process.env.SITE_BOT_VERSION || 'v64 (démo)') : null, log: (m) => console.log(m) });
   const port = Number(process.env.PORT || 8090);
   http.createServer(async (req, res) => {
     try {

@@ -1568,6 +1568,7 @@ function createSiteSafe() {
       contextFor: createHofContext(client, allowedGuilds),
       isPinnedChannel,
       adminIds: [config.CREATOR_ID],
+      casino: true,
       readLogs: logStore ? (query) => logStore.tail(query) : null,
       readNames,
       readStats: logStore ? async (query) => ({ ...(await logStore.stats(query)), model: modelSwitch.current() }) : null,

@@ -18,6 +18,8 @@ function createTable(seats) {
     add(g) { games.set(g.id, g); return g; },
     reset() { games.clear(); seq = 0; },
     busy: (userId) => [...games.values()].some((g) => g.state !== 'done' && seats(g).includes(userId)),
+    // Partie en cours d'un joueur (le site la reprend après un rechargement de page).
+    of: (userId) => [...games.values()].find((g) => g.state !== 'done' && seats(g).includes(userId)) || null,
   };
 }
 

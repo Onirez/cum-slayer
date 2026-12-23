@@ -300,7 +300,7 @@ function createGames({ client, log, slashAllowed }) {
     }
   }
 
-  const BJ_WHY = { gone: 'Cette partie est terminée.', not_player: 'Pas touche : ce n\'est pas ta partie.', cant: 'Cette action n\'est pas possible maintenant.', funds: 'Solde insuffisant pour ça.', busy: 'Tu as déjà une partie en cours : finis-la d\'abord.', dealer: 'Le croupier joue, patience.', bank: economy.BANK_SHORT, jail: economy.JAIL_TEXT, bet: `Mise entre ${blackjack.MIN_BET} et ${economy.fmt(blackjack.MAX_BET)}.` };
+  const BJ_WHY = { gone: 'Cette partie est terminée.', not_player: 'Pas touche : ce n\'est pas ta partie.', cant: 'Cette action n\'est pas possible maintenant.', funds: 'Solde insuffisant pour ça.', busy: 'Tu as déjà une partie en cours, ici ou sur le site : finis-la d\'abord.', dealer: 'Le croupier joue, patience.', bank: economy.BANK_SHORT, jail: economy.JAIL_TEXT, bet: `Mise entre ${blackjack.MIN_BET} et ${economy.fmt(blackjack.MAX_BET)}.` };
   // « Rejouer » / « Autre mise » : la nouvelle partie remplace le message de fin.
   async function replayBlackjack(interaction, id, bet) {
     const res = blackjack.replay(id, interaction.user.id, bet);
@@ -653,7 +653,7 @@ function createGames({ client, log, slashAllowed }) {
   // ---- /mines (src/mines.js) ----
   const MINES_WHY = {
     gone: 'Cette partie est terminée.', not_player: 'Pas touche : ce n\'est pas ta partie.', cant: 'Action impossible maintenant.',
-    busy: 'Tu as déjà une partie de mines en cours : finis-la d\'abord.', funds: 'Solde insuffisant pour ça.', bank: economy.BANK_SHORT, jail: economy.JAIL_TEXT,
+    busy: 'Tu as déjà une partie de mines en cours, ici ou sur le site : finis-la d\'abord.', funds: 'Solde insuffisant pour ça.', bank: economy.BANK_SHORT, jail: economy.JAIL_TEXT,
     bet: `Mise entre ${mines.MIN_BET} et ${economy.fmt(mines.MAX_BET)}.`, mines: `Entre ${mines.MIN_MINES} et ${mines.MAX_MINES} mines.`,
   };
   async function handleMinesCommand(interaction) {
@@ -701,7 +701,7 @@ function createGames({ client, log, slashAllowed }) {
   // ---- /pont (src/pont.js) : pont de verre, une vitre sur deux casse ----
   const PONT_WHY = {
     gone: 'Cette partie est terminée.', not_player: 'Pas touche : ce n\'est pas ta partie.', cant: 'Action impossible maintenant.',
-    busy: 'Tu es déjà sur un pont : finis ta partie d\'abord.', bet: `Mise entre ${pont.MIN_BET} et ${economy.fmt(pont.MAX_BET)}.`,
+    busy: 'Tu es déjà sur un pont, ici ou sur le site : finis ta partie d\'abord.', bet: `Mise entre ${pont.MIN_BET} et ${economy.fmt(pont.MAX_BET)}.`,
     funds: 'Solde insuffisant pour ça.', bank: economy.BANK_SHORT, jail: economy.JAIL_TEXT,
   };
   async function handlePontCommand(interaction) {
@@ -743,7 +743,7 @@ function createGames({ client, log, slashAllowed }) {
   // ---- /crash (src/crash.js) : une manche collective par salon ----
   const CRASH_WHY = {
     gone: 'Cette manche est terminée depuis trop longtemps : relance avec `/crash`.', bet: `Mise entre ${crash.MIN_BET} et ${economy.fmt(crash.MAX_BET)}.`,
-    joined: 'Tu es déjà à bord de cette manche.', bank: economy.BANK_SHORT, jail: economy.JAIL_TEXT, busy: 'Tu es déjà dans une manche de crash, peut-être dans un autre salon.',
+    joined: 'Tu es déjà à bord de cette manche.', bank: economy.BANK_SHORT, jail: economy.JAIL_TEXT, busy: 'Tu es déjà dans une manche de crash, dans un autre salon ou sur le site.',
     flying: 'Une manche est en vol dans ce salon : attends le crash pour monter à bord.', full: `La fusée est pleine (${crash.MAX_PLAYERS} joueurs).`,
     not_player: 'Tu n\'as pas misé sur cette manche.', boarding: 'On n\'a pas encore décollé !', crashed: '💥 Trop tard, ça a crashé.', already: 'Tu as déjà encaissé.',
     auto: `Encaissement auto entre ×${String(crash.MIN_AUTO).replace('.', ',')} et ×${crash.MAX_MULT} (ex. 2 ou 1,5), ou vide pour encaisser à la main.`,

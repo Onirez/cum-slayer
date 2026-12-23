@@ -27,7 +27,7 @@ const COOLDOWN_MS = 5_000;
 
 const table = createTable((g) => [g.userId]);
 const games = table.games;
-const { get, busy } = table;
+const { get, busy, of } = table;
 const finished = new Map(); // id -> { userId, channelId, bet, mines, at }
 function resetForTests() { table.reset(); finished.clear(); }
 
@@ -171,9 +171,10 @@ function gameMessage(g, rand = Math.random) {
   };
 }
 
+// Phrase de fin de partie, la même ici et sur le site.
+const phrase = (g, rand = Math.random) => pick(g.result.timeout && g.result.outcome === 'cash' ? PHRASES.timeout : PHRASES[g.result.outcome], rand);
 function resultMessage(g, rand = Math.random) {
   const r = g.result;
-  const phrase = r.timeout && r.outcome === 'cash' ? pick(PHRASES.timeout, rand) : pick(PHRASES[r.outcome], rand);
   const broke = economy.brokeText(g.userId);
   return {
     content: '',
@@ -182,7 +183,7 @@ function resultMessage(g, rand = Math.random) {
       title: `${TITLE[r.outcome]} · ${signed(r.net)}`,
       description: [
         `Partie de <@${g.userId}> · ${g.mines} mine${g.mines > 1 ? 's' : ''} · 💎 ${g.picks.length} case${g.picks.length > 1 ? 's' : ''} sûre${g.picks.length > 1 ? 's' : ''}${r.outcome === 'boom' || r.outcome === 'refund' ? '' : ` (${x(r.mult)})`}`,
-        `*${phrase}*`,
+        `*${phrase(g, rand)}*`,
         `${economy.coin()} Mise **${fmt(g.bet)}** → **${signed(r.net)}** · Solde ${economy.money(r.balance)}${broke ? `\n${broke}` : ''}${r.due ? `\n${economy.cappedLine(r.due, r.payout)}` : ''}`,
       ].join('\n\n'),
     }],
@@ -223,6 +224,6 @@ function commandPayload() {
 
 module.exports = {
   COMMAND_NAME, BUTTON_RE, MODAL_RE, CELLS, MIN_BET, MAX_BET, MIN_MINES, MAX_MINES, DEFAULT_MINES, MAX_PAYOUT, ACTION_MS, COOLDOWN_MS,
-  multiplier, start, get, busy, reveal, cashOut, replay, parseBet, sweep, resetForTests,
-  gameMessage, resultMessage, betModal, commandPayload,
+  multiplier, cashValue, start, get, busy, of, reveal, cashOut, replay, parseBet, sweep, resetForTests,
+  phrase, gameMessage, resultMessage, betModal, commandPayload,
 };

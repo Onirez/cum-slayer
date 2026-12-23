@@ -8,6 +8,7 @@ En production, le site tourne dans le pont Discord. Le mode démo local utilise 
 |---|---|
 | `/login` | Mur d'entrée : connexion Discord (ou connexion démo en maquette) |
 | `/` | QG : statut (en ligne, version), compteurs, podium de la semaine, clash le plus voté |
+| `/casino?jeu=blackjack\|mines\|pont\|crash` | Casino : les mêmes parties, soldes et banque que sur Discord (voir plus bas) |
 | `/classement?periode=7j\|30j\|tout` | Classement issu de l’historique Discord. Les graphiques d’activité restent basés sur les messages en mémoire. |
 | `/membres?q=&tri=activite\|messages\|clashs\|nom` | Trombinoscope avec recherche et tri. Un badge « Fiche » marque les membres qui ont une fiche rédigée. L’onglet `?type=bots` affiche les bots qui ont une activité ou des notes enregistrées. |
 | `/membres/<id>` | Fiche d’un membre ou d’un bot avec les notes partagées et les messages des salons accessibles au lecteur (`/fiches/*` redirige ici). Le classement ouvre aussi les fiches des bots. |
@@ -32,7 +33,17 @@ Suivi : cliquer un `message=ID` filtre tout son parcours (route, durée du webho
 - Les entrées historiques enregistrées sans texte affichent uniquement leur date et leur salon, avec la mention « Texte non conservé ».
 - Le Hall of Fame affiche au plus 50 clashs classés et 50 blagues épinglées. Les compteurs des fiches et du trombinoscope incluent tous les clashs qualifiés encore conservés auxquels le lecteur a accès. Les identités des personnes qui ont réagi restent privées.
 - Les membres en opt-out (`users/_optout.json`) n'apparaissent nulle part.
-- Le site est en lecture seule sur les données du bot.
+- Le site est en lecture seule sur les données du bot, sauf le casino, qui joue les parties du membre connecté.
+
+## Casino (`site/casino.js`, `site/public/casino.js`)
+
+Blackjack, mines, pont et crash dans le navigateur, avec les moteurs de `src/` : mêmes règles, mêmes 💧CUM, même banque, mêmes bilans, et une seule partie par jeu à la fois, Discord et site confondus. Le site tourne dans le pont, donc les parties en mémoire et leur minuterie sont communes. Quotidien et prêt de la banque sont aussi sur la page. Duels, casse, `/braquage`, dons et boutique restent sur Discord.
+
+- `POST /casino/api` : `{ jeu, action, … }` en JSON, depuis une page du site seulement (`Origin` vérifié), par un membre connecté. Actions : `etat`, `jouer`, `quotidien`, `pret`, et celles du jeu (`case`, `pas`, `tirer`, `rester`, `doubler`, `separer`, `encaisser`). La réponse contient le nouvel état. Une partie de Discord ne se joue pas depuis le site.
+- `GET /casino/flux` : flux SSE du crash (une manche commune à tous les joueurs du site). La page anime le multiplicateur elle-même à partir de l'heure de décollage.
+- Ce qui est caché (mines, vitre qui tient, carte du croupier, point de crash) n'est envoyé qu'à la fin de la partie.
+- Crash : on est payé au multiplicateur affiché au clic. Le crash est annoncé 0,2 s après son heure, et un clic encore en route est payé, au plus au point de crash. Rendu inférieur à 99,5 % même pour un robot (vérifié dans `tests/test-site-casino.js`).
+- Le casino n'existe que dans le processus du pont (`casino: true`) ou en démo (soldes jetables). Lancé seul sur de vraies données, le site ne l'affiche pas.
 
 ## Classement historique
 
@@ -76,6 +87,7 @@ Monté dans le pont, on peut passer `memberInfo(id)` à `createSite()` pour lire
 ## Lancer la maquette
 ```bash
 SITE_DEMO=1 node site/server.js      # http://127.0.0.1:8090, données INVENTÉES
+node tests/test-site-casino.js       # casino
 npm run test:site                    # confidentialité, OAuth simulé, scoring Hall of Fame
 ```
 `SITE_DEMO=1` génère un dossier temporaire de fausses données (`site/demo/`) et

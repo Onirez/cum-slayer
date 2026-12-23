@@ -183,6 +183,7 @@ function initializeContent(root) {
   }
 
   initializeContextMedia(root);
+  window.initializeCasino?.(root);
   if (!navigator.clipboard?.writeText) return;
   const status = root.querySelector('#copie-statut');
   for (const button of root.querySelectorAll('button[data-copy]')) {
