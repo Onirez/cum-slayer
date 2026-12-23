@@ -248,6 +248,43 @@ const duel = require('../src/duel');
   await wait();
   assert.ok(last().reply.flags === 64 && /déjà un joker/.test(last().reply.content) && eco.balance(A) === ja - 1500, '/cum joker : un seul à la fois, refus privé');
 
+  // Bouton « Prendre mon quotidien » : son solde se met à jour ; ailleurs, réponse publique ; déjà pris, refus privé.
+  const [D1, D2] = ['131313131313131313', '141414141414141414'];
+  client.emit('interactionCreate', sub(D1, 'cum', 'solde'));
+  await wait();
+  const dailyId = last().reply.components[0].components[0].custom_id;
+  client.emit('interactionCreate', button(D2, dailyId));
+  await wait();
+  assert.ok(!last().reply.flags && last().reply.embeds[0].description.startsWith(`<@${D2}>`) && last().reply.allowedMentions.parse.length === 0 && eco.balance(D2) === 1500 && eco.balance(D1) === 1000, 'quotidien : le bouton sert à qui clique');
+  client.emit('interactionCreate', button(D1, dailyId));
+  await wait();
+  assert.ok(last().update.components.length === 0 && /\+500 de quotidien/.test(last().update.embeds[0].description) && eco.balance(D1) === 1500, 'quotidien : son propre solde se met à jour, sans bouton');
+  client.emit('interactionCreate', button(D1, dailyId));
+  await wait();
+  assert.ok(last().update && eco.balance(D1) === 1500, 'quotidien : reclic sur son solde, rien de plus');
+  client.emit('interactionCreate', button(D1, 'cum:quotidien'));
+  await wait();
+  assert.ok(last().reply.flags === 64 && /déjà pris/.test(last().reply.content) && eco.balance(D1) === 1500, 'quotidien : déjà pris, refus privé');
+  client.emit('interactionCreate', { ...button(D2, 'cum:quotidien'), guildId: '2' });
+  await wait();
+  assert.ok(/non autorisé/.test(last().reply.content), 'quotidien : serveur non autorisé refusé');
+
+  // /cum pret
+  client.emit('interactionCreate', pick(D1, 'pret', null));
+  await wait();
+  assert.ok(last().reply.flags === 64 && /moins de 100/.test(last().reply.content) && eco.balance(D1) === 1500, '/cum pret : solde trop haut, refus privé');
+  eco.debit(D1, 1500);
+  client.emit('interactionCreate', cmd(D1, 'mines', { mise: 100, mines: 1 }));
+  await wait();
+  assert.ok(last().reply.flags === 64 && /\/cum pret/.test(last().reply.content), 'mise impossible à sec : le prêt est proposé');
+  const lb = eco.bank();
+  client.emit('interactionCreate', pick(D1, 'pret', null));
+  await wait();
+  assert.ok(!last().reply.flags && /Prêt de la banque/.test(last().reply.embeds[0].title) && eco.balance(D1) === 300 && eco.bank() === lb - 300, '/cum pret : accordé, public, payé par la banque');
+  client.emit('interactionCreate', pick(D1, 'pret', null));
+  await wait();
+  assert.ok(last().reply.flags === 64 && /déjà un prêt/.test(last().reply.content) && eco.balance(D1) === 300, '/cum pret : un seul à la fois, refus privé');
+
 
   // /duel avec mise : contre l'IA, refusée.
   const duelAI = { ...cmd(A, 'duel'), options: { getUser: () => null, getMember: () => null, getInteger: (n) => (n === 'mise' ? 100 : null), getString: (n) => (n === 'jeu' ? 'echecs' : null) } };

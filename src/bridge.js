@@ -1246,7 +1246,7 @@ async function sendBankReport() {
     // Message spontané : salons AGENTS uniquement.
     const channelId = channelInAgents(guild, config.CASINO_CHANNEL_ID) ? config.CASINO_CHANNEL_ID : config.FALLBACK_CHANNEL_ID;
     const channel = await client.channels.fetch(channelId);
-    await channel.send({ embeds: report.embeds, allowedMentions: { parse: [] } });
+    await channel.send({ embeds: report.embeds, components: report.components, allowedMentions: { parse: [] } });
     log(`bank report sent channel=${channelId}`);
   } catch (err) {
     log(`bank report warn: send failed: ${err.message}`);

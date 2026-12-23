@@ -26,7 +26,8 @@ const jeuxChat = require('./jeux_chat');
 const stakeText = (res, mine = true) => (res.reason === 'stake'
   ? `Mise entre ${stakes.MIN} et ${economy.fmt(stakes.MAX)} ${economy.unit()}.`
   : `Pas assez de ${economy.unit()} pour ${mine ? 'cette mise' : 'suivre la mise'} : il t'en manque ${economy.fmt(res.need - res.balance)} (solde ${economy.money(res.balance, false)}).`);
-const fundsText = (bet, balance) => `Pas assez de ${economy.unit()} : il t'en manque ${economy.fmt(bet - balance)} (solde ${economy.money(balance, false)}). \`/cum quotidien\` t'en donne ${economy.DAILY} par jour.`;
+const fundsText = (bet, balance) => `Pas assez de ${economy.unit()} : il t'en manque ${economy.fmt(bet - balance)} (solde ${economy.money(balance, false)}). \`/cum quotidien\` t'en donne ${economy.DAILY} par jour${balance < economy.LOAN_UNDER ? `, et une fois pris, \`/cum pret\` t'en avance ${economy.LOAN}` : ''}.`;
+const whoOf = (u, m) => ({ name: m?.displayName || u.displayName || u.username || 'Membre', avatar: u.displayAvatarURL ? u.displayAvatarURL({ size: 64 }) : null });
 const nameOf = (u, m) => String((m && m.displayName) || u.globalName || u.username).replace(/[*_`~|>\\]/g, '').slice(0, 32) || 'joueur';
 // « Qui a dit ça ? » ne cite que des salons que @everyone peut lire (ni NSFW, ni fil privé).
 function everyoneReads(guild) {
@@ -186,14 +187,41 @@ function createGames({ client, log, slashAllowed }) {
       }
       log(`slash /cum joker user=${interaction.user.id} price=${economy.JOKER_PRICE}`);
       m = economy.jokerMessage(interaction.user.id, res);
+    } else if (sub === 'pret') {
+      // Prêt de la banque, repris sur le quotidien suivant ; refus en privé.
+      const res = economy.borrow(interaction.user.id);
+      if (!res.ok) {
+        await priv(interaction, {
+          owed: `Tu as déjà un prêt : la banque reprend ${economy.money(economy.LOAN_DUE, false)} sur ton prochain quotidien, ensuite tu pourras réemprunter.`,
+          rich: `La banque prête seulement à ceux qui ont moins de ${economy.money(economy.LOAN_UNDER, false)} : tu as ${economy.money(res.balance, false)}.`,
+          daily: `Ton quotidien est prêt : prends-le d'abord avec \`/cum quotidien\` (${economy.DAILY} au moins, rien à rendre).`,
+          bank: 'La banque est à sec elle aussi : elle ne peut pas te prêter pour le moment.',
+        }[res.reason]);
+        return;
+      }
+      log(`slash /cum pret user=${interaction.user.id} amount=${economy.LOAN}`);
+      m = economy.loanMessage(interaction.user.id, res);
     } else {
       const target = interaction.options.getUser('membre') || interaction.user;
       // Le bot lui-même : la banque cûm slayer.
       if (target.bot && target.id !== client.user?.id) { await interaction.reply({ content: `Les bots n'ont pas de ${economy.unit()}.`, flags: 64 }).catch(() => {}); return; }
       const member = interaction.options.getMember?.('membre') || (target.id === interaction.user.id ? interaction.member : null);
-      m = target.bot ? economy.bankMessage() : economy.balanceMessage(target.id, { name: member?.displayName || target.displayName || target.username || 'Membre', avatar: target.displayAvatarURL ? target.displayAvatarURL({ size: 64 }) : null });
+      m = target.bot ? economy.bankMessage() : economy.balanceMessage(target.id, whoOf(target, member));
     }
     await interaction.reply(duelOpts(m)).catch((err) => log(`slash /cum ${sub} reply failed: ${err.message}`));
+  }
+
+  // « Prendre mon quotidien » : sous son propre solde, le message se met à jour ; ailleurs (rapport de minuit, solde d'un autre),
+  // réponse publique sans ping. Déjà pris : refus privé.
+  async function handleDailyButton(interaction, ownerId) {
+    if (!(await allowed(interaction))) return;
+    const userId = interaction.user.id;
+    const res = economy.claimDaily(userId);
+    if (res.ok) log(`cum daily button user=${userId} amount=${res.amount}`);
+    const failed = (err) => log(`cum daily button failed: ${err.message}`);
+    if (ownerId === userId) await interaction.update(duelOpts(economy.balanceMessage(userId, whoOf(interaction.user, interaction.member), undefined, res.ok ? res : null))).catch(failed);
+    else if (res.ok) await interaction.reply(duelOpts(economy.dailyMessage(res, undefined, userId))).catch(failed);
+    else await priv(interaction, `Tu as déjà pris ton quotidien : prochain ${economy.nextDaily()}.`);
   }
 
   async function handleBlackjackCommand(interaction) {
@@ -818,6 +846,8 @@ function createGames({ client, log, slashAllowed }) {
       return true;
     }
     if (!interaction.isButton()) return false;
+    const dy = economy.BUTTON_RE.exec(id);
+    if (dy) { await handleDailyButton(interaction, dy[1]); return true; }
     const p4 = puissance4.BUTTON_RE.exec(id);
     if (p4) { await handlePuissance4Button(interaction, p4[1], p4[2], p4[3]); return true; }
     const bj = blackjack.BUTTON_RE.exec(id);
