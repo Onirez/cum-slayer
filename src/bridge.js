@@ -51,6 +51,7 @@ const protegeMod = require('./protege');
 const mesDonnees = require('./mesdonnees');
 const duel = require('./duel');
 const economy = require('./economy');
+const onServer = require('./on_server');
 const blackjack = require('./blackjack');
 const mines = require('./mines');
 const pont = require('./pont');
@@ -792,6 +793,15 @@ const client = new Client({
   sweepers: {
     messages: { interval: 300, lifetime: 1800 },
   },
+});
+
+// Classements sans les membres partis (src/on_server.js) : tant que la liste des membres n'est pas complète, personne n'est retiré.
+onServer.set((id) => {
+  for (const gid of allowedGuilds) {
+    const g = client.guilds.cache.get(gid);
+    if (!g || !(g.memberCount > 0) || g.members.cache.size < g.memberCount || g.members.cache.has(id)) return true;
+  }
+  return false;
 });
 
 // Le saluteur vocal (plus bas) appelle la voix automatique, qui lui demande son état : lecture différée.

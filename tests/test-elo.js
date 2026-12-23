@@ -41,6 +41,17 @@ ok(T(elo.leaderboardMessage('palmares')).includes('Aucune saison terminée'), 'p
 const cmd = elo.commandPayload();
 ok(cmd.name === 'elo' && cmd.dm_permission === false && cmd.options[0].name === 'membre' && cmd.options[1].choices.length === elo.GAMES.length + 2 && cmd.options[1].choices.some((c) => c.value === 'general') && cmd.options[1].choices.some((c) => c.value === 'palmares'), 'commande unique : membre + classement (jeux, général, palmarès)');
 
+// Membres partis (src/on_server.js) : hors du classement et sans place, leurs scores restent dans le fichier.
+const onServer = require('../src/on_server');
+const partyScores = require('../src/party_scores');
+partyScores.award('reflexe', [{ id: A, points: 3, jetons: 0 }, { id: B, points: 1, jetons: 0 }]);
+onServer.set((id) => id !== A);
+const board = T(elo.leaderboardMessage('duel'));
+ok(!board.includes(A) && board.includes(B) && !duel.ladder(duel.load(process.env.DUEL_FILE)).some((p) => p.id === A) && duel.load(process.env.DUEL_FILE).players[A], 'membre parti : hors du classement, scores gardés');
+ok(!T(elo.profileMessage(A)).includes('#') && partyScores.top('reflexe').map((r) => r.id).join() === B, 'membre parti : pas de place dans son profil, hors des points de saison');
+onServer.set(null);
+ok(T(elo.leaderboardMessage('duel')).includes(A) && partyScores.top('reflexe')[0].id === A, 'il revient : de nouveau classé');
+
 fs.rmSync(tmp, { recursive: true, force: true });
 if (fail) { console.log(`${fail} échec(s)`); process.exit(1); }
 console.log('elo: ok');

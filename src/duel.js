@@ -9,6 +9,7 @@ const phrases = require('./duel_phrases');
 const config = require('./config');
 const appEmojis = require('./app_emojis');
 const economy = require('./economy');
+const onServer = require('./on_server');
 const { newId, createTable } = require('./game_table');
 const stakes = require('./duel_stakes');
 const { LEVELS: AI_LEVELS } = require('./echecs_ai'); // les niveaux de l'IA (facile, moyen, difficile) sont communs aux jeux
@@ -81,8 +82,10 @@ function save(doc, file = duelFile()) { dataIo.writeJsonAtomic(file, doc, { spac
 const fresh = () => ({ elo: ELO_START, wins: 0, losses: 0, draws: 0, games: 0, streak: 0 });
 const day = (now) => new Date(now).toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' });
 
+// Classement : seulement les membres encore sur le serveur (src/on_server.js).
 function ladder(doc = load()) {
   return Object.entries(doc.players)
+    .filter(([id]) => onServer.here(id))
     .map(([id, p]) => ({ id, ...p }))
     .sort((a, b) => b.elo - a.elo || b.wins - a.wins || a.id.localeCompare(b.id));
 }
@@ -122,8 +125,8 @@ function bonusText(r, wId, lId, name = mention) {
   const sign = (n) => (n > 0 ? `+${n}` : n < 0 ? `${n}` : '±0');
   if (r.general) out.push(`🌐 Elo général : ${name(wId)} **${sign(r.general.gain)}** · ${name(lId)} **${sign(-r.general.loss)}**`);
   if (r.rewards) {
-    out.push(`${economy.coin()} $CUM : ${name(wId)} **+${r.rewards.w.amount}** · ${name(lId)} **+${r.rewards.l.amount}**`);
-    for (const [id, x] of [[wId, r.rewards.w], [lId, r.rewards.l]]) if (x.bonus) out.push(`🎉 ${name(id)} atteint ${x.rank} : **+${x.bonus}** $CUM de bonus`);
+    out.push(`${economy.coin()} ${economy.unit()} : ${name(wId)} **+${r.rewards.w.amount}** · ${name(lId)} **+${r.rewards.l.amount}**`);
+    for (const [id, x] of [[wId, r.rewards.w], [lId, r.rewards.l]]) if (x.bonus) out.push(`🎉 ${name(id)} atteint ${x.rank} : **+${x.bonus}** ${economy.unit()} de bonus`);
   }
   return out.join('\n');
 }
@@ -385,7 +388,7 @@ function commandPayload() {
       { type: 3, name: 'jeu', description: 'Le jeu (par défaut : pierre-feuille-ciseaux)', required: false, choices: GAMES.map((g) => ({ name: g.label, value: g.value })) },
       { type: 3, name: 'niveau', description: 'Contre l\'IA : son niveau (par défaut : moyen)', required: false, choices: Object.entries(AI_LEVELS).map(([value, l]) => ({ name: l.label, value })) },
       { type: 3, name: 'couleur', description: 'Contre l\'IA : qui commence (par défaut : toi)', required: false, choices: [{ name: 'Je commence (blancs / rouge)', value: 'w' }, { name: 'L\'IA commence (noirs / jaune)', value: 'b' }, { name: 'Au hasard', value: 'r' }] },
-      { type: 4, name: 'mise', description: `Contre un membre : ta mise en $CUM, il mise pareil, le gagnant empoche tout (${stakes.MIN} à ${economy.fmt(stakes.MAX)})`, required: false, min_value: stakes.MIN, max_value: stakes.MAX },
+      { type: 4, name: 'mise', description: `Contre un membre : ta mise en ${economy.UNIT}, il mise pareil, le gagnant empoche tout (${stakes.MIN} à ${economy.fmt(stakes.MAX)})`, required: false, min_value: stakes.MIN, max_value: stakes.MAX },
     ],
   };
 }

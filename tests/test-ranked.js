@@ -32,7 +32,7 @@ ranked.record('puissance4', A, B, { now: NOW });
 ok(duel.load(games.GENERAL.file()).players[A].games === 2, 'l\'Elo général cumule tous les jeux');
 const dr = ranked.record('duel', id(3), id(4), { now: NOW, draw: true });
 ok(dr.rewards.w.amount === 40 && dr.rewards.l.amount === 40, 'nulle : 40 jetons chacun');
-ok(T(duel.ratingText(r, A, B)).includes('Elo général') && T(duel.ratingText(r, A, B)).includes('$CUM') && T(duel.ratingText(r, A, B)).includes('**+100**'), 'texte de fin : Elo général et jetons');
+ok(T(duel.ratingText(r, A, B)).includes('Elo général') && T(duel.ratingText(r, A, B)).includes('💧CUM') && T(duel.ratingText(r, A, B)).includes('**+100**'), 'texte de fin : Elo général et jetons');
 
 // ---- plafond par jour ----
 const W = id(10);

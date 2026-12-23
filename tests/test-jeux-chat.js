@@ -46,7 +46,7 @@ ok(f.top.cum[0].nom === richest && f.top.cum[0].place === 1 && f.top.cum[0].sold
 ok(/carte par carte/.test(f.rules.blackjack) && /tire à 16 et reste à 17/.test(f.rules.blackjack) && /×993,28/.test(f.rules.pont) && /40 %/.test(f.rules.braquage) && f.rules.saisons, 'règles des jeux');
 ok(/\b0 à 10000/.test(f.launch.blackjack.mise) && /pfc \| echecs \| puissance4/.test(f.launch.duel.jeu) && !/donner|retirer/.test(f.launch.cum.sous_commande) && /classement/.test(f.launch.cum.sous_commande) && 'manches' in f.launch['qui-a-dit'], 'options de lancement tirées des commandes');
 ok(f.author.casino && f.author.casino.mines.bilan === 200 && f.author.casino.mines.meilleur_multiplicateur === 3 && !f.others[0].casino, 'bilan casino de l\'auteur');
-ok(/le gagnant empoche/.test(f.launch.duel.mise) && /ajouter/.test(f.launch.cum.sous_commande) && /mises rendues/.test(f.rules.duel), 'mise de duel et /cum ajouter dans les options');
+ok(/le gagnant empoche/.test(f.launch.duel.mise) && !/ajouter|retirer/.test(f.launch.cum.sous_commande) && /mises rendues/.test(f.rules.duel), 'mise de duel dans les options, plus de /cum ajouter ni de /cum retirer');
 ok(JSON.stringify(f).length < 12_000, `champ games compact (${JSON.stringify(f).length} caractères)`);
 
 // ---- champ game d'act.sh ----
@@ -76,7 +76,7 @@ ok(p({ name: 'crash', mise: 100, auto: 'x2,5' }).values.auto === 2.5 && p({ name
 ok(p({ name: 'braquage' }).ok === false && /membre/.test(p({ name: 'braquage' }).text), 'braquage sans membre refusé');
 const give = p({ name: 'cum', sous_commande: 'donner', membre: B, montant: 50 });
 ok(!give.ok && /cum donner/.test(give.text) && !p({ name: 'donner', membre: B, montant: 50 }).ok && !p({ name: 'cum', sous_commande: 'retirer', montant: 50 }).ok, '/cum donner et /cum retirer : jamais lancés en parlant');
-ok(p({ name: 'cum', sous_commande: 'ajouter', montant: 50 }).ok && /retirer/.test(f.rules.cum), '/cum ajouter lançable, /cum retirer dans les règles');
+ok(!p({ name: 'cum', sous_commande: 'ajouter', montant: 50 }).ok && /plus de \/cum ajouter/.test(f.rules.cum) && /Banque cûm slayer/.test(f.rules.cum) && Number.isInteger(f.banque) && f.monnaie === '💧CUM' && /monnaie/.test(f.note), '/cum ajouter n\'existe plus ; banque et monnaie dans le payload');
 ok(p({ name: 'solde' }).sub === 'solde' && p({ name: 'cum' }).sub === 'solde' && p({ name: 'elo', classement: 'palmarès' }).values.classement === 'palmares', 'solde, /cum par défaut, palmarès');
 ok(p({ name: 'roulette' }).ok === false && p(null).ok === false && p({ name: 'duel', jeu: 'tarot' }).ok === false, 'jeu ou choix inconnus refusés');
 

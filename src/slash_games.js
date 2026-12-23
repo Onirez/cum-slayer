@@ -24,9 +24,9 @@ const jeuxChat = require('./jeux_chat');
 
 // Refus d'une mise de duel (src/duel_stakes.js) : montant hors limites, ou solde insuffisant.
 const stakeText = (res, mine = true) => (res.reason === 'stake'
-  ? `Mise entre ${stakes.MIN} et ${economy.fmt(stakes.MAX)} $CUM.`
-  : `${mine ? 'Pas assez de $CUM pour cette mise' : 'Pas assez de $CUM pour suivre la mise'} : il t'en manque ${economy.fmt(res.need - res.balance)} (solde ${economy.money(res.balance, false)}).`);
-const fundsText = (bet, balance) => `Pas assez de $CUM : il t'en manque ${economy.fmt(bet - balance)} (solde ${economy.money(balance, false)}). \`/cum quotidien\` t'en donne ${economy.DAILY} par jour.`;
+  ? `Mise entre ${stakes.MIN} et ${economy.fmt(stakes.MAX)} ${economy.unit()}.`
+  : `Pas assez de ${economy.unit()} pour ${mine ? 'cette mise' : 'suivre la mise'} : il t'en manque ${economy.fmt(res.need - res.balance)} (solde ${economy.money(res.balance, false)}).`);
+const fundsText = (bet, balance) => `Pas assez de ${economy.unit()} : il t'en manque ${economy.fmt(bet - balance)} (solde ${economy.money(balance, false)}). \`/cum quotidien\` t'en donne ${economy.DAILY} par jour.`;
 const nameOf = (u, m) => String((m && m.displayName) || u.globalName || u.username).replace(/[*_`~|>\\]/g, '').slice(0, 32) || 'joueur';
 // « Qui a dit ça ? » ne cite que des salons que @everyone peut lire (ni NSFW, ni fil privé).
 function everyoneReads(guild) {
@@ -38,7 +38,7 @@ function everyoneReads(guild) {
   };
 }
 
-function createGames({ client, log, slashAllowed, creatorId = null }) {
+function createGames({ client, log, slashAllowed }) {
   // ---- /duel : pierre-feuille-ciseaux classé (src/duel.js) ----
   // Les messages de duel.js sont au format API ; discord.js veut `allowedMentions`.
   const duelOpts = (m) => ({ content: m.content ?? '', embeds: m.embeds || [], components: m.components, allowedMentions: m.allowed_mentions });
@@ -145,7 +145,7 @@ function createGames({ client, log, slashAllowed, creatorId = null }) {
       const target = interaction.options.getUser('membre');
       const amount = interaction.options.getInteger('montant');
       const refuse = (content) => interaction.reply({ content, flags: 64 }).catch(() => {});
-      if (target.bot) { await refuse('Les bots n\'ont pas de $CUM.'); return; }
+      if (target.bot) { await refuse(`Les bots n'ont pas de ${economy.unit()}.`); return; }
       if (!interaction.options.getMember('membre')) { await refuse('Ce membre n\'est plus sur le serveur.'); return; }
       const res = economy.give(interaction.user.id, target.id, amount);
       if (!res.ok) {
@@ -154,33 +154,15 @@ function createGames({ client, log, slashAllowed, creatorId = null }) {
       }
       log(`slash /cum donner user=${interaction.user.id} target=${target.id} amount=${amount}`);
       m = economy.giveMessage(interaction.user.id, target.id, res);
-    } else if (sub === 'ajouter' || sub === 'retirer') {
-      // Créer ou retirer des $CUM : le créateur du bot seulement, pour lui ou pour un membre encore sur le serveur.
-      const refuse = (content) => interaction.reply({ content, flags: 64 }).catch(() => {});
-      const removing = sub === 'retirer';
-      if (!creatorId || interaction.user.id !== creatorId) { await refuse(removing ? 'Seul le créateur du bot peut retirer des $CUM.' : 'Seul le créateur du bot peut créer des $CUM. Pour en avoir : `/cum quotidien`, ou parler sur le serveur.'); return; }
-      const target = interaction.options.getUser('membre') || interaction.user;
-      if (target.bot) { await refuse('Les bots n\'ont pas de $CUM.'); return; }
-      if (target.id !== interaction.user.id && !interaction.options.getMember('membre')) { await refuse('Ce membre n\'est plus sur le serveur.'); return; }
-      let amount = interaction.options.getInteger('montant');
-      if (!Number.isInteger(amount) || amount < 1 || amount > economy.MINT_MAX) { await refuse(`Entre 1 et ${economy.fmt(economy.MINT_MAX)} $CUM.`); return; }
-      let balance;
-      if (removing) {
-        // Au plus le solde : le compte ne passe jamais sous 0.
-        const res = economy.burn(target.id, amount);
-        if (!res.amount) { await refuse(target.id === interaction.user.id ? 'Tu n\'as plus de $CUM à retirer.' : 'Ce membre n\'a plus de $CUM à retirer.'); return; }
-        amount = res.amount; balance = res.balance;
-      } else balance = economy.credit(target.id, amount);
-      log(`slash /cum ${sub} user=${interaction.user.id} target=${target.id} amount=${amount}`);
-      m = economy.mintMessage(interaction.user.id, target.id, amount, balance, removing);
     } else if (sub === 'quotidien') {
       m = economy.dailyMessage(economy.claimDaily(interaction.user.id));
     } else if (sub === 'classement') {
       m = economy.leaderboardMessage(undefined, interaction.user.id);
     } else {
       const target = interaction.options.getUser('membre') || interaction.user;
-      if (target.bot) { await interaction.reply({ content: 'Les bots n\'ont pas de $CUM.', flags: 64 }).catch(() => {}); return; }
-      m = economy.balanceMessage(target.id, target.displayAvatarURL ? target.displayAvatarURL({ size: 128 }) : null);
+      // Le bot lui-même : la banque cûm slayer.
+      if (target.bot && target.id !== client.user?.id) { await interaction.reply({ content: `Les bots n'ont pas de ${economy.unit()}.`, flags: 64 }).catch(() => {}); return; }
+      m = target.bot ? economy.bankMessage() : economy.balanceMessage(target.id, target.displayAvatarURL ? target.displayAvatarURL({ size: 128 }) : null);
     }
     await interaction.reply(duelOpts(m)).catch((err) => log(`slash /cum ${sub} reply failed: ${err.message}`));
   }
@@ -212,7 +194,7 @@ function createGames({ client, log, slashAllowed, creatorId = null }) {
     }
   }
 
-  const BJ_WHY = { gone: 'Cette partie est terminée.', not_player: 'Pas touche : ce n\'est pas ta partie.', cant: 'Cette action n\'est pas possible maintenant.', funds: 'Pas assez de $CUM pour ça.', busy: 'Tu as déjà une partie en cours : finis-la d\'abord.', dealer: 'Le croupier joue, patience.', bet: `Mise entre ${blackjack.MIN_BET} et ${economy.fmt(blackjack.MAX_BET)} $CUM.` };
+  const BJ_WHY = { gone: 'Cette partie est terminée.', not_player: 'Pas touche : ce n\'est pas ta partie.', cant: 'Cette action n\'est pas possible maintenant.', funds: 'Solde insuffisant pour ça.', busy: 'Tu as déjà une partie en cours : finis-la d\'abord.', dealer: 'Le croupier joue, patience.', bet: `Mise entre ${blackjack.MIN_BET} et ${economy.fmt(blackjack.MAX_BET)}.` };
   // « Rejouer » / « Autre mise » : la nouvelle partie remplace le message de fin.
   async function replayBlackjack(interaction, id, bet) {
     const res = blackjack.replay(id, interaction.user.id, bet);
@@ -259,7 +241,7 @@ function createGames({ client, log, slashAllowed, creatorId = null }) {
     if (!(await allowed(interaction))) return;
     const target = interaction.options.getUser('membre');
     const refuse = (content) => priv(interaction, content);
-    if (target.bot) { await refuse('On ne braque pas les bots : ils n\'ont pas de $CUM.'); return; }
+    if (target.bot) { await refuse(`On ne braque pas les bots : ils n'ont pas de ${economy.unit()}.`); return; }
     if (!interaction.options.getMember('membre')) { await refuse('Ce membre n\'est plus sur le serveur.'); return; }
     const res = braquage.rob({ thiefId: interaction.user.id, targetId: target.id });
     if (!res.ok) {
@@ -304,7 +286,7 @@ function createGames({ client, log, slashAllowed, creatorId = null }) {
   // ---- échecs, lancés par /duel jeu:Échecs (src/echecs.js, src/echecs_ai.js) ----
   const ECHECS_WHY = {
     gone: 'Cette partie est terminée (ou le bot a redémarré).', not_player: 'Pas touche : tu ne joues pas cette partie.', not_turn: 'Ce n\'est pas ton tour.',
-    thinking: 'L\'IA réfléchit, patience.', cant: 'Action impossible maintenant.', funds: 'Pas assez de $CUM pour suivre la mise de ce défi.', illegal: 'Coup impossible. Regarde les cases marquées ou utilise le menu.', not_target: 'Ce défi n\'est pas pour toi.',
+    thinking: 'L\'IA réfléchit, patience.', cant: 'Action impossible maintenant.', funds: 'Solde insuffisant pour suivre la mise de ce défi.', illegal: 'Coup impossible. Regarde les cases marquées ou utilise le menu.', not_target: 'Ce défi n\'est pas pour toi.',
   };
   const echecsReply = (interaction, content) => interaction.reply({ content, flags: 64 }).catch(() => {});
   // Affiche l'état de la partie en éditant le message cliqué ; si c'est à l'IA de jouer, elle calcule (message « réfléchit »)
@@ -441,7 +423,7 @@ function createGames({ client, log, slashAllowed, creatorId = null }) {
   }
 
   // ---- puissance 4, lancé par /duel jeu:Puissance 4 (src/puissance4.js) ----
-  const P4_WHY = { funds: 'Pas assez de $CUM pour suivre la mise de ce défi.', gone: 'Cette partie est terminée (ou le bot a redémarré).', not_player: 'Pas touche : tu ne joues pas cette partie.', not_turn: 'Ce n\'est pas ton tour.', full: 'Cette colonne est pleine.', not_target: 'Ce défi n\'est pas pour toi.' };
+  const P4_WHY = { funds: 'Solde insuffisant pour suivre la mise de ce défi.', gone: 'Cette partie est terminée (ou le bot a redémarré).', not_player: 'Pas touche : tu ne joues pas cette partie.', not_turn: 'Ce n\'est pas ton tour.', full: 'Cette colonne est pleine.', not_target: 'Ce défi n\'est pas pour toi.' };
   async function handlePuissance4Command(interaction) {
     const g = await startVersus(interaction, puissance4, 'puissance4', 'de puissance 4');
     if (!g) return;
@@ -527,8 +509,8 @@ function createGames({ client, log, slashAllowed, creatorId = null }) {
   // ---- /mines (src/mines.js) ----
   const MINES_WHY = {
     gone: 'Cette partie est terminée.', not_player: 'Pas touche : ce n\'est pas ta partie.', cant: 'Action impossible maintenant.',
-    busy: 'Tu as déjà une partie de mines en cours : finis-la d\'abord.', funds: 'Pas assez de $CUM pour ça.',
-    bet: `Mise entre ${mines.MIN_BET} et ${economy.fmt(mines.MAX_BET)} $CUM.`, mines: `Entre ${mines.MIN_MINES} et ${mines.MAX_MINES} mines.`,
+    busy: 'Tu as déjà une partie de mines en cours : finis-la d\'abord.', funds: 'Solde insuffisant pour ça.',
+    bet: `Mise entre ${mines.MIN_BET} et ${economy.fmt(mines.MAX_BET)}.`, mines: `Entre ${mines.MIN_MINES} et ${mines.MAX_MINES} mines.`,
   };
   async function handleMinesCommand(interaction) {
     if (!(await ready(interaction, mines, 'Doucement, une partie à la fois.'))) return;
@@ -575,8 +557,8 @@ function createGames({ client, log, slashAllowed, creatorId = null }) {
   // ---- /pont (src/pont.js) : pont de verre, une vitre sur deux casse ----
   const PONT_WHY = {
     gone: 'Cette partie est terminée.', not_player: 'Pas touche : ce n\'est pas ta partie.', cant: 'Action impossible maintenant.',
-    busy: 'Tu es déjà sur un pont : finis ta partie d\'abord.', bet: `Mise entre ${pont.MIN_BET} et ${economy.fmt(pont.MAX_BET)} $CUM.`,
-    funds: 'Pas assez de $CUM pour ça.',
+    busy: 'Tu es déjà sur un pont : finis ta partie d\'abord.', bet: `Mise entre ${pont.MIN_BET} et ${economy.fmt(pont.MAX_BET)}.`,
+    funds: 'Solde insuffisant pour ça.',
   };
   async function handlePontCommand(interaction) {
     if (!(await ready(interaction, pont, 'Doucement, une partie à la fois.'))) return;
@@ -616,7 +598,7 @@ function createGames({ client, log, slashAllowed, creatorId = null }) {
 
   // ---- /crash (src/crash.js) : une manche collective par salon ----
   const CRASH_WHY = {
-    gone: 'Cette manche est terminée depuis trop longtemps : relance avec `/crash`.', bet: `Mise entre ${crash.MIN_BET} et ${economy.fmt(crash.MAX_BET)} $CUM.`,
+    gone: 'Cette manche est terminée depuis trop longtemps : relance avec `/crash`.', bet: `Mise entre ${crash.MIN_BET} et ${economy.fmt(crash.MAX_BET)}.`,
     joined: 'Tu es déjà à bord de cette manche.', busy: 'Tu es déjà dans une manche de crash, peut-être dans un autre salon.',
     flying: 'Une manche est en vol dans ce salon : attends le crash pour monter à bord.', full: `La fusée est pleine (${crash.MAX_PLAYERS} joueurs).`,
     not_player: 'Tu n\'as pas misé sur cette manche.', boarding: 'On n\'a pas encore décollé !', crashed: '💥 Trop tard, ça a crashé.', already: 'Tu as déjà encaissé.',

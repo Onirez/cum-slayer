@@ -52,14 +52,14 @@ function start({ userId, channelId, bet, now = Date.now(), solid = null }) {
 // Fin de partie : outcome 'cash' (encaissé), 'cross' (pont traversé), 'cap' (plafond), 'fall' (vitre cassée), 'refund' (délai
 // dépassé sans avoir avancé : mise rendue).
 function settle(g, outcome, { fell = null, timeout = false } = {}) {
-  const payout = outcome === 'fall' ? 0 : outcome === 'refund' ? g.bet : cashValue(g);
-  const balance = payout ? economy.credit(g.userId, payout) : economy.balance(g.userId);
-  economy.release(g.id);
+  const due = outcome === 'fall' ? 0 : outcome === 'refund' ? g.bet : cashValue(g);
+  // La banque encaisse la mise et paie (au plus ce qu'elle a) ; mise rendue : rien ne change pour elle.
+  const { payout, balance, capped } = economy.settle(g.userId, g.id, due);
   if (outcome !== 'refund') economy.recordCasino(g.userId, COMMAND_NAME, g.bet, payout, multiplier(g.steps.length));
   games.delete(g.id);
   finished.set(g.id, { userId: g.userId, channelId: g.channelId, bet: g.bet, at: Date.now() });
   g.state = 'done';
-  g.result = { outcome, payout, net: payout - g.bet, balance, fell, timeout, mult: multiplier(g.steps.length) };
+  g.result = { outcome, payout, net: payout - g.bet, balance, fell, timeout, mult: multiplier(g.steps.length), due: capped ? due : null };
   return g;
 }
 
@@ -117,7 +117,7 @@ const PHRASES = {
   cash: ['Tu redescends du pont avec le magot. Prudent, ou froussard.', 'Tu t\'arrêtes là. Les vitres te remercient.', 'Encaissé avant le grand plongeon. Pas mal.'],
   cross: ['Tout le pont traversé. Tu as signé un pacte avec qui ?', 'Dix rangées, zéro chute. Respect.'],
   cap: ['Plafond atteint, la banque te fait descendre du pont.'],
-  fall: ['Crac. Mauvaise vitre.', 'Chute libre. Tes $CUM aussi.', 'La vitre était fragile. Comme ton jugement.', 'Il fallait encaisser. Évidemment.'],
+  fall: ['Crac. Mauvaise vitre.', 'Chute libre. Ta mise aussi.', 'La vitre était fragile. Comme ton jugement.', 'Il fallait encaisser. Évidemment.'],
   refund: ['Tu n\'as pas posé un pied sur le pont, je te rends ta mise.'],
   timeout: ['Tu t\'es figé sur le pont, j\'ai encaissé pour toi.'],
 };
@@ -160,7 +160,7 @@ function gameMessage(g, rand = Math.random) {
         `➡️ Rangée ${steps + 1}/${STEPS} : **${fmt(next)}** (${x(multiplier(steps + 1))}) · une vitre sur deux casse`,
         `⏱️ Fin du tour <t:${Math.floor(g.deadline / 1000)}:R>`,
       ].join('\n\n'),
-      footer: { text: `Gain plafonné à ${fmt(MAX_PAYOUT)} $CUM` },
+      footer: { text: `Gain plafonné à ${fmt(MAX_PAYOUT)} ${economy.UNIT} (et à ce que la banque peut payer)` },
     }],
     components: [{ type: 1, components: [
       { type: 2, style: 1, label: 'Gauche', emoji: { name: '⬅️' }, custom_id: `pt:L:${g.id}` },
@@ -174,7 +174,7 @@ function gameMessage(g, rand = Math.random) {
 function resultMessage(g, rand = Math.random) {
   const r = g.result;
   const phrase = r.timeout && r.outcome === 'cash' ? pick(PHRASES.timeout, rand) : pick(PHRASES[r.outcome], rand);
-  const broke = r.balance <= 0 ? `\nPlus de $CUM ? \`/cum quotidien\` en donne ${economy.DAILY} par jour, ou rejoue avec une mise de 0.` : '';
+  const broke = r.balance <= 0 ? `\nPlus de ${economy.unit()} ? \`/cum quotidien\` en donne ${economy.DAILY} par jour, ou rejoue avec une mise de 0.` : '';
   const steps = g.steps.length;
   return {
     content: '',
@@ -185,7 +185,7 @@ function resultMessage(g, rand = Math.random) {
         `Partie de <@${g.userId}> · ${steps} rangée${steps > 1 ? 's' : ''} traversée${steps > 1 ? 's' : ''}${r.outcome === 'fall' || r.outcome === 'refund' ? '' : ` (${x(r.mult)})`}`,
         bridge(g),
         `*${phrase}*`,
-        `${economy.coin()} Mise **${fmt(g.bet)}** → **${signed(r.net)}** · Solde ${economy.money(r.balance)}${broke}`,
+        `${economy.coin()} Mise **${fmt(g.bet)}** → **${signed(r.net)}** · Solde ${economy.money(r.balance)}${broke}${r.due ? `\n${economy.cappedLine(r.due, r.payout)}` : ''}`,
         `-# ${legend()}`,
       ].join('\n\n'),
     }],
@@ -211,9 +211,9 @@ function betModal(id, userId) {
 function commandPayload() {
   return {
     name: COMMAND_NAME,
-    description: 'Pont de verre à $CUM : une vitre sur deux casse, encaisse avant de tomber',
+    description: `Pont de verre à ${economy.UNIT} : une vitre sur deux casse, encaisse avant de tomber`,
     dm_permission: false,
-    options: [{ type: 4, name: 'mise', description: `Ta mise en $CUM (${MIN_BET} à ${fmt(MAX_BET)})`, required: true, min_value: MIN_BET, max_value: MAX_BET }],
+    options: [{ type: 4, name: 'mise', description: `Ta mise en ${economy.UNIT} (${MIN_BET} à ${fmt(MAX_BET)})`, required: true, min_value: MIN_BET, max_value: MAX_BET }],
   };
 }
 

@@ -57,7 +57,7 @@ ok(braquage.rob({ thiefId: B, targetId: C, now: NOW + 9 * H }).reason === 'broke
 // Message : public, seule la victime est notifiée.
 const m = braquage.resultMessage(A, B, { success: true, amount: 100, thief: 1100, target: 900 }, () => 0);
 ok(m.content === `<@${B}>` && m.allowed_mentions.users.join() === B && m.allowed_mentions.parse.length === 0, 'seule la victime est notifiée');
-ok(/Braquage réussi/.test(m.embeds[0].title) && /\$CUM/.test(m.embeds[0].description), 'message de réussite en $CUM');
+ok(/Braquage réussi/.test(m.embeds[0].title) && /💧CUM/.test(m.embeds[0].description), 'message de réussite avec la goutte');
 ok(/Braquage raté/.test(braquage.resultMessage(A, B, { success: false, amount: 50, thief: 1, target: 2 }).embeds[0].title), 'message d\'échec');
 ok(braquage.commandPayload().name === 'braquage' && braquage.commandPayload().options[0].required, 'commande /braquage');
 const doc = JSON.parse(fs.readFileSync(process.env.BRAQUAGE_FILE, 'utf8'));

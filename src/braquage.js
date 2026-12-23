@@ -83,7 +83,7 @@ function resultMessage(thiefId, targetId, res, rand = Math.random) {
 function commandPayload() {
   return {
     name: COMMAND_NAME,
-    description: 'Braquer un membre : 40 % de chances de lui voler des $CUM, sinon tu paies l\'amende',
+    description: `Braquer un membre : 40 % de chances de lui voler des ${economy.UNIT}, sinon tu paies l'amende`,
     dm_permission: false,
     options: [{ type: 6, name: 'membre', description: 'Ta victime', required: true }],
   };

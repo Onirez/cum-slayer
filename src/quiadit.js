@@ -13,6 +13,7 @@ const usermem = require('./usermem');
 const protege = require('./protege');
 const { newId } = require('./game_table');
 const partyScores = require('./party_scores');
+const economy = require('./economy');
 
 const COMMAND_NAME = 'qui-a-dit';
 const GAME = 'quiadit';
@@ -185,16 +186,16 @@ function resultMessage(g) {
   const r = g.result;
   const rows = r.ranking.slice(0, 10).map((p, i) => {
     const a = r.awards.get(p.id);
-    return `${MEDALS[i] || `${i + 1}.`} <@${p.id}> · **${p.points}** manche${p.points > 1 ? 's' : ''}${a ? (a.jetons ? ` · +${a.jetons} $CUM` : ' · plafond de $CUM du jour atteint') : ''}`;
+    return `${MEDALS[i] || `${i + 1}.`} <@${p.id}> · **${p.points}** manche${p.points > 1 ? 's' : ''}${a ? (a.jetons ? ` · +${a.jetons} ${economy.unit()}` : ` · plafond de ${economy.unit()} du jour atteint`) : ''}`;
   });
-  const solo = !r.counted && r.ranking.length ? `Partie solo : pas de point ni de $CUM (${MIN_PLAYERS} joueurs minimum).` : null;
+  const solo = !r.counted && r.ranking.length ? `Partie solo : pas de point ni de ${economy.unit()} (${MIN_PLAYERS} joueurs minimum).` : null;
   return {
     content: '',
     embeds: [{
       color: 0xfee75c,
       title: '🕵️ Qui a dit ça ? · résultats',
       description: [rows.join('\n') || 'Personne n\'a trouvé une seule citation. Vous ne vous connaissez pas du tout.', solo, partyScores.seasonLine(GAME)].filter(Boolean).join('\n\n'),
-      footer: { text: `${g.rounds.length} manche${g.rounds.length > 1 ? 's' : ''} · ${WIN_JETONS} $CUM par manche gagnée` },
+      footer: { text: `${g.rounds.length} manche${g.rounds.length > 1 ? 's' : ''} · ${WIN_JETONS} ${economy.UNIT} par manche gagnée` },
     }],
     components: [{ type: 1, components: [{ type: 2, style: 1, label: 'Rejouer', emoji: { name: '🔁' }, custom_id: `qd:again:${g.id}` }] }],
     allowed_mentions: NO_PING,

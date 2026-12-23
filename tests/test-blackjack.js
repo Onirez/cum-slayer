@@ -7,6 +7,7 @@ const path = require('path');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'blackjack-'));
 process.env.ECONOMY_FILE = path.join(tmp, 'economy.json');
 const eco = require('../src/economy');
+const BANK = 1e9; // banque bien remplie : les gains sont payés en entier (plafond de la banque testé à part)
 const bj = require('../src/blackjack');
 
 let fail = 0;
@@ -16,7 +17,7 @@ const NOW = Date.parse('2026-12-22T12:00:00Z');
 const card = (s) => ({ r: s.slice(0, -1), s: s.slice(-1) });
 // Paquet truqué : on donne les cartes dans l'ordre de distribution (joueur, joueur, croupier, croupier, puis les tirages).
 const rig = (...cs) => cs.map(card).reverse();
-const reset = (balance = 1000) => { bj.resetForTests(); fs.rmSync(process.env.ECONOMY_FILE, { force: true }); if (balance !== 1000) { eco.credit(U, 0); eco.debit(U, 1000 - balance); } };
+const reset = (balance = 1000) => { bj.resetForTests(); fs.rmSync(process.env.ECONOMY_FILE, { force: true }); eco.setBankForTests(BANK); if (balance !== 1000) { eco.credit(U, 0); eco.debit(U, 1000 - balance); } };
 const play = (bet, cards, uid = U) => bj.start({ userId: uid, channelId: '5', bet, now: NOW, deck: rig(...cards) });
 // Le croupier joue à son rythme (sweep, une carte par seconde) : fin() le fait jouer jusqu'au bout.
 const T = (m) => `${m.content}\n${JSON.stringify(m.embeds)}`;
@@ -65,6 +66,13 @@ ok(stand(g.id, U).reason === 'gone', 'partie finie : plus d\'action');
 reset();
 g = play(100, ['A♠', 'K♥', '9♦', '7♣']).game;
 ok(g.state === 'done' && g.result.outcome === 'blackjack' && g.result.net === 150 && eco.balance(U) === 1150, 'blackjack payé 3:2');
+// Banque cûm slayer à court : le gain est plafonné à ce qu'elle a (la mise est toujours rendue), et la partie le dit.
+reset(); eco.setBankForTests(40);
+g = play(100, ['A♠', 'K♥', '9♦', '7♣']).game;
+ok(g.result.payout === 140 && g.result.net === 40 && g.result.due === 250 && eco.bank() === 0 && eco.balance(U) === 1040 && /n'avait pas assez/.test(T(bj.gameMessage(g))), 'banque à court : blackjack plafonné, affiché');
+g = play(100, ['10♠', '9♥', 'K♦', 'Q♣']).game;
+fin(bj.stand(g.id, U, NOW));
+ok(g.result.outcome === 'lose' && eco.bank() === 100, 'main perdue : la mise va à la banque');
 reset();
 g = play(10, ['A♠', 'K♥', '9♦', '7♣']).game;
 ok(g.result.net === 15, 'blackjack sur 10 : +15');

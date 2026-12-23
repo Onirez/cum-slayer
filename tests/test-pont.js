@@ -8,13 +8,14 @@ const path = require('path');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pont-'));
 process.env.ECONOMY_FILE = path.join(tmp, 'economy.json');
 const eco = require('../src/economy');
+const BANK = 1e9; // banque bien remplie : les gains sont payés en entier (plafond de la banque testé à part)
 const pont = require('../src/pont');
 
 let fail = 0;
 const ok = (c, m) => { if (c) console.log(`PASS ${m}`); else { fail++; console.log(`FAIL ${m}`); } };
 const U = '111111111111111111'; const V = '222222222222222222';
 const NOW = Date.parse('2026-12-22T12:00:00Z');
-const reset = () => { pont.resetForTests(); fs.rmSync(process.env.ECONOMY_FILE, { force: true }); };
+const reset = () => { pont.resetForTests(); fs.rmSync(process.env.ECONOMY_FILE, { force: true }); eco.setBankForTests(BANK); };
 // Vitres qui tiennent : à gauche partout par défaut.
 const LEFT = Array(pont.STEPS).fill(0);
 const play = (bet = 100, solid = LEFT, uid = U) => pont.start({ userId: uid, channelId: '5', bet, now: NOW, solid });
