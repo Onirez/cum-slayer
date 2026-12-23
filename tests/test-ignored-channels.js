@@ -1,0 +1,11 @@
+'use strict';
+const assert = require('assert');
+const { isIgnoredChannel, parseList, DEFAULT_IGNORED } = require('../src/ignored_channels');
+assert.deepStrictEqual(parseList(undefined), DEFAULT_IGNORED);
+assert.deepStrictEqual(parseList(' 1, 2 ,'), ['1', '2']);
+assert.ok(isIgnoredChannel('1585266254061633608'));
+assert.ok(isIgnoredChannel('999', '1585266254061633608'));
+assert.ok(!isIgnoredChannel('999', '888'));
+assert.ok(!isIgnoredChannel(undefined, undefined));
+assert.ok(isIgnoredChannel('5', null, new Set(['5'])));
+console.log('test-ignored-channels OK');

@@ -11,6 +11,7 @@ const lifetime = require('./lifetime');
 const rafaleMod = require('./rafale');
 const webhookPayload = require('./webhook_payload');
 const protegeMod = require('./protege');
+const ignoredChannels = require('./ignored_channels');
 
 function createMessageHandler(deps) {
   const {
@@ -24,6 +25,8 @@ function createMessageHandler(deps) {
   } = deps;
 
   client.on('messageCreate', async (message) => {
+    // Salons ignorés (#class) : aucune réponse, la routine n'est jamais réveillée.
+    if (ignoredChannels.isIgnoredChannel(message.channelId, message.channel?.parentId)) return;
     try {
       if (client.user && message.author.id === client.user.id) {
         if (!message.guildId || allowedGuilds.has(message.guildId)) modelProvenance.observe(message.id, message.channelId);
