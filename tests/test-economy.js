@@ -49,7 +49,7 @@ ok(T(eco.dailyMessage({ ok: false, balance: 10 }, D1)).includes(`<t:${MIDNIGHT}:
 ok(T(eco.balanceMessage(B, null, Date.parse('2026-12-25T10:00:00Z'))).includes('prêt, `/cum quotidien`') && T(eco.balanceMessage(B, null, Date.parse('2026-12-22T23:45:00Z'))).includes('**Quotidien** · prochain <t:'), 'solde : récompense du jour disponible ou non');
 for (let i = 0; i < 9; i++) eco.credit(`9999999999999999${10 + i}`, 5000);
 ok(T(eco.leaderboardMessage(undefined, A)).includes(`<@${A}> (toi)`) && !T(eco.leaderboardMessage(undefined, B)).includes('(toi)'), 'classement : ta place sous le top 10 si tu n\'y es pas');
-ok(eco.commandPayload().dm_permission === false && eco.commandPayload().options.map((o) => o.name).join() === 'solde,quotidien,classement,donner,casino,boutique,joker,titre', 'commande de salon (plus de /cum ajouter ni de /cum retirer)');
+ok(eco.commandPayload().dm_permission === false && eco.commandPayload().options.map((o) => o.name).join() === 'solde,quotidien,classement,donner,casino,boutique,joker,pret,titre', 'commande de salon (plus de /cum ajouter ni de /cum retirer)');
 // Classements sans les membres partis (src/on_server.js).
 const onServer = require('../src/on_server');
 onServer.set((id) => id !== B);
@@ -70,7 +70,7 @@ const sol = T(eco.balanceMessage(CS));
 const solf = eco.balanceMessage(CS).embeds[0].fields;
 const cf = solf.find((f) => f.name === '🎰 Casino');
 const rows = solf.map((f) => f.value.split('\n').length);
-ok(/Casino/.test(sol) && !cf.inline && cf.value === `📈 Bilan **+520** 💧CUM · 3 parties\n${'━'.repeat(16)}\n\`+300\` 🃏 Blackjack · 1 partie\n\`+220\` 💣 Mines · 2 parties · ×4,2` && !/Crash/.test(sol), 'solde : casino compact, une ligne par jeu joué, bilans alignés');
+ok(/Casino/.test(sol) && !cf.inline && cf.value === `📈 Bilan **+520** 💧CUM · 3 parties\n${'━'.repeat(16)}\n\`+300\` ♠️ Blackjack · 1 partie\n\`+220\` 💣 Mines · 2 parties · ×4,2` && !/Crash/.test(sol), 'solde : casino compact, une ligne par jeu joué, bilans alignés');
 const sd = eco.balanceMessage(CS).embeds[0].description.split('\n'); const nd = eco.balanceMessage('555555555555555555').embeds[0];
 ok(solf.length === 2 && !solf.some((f) => f.inline) && /^━+$/.test(solf[1].name) && rows[1] === 5 && solf[1].value.split('\n').every((l) => l.length <= 42) && /^## /.test(sd[1]) && /^━+$/.test(sd[2]) && /^🎁/.test(sd[3]) && /^🔥/.test(sd[4]) && /^💬/.test(sd[5]) && /^━+$/.test(sd[6]) && nd.fields.length === 1 && !/━$/.test(nd.description), 'solde : une ligne par info entre deux séparateurs, casino, commandes sous un séparateur (pas de double séparateur sans casino)');
 const wide = eco.balanceMessage('555555555555555555');
@@ -167,6 +167,39 @@ const lost = eco.claimDaily(JK, day(7));
 ok(lost.streak === 1 && !lost.joker && eco.load().players[JK].joker, 'deux jours ratés : la série repart à 1, le joker reste');
 ok(/Joker de série acheté/.test(T(eco.jokerMessage(JK, jb))) && eco.jokerMessage(JK, jb).allowed_mentions.parse.length === 0, 'message du joker : public, sans ping');
 
+// Prêt de la banque : à sec et quotidien déjà pris ; 300 prêtés, 330 repris sur le quotidien suivant, un seul à la fois.
+const PR = '212121212121212121';
+const poor = (n) => eco.debit(PR, eco.balance(PR) - n);
+eco.setBankForTests(1000);
+ok(eco.borrow(PR, day(0)).reason === 'rich' && eco.load().bank === 1000, 'prêt : refusé avec 100 ou plus');
+poor(40);
+ok(eco.borrow(PR, day(0)).reason === 'daily' && eco.balance(PR) === 40, 'prêt : le quotidien d\'abord');
+eco.claimDaily(PR, day(0)); poor(100);
+ok(eco.borrow(PR, day(0)).reason === 'rich', 'prêt : 100 pile, refusé');
+poor(40);
+eco.setBankForTests(299);
+ok(eco.borrow(PR, day(0)).reason === 'bank' && eco.balance(PR) === 40 && eco.bank() === 299, 'prêt : banque à court, refusé, rien ne bouge');
+eco.setBankForTests(1000);
+ok(eco.balanceMessage(PR, null, day(0)).embeds[0].description.includes('🏦 **Prêt** · 300 possibles, `/cum pret`'), 'solde : prêt proposé à qui est à sec');
+const loan = eco.borrow(PR, day(0));
+ok(loan.ok && loan.balance === 340 && eco.balance(PR) === 340 && eco.bank() === 700 && eco.summary(PR, day(0)).loan === 330, 'prêt : 300 versés par la banque');
+ok(eco.balanceMessage(PR, null, day(0)).embeds[0].description.includes('🏦 **Prêt** · 330 repris au quotidien') && eco.loanMessage(PR, loan, day(0)).allowed_mentions.parse.length === 0, 'prêt affiché dans le solde ; annonce sans ping');
+poor(0);
+ok(eco.borrow(PR, day(0)).reason === 'owed' && eco.bank() === 700, 'prêt : un seul à la fois');
+const repay = eco.claimDaily(PR, day(1));
+ok(repay.amount === 550 && repay.repaid === 330 && repay.balance === 220 && eco.balance(PR) === 220 && eco.bank() === 1030 && !eco.summary(PR, day(1)).loan, 'prêt repris sur le quotidien suivant, banque remboursée');
+ok(/Prêt remboursé : \*\*-330\*\*/.test(T(eco.dailyMessage(repay, day(1)))) && !eco.load().bankDay.net[PR], 'remboursement affiché ; un prêt n\'est ni un gain ni une perte au relevé');
+poor(0);
+ok(eco.borrow(PR, day(1)).ok && eco.claimDaily(PR, day(5)).repaid === 330 && eco.claimDaily(PR, day(6)).repaid === 0, 'prêt repris même des jours plus tard, une seule fois');
+
+// Bouton du quotidien : sous le solde quand il est prêt, retiré une fois pris.
+const DB = '232323232323232323';
+const bid = (m) => (m.components[0] ? m.components[0].components[0].custom_id : null);
+ok(bid(eco.balanceMessage(DB, null, day(0))) === `cum:quotidien:${DB}` && eco.BUTTON_RE.exec(`cum:quotidien:${DB}`)[1] === DB && eco.BUTTON_RE.test('cum:quotidien'), 'solde : bouton du quotidien quand il est prêt');
+const dc = eco.claimDaily(DB, day(0));
+const after = eco.balanceMessage(DB, null, day(0), dc);
+ok(bid(after) === null && after.embeds[0].description.includes('-# 🎁 +500 de quotidien\n') && eco.dailyMessage(dc, day(0), DB).embeds[0].description.startsWith(`<@${DB}> · **+500**`), 'quotidien pris : plus de bouton, gain rappelé sous le solde, membre nommé hors de son solde');
+
 // Boutique de titres : l'argent va à la banque, on porte un titre acheté, ou aucun.
 const TT = '131313131313131313';
 eco.setBankForTests(0);
@@ -218,7 +251,7 @@ ok(eco.takeBankReport(NOWB) === null, 'rapport : rien tant que la journée n\'es
 eco.toBank(L1, 10, TOMORROW);
 const rep = eco.takeBankReport(TOMORROW);
 const rt = T(rep);
-ok(rep && /Rapport de la banque/.test(rep.embeds[0].title) && /Plus gros perdant du jour : <@141414141414141414> \(-420\)/.test(rt) && /1 réussi, 1 raté/.test(rt) && /Dans le coffre/.test(rt) && rep.allowed_mentions.parse.length === 0, 'rapport de la veille : bilan, braquages, coffre, sans ping');
+ok(rep && /Rapport de la banque/.test(rep.embeds[0].title) && /Plus gros perdant du jour : <@141414141414141414> \(-420\)/.test(rt) && /1 réussi, 1 raté/.test(rt) && /Dans le coffre/.test(rt) && bid(rep) === 'cum:quotidien' && rep.allowed_mentions.parse.length === 0, 'rapport de la veille : bilan, braquages, coffre, sans ping');
 ok(eco.takeBankReport(TOMORROW + 60_000) === null && eco.load().bankReported === eco.load().bankPrev.day, 'rapport : une seule fois');
 ok(eco.takeBankReport(TOMORROW + 2 * 86_400_000) === null, 'rapport : rien si la veille n\'a rien bougé');
 
@@ -233,6 +266,11 @@ require('../src/on_server').set((id) => id !== CA);
 ok(!T(eco.casinoBoardMessage()).includes(CA), 'classement casino : sans les membres partis');
 require('../src/on_server').set(null);
 ok(!T(eco.casinoBoardMessage('pont')).includes(CA) && /Pont de verre/.test(eco.casinoBoardMessage('pont').embeds[0].title), 'classement casino d\'un seul jeu');
+
+// Blackjack : l'as de pique du bot dans les messages (le ♠️ de Discord est presque noir), ♠️ dans les choix de la commande.
+require('../src/app_emojis').set([{ id: '123456789012345679', name: 'c_a_s' }]);
+ok(T(eco.balanceMessage(CS)).includes('<:c_a_s:123456789012345679> Blackjack') && eco.casinoBoardMessage('blackjack').embeds[0].title.endsWith('<:c_a_s:123456789012345679> Blackjack') && JSON.stringify(eco.commandPayload()).includes('♠️ Blackjack'), 'blackjack : as de pique du bot dans les messages');
+require('../src/app_emojis').set([]);
 
 fs.rmSync(tmp, { recursive: true, force: true });
 if (fail) { console.log(`${fail} échec(s)`); process.exit(1); }
