@@ -72,6 +72,8 @@ const config = {
   GUILD_ID: firstEnv(['GUILD_ID', 'MOD_GUILD_ID'], '1095123126746099834'),
   AGENTS_CATEGORY_ID: env('AGENTS_CATEGORY_ID', '1574094410830844105'),
   FALLBACK_CHANNEL_ID: firstEnv(['FALLBACK_CHANNEL_ID', 'ROAST_CHANNEL_ID'], '1571542249051783228'),
+  // Salon du casino (🎰┃casino-cum, dans AGENTS) : rapport de la banque à minuit.
+  CASINO_CHANNEL_ID: env('CASINO_CHANNEL_ID', '1584972239554478100'),
   ALLOWED_GUILDS: envList('ALLOWED_GUILDS', ['1095123126746099834']),
   BOT_ALIASES: envList('BOT_ALIASES', ['cûm slayer', 'cum slayer', 'slayer']),
 

@@ -164,13 +164,27 @@ function createGames({ client, log, slashAllowed }) {
       m = economy.shopMessage(interaction.user.id);
     } else if (sub === 'titre') {
       // Acheter ou porter un titre : l'argent va à la banque ; refus en privé.
-      const res = economy.chooseTitle(interaction.user.id, interaction.options.getString('choix'));
+      const res = economy.chooseTitle(interaction.user.id, interaction.options.getString('choix'), interaction.options.getString('texte'));
       if (!res.ok) {
-        await interaction.reply({ content: res.reason === 'funds' ? `**${res.title.label}** coûte ${economy.money(res.title.price, false)} : tu n'as que ${economy.money(res.balance, false)}.` : 'Titre inconnu : `/cum boutique` pour la liste.', flags: 64 }).catch(() => {});
+        const why = {
+          funds: () => `**${res.title.label}** coûte ${economy.money(res.title.price, false)} : tu n'as que ${economy.money(res.balance, false)}.`,
+          needtext: () => `Donne ton titre avec l'option \`texte\` (${economy.CUSTOM_MAX} caractères au plus).`,
+          text: () => `Texte refusé : ${economy.CUSTOM_MAX} caractères au plus, sans lien, mention ni mise en forme.`,
+        }[res.reason];
+        await interaction.reply({ content: why ? why() : 'Titre inconnu : `/cum boutique` pour la liste.', flags: 64 }).catch(() => {});
         return;
       }
       if (res.action === 'buy') log(`slash /cum titre user=${interaction.user.id} buy=${res.title.key} price=${res.title.price}`);
       m = economy.titleMessage(interaction.user.id, res);
+    } else if (sub === 'joker') {
+      // Joker de série : l'argent va à la banque ; refus en privé.
+      const res = economy.buyJoker(interaction.user.id);
+      if (!res.ok) {
+        await interaction.reply({ content: res.reason === 'owned' ? 'Tu as déjà un joker de série : il sert la prochaine fois que tu rates un jour.' : `Le joker coûte ${economy.money(economy.JOKER_PRICE, false)} : tu n'as que ${economy.money(res.balance, false)}.`, flags: 64 }).catch(() => {});
+        return;
+      }
+      log(`slash /cum joker user=${interaction.user.id} price=${economy.JOKER_PRICE}`);
+      m = economy.jokerMessage(interaction.user.id, res);
     } else {
       const target = interaction.options.getUser('membre') || interaction.user;
       // Le bot lui-même : la banque cûm slayer.

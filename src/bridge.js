@@ -1236,6 +1236,24 @@ async function sendBirthdayWishes() {
 }
 setInterval(() => { sendBirthdayWishes().catch((err) => log(`anniv warn: ${err.message}`)); }, 60_000).unref();
 
+// Rapport de la banque cûm slayer à minuit (heure de Paris) : le bilan de la veille, une fois, dans le salon du casino.
+async function sendBankReport() {
+  if (!client.isReady()) return;
+  const report = economy.takeBankReport();
+  if (!report) return;
+  try {
+    const guild = client.guilds.cache.get([...allowedGuilds][0]);
+    // Message spontané : salons AGENTS uniquement.
+    const channelId = channelInAgents(guild, config.CASINO_CHANNEL_ID) ? config.CASINO_CHANNEL_ID : config.FALLBACK_CHANNEL_ID;
+    const channel = await client.channels.fetch(channelId);
+    await channel.send({ embeds: report.embeds, allowedMentions: { parse: [] } });
+    log(`bank report sent channel=${channelId}`);
+  } catch (err) {
+    log(`bank report warn: send failed: ${err.message}`);
+  }
+}
+setInterval(() => { sendBankReport().catch((err) => log(`bank report warn: ${err.message}`)); }, 60_000).unref();
+
 async function fireFollow(message) {
   try {
     if (silence.isStale(message.channelId, message.id)) return;

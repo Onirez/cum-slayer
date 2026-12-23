@@ -221,12 +221,31 @@ const duel = require('../src/duel');
   client.emit('interactionCreate', pick(A, 'titre', 'fauche'));
   await wait();
   assert.ok(!last().reply.flags && /Titre acheté/.test(last().reply.embeds[0].title) && eco.balance(A) === ta - 500 && eco.bank() === tb + 500, '/cum titre : acheté, public, l\'argent va à la banque');
+  const custom = (user, text) => ({ ...cmd(user, 'cum'), options: { getSubcommand: () => 'titre', getUser: () => null, getMember: () => null, getInteger: () => null, getString: (n) => (n === 'choix' ? 'perso' : text) } });
+  client.emit('interactionCreate', custom(A, null));
+  await wait();
+  assert.ok(last().reply.flags === 64 && /option `texte`/.test(last().reply.content), '/cum titre perso sans texte : refus privé');
+  eco.credit(A, 25_000);
+  client.emit('interactionCreate', custom(A, 'Chef des **cochons**'));
+  await wait();
+  assert.ok(!last().reply.flags && /Chef des cochons/.test(last().reply.embeds[0].description) && eco.balance(A) === ta - 500, '/cum titre perso : acheté, texte nettoyé');
+  client.emit('interactionCreate', pick(A, 'titre', 'fauche'));
+  await wait();
   client.emit('interactionCreate', pick(A, 'boutique', null));
   await wait();
   assert.ok(/Boutique/.test(last().reply.embeds[0].title) && /👑/.test(last().reply.embeds[0].description), '/cum boutique : titre porté marqué');
   client.emit('interactionCreate', pick(A, 'casino', null));
   await wait();
   assert.ok(/Classement casino/.test(last().reply.embeds[0].title) && !last().reply.flags, '/cum casino : public');
+  // /cum joker
+  eco.credit(A, 2000);
+  const [ja, jb] = [eco.balance(A), eco.bank()];
+  client.emit('interactionCreate', pick(A, 'joker', null));
+  await wait();
+  assert.ok(!last().reply.flags && /Joker de série acheté/.test(last().reply.embeds[0].title) && eco.balance(A) === ja - 1500 && eco.bank() === jb + 1500, '/cum joker : acheté, public, l\'argent va à la banque');
+  client.emit('interactionCreate', pick(A, 'joker', null));
+  await wait();
+  assert.ok(last().reply.flags === 64 && /déjà un joker/.test(last().reply.content) && eco.balance(A) === ja - 1500, '/cum joker : un seul à la fois, refus privé');
 
 
   // /duel avec mise : contre l'IA, refusée.
