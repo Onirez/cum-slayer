@@ -990,7 +990,7 @@ async function registerSlashCommands(c) {
         restart.commandPayload(), slash.statsPayload(), slash.fichePayload(),
         rafaleMod.commandPayload(), rafaleMod.massacreCommandPayload(), modelSwitchMod.commandPayload(),
         modelProvenanceMod.commandPayload(), silenceMod.commandPayload(),
-        protegeMod.commandPayload(), mesDonnees.commandPayload(), duel.commandPayload(), economy.commandPayload(), braquage.commandPayload(), casse.commandPayload(), blackjack.commandPayload(),
+        protegeMod.commandPayload(), mesDonnees.commandPayload(), duel.commandPayload(), economy.commandPayload(), economy.payPayload(), braquage.commandPayload(), casse.commandPayload(), blackjack.commandPayload(),
         mines.commandPayload(), pont.commandPayload(), crashGame.commandPayload(), reflexe.commandPayload(), quiadit.commandPayload(), elo.commandPayload(),
       ],
       log,

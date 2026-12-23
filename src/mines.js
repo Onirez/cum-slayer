@@ -174,7 +174,7 @@ function gameMessage(g, rand = Math.random) {
 function resultMessage(g, rand = Math.random) {
   const r = g.result;
   const phrase = r.timeout && r.outcome === 'cash' ? pick(PHRASES.timeout, rand) : pick(PHRASES[r.outcome], rand);
-  const broke = r.balance <= 0 ? `\nPlus de ${economy.unit()} ? \`/cum quotidien\` en donne ${economy.DAILY} par jour, ou rejoue avec une mise de 0.` : '';
+  const broke = economy.brokeText(g.userId);
   return {
     content: '',
     embeds: [{
@@ -183,12 +183,13 @@ function resultMessage(g, rand = Math.random) {
       description: [
         `Partie de <@${g.userId}> · ${g.mines} mine${g.mines > 1 ? 's' : ''} · 💎 ${g.picks.length} case${g.picks.length > 1 ? 's' : ''} sûre${g.picks.length > 1 ? 's' : ''}${r.outcome === 'boom' || r.outcome === 'refund' ? '' : ` (${x(r.mult)})`}`,
         `*${phrase}*`,
-        `${economy.coin()} Mise **${fmt(g.bet)}** → **${signed(r.net)}** · Solde ${economy.money(r.balance)}${broke}${r.due ? `\n${economy.cappedLine(r.due, r.payout)}` : ''}`,
+        `${economy.coin()} Mise **${fmt(g.bet)}** → **${signed(r.net)}** · Solde ${economy.money(r.balance)}${broke ? `\n${broke}` : ''}${r.due ? `\n${economy.cappedLine(r.due, r.payout)}` : ''}`,
       ].join('\n\n'),
     }],
     components: [...grid(g, true), { type: 1, components: [
       { type: 2, style: 3, label: `Rejouer (${fmt(g.bet)})`, emoji: { name: '🔁' }, custom_id: `mn:again:${g.id}`, disabled: r.balance < g.bet },
       { type: 2, style: 2, label: 'Autre mise', emoji: { name: '🎚️' }, custom_id: `mn:other:${g.id}` },
+      ...economy.loanButtons(g.userId, 'jeu'),
     ] }],
     allowed_mentions: NO_PING,
   };

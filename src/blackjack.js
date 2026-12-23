@@ -287,6 +287,7 @@ function replayButtons(g) {
   return [{ type: 1, components: [
     { type: 2, style: 3, label: `Rejouer (${fmt(bet)})`, emoji: { name: '🔁' }, custom_id: `bj:again:${g.id}`, disabled: bal < bet },
     { type: 2, style: 2, label: 'Autre mise', emoji: { name: '🎚️' }, custom_id: `bj:other:${g.id}` },
+    ...economy.loanButtons(g.userId, 'jeu'),
   ] }];
 }
 
@@ -322,7 +323,6 @@ function resultMessage(g, rand = Math.random) {
   const r = g.result;
   const phrase = r.timeout && r.outcome !== 'win' ? pick(PHRASES.timeout, rand) : pick(PHRASES[r.outcome], rand);
   const doubled = g.hands.some((h) => h.doubled);
-  const broke = r.balance <= 0 ? `\n\nPlus de ${economy.unit()} ? \`/cum quotidien\` en donne ${economy.DAILY} par jour, ou rejoue avec une mise de 0.` : '';
   return {
     content: '',
     embeds: [{
@@ -334,7 +334,8 @@ function resultMessage(g, rand = Math.random) {
         playerLines(g, true),
         `*${phrase}*`,
         redCard(g),
-        `${chip()} Mise **${fmt(totalBet(g))}**${doubled ? ' (doublée)' : ''} → **${signed(r.net)}** · Solde **${fmt(r.balance)}**${broke}`,
+        `${chip()} Mise **${fmt(totalBet(g))}**${doubled ? ' (doublée)' : ''} → **${signed(r.net)}** · Solde **${fmt(r.balance)}**`,
+        economy.brokeText(g.userId),
         r.due ? economy.cappedLine(r.due, r.payout) : null,
       ].filter(Boolean).join('\n\n'),
       footer: { text: sabot(g) },

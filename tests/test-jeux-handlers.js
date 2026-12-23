@@ -218,6 +218,10 @@ const duel = require('../src/duel');
   client.emit('interactionCreate', give(A, { id: B, bot: false }, 10_000_000));
   await wait();
   assert.ok(last().reply.flags === 64 && eco.balance(A) === ga - 50, '/cum donner : au-delà du solde, refus privé');
+  client.emit('interactionCreate', { ...give(A, { id: B, bot: false }, 20), commandName: 'pay' });
+  await wait();
+  assert.ok(!last().reply.flags && /Don/.test(last().reply.embeds[0].title) && last().reply.allowedMentions.users.join() === B && eco.balance(A) === ga - 70 && eco.balance(B) === gb + 70, '/pay : même don que /cum donner');
+  eco.transfer(B, A, 20);
 
   // /cum titre, /cum boutique, /cum casino
   const pick = (user, subName, str) => ({ ...cmd(user, 'cum'), options: { getSubcommand: () => subName, getUser: () => null, getMember: () => null, getInteger: () => null, getString: () => str } });
@@ -245,6 +249,9 @@ const duel = require('../src/duel');
   client.emit('interactionCreate', pick(A, 'casino', null));
   await wait();
   assert.ok(/Classement casino/.test(last().reply.embeds[0].title) && !last().reply.flags, '/cum casino : public');
+  client.emit('interactionCreate', pick(A, 'stats', null));
+  await wait();
+  assert.ok(/Stats du casino · tout le serveur/.test(last().reply.embeds[0].title) && !last().reply.flags && last().reply.embeds[0].fields.some((x) => /Mines/.test(x.name)), '/cum stats : public, tout le serveur');
   // /cum joker
   eco.credit(A, 2000);
   const [ja, jb] = [eco.balance(A), eco.bank()];
@@ -415,6 +422,33 @@ const duel = require('../src/duel');
   client.emit('interactionCreate', cmd(D1, 'mines', { mise: 100, mines: 1 }));
   await wait();
   assert.ok(last().reply.flags === 64 && /\/cum pret/.test(last().reply.content), 'mise impossible à sec : le prêt est proposé');
+  // Boutons « Emprunter » : sous le refus, sous le solde et en fin de partie.
+  const L = ['616161616161616161', '626262626262626262', '636363636363636363'];
+  for (const id of L) { eco.claimDaily(id); eco.debit(id, eco.balance(id) - 50); }
+  client.emit('interactionCreate', cmd(L[0], 'mines', { mise: 100, mines: 1 }));
+  await wait();
+  assert.equal(last().reply.components[0].components[0].custom_id, 'cum:pret', 'refus de mise : bouton « Emprunter »');
+  client.emit('interactionCreate', button(L[0], 'cum:pret'));
+  await wait();
+  assert.ok(!last().reply.flags && /Prêt de la banque/.test(last().reply.embeds[0].title) && eco.balance(L[0]) === 350, 'refus de mise : prêt accordé au clic');
+  client.emit('interactionCreate', button(L[1], `cum:pret:solde:${L[1]}`));
+  await wait();
+  assert.ok(/\+300 prêtés par la banque/.test(last().update.embeds[0].description) && !last().update.components.length && eco.balance(L[1]) === 350, 'solde : prêt accordé, message mis à jour');
+  client.emit('interactionCreate', cmd(L[2], 'pont', { mise: 50 }));
+  await wait();
+  const lg = pont.get(last().reply.components[0].components[0].custom_id.split(':')[2]);
+  client.emit('interactionCreate', button(L[2], `pt:${lg.solid[0] ? 'L' : 'R'}:${lg.id}`));
+  await wait();
+  const over = last().update;
+  assert.ok(/La banque te prête 300/.test(over.embeds[0].description) && over.components[0].components.map((b) => b.custom_id).join() === `pt:again:${lg.id},pt:other:${lg.id},cum:pret:jeu:${L[2]}` && over.components[0].components[0].disabled, 'partie perdue à sec : bouton « Emprunter »');
+  n = out.length;
+  const follow = [];
+  client.emit('interactionCreate', { ...button(L[2], `cum:pret:jeu:${L[2]}`, { ...message, components: over.components }), followUp: async (r) => { follow.push(r); } });
+  await wait();
+  assert.ok(out.length === n + 1 && last().update.components[0].components.length === 2 && !last().update.components[0].components[0].disabled && !last().update.embeds && /Prêt de la banque/.test(follow[0].embeds[0].title) && eco.balance(L[2]) === 300, 'fin de partie : prêt accordé, bouton retiré, « Rejouer » réactivé');
+  client.emit('interactionCreate', button(A, `cum:pret:jeu:${L[2]}`));
+  await wait();
+  assert.ok(last().reply.flags === 64 && /moins de 100/.test(last().reply.content), 'bouton « Emprunter » cliqué par un autre : pour lui-même, refus privé');
   const lb = eco.bank();
   client.emit('interactionCreate', pick(D1, 'pret', null));
   await wait();
