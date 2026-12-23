@@ -60,6 +60,7 @@ function open({ channelId, userId, bet, auto = null, now = Date.now(), crash = n
   if (auto !== null && !(auto >= MIN_AUTO && auto <= MAX_MULT)) return { ok: false, reason: 'auto' };
   const cur = get(byChannel.get(channelId));
   if (cur && cur.players.has(userId)) return { ok: false, reason: 'joined', game: cur };
+  if (bet > 0 && economy.jailedUntil(userId, now)) return { ok: false, reason: 'jail' };
   if (busy(userId)) return { ok: false, reason: 'busy' };
   if (cur && cur.state === 'flying') return { ok: false, reason: 'flying', game: cur };
   if (cur && cur.players.size >= MAX_PLAYERS) return { ok: false, reason: 'full', game: cur };

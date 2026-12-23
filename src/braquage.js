@@ -3,15 +3,14 @@
 // et il est à l'abri des braquages pendant une heure. Raté : tu lui paies une amende de 10 % de ton solde (1 000 au plus).
 // Une tentative par heure et par braqueur. Refusés : soi-même, les bots et les soldes sous 100 (des deux côtés) ; les membres
 // protégés (/protection) peuvent être braqués (demandé par le créateur le 22 déc. 2026). Délais dans data/braquage.json.
-// Braquer la banque cûm slayer (/braquage sur le bot, demandé par le créateur le 23 déc. 2026) : 10 % de réussite, tu prends
-// 5 % de la banque (5 000 au plus) et elle est à l'abri 6 heures ; raté, ton amende (10 % de ton solde, entre 150 et 1 000,
-// minimum demandé par le créateur le 23 déc. 2026, au plus ton solde) va à la banque. Même délai d'une heure entre deux
-// tentatives que pour un membre.
+// Braquer la banque cûm slayer, c'est en équipe : /casse (src/casse.js), que /braquage sur le bot ouvre aussi (demandé par le
+// créateur le 23 déc. 2026, à la place du braquage en solo). Ici : son abri, son alarme et le classement des braqueurs.
 // Pas de modèle, pas de Discord ici : slash_games.js applique les messages.
 const path = require('path');
 const config = require('./config');
 const dataIo = require('./data_io');
 const economy = require('./economy');
+const onServer = require('./on_server');
 
 const COMMAND_NAME = 'braquage';
 const SUCCESS = 0.4;
@@ -22,45 +21,66 @@ const MIN_BALANCE = 100;
 const COOLDOWN_MS = 60 * 60_000; // entre deux tentatives d'un même braqueur
 const SHIELD_MS = 60 * 60_000; // un membre braqué avec succès est tranquille une heure
 const BANK = 'bank'; // clé de la banque dans les abris
-const BANK_SUCCESS = 0.1;
-const BANK_SHARE = 0.05;
-const BANK_MAX_STEAL = 5000;
 const BANK_SHIELD_MS = 6 * 60 * 60_000;
-const BANK_MIN_FINE = 150; // sans ce plancher, braquer la banque rapportait en moyenne aux petits soldes
+// Alarme (demandée par le créateur le 23 déc. 2026) : +1 à chaque casse réussi, -1 toutes les
+// ALARM_DECAY_MS. Chaque niveau ajoute ALARM_RISK de risque d'échec.
+const ALARM_MAX = 5;
+const ALARM_RISK = 0.05;
+const ALARM_DECAY_MS = 12 * 60 * 60_000;
 
 const file = () => process.env.BRAQUAGE_FILE || path.join(config.DATA_DIR, 'braquage.json');
 function load() {
   const doc = dataIo.readJson(file(), null) || {};
-  return { tries: doc.tries || {}, shield: doc.shield || {} };
+  return { tries: doc.tries || {}, shield: doc.shield || {}, alarm: doc.alarm || { level: 0, at: 0 }, stats: doc.stats || {} };
+}
+// Seuls les délais encore utiles restent dans le fichier.
+function save(st, now) {
+  const tries = Object.fromEntries(Object.entries(st.tries).filter(([, t]) => now < t + COOLDOWN_MS));
+  const shield = Object.fromEntries(Object.entries(st.shield).filter(([, t]) => now < t));
+  dataIo.writeJsonAtomic(file(), { ...st, tries, shield }, { space: 1 });
+}
+const levelOf = (st, now) => Math.max(0, st.alarm.level - Math.floor((now - st.alarm.at) / ALARM_DECAY_MS));
+const alarm = (now = Date.now()) => levelOf(load(), now);
+// Banque braquée : à l'abri BANK_SHIELD_MS, alarme un cran plus haut.
+function bankHit(st, now) {
+  st.shield[BANK] = now + BANK_SHIELD_MS;
+  st.alarm = { level: Math.min(ALARM_MAX, levelOf(st, now) + 1), at: now };
+}
+// Classement des braqueurs : butin total, braquages réussis et tentés, trahisons réussies.
+function note(st, id, { loot = 0, win = 0, betrayal = 0 }) {
+  const s = st.stats[id] || (st.stats[id] = { loot: 0, wins: 0, tries: 0, betrayals: 0 });
+  s.loot += loot; s.wins += win; s.tries += 1; s.betrayals += betrayal;
+}
+// Casse en équipe : le départ consomme la tentative de l'heure de chacun ; la fin met à jour l'alarme et le classement
+// (rows = [{ id, loot, win, betrayal }]).
+function teamStart(ids, now = Date.now()) { const st = load(); for (const id of ids) st.tries[id] = now; save(st, now); }
+function teamEnd(rows, success, now = Date.now()) {
+  const st = load();
+  if (success) bankHit(st, now);
+  for (const r of rows) note(st, r.id, r);
+  save(st, now);
 }
 
-// targetId = null : la banque cûm slayer.
 function rob({ thiefId, targetId, now = Date.now(), rand = Math.random }) {
   if (thiefId === targetId) return { ok: false, reason: 'self' };
-  const bank = targetId === null;
-  const key = bank ? BANK : targetId;
+  if (economy.jailedUntil(thiefId, now)) return { ok: false, reason: 'jail' };
   const st = load();
   const next = (st.tries[thiefId] || 0) + COOLDOWN_MS;
   if (now < next) return { ok: false, reason: 'cooldown', until: next };
-  if (now < (st.shield[key] || 0)) return { ok: false, reason: 'shield', until: st.shield[key] };
+  if (now < (st.shield[targetId] || 0)) return { ok: false, reason: 'shield', until: st.shield[targetId] };
   const mine = economy.balance(thiefId);
-  const theirs = bank ? economy.bank() : economy.balance(targetId);
+  const theirs = economy.balance(targetId);
   if (mine < MIN_BALANCE) return { ok: false, reason: 'poor' };
   if (theirs < MIN_BALANCE) return { ok: false, reason: 'broke' };
-  const success = rand() < (bank ? BANK_SUCCESS : SUCCESS);
-  const loot = bank ? Math.min(BANK_MAX_STEAL, Math.floor(theirs * BANK_SHARE)) : Math.min(MAX_STEAL, Math.floor(theirs * SHARE));
-  const fine = Math.min(MAX_FINE, Math.floor(mine * SHARE));
-  const bankFine = Math.min(mine, Math.max(BANK_MIN_FINE, fine));
-  const amount = bank
-    ? (success ? economy.fromBank(thiefId, loot) : economy.toBank(thiefId, bankFine))
-    : (success ? economy.transfer(targetId, thiefId, loot) : economy.transfer(thiefId, targetId, fine));
-  // Seules les entrées encore utiles restent dans le fichier.
-  const tries = Object.fromEntries(Object.entries(st.tries).filter(([, t]) => now < t + COOLDOWN_MS));
-  const shield = Object.fromEntries(Object.entries(st.shield).filter(([, t]) => now < t));
-  tries[thiefId] = now;
-  if (success) shield[key] = now + (bank ? BANK_SHIELD_MS : SHIELD_MS);
-  dataIo.writeJsonAtomic(file(), { tries, shield }, { space: 1 });
-  return { ok: true, success, amount, thief: economy.balance(thiefId), target: bank ? economy.bank() : economy.balance(targetId), bank };
+  const success = rand() < SUCCESS;
+  const amount = success
+    ? economy.transfer(targetId, thiefId, Math.min(MAX_STEAL, Math.floor(theirs * SHARE)))
+    : economy.transfer(thiefId, targetId, Math.min(MAX_FINE, Math.floor(mine * SHARE)));
+  st.tries[thiefId] = now;
+  if (success) st.shield[targetId] = now + SHIELD_MS;
+  note(st, thiefId, { loot: success ? amount : 0, win: success ? 1 : 0 });
+  save(st, now);
+  return { ok: true, success, amount, thief: economy.balance(thiefId), target: economy.balance(targetId) };
 }
 
 // Délais en cours d'un membre (jeux par la conversation) : prochaine tentative possible, fin de son abri (null sinon).
@@ -74,29 +94,9 @@ function status(id, now = Date.now()) {
 // ---------- messages ----------
 const pick = (list, rand = Math.random) => list[Math.floor(rand() * list.length)];
 const PHRASES = {
-  bankWin: ['Le coffre de cûm slayer est ouvert. Profite, ça n\'arrivera pas deux fois.', 'Tu as braqué la banque. Je retiens ton nom.', 'Casse du siècle. Enfin, du serveur.'],
-  bankLose: ['Le coffre était piégé. Merci pour le don.', 'Braquer la banque ? Avec ce talent ? Amende encaissée.', 'Alarme, sirènes, menottes. La banque te remercie.'],
   win: ['Cagoule, sac de sport, et hop. Propre.', 'Il ne fallait pas laisser traîner son portefeuille.', 'Un braquage digne d\'un film. Un mauvais film, mais quand même.'],
   lose: ['Attrapé la main dans le sac. Littéralement.', 'Tu as braqué comme tu joues : très mal.', 'La police du serveur te remercie pour ta contribution.'],
 };
-// Braquage de la banque : public, personne n'est notifié.
-function bankResultMessage(thiefId, res, rand = Math.random) {
-  const coin = economy.coin();
-  const description = res.success
-    ? `<@${thiefId}> braque la banque cûm slayer et repart avec ${coin} **${economy.fmt(res.amount)}** ${economy.unit()}. La banque est à l'abri pendant ${BANK_SHIELD_MS / 3_600_000} heures.`
-    : `<@${thiefId}> s'est fait attraper dans le coffre et paie une amende de ${coin} **${economy.fmt(res.amount)}** ${economy.unit()} à la banque.`;
-  return {
-    content: '',
-    embeds: [{
-      color: res.success ? 0x57f287 : 0xed4245,
-      title: res.success ? '🏦 Banque braquée' : '🚨 Braquage de la banque raté',
-      description: `${description}\n*${pick(res.success ? PHRASES.bankWin : PHRASES.bankLose, rand)}*\n\nSolde de <@${thiefId}> : ${economy.money(res.thief)} · banque : ${economy.money(res.target)}`,
-      footer: { text: `Banque : ${Math.round(BANK_SUCCESS * 100)} % de réussite · une tentative par heure` },
-    }],
-    components: [],
-    allowed_mentions: { parse: [] },
-  };
-}
 // Public : seule la victime est notifiée.
 function resultMessage(thiefId, targetId, res, rand = Math.random) {
   const coin = economy.coin();
@@ -116,13 +116,29 @@ function resultMessage(thiefId, targetId, res, rand = Math.random) {
   };
 }
 
-function commandPayload() {
+// Niveau d'alarme : dans /cum solde sur le bot et au départ d'un casse.
+const alarmText = (level) => `🚨 **Alarme** · niveau ${level}/${ALARM_MAX}${level ? ` · ${Math.round(level * ALARM_RISK * 100)} % de risque en plus` : ', tout est calme'}`;
+
+// /cum braqueurs (demandé par le créateur le 23 déc. 2026) : top 10 au butin, membres encore sur le serveur.
+function boardMessage() {
+  const rows = Object.entries(load().stats).filter(([id]) => onServer.here(id)).map(([id, s]) => ({ id, ...s }))
+    .sort((a, b) => b.loot - a.loot || b.wins - a.wins || a.tries - b.tries).slice(0, 10);
+  const line = (r, i) => `${economy.MEDALS[i] || `\`${String(i + 1).padStart(2, ' ')}.\``} <@${r.id}> · ${economy.money(r.loot)}\n┗ ${economy.plural(r.wins, 'réussi')} sur ${r.tries}${r.betrayals ? ` · 🗡️ ${economy.plural(r.betrayals, 'trahison')}` : ''}`;
   return {
-    name: COMMAND_NAME,
-    description: `Braquer un membre (40 % de chances) ou la banque sur le bot (10 %) : vole des ${economy.UNIT}, sinon amende`,
-    dm_permission: false,
-    options: [{ type: 6, name: 'membre', description: 'Ta victime (le bot : la banque cûm slayer)', required: true }],
+    content: '',
+    embeds: [{ color: 0xfee75c, title: '🔫 Les meilleurs braqueurs', description: rows.length ? rows.map(line).join('\n\n') : 'Aucun braquage depuis l\'ouverture du classement. `/braquage` ou `/casse` pour commencer.', footer: { text: 'Butin total de /braquage et /casse, depuis le 23 décembre 2026' } }],
+    components: [],
+    allowed_mentions: { parse: [] },
   };
 }
 
-module.exports = { COMMAND_NAME, SUCCESS, SHARE, MAX_STEAL, MAX_FINE, MIN_BALANCE, COOLDOWN_MS, SHIELD_MS, BANK_SUCCESS, BANK_SHARE, BANK_MAX_STEAL, BANK_SHIELD_MS, BANK_MIN_FINE, rob, status, resultMessage, bankResultMessage, commandPayload };
+function commandPayload() {
+  return {
+    name: COMMAND_NAME,
+    description: `Braquer un membre (40 % de chances) : vole des ${economy.UNIT}, sinon amende. Sur le bot : casse en équipe`,
+    dm_permission: false,
+    options: [{ type: 6, name: 'membre', description: 'Ta victime (le bot : casse de la banque en équipe)', required: true }],
+  };
+}
+
+module.exports = { COMMAND_NAME, SUCCESS, SHARE, MAX_STEAL, MAX_FINE, MIN_BALANCE, COOLDOWN_MS, SHIELD_MS, BANK_SHIELD_MS, BANK, ALARM_MAX, ALARM_RISK, ALARM_DECAY_MS, alarm, alarmText, teamStart, teamEnd, boardMessage, rob, status, resultMessage, commandPayload };

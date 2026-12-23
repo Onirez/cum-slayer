@@ -1,5 +1,5 @@
 'use strict';
-// Commandes et boutons des jeux : /duel (pierre-feuille-ciseaux, échecs, puissance 4), /cum, /braquage, /blackjack, /mines, /pont, /crash,
+// Commandes et boutons des jeux : /duel (pierre-feuille-ciseaux, échecs, puissance 4), /cum, /braquage, /casse, /blackjack, /mines, /pont, /crash,
 // /reflexe, /qui-a-dit, /elo, avec une minuterie commune pour les délais et les saisons. Extrait de slash_handlers.js ;
 // le pont fournit client, log et slashAllowed. Aucun modèle, aucune modification Discord. chatGame lance aussi ces commandes
 // depuis la conversation (src/jeux_chat.js).
@@ -18,6 +18,7 @@ const crash = require('./crash');
 const reflexe = require('./reflexe');
 const quiadit = require('./quiadit');
 const braquage = require('./braquage');
+const casse = require('./casse');
 const stakes = require('./duel_stakes');
 const scope = require('./scope');
 const jeuxChat = require('./jeux_chat');
@@ -161,6 +162,8 @@ function createGames({ client, log, slashAllowed }) {
       m = economy.leaderboardMessage(undefined, interaction.user.id);
     } else if (sub === 'casino') {
       m = economy.casinoBoardMessage(interaction.options.getString('jeu'));
+    } else if (sub === 'braqueurs') {
+      m = braquage.boardMessage();
     } else if (sub === 'boutique') {
       m = economy.shopMessage(interaction.user.id);
     } else if (sub === 'titre') {
@@ -206,7 +209,7 @@ function createGames({ client, log, slashAllowed }) {
       // Le bot lui-même : la banque cûm slayer.
       if (target.bot && target.id !== client.user?.id) { await interaction.reply({ content: `Les bots n'ont pas de ${economy.unit()}.`, flags: 64 }).catch(() => {}); return; }
       const member = interaction.options.getMember?.('membre') || (target.id === interaction.user.id ? interaction.member : null);
-      m = target.bot ? economy.bankMessage() : economy.balanceMessage(target.id, whoOf(target, member));
+      m = target.bot ? economy.bankMessage(undefined, [braquage.alarmText(braquage.alarm())]) : economy.balanceMessage(target.id, whoOf(target, member));
     }
     await interaction.reply(duelOpts(m)).catch((err) => log(`slash /cum ${sub} reply failed: ${err.message}`));
   }
@@ -239,6 +242,7 @@ function createGames({ client, log, slashAllowed }) {
       if (res.reason === 'busy') await refuse('Tu as déjà une partie en cours : finis-la d\'abord.');
       else if (res.reason === 'funds') await refuse(fundsText(bet, res.balance));
       else if (res.reason === 'bank') await refuse(economy.BANK_SHORT);
+      else if (res.reason === 'jail') await refuse(economy.JAIL_TEXT);
       else await refuse(BJ_WHY.bet);
       return;
     }
@@ -252,7 +256,7 @@ function createGames({ client, log, slashAllowed }) {
     }
   }
 
-  const BJ_WHY = { gone: 'Cette partie est terminée.', not_player: 'Pas touche : ce n\'est pas ta partie.', cant: 'Cette action n\'est pas possible maintenant.', funds: 'Solde insuffisant pour ça.', busy: 'Tu as déjà une partie en cours : finis-la d\'abord.', dealer: 'Le croupier joue, patience.', bank: economy.BANK_SHORT, bet: `Mise entre ${blackjack.MIN_BET} et ${economy.fmt(blackjack.MAX_BET)}.` };
+  const BJ_WHY = { gone: 'Cette partie est terminée.', not_player: 'Pas touche : ce n\'est pas ta partie.', cant: 'Cette action n\'est pas possible maintenant.', funds: 'Solde insuffisant pour ça.', busy: 'Tu as déjà une partie en cours : finis-la d\'abord.', dealer: 'Le croupier joue, patience.', bank: economy.BANK_SHORT, jail: economy.JAIL_TEXT, bet: `Mise entre ${blackjack.MIN_BET} et ${economy.fmt(blackjack.MAX_BET)}.` };
   // « Rejouer » / « Autre mise » : la nouvelle partie remplace le message de fin.
   async function replayBlackjack(interaction, id, bet) {
     const res = blackjack.replay(id, interaction.user.id, bet);
@@ -299,24 +303,25 @@ function createGames({ client, log, slashAllowed }) {
     if (!(await allowed(interaction))) return;
     const target = interaction.options.getUser('membre');
     const refuse = (content) => priv(interaction, content);
-    // Le bot lui-même : on braque la banque cûm slayer.
-    const bank = target.bot && target.id === client.user?.id;
-    if (target.bot && !bank) { await refuse(`On ne braque pas les bots : ils n'ont pas de ${economy.unit()}. Le bot, lui, garde la banque.`); return; }
-    if (!bank && !interaction.options.getMember('membre')) { await refuse('Ce membre n\'est plus sur le serveur.'); return; }
-    const res = braquage.rob({ thiefId: interaction.user.id, targetId: bank ? null : target.id });
+    // Le bot lui-même : sa banque se braque en équipe, avec la mise minimale (/casse pour choisir mise et rôle).
+    if (target.bot && target.id === client.user?.id) { await openCasse(interaction, casse.MIN_STAKE); return; }
+    if (target.bot) { await refuse(`On ne braque pas les bots : ils n'ont pas de ${economy.unit()}. Le bot, lui, garde la banque.`); return; }
+    if (!interaction.options.getMember('membre')) { await refuse('Ce membre n\'est plus sur le serveur.'); return; }
+    const res = braquage.rob({ thiefId: interaction.user.id, targetId: target.id });
     if (!res.ok) {
       const at = (t) => `<t:${Math.ceil(t / 1000)}:R>`;
       await refuse({
         self: 'Te braquer toi-même ? Même toi tu vaux mieux que ça.',
         cooldown: `Tu sors d'un braquage. Prochaine tentative ${res.until ? at(res.until) : 'dans un moment'}.`,
-        shield: bank ? `La banque vient de se faire braquer : la sécurité est renforcée, retente ${res.until ? at(res.until) : 'plus tard'}.` : `Cette personne vient de se faire braquer : laisse-la souffler, retente ${res.until ? at(res.until) : 'plus tard'}.`,
+        shield: `Cette personne vient de se faire braquer : laisse-la souffler, retente ${res.until ? at(res.until) : 'plus tard'}.`,
+        jail: `🚔 Tu es en prison : pas de braquage avant ta sortie ${at(economy.jailedUntil(interaction.user.id) || Date.now())}.`,
         poor: `Il te faut au moins ${economy.money(braquage.MIN_BALANCE, false)} pour payer l'amende si ça rate.`,
-        broke: bank ? `La banque a moins de ${economy.money(braquage.MIN_BALANCE, false)} : rien à voler.` : `Ce membre a moins de ${economy.money(braquage.MIN_BALANCE, false)} : rien à voler.`,
+        broke: `Ce membre a moins de ${economy.money(braquage.MIN_BALANCE, false)} : rien à voler.`,
       }[res.reason] || 'Braquage impossible.');
       return;
     }
-    log(`slash /braquage user=${interaction.user.id} target=${bank ? 'bank' : target.id} success=${res.success ? 'yes' : 'no'} amount=${res.amount}`);
-    await interaction.reply(duelOpts(bank ? braquage.bankResultMessage(interaction.user.id, res) : braquage.resultMessage(interaction.user.id, target.id, res))).catch((err) => log(`slash /braquage reply failed: ${err.message}`));
+    log(`slash /braquage user=${interaction.user.id} target=${target.id} success=${res.success ? 'yes' : 'no'} amount=${res.amount}`);
+    await interaction.reply(duelOpts(braquage.resultMessage(interaction.user.id, target.id, res))).catch((err) => log(`slash /braquage reply failed: ${err.message}`));
   }
 
   // ---- saisons mensuelles (src/seasons.js) : vérifiées au démarrage puis chaque heure (minuterie commune) ----
@@ -528,12 +533,20 @@ function createGames({ client, log, slashAllowed }) {
   }
 
   // ---- jeux en direct (crash, réflexe, qui a dit ça ?) : un seul envoi à la fois par message, le dernier état part toujours ----
+  const SLOW_EDIT_MS = 2_000; // au-delà, Discord (ou la limite de débit) retarde l'affichage : noté au journal
   function pushLive(g, render, name) {
     if (!g.message || g.pushing) { g.dirty = true; return; }
     g.pushing = true; g.dirty = false; g.shownAt = Date.now();
+    const at = g.shownAt;
     withTimeout(g.message.edit(duelOpts(render(g))), 10_000)
-      .catch((err) => log(`${name} edit failed id=${g.id}: ${err.message}`))
-      .finally(() => { g.pushing = false; if (g.dirty) pushLive(g, render, name); });
+      .catch((err) => { g.editFails = (g.editFails || 0) + 1; log(`${name} edit failed id=${g.id} state=${g.state} code=${err.code ?? 'none'}: ${err.message}`); })
+      .finally(() => {
+        const ms = Date.now() - at;
+        g.edits = (g.edits || 0) + 1; g.editMax = Math.max(g.editMax || 0, ms);
+        if (ms >= SLOW_EDIT_MS) log(`${name} edit slow id=${g.id} state=${g.state} ms=${ms}`);
+        g.pushing = false;
+        if (g.dirty) pushLive(g, render, name);
+      });
   }
   const allowed = async (interaction) => {
     if (slashAllowed(interaction)) return true;
@@ -569,7 +582,7 @@ function createGames({ client, log, slashAllowed }) {
   // ---- /mines (src/mines.js) ----
   const MINES_WHY = {
     gone: 'Cette partie est terminée.', not_player: 'Pas touche : ce n\'est pas ta partie.', cant: 'Action impossible maintenant.',
-    busy: 'Tu as déjà une partie de mines en cours : finis-la d\'abord.', funds: 'Solde insuffisant pour ça.', bank: economy.BANK_SHORT,
+    busy: 'Tu as déjà une partie de mines en cours : finis-la d\'abord.', funds: 'Solde insuffisant pour ça.', bank: economy.BANK_SHORT, jail: economy.JAIL_TEXT,
     bet: `Mise entre ${mines.MIN_BET} et ${economy.fmt(mines.MAX_BET)}.`, mines: `Entre ${mines.MIN_MINES} et ${mines.MAX_MINES} mines.`,
   };
   async function handleMinesCommand(interaction) {
@@ -618,7 +631,7 @@ function createGames({ client, log, slashAllowed }) {
   const PONT_WHY = {
     gone: 'Cette partie est terminée.', not_player: 'Pas touche : ce n\'est pas ta partie.', cant: 'Action impossible maintenant.',
     busy: 'Tu es déjà sur un pont : finis ta partie d\'abord.', bet: `Mise entre ${pont.MIN_BET} et ${economy.fmt(pont.MAX_BET)}.`,
-    funds: 'Solde insuffisant pour ça.', bank: economy.BANK_SHORT,
+    funds: 'Solde insuffisant pour ça.', bank: economy.BANK_SHORT, jail: economy.JAIL_TEXT,
   };
   async function handlePontCommand(interaction) {
     if (!(await ready(interaction, pont, 'Doucement, une partie à la fois.'))) return;
@@ -659,7 +672,7 @@ function createGames({ client, log, slashAllowed }) {
   // ---- /crash (src/crash.js) : une manche collective par salon ----
   const CRASH_WHY = {
     gone: 'Cette manche est terminée depuis trop longtemps : relance avec `/crash`.', bet: `Mise entre ${crash.MIN_BET} et ${economy.fmt(crash.MAX_BET)}.`,
-    joined: 'Tu es déjà à bord de cette manche.', bank: economy.BANK_SHORT, busy: 'Tu es déjà dans une manche de crash, peut-être dans un autre salon.',
+    joined: 'Tu es déjà à bord de cette manche.', bank: economy.BANK_SHORT, jail: economy.JAIL_TEXT, busy: 'Tu es déjà dans une manche de crash, peut-être dans un autre salon.',
     flying: 'Une manche est en vol dans ce salon : attends le crash pour monter à bord.', full: `La fusée est pleine (${crash.MAX_PLAYERS} joueurs).`,
     not_player: 'Tu n\'as pas misé sur cette manche.', boarding: 'On n\'a pas encore décollé !', crashed: '💥 Trop tard, ça a crashé.', already: 'Tu as déjà encaissé.',
     auto: `Encaissement auto entre ×${String(crash.MIN_AUTO).replace('.', ',')} et ×${crash.MAX_MULT} (ex. 2 ou 1,5), ou vide pour encaisser à la main.`,
@@ -686,7 +699,11 @@ function createGames({ client, log, slashAllowed }) {
     const bet = crash.parseBet(interaction.fields.getTextInputValue('bet'), economy.balance(interaction.user.id)) ?? -1;
     const auto = crash.parseAuto(interaction.fields.getTextInputValue('auto'));
     const res = crash.join(id, interaction.user.id, bet, auto);
-    if (!res.ok) { await priv(interaction, res.reason === 'funds' ? fundsText(bet, res.balance) : CRASH_WHY[res.reason]); return; }
+    if (!res.ok) {
+      log(`crash join refused user=${interaction.user.id} bet=${bet} reason=${res.reason} from=${id}`);
+      await priv(interaction, res.reason === 'funds' ? fundsText(bet, res.balance) : CRASH_WHY[res.reason]);
+      return;
+    }
     log(`crash join user=${interaction.user.id} bet=${bet}${auto ? ` auto=${auto}` : ''} id=${res.game.id}${res.created ? ' new' : ''}`);
     // Depuis le message de la manche : il se met à jour, sans message privé. Sinon (message de fin, manche affichée ailleurs),
     // la manche vient s'afficher dans le message cliqué.
@@ -706,9 +723,17 @@ function createGames({ client, log, slashAllowed }) {
     }
     // Pas de message privé : l'encaissement s'affiche dans le message de la manche, un clic refusé (trop tard, déjà encaissé,
     // pas à bord) est simplement ignoré.
-    const res = crash.cash(id, user, Date.now(), interaction.createdTimestamp);
-    await interaction.deferUpdate().catch(() => {});
+    // Au journal (demandé par le créateur le 23 déc. 2026) : chaque clic, accepté ou refusé, son retard (lag_ms, du clic chez
+    // Discord à son arrivée ici) et l'accusé de réception s'il échoue (« Échec de l'interaction » chez le joueur). Un joueur qui
+    // voit cette erreur sans ligne « crash cash » a cliqué sur un bouton que Discord avait déjà retiré : le clic n'est pas arrivé.
+    const now = Date.now();
+    const lag = now - interaction.createdTimestamp;
+    const res = crash.cash(id, user, now, interaction.createdTimestamp);
+    const g = crash.get(id);
+    log(`crash cash user=${user} id=${id} result=${res.ok ? (res.late ? 'ok_late' : 'ok') : res.reason}${res.ok ? ` mult=${res.player.cashed} paid=${res.player.payout}` : ''} state=${g ? g.state : 'gone'}${g && g.crashAt ? ` before_crash_ms=${Math.round(g.crashAt - interaction.createdTimestamp)}` : ''} lag_ms=${lag}`);
+    await interaction.deferUpdate().catch((err) => log(`crash ack failed user=${user} id=${id} code=${err.code ?? 'none'} lag_ms=${lag} ack_ms=${Date.now() - now}: ${err.message}`));
     if (res.ok) pushLive(res.game, crash.gameMessage, 'crash');
+    if (res.ok) logDone(res.game, 'crash', crashDone); // manche finie par ce clic : la minuterie ne la revoit pas
   }
 
   // ---- /reflexe (src/reflexe.js) ----
@@ -767,14 +792,84 @@ function createGames({ client, log, slashAllowed }) {
     if (res.ok) pushLive(res.game, quiadit.gameMessage, 'qui-a-dit');
   }
 
+  // ---- /casse (src/casse.js) : casse de la banque en équipe, un seul message mis à jour à chaque clic ----
+  function casseWhy(res, stake = null) {
+    const at = (t) => `<t:${Math.ceil(t / 1000)}:R>`;
+    return {
+      running: () => `Un casse est déjà en cours dans <#${res.game.channelId}> : une seule équipe à la fois.`,
+      jail: () => `🚔 Tu es en prison : pas de casse avant ta sortie ${at(res.until)}.`,
+      cooldown: () => `Tu sors d'un braquage. Prochaine tentative ${at(res.until)}.`,
+      shield: () => `La banque vient de se faire braquer : la sécurité est renforcée, retente ${at(res.until)}.`,
+      bank: () => `La banque a moins de ${economy.money(casse.MIN_BANK, false)} : le coffre ne vaut pas le déplacement.`,
+      stake: () => `Mise entre ${economy.fmt(casse.MIN_STAKE)} et ${economy.fmt(casse.MAX_STAKE)} ${economy.unit()}.`,
+      funds: () => fundsText(stake, res.balance),
+      taken: () => 'Ce rôle est déjà pris : choisis-en un autre.',
+      not_host: () => 'Seul celui qui a monté le casse peut le lancer.',
+      alone: () => `Il faut être au moins ${casse.MIN_TEAM} pour lancer le casse.`,
+      not_player: () => 'Tu ne fais pas partie de cette équipe.',
+      gone: () => 'Ce casse est déjà parti, ou terminé.',
+    }[res.reason]?.() || 'Action impossible.';
+  }
+  const casseLog = (g) => { for (const line of casse.takeLog(g)) log(`casse ${line} id=${g.id}`); };
+  // Le message du casse répond au clic ; si une mise à jour est déjà en route, le dernier état part juste après.
+  async function showCasse(interaction, g) {
+    casseLog(g);
+    if (g.pushing) { g.dirty = true; await interaction.deferUpdate().catch((err) => log(`casse ack failed id=${g.id}: ${err.message}`)); return; }
+    g.pushing = true; g.dirty = false; g.message = interaction.message;
+    await interaction.update(duelOpts(casse.gameMessage(g))).catch((err) => log(`casse update failed id=${g.id} state=${g.state} code=${err.code ?? 'none'}: ${err.message}`));
+    g.pushing = false;
+    if (g.dirty) pushLive(g, casse.gameMessage, 'casse');
+  }
+  async function handleCasseCommand(interaction) {
+    if (!(await ready(interaction, casse, 'Doucement, un casse, ça se prépare.'))) return;
+    await openCasse(interaction, interaction.options.getInteger('mise'), interaction.options.getString('role') || undefined);
+  }
+  async function openCasse(interaction, stake, role) {
+    const res = casse.open({ channelId: interaction.channelId, userId: interaction.user.id, stake, role });
+    if (!res.ok) { await priv(interaction, casseWhy(res, stake)); return; }
+    log(`slash /casse user=${interaction.user.id} stake=${stake} role=${res.game.players.get(interaction.user.id).role} safe=${res.game.kind} channel=${interaction.channelId} id=${res.game.id}`);
+    await replyGame(interaction, res.game, casse.gameMessage, casse.COMMAND_NAME);
+  }
+  async function handleCasseModal(interaction, id, role) {
+    const stake = casse.parseStake(interaction.fields.getTextInputValue('bet'), economy.balance(interaction.user.id)) ?? -1;
+    const res = casse.join(id, interaction.user.id, role, stake);
+    if (!res.ok) { await priv(interaction, casseWhy(res, stake)); return; }
+    log(`casse join user=${interaction.user.id} role=${role} stake=${stake} id=${id}`);
+    await showCasse(interaction, res.game);
+  }
+  async function handleCasseButton(interaction, action, id, arg) {
+    const user = interaction.user.id;
+    const lobby = { role: () => casse.pickRole(id, user, arg), go: () => casse.launch(id, user), quit: () => casse.quit(id, user) }[action];
+    const res = lobby ? lobby() : casse.play(id, user, action, arg);
+    if (!res.ok) {
+      log(`casse click refused user=${user} id=${id} action=${action} reason=${res.reason}`);
+      // Pendant le casse, un clic d'un spectateur ou hors de son tour est ignoré : le message dit déjà à qui de jouer.
+      if (lobby) await priv(interaction, casseWhy(res)); else await interaction.deferUpdate().catch(() => {});
+      return;
+    }
+    if (res.ask) { await interaction.showModal(casse.stakeModal(res.game, arg)).catch((err) => log(`casse modal failed: ${err.message}`)); return; }
+    await showCasse(interaction, res.game);
+  }
+  function sweepCasse() {
+    for (const g of casse.sweep()) { casseLog(g); pushLive(g, casse.gameMessage, 'casse'); }
+  }
+
   // Minuterie des jeux en direct : messages à mettre à jour, et une ligne de journal en fin de partie.
+  function logDone(g, name, done) {
+    if (g.state === 'done' && !g.logged) { g.logged = true; log(`${name} done id=${g.id} ${done(g)}`); }
+  }
   const liveSweep = (game, name, done) => () => {
     for (const g of game.sweep()) {
       pushLive(g, game.gameMessage, name);
-      if (g.state === 'done' && !g.logged) { g.logged = true; log(`${name} done id=${g.id} ${done(g)}`); }
+      logDone(g, name, done);
     }
   };
-  const crashTick = liveSweep(crash, 'crash', (g) => `crash=${g.result.crash} players=${g.players.size}`);
+  // settle_ms : retard de la fin de manche sur l'heure prévue du crash (0 si tout le monde a encaissé avant).
+  const crashDone = (g) => {
+    const all = [...g.players.values()];
+    return `crash=${g.result.crash} players=${all.length} cashed=${all.filter((p) => p.cashed !== null).length} bet=${all.reduce((t, p) => t + p.bet, 0)} paid=${all.reduce((t, p) => t + p.payout, 0)} settle_ms=${Math.max(0, Math.round(g.endedAt - g.crashAt))} edits=${g.edits || 0} edit_max_ms=${g.editMax || 0} edit_fails=${g.editFails || 0}`;
+  };
+  const crashTick = liveSweep(crash, 'crash', crashDone);
   // Décollage et crash à la milliseconde près : une minuterie sur le prochain événement, en plus du passage toutes les 500 ms.
   let crashTimer = null;
   let crashTimerAt = Infinity;
@@ -799,7 +894,7 @@ function createGames({ client, log, slashAllowed }) {
   let nextSeason = Date.now() + SEASON_EVERY_MS;
   setInterval(() => {
     ticks += 1;
-    for (const job of [sweepDuel, sweepCrash, sweepReflexe, sweepQuiadit, sweepBlackjack, ...(ticks % 2 ? [] : [sweepEchecs, sweepPuissance4, sweepMines, sweepPont])]) {
+    for (const job of [sweepDuel, sweepCrash, sweepReflexe, sweepQuiadit, sweepBlackjack, sweepCasse, ...(ticks % 2 ? [] : [sweepEchecs, sweepPuissance4, sweepMines, sweepPont])]) {
       try { job(); } catch (err) { log(`${job.name} error: ${err.message}`); }
     }
     if (Date.now() >= nextSeason) { nextSeason = Date.now() + SEASON_EVERY_MS; checkSeason(); }
@@ -809,6 +904,7 @@ function createGames({ client, log, slashAllowed }) {
     [duel.COMMAND_NAME]: handleDuelCommand,
     [economy.COMMAND_NAME]: handleCumCommand,
     [braquage.COMMAND_NAME]: handleBraquageCommand,
+    [casse.COMMAND_NAME]: handleCasseCommand,
     [blackjack.COMMAND_NAME]: handleBlackjackCommand,
     [mines.COMMAND_NAME]: handleMinesCommand,
     [pont.COMMAND_NAME]: handlePontCommand,
@@ -836,6 +932,8 @@ function createGames({ client, log, slashAllowed }) {
       if (mm) { await handleMinesModal(interaction, mm[1]); return true; }
       const pm = pont.MODAL_RE.exec(id);
       if (pm) { await replayPont(interaction, pm[1], pont.parseBet(interaction.fields.getTextInputValue('bet'), economy.balance(interaction.user.id)) ?? -1); return true; }
+      const ks = casse.MODAL_RE.exec(id);
+      if (ks) { await handleCasseModal(interaction, ks[1], ks[2]); return true; }
       const cm = crash.MODAL_RE.exec(id);
       if (cm) { await handleCrashModal(interaction, cm[1]); return true; }
       return false;
@@ -856,6 +954,8 @@ function createGames({ client, log, slashAllowed }) {
     if (mn) { await handleMinesButton(interaction, mn[1], mn[2], mn[3]); return true; }
     const pt = pont.BUTTON_RE.exec(id);
     if (pt) { await handlePontButton(interaction, pt[1], pt[2]); return true; }
+    const cs = casse.BUTTON_RE.exec(id);
+    if (cs) { await handleCasseButton(interaction, cs[1], cs[2], cs[3]); return true; }
     const cr = crash.BUTTON_RE.exec(id);
     if (cr) { await handleCrashButton(interaction, cr[1], cr[2]); return true; }
     const rx = reflexe.BUTTON_RE.exec(id);
