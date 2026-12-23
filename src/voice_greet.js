@@ -27,6 +27,11 @@ const DEFAULT_CONNECT_MS = 20_000;
 const DEFAULT_PLAY_MS = 30_000;
 const DEFAULT_MAX_QUEUE = 6;
 const DEFAULT_DELAY_MS = 1_000;
+// Saluts à répétition (demandé par le créateur le 23 déc. 2026, après un bot qui changeait de salon toutes les 3 s) : après
+// REPEAT_MAX saluts à la même personne en REPEAT_WINDOW_MS, plus aucun tant qu'elle n'est pas restée REPEAT_CALM_MS sans bouger.
+const REPEAT_MAX = 5;
+const REPEAT_WINDOW_MS = 5 * 60_000;
+const REPEAT_CALM_MS = 10 * 60_000;
 
 function playWaitMs({ arrivedAt, delayMs, now }) {
   // Cap the wait from the user's arrival, inclusive of the time spent
@@ -110,6 +115,20 @@ function createVoiceGreeter(opts = {}) {
   let lastPlayStats = null;
 
   const cooldownUntil = new Map(); // `${userId}:${channelId}` -> ts
+  const repeats = new Map(); // userId -> { greets: [ts], muted, last (dernière arrivée une fois muted) }
+  function repeating(userId, arrived, now) {
+    const r = repeats.get(userId);
+    if (!r) return false;
+    if (r.muted && now - r.last >= REPEAT_CALM_MS) { repeats.delete(userId); return false; }
+    if (!r.muted) {
+      r.greets = r.greets.filter((t) => now - t < REPEAT_WINDOW_MS);
+      if (!arrived || r.greets.length < REPEAT_MAX) return false;
+      r.muted = true;
+      log(`voice-greet muted user=${userId} greets=${REPEAT_MAX} until_calm_ms=${REPEAT_CALM_MS}`);
+    }
+    if (arrived) r.last = now;
+    return true;
+  }
   const lastPhrase = new Map();
   let greetedAt = null; // userId -> dernier salut (ms), persisté pour mesurer les longues absences
   const greetedPath = path.join(cacheDir, 'last_greet.json');
@@ -421,6 +440,7 @@ function createVoiceGreeter(opts = {}) {
 
   function runQueue() {
     if (runPromise) return runPromise;
+    if (!queue.length) return Promise.resolve(); // file vide : runPromise resterait posé, et plus aucun salut ne partirait
     runPromise = (async () => {
       try {
         while (queue.length) {
@@ -595,6 +615,8 @@ function createVoiceGreeter(opts = {}) {
       const channel = newChannelId ? guild.channels?.cache?.get(newChannelId) : null;
       const join = joinedAt.get(guild.id);
       const now = nowFn();
+      // Une seule ligne au journal quand la personne passe en silence, rien pour ses allées et venues suivantes.
+      if (userId !== botId && repeating(userId, Boolean(newChannelId) && newChannelId !== oldChannelId, now)) return { ok: false, reason: 'repeat' };
       const decision = shouldGreet({
         botId,
         botChannelId,
@@ -652,6 +674,8 @@ function createVoiceGreeter(opts = {}) {
         return { ok: false, reason: 'queue-full' };
       }
       // Cooldown (off by default) is armed only after a successful play, not when we merely queue.
+      if (!repeats.has(userId)) repeats.set(userId, { greets: [], muted: false, last: now });
+      repeats.get(userId).greets.push(now);
       queuedUsers.add(userId);
       queue.push({
         userId,
@@ -909,6 +933,9 @@ module.exports = {
   DEFAULT_COOLDOWN_MS,
   DEFAULT_GRACE_MS,
   DEFAULT_DELAY_MS,
+  REPEAT_MAX,
+  REPEAT_WINDOW_MS,
+  REPEAT_CALM_MS,
   playWaitMs,
   cleanName,
   fillPhrase,

@@ -507,6 +507,24 @@ g2._runQueue().then(async () => {
   await noCd._runQueue();
   ok(noCdPlays.length === 3, 'played the retargeted greet once');
 
+  // Saluts à répétition : 5 en 5 min pour la même personne, puis silence jusqu'à 10 min sans bouger.
+  const rpClock = { t: 1_000_000 }; const rpLogs = []; let rpPlays = 0;
+  const rp = vg.createVoiceGreeter({
+    hasFfmpeg: () => true, enabled: true, cooldownMs: 0, delayMs: 0, now: () => rpClock.t, getBotId: () => 'bot1', log: (l) => rpLogs.push(l),
+    fetchTts: async (text, dest) => { fs.writeFileSync(dest, Buffer.from('ID3xxxx')); return dest; }, play: async () => { rpPlays++; },
+  });
+  const arrive = async (id, ms) => { rpClock.t += ms; const r = rp.handleVoiceStateUpdate({ channelId: null }, member(id, 'Cheval', true)); await rp._runQueue(); return r; };
+  for (let i = 0; i < vg.REPEAT_MAX; i++) ok((await arrive('u-rp', 10_000)).ok, `repeat: greet ${i + 1} is played`);
+  ok((await arrive('u-rp', 10_000)).reason === 'repeat' && rpPlays === vg.REPEAT_MAX, 'repeat: the next arrival within 5 min is silent');
+  const quiet = rpLogs.length;
+  for (let i = 0; i < 200; i++) await arrive('u-rp', 4_000);
+  ok(rpPlays === vg.REPEAT_MAX && rpLogs.length === quiet && rpLogs.filter((l) => l.includes('voice-greet muted')).length === 1, 'repeat: as long as they keep moving, no greet and no log line');
+  ok(rp.handleVoiceStateUpdate({ ...member('u-rp', 'Cheval', true), channelId: 'vc1' }, { ...member('u-rp', 'Cheval', true), channelId: null }).reason === 'repeat' && rpLogs.length === quiet, 'repeat: leaving is not logged either');
+  ok((await arrive('u-other', 0)).ok, 'repeat: someone else is still greeted');
+  ok((await arrive('u-rp', vg.REPEAT_CALM_MS - 1)).reason === 'repeat', 'repeat: still silent before 10 calm minutes');
+  ok((await arrive('u-rp', vg.REPEAT_CALM_MS)).ok, 'repeat: greeted again after 10 calm minutes');
+  for (let i = 0; i < 12; i++) ok((await arrive('u-slow', 70_000)).ok, 'repeat: spaced arrivals are all greeted');
+
   // leftover tmp files should be deleted
 
   const delayClock = { t: 20_000 };
