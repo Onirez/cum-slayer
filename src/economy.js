@@ -310,7 +310,8 @@ const MULT_GAMES = new Set(['mines', 'pont', 'crash']);
 // Dans les messages, l'as de pique des cartes du bot (fond blanc) : le ♠️ de Discord, presque noir, ne se voit pas en thème sombre.
 const gameIcon = (k) => (k === 'blackjack' ? appEmojis.markup('c_a_s', '♠️') : CASINO[k].split(' ')[0]);
 const gameName = (k) => CASINO[k].slice(CASINO[k].indexOf(' ') + 1);
-function recordCasino(id, game, bet, payout, mult = null) {
+// web : partie jouée sur le site, dont un gros gain est annoncé sur Discord (onBigWin).
+function recordCasino(id, game, bet, payout, mult = null, web = false) {
   if (!CASINO[game] || !(bet > 0)) return;
   const doc = load(); const p = player(doc, id);
   const casino = p.casino || (p.casino = {});
@@ -322,6 +323,24 @@ function recordCasino(id, game, bet, payout, mult = null) {
   if (net > s.best) s.best = net;
   if (MULT_GAMES.has(game) && payout > 0 && mult > s.mult) s.mult = mult;
   save(doc);
+  if (web) announceWin({ id, game, bet, net, mult: MULT_GAMES.has(game) ? mult : null });
+}
+// Gros gains du site (demandé par le créateur le 24 déc. 2026) : invisibles sur Discord, ils y sont annoncés sans ping dans le
+// salon du casino (src/bridge.js). À partir de BIG_WIN de gain, ou de ×BIG_MULT avec une vraie mise (BIG_BET). Par membre, un
+// message toutes les 10 min au plus, sauf gain encore plus gros.
+const BIG_WIN = 5_000;
+const BIG_MULT = 10;
+const BIG_BET = 100;
+const BIG_EVERY_MS = 10 * 60_000;
+let bigWin = null;
+const onBigWin = (fn) => { bigWin = fn; };
+const bigWins = new Map(); // membre -> { at, net } de sa dernière annonce
+function announceWin(w, now = Date.now()) {
+  if (!bigWin || !(w.net >= BIG_WIN || (w.net > 0 && w.mult >= BIG_MULT && w.bet >= BIG_BET))) return;
+  const last = bigWins.get(w.id);
+  if (last && now - last.at < BIG_EVERY_MS && w.net <= last.net) return;
+  bigWins.set(w.id, { at: now, net: w.net });
+  bigWin(w);
 }
 const casinoOf = (id) => (load().players[id] || {}).casino || {};
 const multText = (m) => `×${String(m).replace('.', ',')}`;
@@ -480,7 +499,9 @@ function balanceMessage(userId, who = null, now = Date.now(), claimed = null) {
     ...(who ? { author: { name: who.name, ...(who.avatar ? { icon_url: who.avatar } : {}) } } : { title: `${coin()} Solde` }),
     footer: { text: `Quotidien : ${DAILY} + jusqu'à ${STREAK_MAX} de série, remis à minuit (Paris)` },
   });
-  return { ...m, components: available ? dailyRow(userId) : loanRow(userId, 'solde', now) };
+  const main = available ? dailyRow(userId)[0].components : loanButtons(userId, 'solde', now);
+  const buttons = [...main, ...siteButtons()];
+  return { ...m, components: buttons.length ? [{ type: 1, components: buttons }] : [] };
 }
 // userId : nommé dans le message (sans ping) quand le quotidien est pris avec un bouton, où Discord n'affiche pas qui a cliqué.
 function dailyMessage(res, now = Date.now(), userId = null) {
@@ -601,9 +622,23 @@ function loanMessage(userId, res, now = Date.now()) {
   return msg({ color: 0x57f287, title: '🏦 Prêt de la banque', description: `<@${userId}> emprunte ${money(LOAN)} à la banque cûm slayer.\nElle reprendra ${money(LOAN_DUE)} sur son prochain quotidien, disponible ${nextDaily(now)} (+${LOAN_LATE} par jour de retard).\nNouveau solde : ${money(res.balance)}` });
 }
 
-// /cum casino (demandé par le créateur le 23 déc. 2026) : meilleurs bilans, plus gros gains, meilleurs multiplicateurs et plus
-// grosses pertes, tous jeux ou un seul, membres encore sur le serveur.
-function casinoBoardMessage(game = null) {
+// Annonce d'un gros gain du site : { id, game, bet, net, mult }.
+function bigWinMessage(w) {
+  return { ...msg({
+    color: 0xf5b400,
+    title: `${coin()} Gros gain sur le site`,
+    description: `<@${w.id}> empoche **+${fmt(w.net)}** ${unit()}\n${gameIcon(w.game)} ${gameName(w.game)}${w.mult ? ` · **${multText(w.mult)}**` : ''} · mise de ${fmt(w.bet)}`,
+  }), components: siteRow(w.game) };
+}
+// Bouton vers le casino du site (demandé par le créateur le 24 déc. 2026) : sous /cum solde et en fin de partie. Rien si le site
+// n'est pas servi.
+const siteButtons = (game = null) => (config.siteOn() ? [{ type: 2, style: 5, label: 'Jouer sur le site', url: `${config.siteBaseUrl()}/casino${game ? `?jeu=${game}` : ''}` }] : []);
+const siteRow = (game = null) => { const b = siteButtons(game); return b.length ? [{ type: 1, components: b }] : []; };
+
+// Classement casino (/cum casino, demandé par le créateur le 23 déc. 2026, et accueil du casino sur le site) : meilleurs bilans,
+// plus gros gains, meilleurs multiplicateurs et plus grosses pertes, tous jeux ou un seul, membres encore sur le serveur.
+// net : bilan ; best et mult : { v: valeur, k: jeu }.
+function casinoBoards(game = null) {
   const keys = game && CASINO[game] ? [game] : Object.keys(CASINO);
   const rows = Object.entries(load().players).filter(([id]) => onServer.here(id)).map(([id, p]) => {
     const st = keys.map((k) => [k, (p.casino || {})[k]]).filter(([, x]) => x && x.games);
@@ -611,13 +646,23 @@ function casinoBoardMessage(game = null) {
     const top = (f) => st.reduce((b, [k, x]) => (x[f] > b.v ? { v: x[f], k } : b), { v: 0, k: null });
     return { id, net: st.reduce((t, [, x]) => t + x.net, 0), best: top('best'), mult: top('mult') };
   }).filter(Boolean);
+  return {
+    keys,
+    net: rows.filter((r) => r.net > 0).sort((a, b) => b.net - a.net),
+    best: rows.filter((r) => r.best.v > 0).sort((a, b) => b.best.v - a.best.v),
+    mult: rows.filter((r) => r.mult.v > 0).sort((a, b) => b.mult.v - a.mult.v),
+    lost: rows.filter((r) => r.net < 0).sort((a, b) => a.net - b.net),
+  };
+}
+function casinoBoardMessage(game = null) {
+  const { keys, net, best, mult, lost } = casinoBoards(game);
   const list = (arr, line) => arr.slice(0, 5).map((r, i) => `${MEDALS[i] || `${i + 1}.`} ${line(r)}`).join('\n');
   const tag = (k) => (keys.length > 1 && k ? ` ${gameIcon(k)}` : '');
   const fields = [
-    { name: '📈 Meilleurs bilans', value: list([...rows].filter((r) => r.net > 0).sort((a, b) => b.net - a.net), (r) => `<@${r.id}> **${signedMoney(r.net)}**`) },
-    { name: '💰 Plus gros gains (une partie)', value: list(rows.filter((r) => r.best.v > 0).sort((a, b) => b.best.v - a.best.v), (r) => `<@${r.id}> **+${fmt(r.best.v)}**${tag(r.best.k)}`) },
-    { name: '✖️ Meilleurs multiplicateurs', value: list(rows.filter((r) => r.mult.v > 0).sort((a, b) => b.mult.v - a.mult.v), (r) => `<@${r.id}> **${multText(r.mult.v)}**${tag(r.mult.k)}`) },
-    { name: '📉 Plus grosses pertes', value: list([...rows].filter((r) => r.net < 0).sort((a, b) => a.net - b.net), (r) => `<@${r.id}> **${signedMoney(r.net)}**`) },
+    { name: '📈 Meilleurs bilans', value: list(net, (r) => `<@${r.id}> **${signedMoney(r.net)}**`) },
+    { name: '💰 Plus gros gains (une partie)', value: list(best, (r) => `<@${r.id}> **+${fmt(r.best.v)}**${tag(r.best.k)}`) },
+    { name: '✖️ Meilleurs multiplicateurs', value: list(mult, (r) => `<@${r.id}> **${multText(r.mult.v)}**${tag(r.mult.k)}`) },
+    { name: '📉 Plus grosses pertes', value: list(lost, (r) => `<@${r.id}> **${signedMoney(r.net)}**`) },
   ].filter((f) => f.value);
   return msg({
     color: 0xfee75c, title: `🎰 Classement casino · ${keys.length > 1 ? 'tous les jeux' : `${gameIcon(keys[0])} ${gameName(keys[0])}`}`,
@@ -696,6 +741,6 @@ function commandPayload() {
 module.exports = {
   COMMAND_NAME, BUTTON_RE, UNIT, unit, START, DAILY, CHIP, EMOJI_KEYS, TALK, TALK_EVERY_MS, TALK_DAILY_CAP, fmt, money, coin,
   jail, jailedUntil, JAIL_TEXT, BAIL, bail, bailMessage, EARNED, unlockTitle, noteTeamHeist, MEDALS, plural, CASINO, recordCasino, casinoOf, balance, summary, nextDailyAt, nextDaily, debit, credit, hold, addToHold, release, settle, bank, setBankForTests,
-  DUEL_FEE, payPot, TITLES, NO_TITLE, CUSTOM_TITLE, CUSTOM_MAX, cleanTitle: cleanTitleText, chooseTitle, STREAK_STEP, STREAK_MAX, JOKER_PRICE, buyJoker, jokerMessage, LOAN, LOAN_DUE, LOAN_LATE, LOAN_MAX_DUE, LOAN_UNDER, borrow, loanMessage, LOAN_BUTTON_RE, loanButtons, loanRow, brokeText, RETURNS, statsMessage, PAY_NAME, payPayload, takeBankReport, shopMessage, titleMessage, casinoBoardMessage, refundPending, claimDaily, ladder, load, parseBet, transfer, give, talk, resetTalkForTests,
+  DUEL_FEE, payPot, TITLES, NO_TITLE, CUSTOM_TITLE, CUSTOM_MAX, cleanTitle: cleanTitleText, chooseTitle, STREAK_STEP, STREAK_MAX, JOKER_PRICE, buyJoker, jokerMessage, LOAN, LOAN_DUE, LOAN_LATE, LOAN_MAX_DUE, LOAN_UNDER, borrow, loanMessage, LOAN_BUTTON_RE, loanButtons, loanRow, brokeText, RETURNS, statsMessage, PAY_NAME, payPayload, takeBankReport, shopMessage, titleMessage, casinoBoards, casinoBoardMessage, onBigWin, bigWinMessage, siteButtons, siteRow, refundPending, claimDaily, ladder, load, parseBet, transfer, give, talk, resetTalkForTests,
   balanceMessage, dailyMessage, giveMessage, leaderboardMessage, bankMessage, cappedLine, BANK_SHORT, commandPayload,
 };

@@ -9,6 +9,7 @@ const { Chess } = require('chess.js');
 const duel = require('./duel');
 const ranked = require('./ranked');
 const stakes = require('./duel_stakes');
+const economy = require('./economy');
 const ai = require('./echecs_ai');
 const appEmojis = require('./app_emojis');
 const table = require('./game_table');
@@ -34,7 +35,7 @@ const enSan = (txt) => txt.replace(/^[CFTDR]/, (c) => LETTER_EN[c]).replace(/=([
 
 // ---------- parties ----------
 const games = table.createTable((g) => [g.a, g.b, g.w, g.bl]);
-const { get, busy } = games;
+const { get, busy, of } = games;
 const resetForTests = () => games.reset();
 const other = (c) => (c === 'w' ? 'b' : 'w');
 // g.w / g.bl : id du joueur blanc / noir (null = IA) ; g.level : niveau de l'IA ou null
@@ -307,10 +308,11 @@ function buttonRow(g) {
   row.push({ type: 2, style: 2, label: 'Saisir un coup', emoji: { name: '⌨️' }, custom_id: `ch:typ:${g.id}` });
   if (!g.level) row.push({ type: 2, style: 2, label: 'Proposer nulle', emoji: { name: '🤝' }, custom_id: `ch:nul:${g.id}`, disabled: g.drawOffer !== null });
   row.push({ type: 2, style: 4, label: 'Abandonner', emoji: { name: '🏳️' }, custom_id: `ch:res:${g.id}` });
+  row.push(...economy.siteButtons('echecs'));
   return { type: 1, components: row };
 }
 function components(g) {
-  if (g.thinking || !humanTurn(g)) return [];
+  if (g.thinking || !humanTurn(g)) return economy.siteRow('echecs');
   const rows = [...menus(g), buttonRow(g)];
   if (g.drawOffer) {
     rows.push({ type: 1, components: [
@@ -322,7 +324,7 @@ function components(g) {
 }
 
 const CHALLENGE_TITLE = '♟️ Défi d\'échecs';
-const challengeMessage = (g) => table.challengeMessage(g, { prefix: 'ch', title: CHALLENGE_TITLE, game: 'aux échecs', text: 'Les couleurs sont tirées au sort.' });
+const challengeMessage = (g) => table.challengeMessage(g, { prefix: 'ch', title: CHALLENGE_TITLE, game: 'aux échecs', text: 'Les couleurs sont tirées au sort.', site: 'echecs' });
 
 function resultLine(g) {
   const r = g.result;
@@ -390,7 +392,7 @@ function endMessage(g, head, last, rand) {
   return {
     content: '',
     embeds: [{ color, title: '♟️ Partie terminée', description: lines.join('\n\n'), ...(pgn ? { footer: { text: `${plies} coup${plies > 1 ? 's' : ''}` } } : {}), ...(pgn ? { fields: [{ name: 'Partie (PGN)', value: `\`\`\`\n${pgn}\n\`\`\`` }] } : {}) }],
-    components: [],
+    components: economy.siteRow('echecs'),
     allowed_mentions: NO_PING,
   };
 }
@@ -406,6 +408,6 @@ function moveModal(id) {
 
 module.exports = {
   COMMAND_NAME, BUTTON_RE, MODAL_RE, COOLDOWN_MS, MOVE_MS, CHALLENGE_MS, EMOJI_KEYS,
-  challenge, startAI, accept, refuse, get, busy, checkPlayer: check, checkTurn, aiToMove, signature, stale, select, clear, play, playText, aiMove, resign, offerDraw, answerDraw, sweep, resetForTests,
+  LEVELS: ai.LEVELS, movesByFrom, challenge, startAI, accept, refuse, get, busy, of, checkPlayer: check, checkTurn, aiToMove, signature, stale, select, clear, play, playText, aiMove, resign, offerDraw, answerDraw, sweep, resetForTests,
   gameMessage, moveModal,  boardText, frSan,
 };

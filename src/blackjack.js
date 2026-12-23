@@ -10,7 +10,7 @@
 // La mise est débitée au départ (economy.hold) et le paiement se règle à la fin. Les parties vivent en mémoire.
 // Pas de modèle, pas de Discord ici : slash_handlers.js applique les messages.
 const crypto = require('crypto');
-const { newId, createTable } = require('./game_table');
+const { WEB, newId, createTable } = require('./game_table');
 const economy = require('./economy');
 const appEmojis = require('./app_emojis');
 
@@ -132,7 +132,7 @@ function settle(g, timeout = false) {
   // La banque encaisse la mise et paie (au plus ce qu'elle a).
   const { payout, balance, capped } = economy.settle(g.userId, g.id, due);
   const net = payout - totalBet(g);
-  economy.recordCasino(g.userId, COMMAND_NAME, totalBet(g), payout);
+  economy.recordCasino(g.userId, COMMAND_NAME, totalBet(g), payout, null, g.channelId === WEB);
   games.delete(g.id);
   finished.set(g.id, { userId: g.userId, channelId: g.channelId, bet: g.baseBet, at: Date.now() });
   g.state = 'done';
@@ -288,6 +288,7 @@ function replayButtons(g) {
     { type: 2, style: 3, label: `Rejouer (${fmt(bet)})`, emoji: { name: '🔁' }, custom_id: `bj:again:${g.id}`, disabled: bal < bet },
     { type: 2, style: 2, label: 'Autre mise', emoji: { name: '🎚️' }, custom_id: `bj:other:${g.id}` },
     ...economy.loanButtons(g.userId, 'jeu'),
+    ...economy.siteButtons('blackjack'),
   ] }];
 }
 

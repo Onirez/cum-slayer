@@ -4,9 +4,11 @@
 // Chaque jeu garde ses règles et son affichage. Mise en $CUM facultative entre les deux joueurs (src/duel_stakes.js) : le jeu
 // règle la mise dans son finish (stakes.settle).
 const stakes = require('./duel_stakes');
+const economy = require('./economy');
 
 let seq = 0;
 const newId = () => (Date.now().toString(16) + (seq++).toString(16)).slice(-8).padStart(8, '0');
+const WEB = 'web'; // « salon » d'une partie jouée sur le site (site/casino.js), sans message sur Discord
 const DONE_KEEP_MS = 10 * 60_000; // une partie finie reste en mémoire 10 min (clics tardifs sur le message)
 
 // seats(g) : ids des joueurs de la partie (pour « déjà une partie en cours »).
@@ -73,8 +75,8 @@ const NO_PING = { parse: [] };
 const ASK_COLOR = 0x5865f2;
 const GREY = 0x4f545c;
 
-// Défi : seul le défié est notifié. prefix = préfixe des custom_id (« ch », « p4 »), text = la règle en une ligne.
-function challengeMessage(g, { prefix, title, game, text }) {
+// Défi : seul le défié est notifié. prefix = préfixe des custom_id (« ch », « p4 »), text = la règle en une ligne, site = sa page.
+function challengeMessage(g, { prefix, title, game, text, site }) {
   return {
     content: mention(g.b),
     embeds: [{
@@ -85,6 +87,7 @@ function challengeMessage(g, { prefix, title, game, text }) {
     components: [{ type: 1, components: [
       { type: 2, style: 3, label: 'Accepter', emoji: { name: '✅' }, custom_id: `${prefix}:acc:${g.id}` },
       { type: 2, style: 4, label: 'Refuser', emoji: { name: '✖️' }, custom_id: `${prefix}:ref:${g.id}` },
+      ...economy.siteButtons(site),
     ] }],
     allowed_mentions: { parse: [], users: [g.b] },
   };
@@ -101,4 +104,4 @@ function challengeEnd(g, title) {
   return { content: '', embeds: [{ color: GREY, title, description: back ? `${text}\n${back}` : text }], components: [], allowed_mentions: NO_PING };
 }
 
-module.exports = { newId, createTable, duelFlow, challengeMessage, challengeEnd, DONE_KEEP_MS };
+module.exports = { WEB, newId, createTable, duelFlow, challengeMessage, challengeEnd, DONE_KEEP_MS };

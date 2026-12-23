@@ -1,0 +1,130 @@
+'use strict';
+// Échecs et puissance 4 du site : mêmes parties que /duel (Elo, mises, délais), jouables depuis le site ou Discord, message Discord
+// tenu à jour, et rien qu'un joueur ne puisse faire à la place de l'autre.
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-duels-'));
+for (const n of ['ECONOMY', 'ECHECS', 'P4', 'DUEL', 'ELO_GENERAL', 'REWARDS', 'SEASONS']) process.env[`${n}_FILE`] = path.join(tmp, `${n.toLowerCase()}.json`);
+process.env.USERMEM_DIR = path.join(tmp, 'users');
+const eco = require('../src/economy');
+const echecs = require('../src/echecs');
+const puissance4 = require('../src/puissance4');
+const slash = require('../src/slash');
+const usermem = require('../src/usermem');
+const { createCasino } = require('../site/casino');
+const { createGames } = require('../src/slash_games');
+
+let fail = 0;
+const ok = (c, m) => { if (c) console.log(`PASS ${m}`); else { fail++; console.log(`FAIL ${m}`); } };
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const A = { id: '100000000000000001', name: 'Alice' }; const B = { id: '100000000000000002', name: 'Bob' }; const C = { id: '100000000000000003', name: 'Chloé' };
+const people = [A, B, C];
+const lines = [];
+const sent = []; // messages Discord : { body, edits }
+const { versus } = createGames({ client: { user: { id: '9' } }, log: (l) => lines.push(l), slashAllowed: () => true });
+const send = async (body) => { const m = { id: String(sent.length + 1), body, edits: [], edit: async (x) => { m.edits.push(x); return m; } }; sent.push(m); return m; };
+const casino = createCasino({
+  person: (id) => (usermem.loadOptoutFresh().has(id) ? null : { name: people.find((p) => p.id === id)?.name || null, avatar: null }),
+  players: () => people, versus: { post: (jeu, g) => versus.post(jeu, g, send), sync: versus.sync }, log: (l) => lines.push(l),
+});
+const act = (user, jeu, action, extra = {}) => casino.act(user, { jeu, action, ...extra });
+const reset = () => { echecs.resetForTests(); puissance4.resetForTests(); slash.resetLimitsForTests(); sent.length = 0; for (const f of fs.readdirSync(tmp)) if (f.endsWith('.json')) fs.rmSync(path.join(tmp, f)); };
+
+(async () => {
+  // ---------- défi avec mise ----------
+  let r = act(A, 'echecs', 'membres');
+  ok(r.membres.length === 2 && !r.membres.some((p) => p.id === A.id), 'adversaires : les autres membres, pas soi');
+  ok(!act(A, 'echecs', 'jouer', { contre: '42', mise: '0' }).ok && !act(A, 'echecs', 'jouer', { contre: A.id }).ok && !act(A, 'echecs', 'jouer', {}).ok, 'défi : inconnu, soi-même ou personne refusés');
+  ok(/Mise entre 10/.test(act(A, 'echecs', 'jouer', { contre: B.id, mise: '5' }).error) && /reste 1\s000/.test(act(A, 'echecs', 'jouer', { contre: B.id, mise: '5000' }).error) && !act(A, 'echecs', 'jouer', { contre: B.id, mise: 'abc' }).ok, 'défi : mise trop basse, au-dessus du solde ou illisible refusée');
+  r = act(A, 'echecs', 'jouer', { contre: B.id, mise: '200' });
+  await wait(5);
+  ok(r.ok && r.game.state === 'challenge' && r.game.me === 0 && r.game.stake === 200 && r.me.balance === 800 && r.game.fen === undefined, 'défi lancé, mise débitée');
+  ok(sent.length === 1 && sent[0].body.content === `<@${B.id}>` && sent[0].body.allowed_mentions.users.join() === B.id && sent[0].body.components[0].components[0].custom_id === `ch:acc:${r.game.id}`, 'défi affiché sur Discord : notifie seulement le défié, avec ses boutons');
+  const id = r.game.id;
+  ok(/15 secondes/.test(act(A, 'echecs', 'jouer', { contre: C.id }).error) && /déjà une partie/.test(act(C, 'echecs', 'jouer', { contre: B.id }).error), 'un défi toutes les 15 s, une partie à la fois');
+  ok(!act(C, 'echecs', 'accepter', { id }).ok && !act(A, 'echecs', 'accepter', { id }).ok, 'seul le défié accepte');
+  r = act(B, 'echecs', 'etat');
+  ok(r.game.state === 'challenge' && r.game.me === 1 && r.game.players[0].name === 'Alice', 'le défié voit le défi sur le site');
+  r = act(B, 'echecs', 'accepter', { id });
+  await wait(5);
+  ok(r.ok && r.game.state === 'playing' && r.me.balance === 800 && r.game.fen.startsWith('rnbqkbnr') && sent[0].edits.length === 1, 'accepté sur le site : mise débitée, message Discord mis à jour');
+
+  // ---------- une partie des deux côtés ----------
+  const g = echecs.get(id);
+  const [W, N] = g.w === A.id ? [A, B] : [B, A];
+  r = act(W, 'echecs', 'etat');
+  ok(r.game.me === 0 && r.game.turn === 0 && r.game.moves.e2.join() === 'e3,e4' && act(N, 'echecs', 'etat').game.moves === null && act(C, 'echecs', 'etat').game === null, 'coups possibles donnés au joueur au trait seulement, partie invisible aux autres');
+  ok(/pas ton tour/.test(act(N, 'echecs', 'coup', { id, de: 'e7', vers: 'e5' }).error) && /pas permis/.test(act(W, 'echecs', 'coup', { id, de: 'e2', vers: 'e5' }).error) && !act(C, 'echecs', 'coup', { id, de: 'e2', vers: 'e4' }).ok && !act(W, 'echecs', 'coup', { id }).ok, 'coup hors tour, interdit, d\'un autre ou vide refusé');
+  act(W, 'echecs', 'coup', { id, de: 'f2', vers: 'f3' });
+  echecs.play(id, N.id, { from: 'e7', to: 'e5' }); // joué depuis Discord
+  r = act(W, 'echecs', 'etat');
+  ok(r.game.log.join() === 'f3,e5' && r.game.last.to === 'e5' && r.game.turn === 0, 'coup joué sur Discord visible sur le site');
+  r = act(N, 'echecs', 'nulle', { id });
+  ok(r.ok && r.game.offer === 1 && !act(N, 'echecs', 'repondre', { id, oui: true }).ok, 'nulle proposée, pas acceptable par soi-même');
+  r = act(W, 'echecs', 'repondre', { id, oui: false });
+  ok(r.ok && r.game.offer === null && r.game.state === 'playing', 'nulle refusée, on continue');
+  act(W, 'echecs', 'coup', { id, de: 'g2', vers: 'g4' });
+  r = act(N, 'echecs', 'coup', { id, de: 'd8', vers: 'h4' });
+  await wait(5);
+  ok(r.game.state === 'done' && r.game.check && r.game.result.outcome === 'win' && r.game.result.why === 'Échec et mat' && r.game.result.net === 180 && r.game.result.elo.d > 0 && r.game.result.cum === 100, 'mat : gagné, mises moins 5 %, Elo et récompense');
+  ok(r.me.balance === 800 + 380 + 100 && r.rank.wins === 1 && r.rank.place === 1 && r.rank.elo === r.game.result.elo.now, 'solde et classement à jour, les mêmes que /duel');
+  r = act(W, 'echecs', 'etat');
+  ok(r.game.result.outcome === 'lose' && r.game.result.net === -200 && r.me.balance === 820 && casino.state(W, 'echecs', { fresh: true }).game === null, 'l\'autre apprend sa défaite ; page rouverte : plus de partie');
+  ok(/Échec et mat/.test(sent[0].edits.at(-1).embeds[0].description) && lines.filter((l) => l.startsWith('site echecs done')).length === 1, 'fin affichée sur Discord, une ligne au journal');
+
+  // ---------- refus, retrait, délai ----------
+  reset();
+  r = act(A, 'puissance4', 'jouer', { contre: B.id, mise: '1k' });
+  ok(r.ok && r.me.balance === 0, 'puissance 4 : « 1k » misés');
+  act(B, 'puissance4', 'refuser', { id: r.game.id });
+  r = act(A, 'puissance4', 'etat');
+  ok(r.game.state === 'done' && r.game.result.outcome === 'void' && /Bob refuse ton défi. Ta mise est rendue/.test(r.game.result.why) && r.me.balance === 1000 && r.game.turn === undefined, 'défi refusé : mise rendue');
+  slash.resetLimitsForTests();
+  r = act(A, 'puissance4', 'jouer', { contre: B.id });
+  ok(act(A, 'puissance4', 'refuser', { id: r.game.id }).game.result.why === 'Défi retiré.', 'défi retiré par qui l\'a lancé');
+  slash.resetLimitsForTests();
+  act(A, 'puissance4', 'jouer', { contre: B.id });
+  puissance4.sweep(Date.now() + puissance4.CHALLENGE_MS + 1);
+  ok(/n’a pas répondu/.test(act(A, 'puissance4', 'etat').game.result.why), 'défi sans réponse : expiré');
+
+  // ---------- puissance 4 ----------
+  slash.resetLimitsForTests();
+  r = act(A, 'puissance4', 'jouer', { contre: B.id });
+  await wait(5);
+  act(B, 'puissance4', 'accepter', { id: r.game.id });
+  const p = puissance4.get(r.game.id);
+  const [R, J] = p.p1 === A.id ? [A, B] : [B, A];
+  ok(!act(R, 'puissance4', 'coup', { id: p.id, colonne: 9 }).ok && !act(R, 'puissance4', 'coup', { id: p.id, colonne: '3' }).ok && !act(R, 'puissance4', 'nulle', { id: p.id }).ok && !act(R, 'puissance4', 'toString', { id: p.id }).ok, 'puissance 4 : colonne ou action inconnue refusée');
+  for (const [who, colonne] of [[R, 0], [J, 1], [R, 0], [J, 1], [R, 0], [J, 1]]) act(who, 'puissance4', 'coup', { id: p.id, colonne });
+  r = act(R, 'puissance4', 'coup', { id: p.id, colonne: 0 });
+  await wait(5);
+  ok(r.game.state === 'done' && r.game.win.length === 4 && r.game.win.includes(21) && r.game.result.why === 'Quatre alignés' && r.game.moves.length === 7 && r.game.result.elo.d > 0, 'puissance 4 : quatre alignés, Elo');
+  ok(/Quatre alignés/.test(JSON.stringify(sent.at(-1).edits.at(-1))), 'puissance 4 : fin affichée sur Discord');
+
+  // ---------- contre l'IA ----------
+  reset();
+  r = act(A, 'puissance4', 'jouer', { contre: 'ia', niveau: 'facile', couleur: 'b' });
+  ok(r.ok && r.game.moves.length === 1 && r.game.me === 1 && r.game.players[0].ai && r.game.level === 'facile' && sent.length === 0, 'IA au puissance 4 : elle ouvre, rien sur Discord');
+  r = act(A, 'puissance4', 'abandonner', { id: r.game.id });
+  ok(r.game.result.outcome === 'lose' && /non classée/.test(r.game.result.note) && r.rank.games === 0, 'IA : abandon, hors classement');
+  r = act(A, 'echecs', 'jouer', { contre: 'ia', niveau: 'nimporte', couleur: 'w' });
+  r = act(A, 'echecs', 'coup', { id: r.game.id, de: 'e2', vers: 'e4' });
+  ok(r.game.thinking && r.game.level === 'moyen' && r.game.moves === null, 'IA aux échecs : elle réfléchit, niveau inconnu remplacé');
+  for (let i = 0; i < 100 && act(A, 'echecs', 'etat').game.thinking; i++) await wait(100);
+  r = act(A, 'echecs', 'etat');
+  ok(r.game.log.length === 2 && r.game.turn === 0 && r.game.moves, 'IA aux échecs : elle a répondu');
+
+  // ---------- vie privée ----------
+  reset();
+  fs.mkdirSync(process.env.USERMEM_DIR, { recursive: true });
+  fs.writeFileSync(path.join(process.env.USERMEM_DIR, '_optout.json'), JSON.stringify({ ids: [C.id] }));
+  echecs.challenge({ channelId: 'c1', a: C.id, b: A.id }); // défi lancé sur Discord par un membre en opt-out
+  r = act(A, 'echecs', 'etat');
+  ok(r.game.state === 'challenge' && !JSON.stringify(r).includes('Chloé'), 'membre en opt-out : jamais nommé sur le site');
+
+  fs.rmSync(tmp, { recursive: true, force: true });
+  console.log(fail ? `${fail} échec(s)` : 'ok échecs et puissance 4 du site');
+  process.exit(fail ? 1 : 0);
+})().catch((err) => { console.error(err); process.exit(1); });

@@ -190,6 +190,63 @@ crash.sweep(LAUNCH + crash.msFor(3) + crash.STATS_MS + 1_000);
 const ca = eco.casinoOf(A).crash; const cb2 = eco.casinoOf(B).crash;
 ok(ca && ca.games === 1 && ca.net === 100 && ca.mult === 2 && cb2.games === 1 && cb2.net === -50 && cb2.mult === 0, 'bilan casino de la manche : encaissé ×2, perdu au crash, une seule fois');
 
+// Manche commune à Discord et au site.
+reset();
+const W = crash.WEB;
+let sh = open(A, 100, { crash: 3 }).game;
+r = open(B, 100, { channelId: W });
+ok(r.ok && !r.created && r.game === sh && sh.web && sh.players.get(B).web && !sh.players.get(A).web, 'manche lancée sur Discord : le site monte dans la même');
+ok(/<@222222222222222222> 🌐/.test(crash.gameMessage(sh, NOW).embeds[0].description), 'passager du site signalé dans le salon');
+ok(open(A, 100, { channelId: W }).reason === 'joined', 'déjà à bord depuis Discord');
+r = open(C, 100, { channelId: 'c2' });
+ok(r.ok && r.created && !r.game.web && crash.of(C) !== sh, 'autre salon : sa propre manche, pas mélangée');
+reset();
+sh = open(A, 100, { crash: 3, channelId: W }).game;
+r = open(B, 100);
+ok(r.ok && !r.created && r.game === sh && sh.channelId === 'c1' && !sh.message, 'manche lancée sur le site : /crash y monte, elle s\'affiche dans le salon');
+ok(open(C, 100).game === sh && open(C, 100).reason === 'joined', 'et le salon continue avec elle');
+reset();
+sh = open(A, 100, { crash: 3, channelId: W }).game;
+crash.sweep(LAUNCH);
+r = open(B, 100);
+ok(r.ok && r.created && r.game !== sh, 'manche du site déjà en vol : le salon ouvre la sienne, sans attendre');
+r = open(A, 100, { channelId: 'c3' });
+ok(r.reason === 'joined' && r.game === sh && sh.channelId === 'c3', 'déjà à bord sur le site : /crash affiche la manche dans le salon');
+// Crash d'une manche commune : Discord le montre à son heure, le site WEB_LATE_MS après, et personne n'encaisse après l'avoir vu.
+const shared = (point = 3) => {
+  reset();
+  const x = open(A, 100, { crash: point }).game;
+  open(B, 100, { channelId: W }); open(C, 100);
+  crash.sweep(LAUNCH);
+  x.message = { id: 'x' }; x.route = {};
+  see(x, x.crashAt - 300); x.shownAt = x.crashAt - 300; x.dirty = false;
+  return x;
+};
+sh = shared();
+ok(crash.nextEvent() === sh.crashAt && crash.sweep(sh.crashAt).includes(sh), 'quelqu\'un sur le site : Discord montre le crash à son heure');
+m = crash.render(sh, sh.crashAt);
+ok(/Crash à ×3,00/.test(m.embeds[0].title) && sh.state === 'flying' && sh.over, 'image du crash envoyée, manche pas encore réglée (rien ne fuit vers le site)');
+sh.over.at = sh.crashAt + 250; sh.dirty = false;
+ok(!crash.sweep(sh.crashAt + 100).length && crash.nextEvent() === sh.crashAt + crash.WEB_LATE_MS, 'plus d\'image en attendant l\'annonce sur le site');
+r = crash.cashWeb(sh.id, B, 2.98, sh.crashAt + 150);
+ok(r.ok && r.player.cashed === 2.98 && sh.state === 'flying', 'clic du site parti juste avant le crash : payé');
+crash.sweep(sh.crashAt + crash.WEB_LATE_MS);
+ok(sh.state === 'done' && !sh.closed, 'annoncé sur le site : manche réglée, Discord attend encore les clics en route');
+r = crash.cash(sh.id, A, sh.crashAt + 640, sh.crashAt + 600);
+ok(r.ok && r.late && r.player.cashed === sh.views.at(-1).mult, 'joueur de Discord : clic payé tant que le crash vient à peine de s\'afficher');
+ok(crash.cash(sh.id, C, sh.crashAt + 700, sh.crashAt + 250 + crash.LATE_MS).reason === 'crashed', 'puis plus rien');
+sh = shared();
+crash.viewing(A, true);
+crash.render(sh, sh.crashAt); // affichage sur Discord en retard : seul celui qui regarde aussi le site est limité
+crash.sweep(sh.crashAt + crash.WEB_LATE_MS);
+ok(crash.cash(sh.id, A, sh.crashAt + 1000, sh.crashAt + crash.WEB_LATE_MS + crash.LATE_MS).reason === 'crashed', 'Discord lent, page du site ouverte : pas d\'encaissement après y avoir vu le crash');
+ok(crash.cash(sh.id, C, sh.crashAt + 1000, sh.crashAt + 900).ok, 'Discord lent, sans le site : payé comme avant');
+crash.viewing(A, false);
+sh = shared();
+ok(crash.cash(sh.id, A, sh.crashAt + 50, sh.crashAt + 20).ok && sh.state === 'flying', 'clic sur Discord entre le crash et l\'annonce du site : payé sans rien annoncer');
+r = crash.cash(sh.id, B, sh.crashAt + 60, sh.crashAt + 30);
+ok(r.ok, 'monté à bord sur le site, encaissé avec le bouton de Discord');
+
 // Mise de 0 : une manche pour le fun, même sans $CUM.
 reset();
 eco.debit(C, 1000);

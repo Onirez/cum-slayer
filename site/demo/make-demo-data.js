@@ -110,6 +110,15 @@ function build(dir = path.join(os.tmpdir(), 'cum-slayer-site-demo')) {
     triggers: Array.from({ length: 120 }, () => ({ trigger: kinds[Math.floor(rand() * kinds.length)], at: now - Math.floor(rand() * 30 * 86400000) })),
   }));
   fs.writeFileSync(path.join(dir, 'lifetime.json'), JSON.stringify({ messagesRead: 1234567 }));
+  // Casino : soldes et bilans inventés, pour les classements de l'accueil (le n° 7, en opt-out, ne doit pas s'y voir).
+  const casino = (k, games, net, best, mult) => ({ casino: { [k]: { games, bet: games * 200, net, best, ...(mult ? { mult } : {}) } } });
+  const players = {
+    3: { balance: 18_420, ...casino('crash', 61, 9_240, 7_850, 24.1) }, 4: { balance: 12_075, ...casino('mines', 88, 4_310, 5_600, 12.4) },
+    5: { balance: 9_310, ...casino('blackjack', 140, 1_150, 3_000) }, 6: { balance: 640, ...casino('pont', 45, -6_200, 1_840, 15.52) },
+    7: { balance: 15_000, ...casino('pont', 12, 6_000, 6_000, 31.04) }, 8: { balance: 7_760, ...casino('crash', 30, 820, 2_100, 6.2) },
+    9: { balance: 5_020, ...casino('mines', 19, -430, 900, 4.1) }, 10: { balance: 3_300, ...casino('blackjack', 52, 310, 1_500) },
+  };
+  fs.writeFileSync(path.join(dir, 'economy.json'), JSON.stringify({ players: Object.fromEntries(Object.entries(players).map(([n, p]) => [String(100000000000000000n + BigInt(n)), p])) }));
   // Member directory cache (what the bridge's SITE_MEMBERS_EXPORT would write). No real avatars: demo placeholders.
   fs.mkdirSync(path.join(dir, 'site'), { recursive: true });
   const dirMembers = {};

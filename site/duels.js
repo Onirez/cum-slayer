@@ -1,0 +1,192 @@
+'use strict';
+
+/**
+ * Échecs et puissance 4 du casino du site (demandés par le créateur le 24 déc. 2026).
+ *
+ * Mêmes moteurs que /duel (src/echecs.js, src/puissance4.js), donc même Elo, mêmes mises et mêmes délais. Une partie est un seul
+ * objet en mémoire : chacun la joue depuis le site ou depuis son message Discord, comme il veut. Un défi lancé ici s'affiche dans
+ * le salon du casino (post), où il notifie le défié comme /duel ; un coup joué ici met ce message à jour (sync).
+ *
+ * La page n'envoie que des intentions. Le serveur vérifie tout et ne donne les coups possibles qu'au joueur au trait.
+ */
+
+const duel = require('../src/duel');
+const echecs = require('../src/echecs');
+const economy = require('../src/economy');
+const games = require('../src/games');
+const { WEB } = require('../src/game_table');
+const puissance4 = require('../src/puissance4');
+const slash = require('../src/slash');
+const stakes = require('../src/duel_stakes');
+
+const ENGINES = { echecs, puissance4 };
+const own = (o, k) => typeof k === 'string' && Object.hasOwn(o, k);
+
+const WHY = {
+  engaged: 'Toi ou ton adversaire avez déjà une partie de ce jeu en cours, ici ou sur Discord.',
+  who: 'Choisis un adversaire dans la liste.',
+  stake: `Mise entre ${stakes.MIN} et ${economy.fmt(stakes.MAX)}, ou 0 pour jouer sans mise.`,
+  wait: 'Doucement, un défi toutes les 15 secondes.',
+  not_target: 'Ce défi n’est pas pour toi.',
+  not_player: 'Tu ne joues pas cette partie.',
+  not_turn: 'Ce n’est pas ton tour.',
+  thinking: 'L’IA réfléchit, patience.',
+  illegal: 'Ce coup n’est pas permis.',
+  column: 'Cette colonne est pleine.',
+};
+const ENDS = {
+  mat: 'Échec et mat', align: 'Quatre alignés', pat: 'Pat', materiel: 'Plus assez de pièces pour mater', repetition: 'Trois fois la même position',
+  cinquante: 'Cinquante coups sans prise', nulle: 'Nulle d’un commun accord', plein: 'Plateau plein',
+};
+
+/**
+ * face(id) : { name, avatar } d'un membre (sans nom s'il est en opt-out) ; players() : membres qu'on peut défier.
+ * post(jeu, partie) et sync(jeu, partie) : messages Discord (src/slash_games.js), absents en démo.
+ */
+function createDuels({ face, players = () => [], post = () => {}, sync = () => {}, log = () => {} }) {
+  const seats = new Map(); // `${jeu}:${membre}` -> sa dernière partie (gardée finie : la page vient chercher le résultat)
+  const has = (jeu) => own(ENGINES, jeu);
+
+  // Camps d'une partie : [premier, second] (blancs et noirs, ou rouges et jaunes) ; null = l'IA. Un défi n'en a pas encore.
+  const sides = (jeu, g) => (g.w || g.bl || g.p1 || g.p2 ? (jeu === 'echecs' ? [g.w, g.bl] : [g.p1, g.p2]) : null);
+  const turnOf = (jeu, g) => (jeu === 'echecs' ? (g.chess.turn() === 'w' ? 0 : 1) : g.turn - 1);
+  const sideOf = (jeu, winner) => (winner === null ? null : jeu === 'echecs' ? (winner === 'w' ? 0 : 1) : winner - 1);
+  const levelName = (jeu, g) => ENGINES[jeu].LEVELS[g.level].label;
+  const nameOf = (id) => face(id).name || 'Ton adversaire';
+
+  function rankOf(jeu, id) {
+    const doc = duel.load(games.byKey(jeu).file());
+    const p = doc.players[id];
+    if (!p) return { elo: 0, rank: duel.rankFor(0).name, place: null, games: 0, wins: 0, draws: 0, losses: 0 };
+    const place = duel.position(doc, id);
+    return { elo: p.elo, rank: duel.rankFor(p.elo, place).name, place, games: p.games, wins: p.wins, draws: p.draws || 0, losses: p.losses };
+  }
+
+  // Fin de partie vue par ce joueur : ce qui s'est passé, ses $CUM, son Elo.
+  function resultOf(jeu, g, id, me) {
+    const { kind } = g.result;
+    if (!sides(jeu, g)) {
+      const mine = g.a === id;
+      const other = nameOf(mine ? g.b : g.a);
+      const text = { refus: mine ? `${other} refuse ton défi.` : 'Défi refusé.', annule: mine ? 'Défi retiré.' : `${other} retire son défi.`, expire: mine ? `${other} n’a pas répondu.` : 'Trop tard, le défi a expiré.' }[kind];
+      return { outcome: 'void', why: `${text}${g.stake && mine ? ' Ta mise est rendue.' : ''}` };
+    }
+    const winner = sideOf(jeu, g.result.winner);
+    const outcome = winner === null ? 'draw' : winner === me ? 'win' : 'lose';
+    const loser = winner === null || g.level ? null : nameOf(sides(jeu, g)[1 - winner]);
+    const why = kind === 'abandon' ? (outcome === 'win' ? `${loser} abandonne` : 'Tu abandonnes')
+      : kind === 'temps' ? (outcome === 'win' ? `Temps écoulé pour ${loser}` : 'Ton temps est écoulé') : ENDS[kind];
+    const r = { outcome, why, winner, net: 0, elo: null, cum: 0, note: '' };
+    const s = g.stake?.done;
+    if (s) r.net = !s.winner ? 0 : s.winner === id ? s.pot - g.stake.amount : -g.stake.amount;
+    if (g.level) r.note = 'Partie contre l’IA, non classée.';
+    else if (g.rating?.short) r.note = 'Partie trop courte pour le classement.';
+    else if (g.rating && !g.rating.ranked) r.note = `Déjà ${duel.PAIR_RANKED_PER_DAY} parties classées ensemble aujourd’hui : celle-ci ne compte pas.`;
+    else if (g.rating) {
+      const first = winner === null ? me === 0 : winner === me; // en cas de nulle, le premier camp est noté « winner » (src/ranked.js)
+      const k = first ? 'w' : 'l';
+      const gain = g.rating.rewards?.[k];
+      r.elo = { d: first ? g.rating.gain : -g.rating.loss, now: (first ? g.rating.winner : g.rating.loser).elo, rank: g.rating.after[k].name };
+      r.cum = gain ? gain.amount + gain.bonus : 0;
+      if (gain?.bonus) r.note = `Nouveau rang : ${g.rating.after[k].name}, +${economy.fmt(gain.bonus)} de bonus.`;
+    }
+    return r;
+  }
+
+  const VIEWS = {
+    echecs: (g, mine) => {
+      const by = mine ? echecs.movesByFrom(g) : null;
+      return {
+        fen: g.chess.fen().split(' ')[0], last: g.last, check: g.chess.isCheck(), log: g.log.map((m) => echecs.frSan(m.san)), thinking: g.thinking,
+        offer: g.drawOffer === null ? null : g.drawOffer === 'w' ? 0 : 1,
+        moves: by ? Object.fromEntries([...by].map(([from, list]) => [from, [...new Set(list.map((m) => m.to))]])) : null,
+      };
+    },
+    puissance4: (g) => ({ moves: g.moves, win: g.win ? g.win.map(([c, r]) => r * 7 + c) : null }),
+  };
+  function viewOf(jeu, g, id) {
+    if (!g) return null;
+    const pair = sides(jeu, g);
+    const me = pair ? pair.indexOf(id) : g.a === id ? 0 : 1;
+    const base = {
+      id: g.id, state: g.state, me, deadline: g.deadline, stake: g.stake?.amount || 0, level: g.level,
+      players: (pair || [g.a, g.b]).map((p) => (p ? { id: p, ...face(p) } : { ai: true, name: 'L’IA', level: levelName(jeu, g).toLowerCase() })),
+      ...(g.state === 'done' ? { result: resultOf(jeu, g, id, me) } : {}),
+    };
+    if (!pair) return base;
+    const turn = turnOf(jeu, g);
+    return { ...base, turn, ...VIEWS[jeu](g, g.state === 'playing' && !g.thinking && turn === me) };
+  }
+
+  function state(user, jeu, { fresh = false } = {}) {
+    const key = `${jeu}:${user.id}`;
+    const live = ENGINES[jeu].of(user.id);
+    if (live) seats.set(key, live);
+    const g = live || seats.get(key) || null;
+    return { now: Date.now(), rank: rankOf(jeu, user.id), game: g && !(fresh && g.state === 'done') ? viewOf(jeu, g, user.id) : null };
+  }
+
+  // Après une action : l'IA répond si c'est à elle, et le message Discord de la partie suit.
+  function settle(jeu, g) {
+    if (jeu === 'echecs' && echecs.aiToMove(g)) {
+      echecs.aiMove(g.id).then(() => { sync(jeu, g); ended(jeu, g); }).catch((err) => log(`site echecs ai failed id=${g.id}: ${err.message}`));
+    }
+    sync(jeu, g);
+    ended(jeu, g);
+  }
+  function ended(jeu, g) {
+    if (g.state !== 'done' || g.noted) return;
+    g.noted = true;
+    log(`site ${jeu} done id=${g.id} result=${g.result.kind}`);
+  }
+
+  function play(user, jeu, b) {
+    const engine = ENGINES[jeu];
+    const cd = slash.checkCooldown(engine.COMMAND_NAME, user.id, engine.COOLDOWN_MS); // le même délai que /duel
+    if (!cd.ok) return { ok: false, reason: 'wait' };
+    let res;
+    let what;
+    if (b.contre === 'ia') {
+      res = engine.startAI({ channelId: WEB, userId: user.id, level: own(engine.LEVELS, b.niveau) ? b.niveau : 'moyen', color: ['w', 'b', 'r'].includes(b.couleur) ? b.couleur : 'w' });
+      what = `ia=${res.game?.level}`;
+    } else {
+      const target = players().find((p) => p.id === b.contre && p.id !== user.id);
+      if (!target) return { ok: false, reason: 'who' };
+      const stake = b.mise ? economy.parseBet(b.mise, economy.balance(user.id), stakes.MAX) ?? -1 : 0;
+      res = engine.challenge({ channelId: WEB, a: user.id, b: target.id, stake });
+      what = `target=${target.id}${stake ? ` stake=${stake}` : ''}`;
+    }
+    if (!res.ok) return res.reason === 'busy' ? { ok: false, reason: 'engaged' } : res;
+    slash.markCooldown(engine.COMMAND_NAME, user.id);
+    log(`site /${jeu} user=${user.id} ${what} id=${res.game.id}`);
+    if (res.game.state === 'challenge') post(jeu, res.game); else settle(jeu, res.game);
+    return res;
+  }
+
+  const MOVES = {
+    accepter: (jeu, id, user) => ENGINES[jeu].accept(id, user),
+    refuser: (jeu, id, user) => ENGINES[jeu].refuse(id, user),
+    abandonner: (jeu, id, user) => ENGINES[jeu].resign(id, user),
+    nulle: (jeu, id, user) => (jeu === 'echecs' ? echecs.offerDraw(id, user) : { ok: false, reason: 'cant' }),
+    repondre: (jeu, id, user, b) => (jeu === 'echecs' ? echecs.answerDraw(id, user, b.oui === true) : { ok: false, reason: 'cant' }),
+    coup: (jeu, id, user, b) => {
+      if (jeu === 'echecs') return echecs.play(id, user, { from: String(b.de), to: String(b.vers), promotion: ['q', 'r', 'b', 'n'].includes(b.promotion) ? b.promotion : undefined });
+      const res = puissance4.play(id, user, b.colonne);
+      return res.reason === 'full' ? { ok: false, reason: 'column' } : res;
+    },
+  };
+  function act(user, jeu, b) {
+    if (b.action === 'jouer') return play(user, jeu, b);
+    if (b.action === 'membres') return { ok: true, extra: { membres: players().filter((p) => p.id !== user.id) } };
+    if (!own(MOVES, b.action)) return { ok: false, reason: 'cant' };
+    const res = MOVES[b.action](jeu, String(b.id), user.id, b);
+    if (res.ok) settle(jeu, res.game);
+    return res;
+  }
+
+  return { has, state, act };
+}
+
+const RULES = { minStake: stakes.MIN, maxStake: stakes.MAX, fee: Math.round(economy.DUEL_FEE * 100) };
+
+module.exports = { createDuels, GAMES: Object.keys(ENGINES), RULES, WHY };

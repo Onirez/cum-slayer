@@ -8,7 +8,7 @@ const { discordText } = require('./discord-markdown');
 const ASSET_V = (() => {
   try {
     const h = require('crypto').createHash('sha1');
-    for (const f of ['style.css', 'casino.js', 'site.js']) h.update(require('fs').readFileSync(require('path').join(__dirname, 'public', f)));
+    for (const f of ['style.css', 'casino.js', 'duels.js', 'site.js']) h.update(require('fs').readFileSync(require('path').join(__dirname, 'public', f)));
     return h.digest('hex').slice(0, 10);
   } catch { return String(Date.now()); }
 })();
@@ -67,7 +67,7 @@ function head(title) {
   return `<!doctype html><html lang="fr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#140e18">
 <title>${esc(title)} · cûm slayer</title>
-<link rel="icon" href="/static/avatar.jpg"><link rel="stylesheet" href="/static/style.css?v=${ASSET_V}"><script src="/static/casino.js?v=${ASSET_V}" defer></script><script src="/static/site.js?v=${ASSET_V}" defer></script></head>`;
+<link rel="icon" href="/static/avatar.jpg"><link rel="stylesheet" href="/static/style.css?v=${ASSET_V}"><script src="/static/casino.js?v=${ASSET_V}" defer></script><script src="/static/duels.js?v=${ASSET_V}" defer></script><script src="/static/site.js?v=${ASSET_V}" defer></script></head>`;
 }
 
 function brand() {
@@ -137,7 +137,7 @@ function login({ auth, demoMembers = [], destination = '/', error = null }) {
     <p class="lead">Ici c’est chez moi. Connecte-toi avec Discord et je vérifie que tu fais partie du Royaume.</p>
     ${error ? `<p class="warn" role="alert">${esc(errors[error] || 'Erreur bizarre. Réessaie.')}</p>` : ''}
     ${action}
-    <details class="privacy"><summary>Données de connexion</summary><p>Je consulte la liste de tes serveurs pour vérifier ton appartenance au Royaume. Ton identifiant, ton pseudo et ton avatar restent dans le cookie de session pendant 7 jours. Je touche pas à tes DM et je poste rien à ta place.</p></details>
+    <details class="privacy"><summary>Données de connexion</summary><p>Je consulte la liste de tes serveurs pour vérifier ton appartenance au Royaume. Ton identifiant, ton pseudo et ton avatar restent dans le cookie de session pendant 7 jours. Je touche pas à tes DM et je poste rien à ta place, à part les défis que tu lances et tes gros gains au casino.</p></details>
   </div>
 </main></body></html>`;
 }
@@ -675,8 +675,12 @@ const CASINO = {
   blackjack: ['Blackjack', '♠', 'Bats le croupier à 21', 'Approche-toi de 21 sans dépasser, et bats le croupier. Il tire jusqu’à 16 et sur 17 souple, puis s’arrête. Un blackjack paie 3 pour 2, une égalité rend la mise. On peut doubler sur deux cartes et séparer deux cartes de même valeur, une fois.', 'Bien joué, il rend 99,7 % des mises en moyenne.'],
   mines: ['Mines', '✹', 'Un clic de trop, boum', 'Vingt cases, et des mines cachées dedans. Chaque case sûre fait monter le gain, une mine fait tout perdre. Encaisse quand tu veux. Plus il y a de mines, plus ça monte vite.', 'Il rend 97 % des mises en moyenne.'],
   pont: ['Pont', '⧉', 'Gauche ou droite ?', 'Dix rangées de deux vitres : une tient, l’autre casse. Chaque rangée traversée double le gain. Encaisse avant la chute, ou va au bout pour ×993,28.', 'Il rend 97 % des mises en moyenne.'],
-  crash: ['Crash', '➚', 'Encaisse à temps', 'Une seule manche pour tous ceux qui jouent ici. Après dix secondes d’embarquement, le multiplicateur double toutes les sept secondes, jusqu’au crash. Encaisse avant, à la main ou avec l’encaissement auto.', 'Il rend 97 % des mises en moyenne.'],
+  crash: ['Crash', '➚', 'Encaisse à temps', 'Une seule manche pour tout le monde, ici et sur Discord. Après dix secondes d’embarquement, le multiplicateur double toutes les sept secondes, jusqu’au crash. Encaisse avant, à la main ou avec l’encaissement auto.', 'Il rend 97 % des mises en moyenne.'],
+  echecs: ['Échecs', '♞', 'Mate ton pote, ou l’IA', 'Glisse une pièce ou touche-la, puis touche sa case d’arrivée. Toutes les règles y sont : roque, prise en passant, promotion, pat et nulles. Dix minutes par coup, sinon la partie est perdue.', 'moins de deux coups chacun'],
+  puissance4: ['Puissance 4', '◉', 'Quatre à la suite', 'Touche une colonne pour y lâcher ton jeton. Le premier qui en aligne quatre, en ligne, en colonne ou en diagonale, a gagné. Trois minutes par coup, sinon la partie est perdue.', 'moins de trois coups chacun'],
 };
+const DUEL = new Set(['echecs', 'puissance4']);
+const COINS = 'Les 💧CUM n’ont aucune valeur réelle.';
 function casinoHead(me) {
   return `<header class="cs-head">
     <h1><a href="/casino">Casino</a></h1>
@@ -687,9 +691,13 @@ function casinoHead(me) {
     </div>
   </header>`;
 }
-// Accueil : une affiche par jeu, illustrée avec le personnage du site.
-function casinoHome({ user, demo, me }) {
-  const posters = Object.entries(CASINO).map(([k, [name, , hook]]) => `<li><a class="cs-poster cs-poster-${k}" href="/casino?jeu=${k}">
+// Accueil : une affiche par jeu, illustrée avec le personnage du site, puis les classements (casino.lobby, site/casino.js).
+function casinoBoard(title, { list, mine }, user, sign = '') {
+  const row = (r) => `<li${r.id === user.id ? ' class="me"' : ''}><span class="cs-place">${r.place}</span><a href="/membres/${esc(r.id)}">${avatar(r)}<span>${esc(r.name || (r.id === user.id ? user.name : 'Quelqu’un'))}</span></a><b>${sign}${fr(r.v)}${r.k ? `<small>${CASINO[r.k][0]}</small>` : ''}</b></li>`;
+  return `<section class="cs-board"><h2>${title}</h2>${list.length ? `<ol>${list.map(row).join('')}${mine ? row(mine) : ''}</ol>` : '<p class="small">Personne pour l’instant.</p>'}</section>`;
+}
+function casinoHome({ user, demo, me, boards }) {
+  const posters = Object.entries(CASINO).map(([k, [name, , hook]]) => `<li${DUEL.has(k) ? ' class="wide"' : ''}><a class="cs-poster cs-poster-${k}" href="/casino?jeu=${k}">
       <img src="/static/casino-${k}.webp" alt="" width="800" height="1000">
       <span class="cs-poster-text"><b>${name}</b><span>${hook}</span></span>
     </a></li>`).join('');
@@ -698,12 +706,53 @@ function casinoHome({ user, demo, me }) {
   ${casinoHead(me)}
   <p class="cs-say" role="status" data-say></p>
   <ul class="cs-posters">${posters}</ul>
-  <p class="cs-foot">Même solde, même banque et mêmes règles que sur Discord. Les 💧CUM n’ont aucune valeur réelle.</p>
+  <div class="cs-boards">${casinoBoard('Les plus riches', boards.rich, user)}${casinoBoard('Meilleurs bilans', boards.net, user, '+')}${casinoBoard('Plus gros gains', boards.best, user, '+')}</div>
+  <p class="cs-foot">Même solde, même banque et mêmes règles que sur Discord. ${COINS}</p>
 </section>`;
   return layout({ title: 'Casino', active: '/casino', user, demo, body });
 }
 // La page donne la structure et l'état de départ ; site/public/casino.js dessine le jeu et parle à /casino/api.
-function casino({ user, demo, jeu, state, rules }) {
+function casinoTabs(jeu) {
+  return `<nav class="cs-tabs" aria-label="Jeux">${Object.entries(CASINO).map(([k, [label, glyph]]) => `<a href="/casino?jeu=${k}" aria-label="${label}"${k === jeu ? ' aria-current="page"' : ''}><span aria-hidden="true">${glyph}</span><b>${label.replace('uissance ', '<i>uissance </i>')}</b></a>`).join('')}</nav>`;
+}
+function betField(max) {
+  return `<label class="cs-bet"><span>Mise</span>
+        <span class="cs-field"><img src="/static/goutte.png" alt="" width="22" height="22"><input name="mise" inputmode="text" maxlength="12" value="${max ? 100 : 0}" aria-describedby="cs-say">${max ? '<button type="button" class="cs-mini" data-half aria-label="Diviser la mise par deux">½</button><button type="button" class="cs-mini" data-double aria-label="Doubler la mise">×2</button><button type="button" class="cs-mini" data-max>Max</button>' : ''}</span></label>`;
+}
+// Échecs et puissance 4 : choix de l'adversaire, puis la partie. site/public/duels.js dessine le plateau.
+function casinoDuel({ user, demo, jeu, state, rules }) {
+  const [name, , , rule, short] = CASINO[jeu];
+  const { minStake, maxStake, fee } = rules.duel;
+  const seg = (field, legend, options, on) => `<fieldset class="cs-seg"><legend>${legend}</legend><div>${options.map(([v, label]) => `<label><input type="radio" name="${field}" value="${v}"${v === on ? ' checked' : ''}><span>${label}</span></label>`).join('')}</div></fieldset>`;
+  const colors = jeu === 'echecs' ? [['w', 'Blancs'], ['b', 'Noirs'], ['r', 'Hasard']] : [['w', 'Moi'], ['b', 'L’IA'], ['r', 'Hasard']];
+  const body = `
+<section class="casino cs-duel cs-${jeu}" data-jeu="${jeu}" data-duel data-avatar="${esc(user.avatar || '')}" data-state="${esc(JSON.stringify(state))}" data-rules="${esc(JSON.stringify(rules.duel))}">
+  ${casinoHead(state.me)}
+  ${casinoTabs(jeu)}
+  <div class="cs-table">
+    <div class="cs-stage" data-stage><noscript>Le casino a besoin de JavaScript.</noscript></div>
+    <form class="cs-panel" data-panel autocomplete="off">
+      <div class="cs-result" data-result hidden></div>
+      <div class="cs-moves" data-moves hidden></div>
+      <div class="cs-sheet" data-sheet hidden></div>
+      <button class="cs-go" data-go disabled>Jouer</button>
+      <div class="cs-setup" data-setup>
+        ${seg('contre', 'Adversaire', [['ia', 'L’IA'], ['membre', 'Un membre']], 'ia')}
+        <div class="cs-setup" data-ia>${seg('niveau', 'Niveau', [['facile', 'Facile'], ['moyen', 'Moyen'], ['difficile', 'Difficile']], 'moyen')}${seg('couleur', jeu === 'echecs' ? 'Je joue les' : 'Qui commence', colors, 'w')}</div>
+        <div class="cs-setup" data-membre hidden><button type="button" class="cs-foe" data-foe></button>
+          ${betField(0)}
+          <div class="cs-chips" role="group" aria-label="Mises rapides">${[0, 100, 500, 1000].map((n) => `<button type="button" class="cs-chip" data-mise="${n}">${n ? fr(n) : 'Sans'}</button>`).join('')}</div></div>
+      </div>
+      <p class="cs-say" id="cs-say" role="status" data-say></p>
+      <dl class="cs-stats" data-stats></dl>
+    </form>
+  </div>
+  <details class="cs-rules"><summary>Règles : ${name}</summary><p>${rule} Contre un membre, la partie compte pour l’Elo, comme avec /duel (sauf une partie de ${short}), et le défi s’affiche aussi sur Discord : chacun joue d’où il veut. Mise facultative de ${minStake} à ${fr(maxStake)} chacun : le gagnant empoche tout, moins ${fee} % pour la banque, et une nulle rend les mises. ${COINS}</p></details>
+</section>`;
+  return layout({ title: `Casino · ${name}`, active: '/casino', user, demo, body });
+}
+function casino({ user, demo, jeu, duel, state, rules }) {
+  if (duel) return casinoDuel({ user, demo, jeu, state, rules });
   const [name, , , rule, back] = CASINO[jeu];
   const chips = [100, 500, 1000, 5000].map((n) => `<button type="button" class="cs-chip" data-mise="${n}">${fr(n)}</button>`).join('');
   const option = jeu === 'mines' ? `<label class="cs-option"><span>Mines <output data-mines-out>${rules.mines.start}</output></span>
@@ -713,21 +762,20 @@ function casino({ user, demo, jeu, state, rules }) {
   const body = `
 <section class="casino cs-${jeu}" data-jeu="${jeu}" data-user="${esc(user.id)}" data-state="${esc(JSON.stringify(state))}" data-rules="${esc(JSON.stringify(rules))}">
   ${casinoHead(state.me)}
-  <nav class="cs-tabs" aria-label="Jeux">${Object.entries(CASINO).map(([k, [label, glyph]]) => `<a href="/casino?jeu=${k}"${k === jeu ? ' aria-current="page"' : ''}><span aria-hidden="true">${glyph}</span>${label}</a>`).join('')}</nav>
+  ${casinoTabs(jeu)}
   <div class="cs-table">
     <div class="cs-stage" data-stage><noscript>Le casino a besoin de JavaScript.</noscript></div>
     <form class="cs-panel" data-panel autocomplete="off">
       <div class="cs-moves" data-moves hidden></div>
       <button class="cs-go" data-go disabled>Jouer</button>
-      <label class="cs-bet"><span>Mise</span>
-        <span class="cs-field"><img src="/static/goutte.png" alt="" width="22" height="22"><input name="mise" inputmode="text" maxlength="12" value="100" aria-describedby="cs-say"><button type="button" class="cs-mini" data-half aria-label="Diviser la mise par deux">½</button><button type="button" class="cs-mini" data-double aria-label="Doubler la mise">×2</button><button type="button" class="cs-mini" data-max>Max</button></span></label>
+      ${betField(rules.maxBet)}
       <div class="cs-chips" role="group" aria-label="Mises rapides">${chips}</div>
       ${option}
       <p class="cs-say" id="cs-say" role="status" data-say></p>
       <dl class="cs-stats" data-stats></dl>
     </form>
   </div>
-  <details class="cs-rules"><summary>Règles : ${name}</summary><p>${rule} ${back} Mise de 0 à ${fr(rules.maxBet)}, 0 pour jouer pour le fun. Même solde, même banque et mêmes règles que sur Discord. Les 💧CUM n’ont aucune valeur réelle.</p></details>
+  <details class="cs-rules"><summary>Règles : ${name}</summary><p>${rule} ${back} Mise de 0 à ${fr(rules.maxBet)}, 0 pour jouer pour le fun. Même solde, même banque et mêmes règles que sur Discord. ${COINS}</p></details>
 </section>`;
   return layout({ title: `Casino · ${name}`, active: '/casino', user, demo, body });
 }

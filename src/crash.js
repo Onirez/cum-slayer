@@ -12,7 +12,7 @@
 // Les mises sont débitées à l'embarquement (economy.hold), remboursées si le pont redémarre. Une manche par joueur à la fois.
 // Pas de modèle, pas de Discord ici : slash_games.js applique les messages.
 const crypto = require('crypto');
-const { newId } = require('./game_table');
+const { newId, WEB } = require('./game_table');
 const economy = require('./economy');
 
 const COMMAND_NAME = 'crash';
@@ -35,11 +35,16 @@ const HANG_MS = 10_000; // affichage du crash jamais confirmé : on n'attend pas
 const STATS_MS = HANG_MS + LATE_MS + 5_000; // plus aucun clic tardif ne peut être payé : bilan casino de la manche
 const FINISHED_MS = 30 * 60_000;
 const COOLDOWN_MS = 3_000;
-// Manches du site (site/casino.js) : une seule, commune à tous ceux qui y jouent. La page anime le multiplicateur elle-même et dit
-// ce qu'elle affichait au clic ; on paie ça (cashWeb), au moins le multiplicateur d'il y a WEB_SEEN_MS. Le crash n'est annoncé que
-// WEB_LATE_MS après son heure : un clic encore en route est payé, au plus au point de crash. Un crash sous WEB_LATE_FROM est annoncé
-// tout de suite, sinon encaisser juste après le décollage serait sans risque. Même un robot récupère moins de 99 % de ses mises.
-const WEB = 'web'; // leur « salon »
+// Manche du site (site/casino.js), la même que sur Discord (demandé par le créateur le 24 déc. 2026) : g.web, une seule à la fois.
+// Une manche lancée sur Discord s'affiche aussi sur le site ; une manche lancée sur le site (salon WEB, sans message) s'affiche dans
+// le premier salon où quelqu'un monte à bord avec /crash. La page anime le multiplicateur elle-même et dit ce qu'elle affichait au
+// clic ; on paie ça (cashWeb), au moins le multiplicateur d'il y a WEB_SEEN_MS. Le site n'annonce le crash que WEB_LATE_MS après son
+// heure : un clic encore en route est payé, au plus au point de crash. Un crash sous WEB_LATE_FROM est annoncé tout de suite, sinon
+// encaisser juste après le décollage serait sans risque. Même un robot récupère moins de 99 % de ses mises.
+// Personne ne doit voir le crash d'un côté et encaisser encore de l'autre. Quand quelqu'un est sur le site (onSite) : Discord
+// montre le crash à son heure, sans attendre le changement d'image, et le clic sur Discord d'un joueur qui a la page ouverte
+// n'est plus payé LATE_MS après l'annonce du site (cashLimit). Sans personne sur le site, rien ne change sur Discord.
+// (WEB : « salon » d'une manche qui n'est affichée que sur le site, src/game_table.js.)
 const WEB_SEEN_MS = 400;
 const WEB_LATE_MS = 200;
 const WEB_LATE_FROM = 1.05;
@@ -50,8 +55,14 @@ const lastBet = new Map(); // joueur -> dernière mise (pré-remplit « Miser »
 const lastAuto = new Map(); // joueur -> dernier encaissement auto
 let watcher = null; // prévenu à chaque changement d'une manche du site (site/casino.js)
 const watch = (fn) => { watcher = fn; };
+const viewers = new Map(); // membre -> pages du casino ouvertes sur le crash
+function viewing(userId, on) {
+  const n = (viewers.get(userId) || 0) + (on ? 1 : -1);
+  if (n > 0) viewers.set(userId, n); else viewers.delete(userId);
+}
+const isViewing = (userId) => viewers.has(userId);
 const changed = (g) => { g.dirty = true; if (g.web && watcher) watcher(g); };
-function resetForTests() { rounds.clear(); byChannel.clear(); lastBet.clear(); lastAuto.clear(); }
+function resetForTests() { rounds.clear(); byChannel.clear(); lastBet.clear(); lastAuto.clear(); viewers.clear(); }
 
 const multAt = (ms) => Math.floor(100 * 2 ** (Math.max(0, ms) / DOUBLE_MS) + 1e-9) / 100;
 const msFor = (mult) => DOUBLE_MS * Math.log2(mult);
@@ -64,6 +75,16 @@ const live = (g) => g && g.state !== 'done';
 const get = (id) => rounds.get(id) || null;
 const of = (userId) => [...rounds.values()].find((g) => live(g) && g.players.has(userId)) || null;
 const busy = (userId) => of(userId) !== null;
+const webOnly = (g) => g.channelId === WEB;
+const siteRound = () => [...rounds.values()].find((g) => g.web && live(g)) || null;
+const onSite = (g) => g.web && (viewers.size > 0 || [...g.players.values()].some((p) => p.web));
+const siteOver = (g) => g.crashAt + (g.crash >= WEB_LATE_FROM ? WEB_LATE_MS : 0); // le site annonce le crash
+// La manche du site s'affiche dans ce salon : quelqu'un y monte à bord, ou y est déjà et retape /crash.
+function attach(g, channelId) {
+  byChannel.delete(g.channelId);
+  g.channelId = channelId;
+  byChannel.set(channelId, g.id);
+}
 
 // Encaissement auto saisi : « 2 », « 1,5 », « x2 » ; vide = à la main (null), illisible = NaN (refusé par open).
 function parseAuto(text) {
@@ -77,20 +98,27 @@ function open({ channelId, userId, bet, auto = null, now = Date.now(), crash = n
   if (!Number.isInteger(bet) || bet < MIN_BET || bet > MAX_BET) return { ok: false, reason: 'bet' };
   if (auto !== null) auto = Math.round(auto * 100) / 100;
   if (auto !== null && !(auto >= MIN_AUTO && auto <= MAX_MULT)) return { ok: false, reason: 'auto' };
-  const cur = get(byChannel.get(channelId));
-  if (cur && cur.players.has(userId)) return { ok: false, reason: 'joined', game: cur };
+  const fromSite = channelId === WEB;
+  const mine = of(userId);
+  const site = siteRound();
+  let cur = fromSite ? site : get(byChannel.get(channelId));
+  if (!cur && site && webOnly(site) && (mine === site || (site.state === 'boarding' && site.players.size < MAX_PLAYERS))) cur = site;
+  if (cur && mine === cur) {
+    if (!fromSite && webOnly(cur)) attach(cur, channelId);
+    return { ok: false, reason: 'joined', game: cur };
+  }
   if (bet > 0 && economy.jailedUntil(userId, now)) return { ok: false, reason: 'jail' };
-  if (busy(userId)) return { ok: false, reason: 'busy' };
+  if (mine) return { ok: false, reason: 'busy' };
   if (cur && cur.state === 'flying') return { ok: false, reason: 'flying', game: cur };
   if (cur && cur.players.size >= MAX_PLAYERS) return { ok: false, reason: 'full', game: cur };
   // Ce que la banque peut payer à ce joueur (mise comprise), en multiplicateur : il encaisse d'office s'il l'atteint.
   const limit = bet > 0 ? Math.floor(((economy.bank() + bet) / bet) * 100 + 1e-9) / 100 : MAX_MULT;
   if (limit < MIN_AUTO) return { ok: false, reason: 'bank' };
-  const g = cur || { id: newId(), channelId, web: channelId === WEB, state: 'boarding', launchAt: now + BOARD_MS, crash: crash ?? crashPoint(), flyAt: null, crashAt: null, players: new Map(), message: null, dirty: false, shownAt: 0, views: [], view: null, over: null, closed: false, result: null };
+  const g = cur || { id: newId(), channelId, web: !site, state: 'boarding', launchAt: now + BOARD_MS, crash: crash ?? crashPoint(), flyAt: null, crashAt: null, players: new Map(), message: null, dirty: false, shownAt: 0, views: [], view: null, over: null, closed: false, result: null };
   const held = economy.hold(userId, holdKey(g, userId), bet);
   if (!held.ok) return { ok: false, reason: 'funds', balance: held.balance };
-  if (!cur) { rounds.set(g.id, g); byChannel.set(channelId, g.id); }
-  g.players.set(userId, { id: userId, bet, auto, limit: limit < MAX_MULT ? limit : null, cashed: null, payout: 0 });
+  if (!cur) { rounds.set(g.id, g); byChannel.set(channelId, g.id); } else if (!fromSite && webOnly(g)) attach(g, channelId);
+  g.players.set(userId, { id: userId, web: fromSite, bet, auto, limit: limit < MAX_MULT ? limit : null, cashed: null, payout: 0 });
   lastBet.set(userId, bet);
   lastAuto.set(userId, auto);
   changed(g);
@@ -127,10 +155,11 @@ function autoCash(g, now) {
   }
 }
 
-// Bilan casino de la manche, une seule fois.
+// Bilan casino de la manche, une seule fois. Un gros gain d'une manche jouée seulement sur le site est annoncé sur Discord.
 function record(g) {
+  if (g.recorded) return;
   g.recorded = true;
-  for (const p of g.players.values()) economy.recordCasino(p.id, COMMAND_NAME, p.bet, p.payout, p.cashed);
+  for (const p of g.players.values()) economy.recordCasino(p.id, COMMAND_NAME, p.bet, p.payout, p.cashed, webOnly(g));
 }
 // Réglée au crash (ou quand tout le monde a encaissé) : les encaissements auto sous le point de crash sont payés.
 function settle(g, now = Date.now()) {
@@ -140,8 +169,8 @@ function settle(g, now = Date.now()) {
     if (p.cashed === null) economy.settle(p.id, holdKey(g, p.id), 0); // mise perdue : à la banque (un clic de justesse reste payé)
   }
   g.state = 'done'; g.endedAt = now;
-  g.closed = g.web || allCashed(g); // plus personne en vol : aucun clic à attendre
-  if (g.web) record(g);
+  g.closed = webOnly(g) || allCashed(g); // jouée seulement sur le site, ou plus personne en vol : aucun clic à attendre
+  if (g.closed && g.web) record(g);
   byChannel.delete(g.channelId);
   g.result = { crash: g.crash, early: now < g.crashAt };
   changed(g);
@@ -152,12 +181,16 @@ function settle(g, now = Date.now()) {
 // slash_games.js à la confirmation de l'envoi. over : l'image qui montre le crash.
 function render(g, now = Date.now()) {
   g.view = null;
-  if (g.state === 'flying' && now >= g.crashAt) settle(g, now); // le crash est passé : cette image le montre
-  if (g.state === 'flying') { g.view = { mult: Math.min(multAt(now - g.flyAt), g.crash), at: Infinity }; g.views.push(g.view); }
-  else if (g.state === 'done') { g.over = g.over || { at: Infinity }; if (g.over.at === Infinity) g.view = g.over; }
+  // Le crash est passé : cette image le montre. La manche se règle avec elle, ou à l'annonce sur le site si quelqu'un y est.
+  const crashed = g.state === 'flying' && now >= g.crashAt;
+  if (crashed && (!onSite(g) || now >= siteOver(g))) settle(g, now);
+  if (g.state === 'flying' && !crashed) { g.view = { mult: Math.min(multAt(now - g.flyAt), g.crash), at: Infinity }; g.views.push(g.view); }
+  else if (g.state !== 'boarding') { g.over = g.over || { at: Infinity }; if (g.over.at === Infinity) g.view = g.over; }
   return gameMessage(g, now);
 }
-const overAt = (g) => Math.min(g.over ? g.over.at : Infinity, g.endedAt + HANG_MS);
+const overAt = (g) => Math.min(g.over ? g.over.at : Infinity, (g.endedAt || g.crashAt) + HANG_MS);
+// Dernière heure de clic payée sur Discord : le crash y est affiché depuis LATE_MS, ou sur le site pour qui a la page ouverte.
+const cashLimit = (g, p) => Math.min(overAt(g), g.web && (p.web || isViewing(p.id)) ? siteOver(g) : Infinity) + LATE_MS;
 // Multiplicateur que le joueur avait sous les yeux : une image pas encore confirmée n'a pas pu être vue.
 function seenMult(g, t) {
   const seen = g.views.filter((v) => v.at + SEEN_MS <= t);
@@ -173,12 +206,13 @@ function cash(id, userId, now = Date.now(), clickedAt = now) {
   if (!p) return { ok: false, reason: 'not_player' };
   if (p.cashed !== null) return { ok: false, reason: 'already', player: p };
   if (g.state === 'boarding') return { ok: false, reason: 'boarding' };
-  if (g.state === 'flying' && now >= g.crashAt) settle(g, now); // le crash est passé (×100 : settle a payé tout le monde)
+  if (g.state === 'flying' && now >= g.crashAt && (!onSite(g) || now >= siteOver(g))) settle(g, now); // le crash est passé (×100 : settle a payé tout le monde)
   else if (g.state === 'flying') autoCash(g, now); // son encaissement auto est passé avant le clic
   if (p.cashed !== null) return { ok: false, reason: 'already', player: p };
   const t = clickedAt <= now && now - clickedAt < 5_000 ? clickedAt : now;
-  if (g.state === 'done' && t >= overAt(g) + LATE_MS) return { ok: false, reason: 'crashed', game: g };
-  p.late = g.state === 'done';
+  const crashed = now >= g.crashAt;
+  if (crashed && t >= cashLimit(g, p)) return { ok: false, reason: 'crashed', game: g };
+  p.late = crashed;
   const balance = pay(g, p, seenMult(g, t));
   if (g.state !== 'done' && allCashed(g)) settle(g, now);
   g.closed = g.state === 'done' && allCashed(g);
@@ -194,7 +228,7 @@ function cashWeb(id, userId, seen, now = Date.now()) {
   if (g.state === 'flying' && now >= crashDue(g)) settle(g, now);
   else if (g.state === 'flying') autoCash(g, now); // son encaissement auto est passé avant le clic
   if (p.cashed !== null) return { ok: false, reason: 'already' };
-  if (g.state === 'done') return { ok: false, reason: 'crashed' };
+  if (g.state === 'done' || now >= siteOver(g)) return { ok: false, reason: 'crashed' };
   const t = now - g.flyAt;
   p.late = now >= g.crashAt;
   pay(g, p, Math.min(g.crash, multAt(t), Math.max(multAt(t - WEB_SEEN_MS), Number(seen) || 0)));
@@ -203,8 +237,10 @@ function cashWeb(id, userId, seen, now = Date.now()) {
 }
 
 const frameAt = (g) => g.shownAt + (g.route ? FRAME_MS : SLOW_FRAME_MS); // image suivante
-// Le crash se montre à la première image qui le suit (sur le site : WEB_LATE_MS après).
-const crashDue = (g) => (g.web ? g.crashAt + (g.crash >= WEB_LATE_FROM ? WEB_LATE_MS : 0) : g.message ? Math.max(g.crashAt, frameAt(g)) : g.crashAt);
+// La manche se règle à la première image qui suit le crash ; si quelqu'un est sur le site, quand il y est annoncé.
+const crashDue = (g) => (onSite(g) ? siteOver(g) : g.message ? Math.max(g.crashAt, frameAt(g)) : g.crashAt);
+// Prochaine image à envoyer sur Discord : le crash n'attend pas le changement d'image si quelqu'un est sur le site.
+const imageAt = (g) => (g.over ? Infinity : onSite(g) ? Math.min(frameAt(g), g.crashAt) : frameAt(g));
 // Prochain décollage, encaissement auto, crash ou rafraîchissement, pour une minuterie à la milliseconde (la minuterie commune ne
 // passe que toutes les 500 ms). Pendant un envoi (pushing), le rafraîchissement suivant est décidé à la fin de l'envoi.
 function nextEvent() {
@@ -213,7 +249,7 @@ function nextEvent() {
     if (g.state === 'boarding') at = Math.min(at, g.launchAt);
     else if (g.state === 'done') { if (!g.closed) at = Math.min(at, overAt(g) + CLOSE_MS); } else {
       at = Math.min(at, crashDue(g));
-      if (g.message && !g.pushing) at = Math.min(at, frameAt(g));
+      if (g.message && !g.pushing) at = Math.min(at, imageAt(g));
       for (const p of g.players.values()) { const due = autoDue(g, p); if (due !== null) at = Math.min(at, due); }
     }
   }
@@ -227,13 +263,13 @@ function sweep(now = Date.now()) {
     if (g.state === 'done') {
       if (!g.recorded && now - g.endedAt >= STATS_MS) record(g);
       if (!g.closed && now >= overAt(g) + CLOSE_MS) { g.closed = true; g.dirty = true; }
-      if (now - g.endedAt > FINISHED_MS) rounds.delete(g.id); else if (g.dirty && !(g.web && g.logged)) out.push(g); // site : rien à afficher sur Discord, une fois au journal
+      if (now - g.endedAt > FINISHED_MS) rounds.delete(g.id); else if (g.dirty && (g.message || !g.logged)) out.push(g); // sans message (site) : une fois, pour le journal
       continue;
     }
     if (g.state === 'boarding' && now >= g.launchAt) { g.state = 'flying'; g.flyAt = now; g.crashAt = now + msFor(g.crash); changed(g); }
     if (g.state === 'flying' && now >= crashDue(g)) settle(g, now);
     else if (g.state === 'flying') { autoCash(g, now); if (allCashed(g)) settle(g, now); }
-    if (g.dirty || (g.state === 'flying' && now >= frameAt(g))) out.push(g);
+    if (g.dirty || (g.state === 'flying' && now >= imageAt(g))) out.push(g);
   }
   return out;
 }
@@ -255,10 +291,11 @@ function list(lines) {
   return lines.length > SHOWN ? [...lines.slice(0, SHOWN), `… et ${lines.length - SHOWN} autre(s)`].join('\n') : lines.join('\n');
 }
 const players = (g) => [...g.players.values()];
+const siteTag = (p) => (p.web ? ' 🌐' : ''); // monté à bord depuis le site
 const autoTag = (p) => `${p.auto !== null ? ` · auto ${x(p.auto)}` : ''}${p.limit !== null && p.limit < (p.auto ?? Infinity) ? ` · 🏦 max ${x(p.limit)}` : ''}`;
 
 function gameMessage(g, now = Date.now(), rand = Math.random) {
-  if (g.state === 'done') return resultMessage(g, rand);
+  if (g.state === 'done' || g.over) return resultMessage(g, rand);
   if (g.state === 'boarding') {
     return {
       content: '',
@@ -267,7 +304,7 @@ function gameMessage(g, now = Date.now(), rand = Math.random) {
         title: '🚀 Crash · embarquement',
         description: [
           `Décollage <t:${Math.ceil(g.launchAt / 1000)}:R> · monte à bord avec \`/crash\` ou le bouton.`,
-          `**Passagers (${g.players.size})**\n${list(players(g).map((p) => `<@${p.id}> · ${fmt(p.bet)}${autoTag(p)}`))}`,
+          `**Passagers (${g.players.size})**\n${list(players(g).map((p) => `<@${p.id}>${siteTag(p)} · ${fmt(p.bet)}${autoTag(p)}`))}`,
           'Le multiplicateur double toutes les 7 s. Encaisse avant le crash (ou d\'office avec l\'encaissement auto), sinon ta mise part en fumée.',
         ].join('\n\n'),
         footer: { text: `${MIN_BET} à ${fmt(MAX_BET)} ${economy.UNIT} · ×${MAX_MULT} maximum` },
@@ -279,7 +316,7 @@ function gameMessage(g, now = Date.now(), rand = Math.random) {
   const m = Math.min(multAt(now - g.flyAt), g.crash);
   const lines = players(g).map((p) => (p.cashed !== null
     ? `✅ <@${p.id}> ${x(p.cashed)} · **${signed(p.payout - p.bet)}**`
-    : `🚀 <@${p.id}> ${fmt(p.bet)} → ${fmt(Math.floor(p.bet * m + 1e-9))}${autoTag(p)}`));
+    : `🚀 <@${p.id}>${siteTag(p)} ${fmt(p.bet)} → ${fmt(Math.floor(p.bet * m + 1e-9))}${autoTag(p)}`));
   return {
     content: '',
     embeds: [{ color: 0x57f287, title: `🚀 ${x(m)}`, description: list(lines), footer: { text: 'Encaisse avant le crash : tu touches ce qui est affiché.' } }],
@@ -288,10 +325,13 @@ function gameMessage(g, now = Date.now(), rand = Math.random) {
   };
 }
 
-// Phrase de fin de manche, la même ici et sur le site.
-const phrase = (g, rand = Math.random) => pick(g.result.crash >= MAX_MULT ? PHRASES.max : g.result.early ? PHRASES.all : g.result.crash <= 1 ? PHRASES.instant : PHRASES.crash, rand);
+// Phrase de fin de manche, tirée une fois : la même ici et sur le site.
+const phrase = (g, rand = Math.random) => {
+  if (!g.said) g.said = pick(g.crash >= MAX_MULT ? PHRASES.max : g.result?.early ? PHRASES.all : g.crash <= 1 ? PHRASES.instant : PHRASES.crash, rand);
+  return g.said;
+};
 function resultMessage(g, rand = Math.random) {
-  const r = g.result;
+  const r = g.result || { crash: g.crash, early: false }; // crash affiché, manche réglée dans un instant
   const lines = players(g).map((p) => (p.cashed !== null
     ? `✅ <@${p.id}> ${x(p.cashed)} · **${signed(p.payout - p.bet)}**${p.due || p.banked ? ' 🏦' : ''}`
     : `💥 <@${p.id}> **${signed(-p.bet)}**`));
@@ -308,7 +348,7 @@ function resultMessage(g, rand = Math.random) {
     // « Nouvelle manche » attend (sinon un clic pour encaisser ouvrait la fenêtre de mise).
     components: [{ type: 1, components: [
       { type: 2, style: 1, label: 'Nouvelle manche', emoji: { name: '🔁' }, custom_id: `cr:bet:${g.id}`, disabled: !g.closed },
-      ...(g.closed ? [] : [{ type: 2, style: 2, label: 'Encaisser', emoji: { name: '💰' }, custom_id: `cr:cash:${g.id}` }]),
+      ...(g.closed ? economy.siteButtons('crash') : [{ type: 2, style: 2, label: 'Encaisser', emoji: { name: '💰' }, custom_id: `cr:cash:${g.id}` }]),
     ] }],
     allowed_mentions: NO_PING,
   };
@@ -346,6 +386,6 @@ function commandPayload() {
 
 module.exports = {
   COMMAND_NAME, BUTTON_RE, MODAL_RE, MIN_BET, MAX_BET, BOARD_MS, MAX_MULT, MIN_AUTO, MAX_PLAYERS, COOLDOWN_MS,
-  FRAME_MS, SLOW_FRAME_MS, SEEN_MS, LATE_MS, CLOSE_MS, HANG_MS, STATS_MS, multAt, msFor, crashPoint, fmtMult: x, open, join, cash, cashWeb, watch, WEB, WEB_SEEN_MS, WEB_LATE_MS, sweep, nextEvent, get, busy, of, parseBet, parseAuto, resetForTests,
+  FRAME_MS, SLOW_FRAME_MS, SEEN_MS, LATE_MS, CLOSE_MS, HANG_MS, STATS_MS, multAt, msFor, crashPoint, fmtMult: x, open, join, cash, cashWeb, watch, viewing, isViewing, WEB, WEB_SEEN_MS, WEB_LATE_MS, sweep, nextEvent, get, busy, of, parseBet, parseAuto, resetForTests,
   phrase, render, gameMessage, resultMessage, betModal, commandPayload,
 };

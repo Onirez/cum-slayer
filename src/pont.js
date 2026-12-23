@@ -5,7 +5,7 @@
 // à MAX_PAYOUT (encaissé d'office), pont traversé = encaissé d'office. La mise est débitée au départ (economy.hold), remboursée
 // si le pont redémarre. Pas de modèle, pas de Discord ici : slash_games.js applique les messages.
 const crypto = require('crypto');
-const { newId, createTable } = require('./game_table');
+const { WEB, newId, createTable } = require('./game_table');
 const economy = require('./economy');
 const appEmojis = require('./app_emojis');
 
@@ -60,7 +60,7 @@ function settle(g, outcome, { fell = null, timeout = false } = {}) {
   const due = outcome === 'fall' ? 0 : outcome === 'refund' ? g.bet : cashValue(g);
   // La banque encaisse la mise et paie (au plus ce qu'elle a) ; mise rendue : rien ne change pour elle.
   const { payout, balance, capped } = economy.settle(g.userId, g.id, due);
-  if (outcome !== 'refund') economy.recordCasino(g.userId, COMMAND_NAME, g.bet, payout, multiplier(g.steps.length));
+  if (outcome !== 'refund') economy.recordCasino(g.userId, COMMAND_NAME, g.bet, payout, multiplier(g.steps.length), g.channelId === WEB);
   games.delete(g.id);
   finished.set(g.id, { userId: g.userId, channelId: g.channelId, bet: g.bet, at: Date.now() });
   g.state = 'done';
@@ -199,6 +199,7 @@ function resultMessage(g, rand = Math.random) {
       { type: 2, style: 3, label: `Rejouer (${fmt(g.bet)})`, emoji: { name: '🔁' }, custom_id: `pt:again:${g.id}`, disabled: r.balance < g.bet },
       { type: 2, style: 2, label: 'Autre mise', emoji: { name: '🎚️' }, custom_id: `pt:other:${g.id}` },
       ...economy.loanButtons(g.userId, 'jeu'),
+      ...economy.siteButtons('pont'),
     ] }],
     allowed_mentions: NO_PING,
   };

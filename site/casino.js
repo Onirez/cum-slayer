@@ -1,11 +1,11 @@
 'use strict';
 
 /**
- * Casino du site : blackjack, mines, pont et crash joués dans le navigateur.
+ * Casino du site : blackjack, mines, pont et crash joués dans le navigateur (échecs et puissance 4 : site/duels.js).
  *
  * Mêmes moteurs que sur Discord (src/), donc mêmes règles, mêmes $CUM, même banque et mêmes bilans : ce module ne fait que
  * traduire. Le site tourne dans le pont, les parties en mémoire et la minuterie (src/slash_games.js) sont donc communes, et on
- * n'a qu'une partie par jeu à la fois, Discord et site confondus.
+ * n'a qu'une partie par jeu à la fois, Discord et site confondus. Au crash, la manche est la même que sur Discord.
  *
  * La page n'envoie que des intentions (« cette case », « j'encaisse »). Elle ne reçoit jamais ce que le joueur ne doit pas
  * savoir : les mines, la vitre qui tient, la carte cachée du croupier, le point de crash.
@@ -16,9 +16,13 @@ const blackjack = require('../src/blackjack');
 const mines = require('../src/mines');
 const pont = require('../src/pont');
 const crash = require('../src/crash');
+const usermem = require('../src/usermem');
+const duels = require('./duels');
 
 const { WEB } = crash;
 const ENGINES = { blackjack, mines, pont, crash };
+const GAMES = [...Object.keys(ENGINES), ...duels.GAMES];
+const BOARD = 5; // lignes de chaque classement de l'accueil
 const STREAMS_MAX = 60;
 const STREAM_MS = 5 * 60_000; // au-delà, la page se reconnecte entre deux manches : la session et l'appartenance sont revérifiées
 const BEAT_MS = 20_000; // le proxy coupe une connexion muette au bout d'une minute
@@ -37,7 +41,7 @@ const WHY = {
   auto: `Encaissement auto entre ×1,01 et ×${crash.MAX_MULT}, ou vide.`,
   jail: 'Tu es en prison après un casse raté : joue pour le fun avec une mise de 0, ou demande à un pote de payer ta caution (/cum caution sur Discord).',
   bank: 'La banque n\'a pas de quoi payer cette mise : mise moins, ou joue pour le fun avec 0.',
-  busy: 'Tu as déjà une partie de ce jeu en cours sur Discord : finis-la là-bas.',
+  busy: 'Tu as déjà une partie de ce jeu en cours dans un salon de Discord : finis-la là-bas.',
   joined: 'Tu es déjà à bord.',
   flying: 'La manche est en vol : attends la prochaine.',
   full: 'La fusée est pleine : attends la prochaine manche.',
@@ -49,6 +53,7 @@ const WHY = {
   daily: 'Prends d\'abord ton quotidien.',
   taken: 'Quotidien déjà pris aujourd\'hui.',
   fast: 'Doucement, tu cliques trop vite.',
+  ...duels.WHY,
 };
 const why = (res) => (res.reason === 'funds' ? `Pas assez de 💧CUM : il te reste ${economy.fmt(res.balance)}.` : WHY[res.reason] || WHY.cant);
 
@@ -99,21 +104,32 @@ const MOVES = {
   crash: { encaisser: (id, user, b) => crash.cashWeb(id, user, b.vu) },
 };
 
-function createCasino({ nameOf = () => null, log = () => {} } = {}) {
+/**
+ * person(id) : { name, avatar } d'un membre, ou null s'il est en opt-out (affiché sans nom) ; players() : membres qu'on peut défier (site/data.js).
+ * versus : messages Discord des défis lancés ici { post(jeu, partie), sync(jeu, partie) } (src/bridge.js), absent en démo.
+ */
+function createCasino({ person = () => ({}), players = () => [], versus = {}, log = () => {} } = {}) {
   const seats = new Map(); // `${jeu}:${membre}` -> sa dernière partie sur le site (gardée finie : la page vient chercher le résultat)
-  const faces = new Map(); // membre -> { name, avatar } pour la liste des passagers du crash
+  const sessions = new Map(); // membre venu sur le site -> { name, avatar } de sa session, à défaut de la liste du serveur
   const bursts = new Map(); // membre -> { at, n }
   const streams = new Set();
-  let round = null; // dernière manche de crash du site
+  let round = null; // dernière manche de crash montrée ici
+  const face = (id) => {
+    const p = person(id);
+    if (!p) return {};
+    const s = sessions.get(id) || {};
+    return { name: p.name || s.name || null, avatar: p.avatar || s.avatar || null };
+  };
+  const versusGames = duels.createDuels({ face, players, log, ...versus });
 
-  // ---------- crash : une manche commune, poussée à toutes les pages ouvertes ----------
+  // ---------- crash : une manche commune avec Discord, poussée à toutes les pages ouvertes ----------
   function roundView() {
     const g = round;
     if (!g) return { now: Date.now(), game: null };
     return { now: Date.now(), game: {
       id: g.id, state: g.state, launchAt: g.launchAt, flyAt: g.flyAt,
       players: [...g.players.values()].map((p) => ({
-        id: p.id, ...faces.get(p.id), bet: p.bet, auto: p.auto, limit: p.limit, cashed: p.cashed, payout: p.payout, due: p.due || null,
+        id: p.id, ...face(p.id), bet: p.bet, auto: p.auto, limit: p.limit, cashed: p.cashed, payout: p.payout, due: p.due || null,
       })),
       ...(done(g) ? { result: { crash: g.result.crash, early: g.result.early, phrase: said('crash', g) } } : {}),
     } };
@@ -129,16 +145,17 @@ function createCasino({ nameOf = () => null, log = () => {} } = {}) {
       for (const s of streams) s.write(data);
     });
   });
-  function stream(res, headers) {
+  function stream(user, res, headers) {
     if (streams.size >= STREAMS_MAX) { res.writeHead(503, headers); res.end(); return; }
     res.writeHead(200, { ...headers, 'Content-Type': 'text/event-stream; charset=utf-8', 'X-Accel-Buffering': 'no' });
     const since = Date.now();
     streams.add(res);
+    crash.viewing(user.id, true); // il verra le crash ici : il ne peut plus encaisser sur Discord après l'annonce (src/crash.js)
     const beat = setInterval(() => {
       if (Date.now() - since > STREAM_MS && !(round && !done(round))) res.end(); else res.write(':\n\n');
     }, BEAT_MS);
     beat.unref();
-    res.on('close', () => { clearInterval(beat); streams.delete(res); });
+    res.on('close', () => { clearInterval(beat); streams.delete(res); crash.viewing(user.id, false); });
     res.write(`retry: 1000\ndata: ${JSON.stringify(roundView())}\n\n`);
   }
 
@@ -156,8 +173,9 @@ function createCasino({ nameOf = () => null, log = () => {} } = {}) {
   }
   // fresh : page qu'on ouvre, on ne ressort pas une partie déjà finie. elsewhere : ce jeu est occupé par une partie sur Discord.
   function state(user, jeu, { fresh = false } = {}) {
+    if (versusGames.has(jeu)) return { me: wallet(user.id, jeu), ...versusGames.state(user, jeu, { fresh }) };
     const live = ENGINES[jeu].of(user.id);
-    const elsewhere = Boolean(live && live.channelId !== WEB);
+    const elsewhere = Boolean(live && (jeu === 'crash' ? !live.web : live.channelId !== WEB));
     if (jeu === 'crash') return { me: wallet(user.id, jeu), elsewhere, ...roundView() };
     const g = live && !elsewhere ? live : seats.get(`${jeu}:${user.id}`);
     return { me: wallet(user.id, jeu), elsewhere, now: Date.now(), game: g && !(fresh && done(g)) ? viewOf(jeu, g) : null };
@@ -177,8 +195,8 @@ function createCasino({ nameOf = () => null, log = () => {} } = {}) {
   function move(user, jeu, b) {
     if (!own(MOVES[jeu], b.action)) return { ok: false, reason: 'cant' };
     const g = ENGINES[jeu].get(String(b.id));
-    // Le moteur vérifie que c'est bien sa partie ; une partie lancée sur Discord se joue sur Discord.
-    if (!g || g.channelId !== WEB) return { ok: false, reason: 'gone' };
+    // Le moteur vérifie que c'est bien sa partie ; une partie lancée sur Discord se joue sur Discord (sauf la manche de crash).
+    if (!g || (jeu !== 'crash' && g.channelId !== WEB)) return { ok: false, reason: 'gone' };
     const res = MOVES[jeu][b.action](g.id, user.id, b);
     if (res.ok && jeu !== 'crash' && done(g)) log(`site ${jeu} done id=${g.id} outcome=${g.result.outcome} net=${g.result.net}`);
     return res;
@@ -205,25 +223,48 @@ function createCasino({ nameOf = () => null, log = () => {} } = {}) {
 
   /** Une demande de la page ({ jeu, action, … }). Renvoie null si elle n'a pas de sens. */
   function act(user, b) {
-    if (!b || typeof b !== 'object' || !own(ENGINES, b.jeu) || typeof b.action !== 'string') return null;
-    faces.set(user.id, { name: nameOf(user.id) || user.name, avatar: user.avatar || null });
+    if (!b || typeof b !== 'object' || !GAMES.includes(b.jeu) || typeof b.action !== 'string') return null;
+    sessions.set(user.id, { name: user.name, avatar: user.avatar || null });
     let res;
     if (b.action === 'etat') res = { ok: true };
     else if (!(b.jeu === 'crash' && b.action === 'encaisser') && tooFast(user.id)) res = { ok: false, reason: 'fast' };
-    else if (b.action === 'jouer') res = play(user, b.jeu, b);
     else if (b.action === 'quotidien') res = claim(user);
     else if (b.action === 'pret') res = borrow(user);
+    else if (versusGames.has(b.jeu)) res = versusGames.act(user, b.jeu, b);
+    else if (b.action === 'jouer') res = play(user, b.jeu, b);
     else res = move(user, b.jeu, b);
-    return { ok: res.ok, ...(res.ok ? {} : { error: why(res) }), ...(res.note ? { note: res.note } : {}), ...state(user, b.jeu) };
+    return { ok: res.ok, ...(res.ok ? {} : { error: why(res) }), ...(res.note ? { note: res.note } : {}), ...res.extra, ...state(user, b.jeu) };
   }
 
-  return { act, state, stream };
+  // Accueil : porte-monnaie et classements (les mêmes que /cum classement et /cum casino), sans les membres en opt-out.
+  // Chaque ligne : { id, name, avatar, v: valeur, k: jeu } ; mine : sa propre ligne, avec sa place, s'il n'est pas dans le haut.
+  function lobby(user) {
+    const boards = economy.casinoBoards();
+    const hidden = usermem.loadOptoutFresh();
+    const table = (all, value, kind = () => null) => {
+      const rows = all.filter((r) => r.id === user.id || !hidden.has(r.id));
+      const line = (r, i) => ({ id: r.id, ...face(r.id), place: i + 1, v: value(r), k: kind(r) });
+      const me = rows.findIndex((r) => r.id === user.id);
+      return { list: rows.slice(0, BOARD).map(line), mine: me >= BOARD ? line(rows[me], me) : null };
+    };
+    return {
+      me: wallet(user.id, GAMES[0]),
+      boards: {
+        rich: table(economy.ladder(), (r) => r.balance),
+        net: table(boards.net, (r) => r.net),
+        best: table(boards.best, (r) => r.best.v, (r) => r.best.k),
+      },
+    };
+  }
+
+  return { act, state, stream, lobby };
 }
 
 const RULES = {
   minBet: blackjack.MIN_BET, maxBet: blackjack.MAX_BET,
   mines: { cells: mines.CELLS, min: mines.MIN_MINES, max: mines.MAX_MINES, start: mines.DEFAULT_MINES, first: Array.from({ length: mines.MAX_MINES }, (_, i) => mines.multiplier(i + 1, 1)) },
   pont: { mults: Array.from({ length: pont.STEPS }, (_, i) => pont.multiplier(i + 1)) },
+  duel: duels.RULES,
 };
 
-module.exports = { createCasino, GAMES: Object.keys(ENGINES), RULES };
+module.exports = { createCasino, GAMES, DUELS: duels.GAMES, RULES };

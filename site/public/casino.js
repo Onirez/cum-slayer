@@ -1,6 +1,7 @@
 'use strict';
 // Page Casino : dessine les parties et envoie les intentions du joueur à /casino/api. Aucune règle ici, le serveur décide de tout
-// et n'envoie jamais ce qui est caché. site.js appelle initializeCasino à chaque page affichée.
+// et n'envoie jamais ce qui est caché. site.js appelle initializeCasino à chaque page affichée. Échecs et puissance 4 : duels.js,
+// qui reprend les outils communs (casinoKit).
 (() => {
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
   const fmt = (n) => Number(n).toLocaleString('fr-FR');
@@ -29,7 +30,7 @@
     app?.close();
     app = null;
     const el = root.querySelector('.casino');
-    if (el) app = el.dataset.jeu ? open(el) : home(el);
+    if (el) app = 'duel' in el.dataset ? window.openDuel(el) : el.dataset.jeu ? open(el) : home(el);
   };
 
   async function ask(jeu, body) {
@@ -83,6 +84,8 @@
       close() { cancelAnimationFrame(rolling); },
     };
   }
+
+  window.casinoKit = { h, img, fmt, signed, store, calm, ask, write, purse, jailed, LOST };
 
   // Accueil : seul le porte-monnaie est vivant. Quotidien et prêt ne dépendent d'aucun jeu, mais une demande en nomme toujours un.
   function home(el) {
@@ -200,7 +203,7 @@
       }
       const rest = restUntil - performance.now();
       if (rest > 0) setTimeout(panel, rest + 20);
-      let main = state.elsewhere ? { text: 'Partie en cours sur Discord', off: true } : game.main?.(state.game);
+      let main = state.elsewhere ? { text: jeu === 'crash' ? 'Tu es dans une autre manche sur Discord' : 'Partie en cours sur Discord', off: true } : game.main?.(state.game);
       if (!main) {
         const n = parse();
         const again = state.game?.state === 'done' && jeu !== 'crash' ? 'Rejouer' : jeu === 'crash' ? 'Embarquer' : 'Jouer';
