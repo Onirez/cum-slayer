@@ -51,7 +51,7 @@ const dealerStands = (hand) => total(hand) > 17 || (total(hand) === 17 && !isSof
 // g.hands : une main (ou deux après séparation) { cards, bet, doubled, locked } ; g.active : la main en cours.
 const table = createTable((g) => [g.userId]); // id -> partie (src/game_table.js)
 const games = table.games;
-const { get, busy } = table;
+const { get, busy, of } = table;
 const finished = new Map(); // id -> { userId, channelId, bet, at } : parties terminées qu'on peut rejouer
 function resetForTests() { table.reset(); finished.clear(); shoe.length = 0; }
 const cur = (g) => g.hands[g.active];
@@ -319,9 +319,10 @@ function gameMessage(g, rand = Math.random) {
   };
 }
 
+// Phrase de fin de partie, la même ici et sur le site.
+const phrase = (g, rand = Math.random) => pick(g.result.timeout && g.result.outcome !== 'win' ? PHRASES.timeout : PHRASES[g.result.outcome], rand);
 function resultMessage(g, rand = Math.random) {
   const r = g.result;
-  const phrase = r.timeout && r.outcome !== 'win' ? pick(PHRASES.timeout, rand) : pick(PHRASES[r.outcome], rand);
   const doubled = g.hands.some((h) => h.doubled);
   return {
     content: '',
@@ -332,7 +333,7 @@ function resultMessage(g, rand = Math.random) {
         `Partie de <@${g.userId}>`,
         dealerLine(g, false),
         playerLines(g, true),
-        `*${phrase}*`,
+        `*${phrase(g, rand)}*`,
         redCard(g),
         `${chip()} Mise **${fmt(totalBet(g))}**${doubled ? ' (doublée)' : ''} → **${signed(r.net)}** · Solde **${fmt(r.balance)}**`,
         economy.brokeText(g.userId),
@@ -370,6 +371,6 @@ function commandPayload() {
 
 module.exports = {
   COMMAND_NAME, BUTTON_RE, MODAL_RE, MIN_BET, MAX_BET, COOLDOWN_MS, ACTION_MS, DEALER_STEP_MS, EMOJI_KEYS,
-  newDeck, total, isBlackjack, start, get, busy, hit, stand, double, split, dealerStep, replay, parseBet, sweep, resetForTests,
-  gameMessage, resultMessage, betModal, commandPayload,
+  newDeck, total, isSoft, isBlackjack, totalBet, canDouble, canSplit, start, get, busy, of, hit, stand, double, split, dealerStep, replay, parseBet, sweep, resetForTests,
+  phrase, gameMessage, resultMessage, betModal, commandPayload,
 };

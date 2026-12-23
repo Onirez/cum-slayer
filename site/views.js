@@ -8,7 +8,7 @@ const { discordText } = require('./discord-markdown');
 const ASSET_V = (() => {
   try {
     const h = require('crypto').createHash('sha1');
-    for (const f of ['style.css', 'site.js']) h.update(require('fs').readFileSync(require('path').join(__dirname, 'public', f)));
+    for (const f of ['style.css', 'casino.js', 'site.js']) h.update(require('fs').readFileSync(require('path').join(__dirname, 'public', f)));
     return h.digest('hex').slice(0, 10);
   } catch { return String(Date.now()); }
 })();
@@ -49,14 +49,14 @@ function linkMemberNames(text, people, { skipId } = {}) {
 }
 
 const NAV = [
-  ['/', 'QG', 'home'], ['/classement', 'Classement', 'rank'], ['/membres', 'Membres', 'people'],
+  ['/', 'QG', 'home'], ['/casino', 'Casino', 'spade'], ['/classement', 'Classement', 'rank'], ['/membres', 'Membres', 'people'],
   ['/hall-of-fame', 'Hall of Fame', 'crown'], ['/guide', 'Mode d\'emploi', 'guide'],
 ];
 
 const ADMIN_NAV = ['/admin/logs', 'Logs', 'log'];
 
 const GLYPHS = {
-  home: '⌂', rank: '▥', people: '◎', crown: '♛', guide: '☷', arrow: '↗', next: '→',
+  home: '⌂', spade: '♠', rank: '▥', people: '◎', crown: '♛', guide: '☷', arrow: '↗', next: '→',
   log: '≣', left: '←', down: '↓', logout: '⇥', activity: 'ϟ', messages: '≋', spark: '✦', search: '⌕', pin: '📌', expand: '⤢', play: '▶',
 };
 const DEMO_NOTICE = '<div class="demo">Mode démo <span>·</span> Données fictives</div>';
@@ -67,7 +67,7 @@ function head(title) {
   return `<!doctype html><html lang="fr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#140e18">
 <title>${esc(title)} · cûm slayer</title>
-<link rel="icon" href="/static/avatar.jpg"><link rel="stylesheet" href="/static/style.css?v=${ASSET_V}"><script src="/static/site.js?v=${ASSET_V}" defer></script></head>`;
+<link rel="icon" href="/static/avatar.jpg"><link rel="stylesheet" href="/static/style.css?v=${ASSET_V}"><script src="/static/casino.js?v=${ASSET_V}" defer></script><script src="/static/site.js?v=${ASSET_V}" defer></script></head>`;
 }
 
 function brand() {
@@ -84,7 +84,8 @@ function masthead(name, description, glyph) {
 function arrowLink(href, label) { return `<a class="more" href="${href}">${label} ${icon('arrow')}</a>`; }
 
 function layout({ title, active = '', user = null, demo = false, body }) {
-  const items = user && user.admin ? NAV.concat([ADMIN_NAV]) : NAV;
+  const nav0 = user && user.casino ? NAV : NAV.filter(([href]) => href !== '/casino');
+  const items = user && user.admin ? nav0.concat([ADMIN_NAV]) : nav0;
   const nav = items.map(([href, label, glyph]) => `<a href="${href}"${active === href ? ' aria-current="page"' : ''}>${icon(glyph)}<span>${label}</span></a>`).join('');
   const section = items.find(([href]) => href === active)?.[1] || title;
   return `${head(title)}
@@ -670,6 +671,49 @@ ${masthead('Mode d’emploi', 'Comment me parler sans te ridiculiser. Enfin, en 
   return layout({ title: 'Mode d\'emploi', active: '/guide', user, demo, body });
 }
 
+const CASINO = {
+  blackjack: ['Blackjack', '♠', 'Approche-toi de 21 sans dépasser, et bats le croupier. Il tire jusqu’à 16 et sur 17 souple, puis s’arrête. Un blackjack paie 3 pour 2, une égalité rend la mise. On peut doubler sur deux cartes et séparer deux cartes de même valeur, une fois.', 'Bien joué, il rend 99,7 % des mises en moyenne.'],
+  mines: ['Mines', '✹', 'Vingt cases, et des mines cachées dedans. Chaque case sûre fait monter le gain, une mine fait tout perdre. Encaisse quand tu veux. Plus il y a de mines, plus ça monte vite.', 'Il rend 97 % des mises en moyenne.'],
+  pont: ['Pont', '⧉', 'Dix rangées de deux vitres : une tient, l’autre casse. Chaque rangée traversée double le gain. Encaisse avant la chute, ou va au bout pour ×993,28.', 'Il rend 97 % des mises en moyenne.'],
+  crash: ['Crash', '➚', 'Une seule manche pour tous ceux qui jouent ici. Après dix secondes d’embarquement, le multiplicateur double toutes les sept secondes, jusqu’au crash. Encaisse avant, à la main ou avec l’encaissement auto.', 'Il rend 97 % des mises en moyenne.'],
+};
+// La page donne la structure et l'état de départ ; site/public/casino.js dessine le jeu et parle à /casino/api.
+function casino({ user, demo, jeu, state, rules }) {
+  const [name, , rule, back] = CASINO[jeu];
+  const chips = [100, 500, 1000, 5000].map((n) => `<button type="button" class="cs-chip" data-mise="${n}">${fr(n)}</button>`).join('');
+  const option = jeu === 'mines' ? `<label class="cs-option"><span>Mines <output data-mines-out>${rules.mines.start}</output></span>
+      <input type="range" name="mines" min="${rules.mines.min}" max="${rules.mines.max}" value="${rules.mines.start}"></label>`
+    : jeu === 'crash' ? `<label class="cs-option cs-auto"><span>Encaissement auto <small>facultatif</small></span>
+      <span class="cs-field"><b aria-hidden="true">×</b><input name="auto" inputmode="decimal" autocomplete="off" maxlength="6" placeholder="à la main"></span></label>` : '';
+  const body = `
+<section class="casino cs-${jeu}" data-jeu="${jeu}" data-user="${esc(user.id)}" data-state="${esc(JSON.stringify(state))}" data-rules="${esc(JSON.stringify(rules))}">
+  <header class="cs-head">
+    <h1>Casino</h1>
+    <div class="cs-wallet">
+      <img src="/static/cum.png" alt="" width="52" height="52">
+      <div><b class="cs-balance" data-balance>${fr(state.me.balance)}</b><span class="small"><img src="/static/goutte.png" alt="" width="14" height="14">CUM · <span data-bank></span></span></div>
+      <div class="cs-wallet-actions"><button type="button" class="btn" data-claim hidden></button><button type="button" class="btn subtle" data-loan hidden></button></div>
+    </div>
+  </header>
+  <nav class="cs-tabs" aria-label="Jeux">${Object.entries(CASINO).map(([k, [label, glyph]]) => `<a href="/casino?jeu=${k}"${k === jeu ? ' aria-current="page"' : ''}><span aria-hidden="true">${glyph}</span>${label}</a>`).join('')}</nav>
+  <div class="cs-table">
+    <div class="cs-stage" data-stage><noscript>Le casino a besoin de JavaScript.</noscript></div>
+    <form class="cs-panel" data-panel autocomplete="off">
+      <div class="cs-moves" data-moves hidden></div>
+      <button class="cs-go" data-go disabled>Jouer</button>
+      <label class="cs-bet"><span>Mise</span>
+        <span class="cs-field"><img src="/static/goutte.png" alt="" width="22" height="22"><input name="mise" inputmode="text" maxlength="12" value="100" aria-describedby="cs-say"><button type="button" class="cs-mini" data-half aria-label="Diviser la mise par deux">½</button><button type="button" class="cs-mini" data-double aria-label="Doubler la mise">×2</button><button type="button" class="cs-mini" data-max>Max</button></span></label>
+      <div class="cs-chips" role="group" aria-label="Mises rapides">${chips}</div>
+      ${option}
+      <p class="cs-say" id="cs-say" role="status" data-say></p>
+      <dl class="cs-stats" data-stats></dl>
+    </form>
+  </div>
+  <details class="cs-rules"><summary>Règles : ${name}</summary><p>${rule} ${back} Mise de 0 à ${fr(rules.maxBet)}, 0 pour jouer pour le fun. Même solde, même banque et mêmes règles que sur Discord. Les 💧CUM n’ont aucune valeur réelle.</p></details>
+</section>`;
+  return layout({ title: `Casino · ${name}`, active: '/casino', user, demo, body });
+}
+
 function notFound({ user, demo }) {
   return layout({ title: '404', user, demo, body: `<div class="card empty"><h1>404</h1><p>Cette page existe pas. Comme ton talent.</p>${arrowLink('/', 'Retour au QG')}</div>` });
 }
@@ -903,4 +947,4 @@ function accessUnavailable({ user, demo, destination }) {
   return layout({ title: 'Vérification indisponible', user, demo, body: `<div class="card empty"><h1>Vérification indisponible</h1><p>Impossible de vérifier ton accès au Royaume pour le moment.</p>${arrowLink(esc(destination), 'Réessayer')}</div>` });
 }
 
-module.exports = { esc, layout, adminLogs, logFeed, login, home, ranking, memberList, memberPage, hallOfFame, hallContext, guide, notFound, noProfile, accessUnavailable };
+module.exports = { esc, layout, adminLogs, logFeed, login, home, ranking, memberList, memberPage, hallOfFame, hallContext, guide, casino, notFound, noProfile, accessUnavailable };
