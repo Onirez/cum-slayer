@@ -278,12 +278,46 @@ const duel = require('../src/duel');
 
   // Journal du crash : un encaissement qui finit la manche est noté, avec le bilan ; accusé de réception raté noté aussi.
   const solo = crash.open({ channelId: 'c5', userId: D2, bet: 100, crash: 50, now: Date.now() - 11_000 }).game;
-  solo.message = msgObj('m5'); solo.state = 'flying'; solo.flyAt = Date.now() - 1000; solo.crashAt = solo.flyAt + crash.msFor(50);
+  solo.message = msgObj('m5'); solo.state = 'flying'; solo.flyAt = Date.now() - 1000; solo.crashAt = solo.flyAt + crash.msFor(50); solo.views = [{ mult: 1.05, at: Date.now() - 500 }];
   client.emit('interactionCreate', { ...button(D2, `cr:cash:${solo.id}`, solo.message), createdTimestamp: Date.now() - 40, deferUpdate: async () => { const e = new Error('Unknown interaction'); e.code = 10062; throw e; } });
   await wait();
-  assert.ok(logs.some((l) => new RegExp(`^crash cash user=${D2} id=${solo.id} result=ok mult=1\\.\\d+ paid=1\\d\\d state=done before_crash_ms=\\d+ lag_ms=\\d+$`).test(l)), logs.slice(-5).join('\n'));
+  assert.ok(logs.some((l) => new RegExp(`^crash cash user=${D2} id=${solo.id} result=ok mult=1\\.05 paid=105 state=done before_crash_ms=\\d+ lag_ms=\\d+$`).test(l)), logs.slice(-5).join('\n'));
   assert.ok(logs.some((l) => l.startsWith(`crash ack failed user=${D2} id=${solo.id} code=10062`)), 'crash : accusé de réception raté noté');
-  assert.equal(logs.filter((l) => l.startsWith(`crash done id=${solo.id} crash=50 players=1 cashed=1 bet=100 paid=`)).length, 1, 'crash : manche où tout le monde encaisse, notée une fois');
+  assert.equal(logs.filter((l) => l.startsWith(`crash done id=${solo.id} crash=50 players=1 cashed=1 late=0 bet=100 paid=`)).length, 1, 'crash : manche où tout le monde encaisse, notée une fois');
+
+  // Crash réactif : images par la voie des interactions (2 par seconde), clic après le crash mais avant son affichage payé,
+  // « Encaisser » encore là juste après le crash, puis le message final ; voie des interactions en panne : voie ordinaire.
+  {
+    const F = '171717171717171717'; const G2 = '181818181818181818';
+    const m7 = msgObj('m7'); const fast = []; let broken = false;
+    const viaReply = async (o) => { await wait(120); if (broken) throw new Error('Invalid Webhook Token'); fast.push({ t: Date.now(), o }); return { editedTimestamp: Date.now() - 20 }; };
+    client.emit('interactionCreate', { ...cmd(F, 'crash', { mise: 100 }, 'c7'), fetchReply: async () => m7, editReply: viaReply });
+    await wait();
+    const fg = crash.get(last().reply.components[0].components[0].custom_id.split(':')[2]);
+    crash.open({ channelId: 'c7', userId: G2, bet: 100 });
+    fg.crash = 1.13; fg.launchAt = Date.now(); // crash 1,2 s après le décollage
+    const click = (user) => client.emit('interactionCreate', { ...button(user, `cr:cash:${fg.id}`, m7), createdTimestamp: Date.now() });
+    while (fg.state !== 'flying' || Date.now() < fg.crashAt + 10) await wait(5);
+    const screen = fg.views.filter((v) => v.at < Infinity).at(-1).mult;
+    click(F);
+    await wait(5);
+    assert.ok(fg.players.get(F).cashed === screen && screen > 1, `crash : clic après le crash, avant son affichage, payé ×${screen}`);
+    while (fg.over.at === Infinity) await wait(5);
+    const frames = fast.filter((f) => /^🚀 ×/.test(f.o.embeds[0].title));
+    assert.ok(frames.length >= 3 && edits.every((e) => !JSON.stringify(e).includes(`cr:cash:${fg.id}`)), `crash : ${frames.length} images par la voie des interactions`);
+    assert.ok(frames.slice(1).every((f, i) => f.t - frames[i].t < 900), `crash : une image toutes les 500 ms (${frames.slice(1).map((f, i) => f.t - frames[i].t)})`);
+    const crashed = fast.at(-1).o;
+    assert.ok(/Crash à ×1,13/.test(crashed.embeds[0].title) && crashed.components[0].components.length === 2, 'crash : « Encaisser » reste sous le crash');
+    await wait(crash.LATE_MS + 100);
+    click(G2);
+    await wait();
+    assert.ok(fg.players.get(G2).cashed === null && logs.some((l) => l.startsWith(`crash cash user=${G2} id=${fg.id} result=crashed`) && /after_shown_ms=\d+/.test(l)), 'crash : clic après l\'affichage du crash, trop tard');
+    broken = true;
+    await wait(crash.CLOSE_MS);
+    assert.ok(edits.some((e) => /Crash à ×1,13/.test(e.embeds[0].title) && e.components[0].components.length === 1), 'crash : message final, par la voie ordinaire si l\'autre échoue');
+    const done = logs.filter((l) => l.startsWith(`crash done id=${fg.id}`));
+    assert.ok(done.length === 1 && /cashed=1 late=1 .*shown_ms=\d+ via=interaction edits=\d+ edit_avg_ms=\d+/.test(done[0]), done.join('\n'));
+  }
 
   // /casse : équipe, fenêtre de mise, départ, vote, refus.
   const [K1, K2] = ['151515151515151515', '161616161616161616'];
@@ -324,12 +358,54 @@ const duel = require('../src/duel');
   client.emit('interactionCreate', cmd(K1, 'mines', { mise: 100 }));
   await wait();
   assert.ok(last().reply.flags === 64 && /en prison/.test(last().reply.content), 'prison : casino refusé en privé');
+  // /cum caution : refus en privé, puis payée par quelqu'un de libre.
+  client.emit('interactionCreate', sub(K1, 'cum', 'caution', { id: K1 }));
+  await wait();
+  assert.ok(last().reply.flags === 64 && /demande à un pote/.test(last().reply.content), '/cum caution : pas pour soi');
+  eco.credit(A, 1000);
+  client.emit('interactionCreate', sub(A, 'cum', 'caution', { id: K1 }));
+  await wait();
+  assert.ok(!last().reply.flags && /Caution payée/.test(last().reply.embeds[0].title) && last().reply.allowedMentions.users.join() === K1 && !eco.jailedUntil(K1), '/cum caution : payée, public, sortie immédiate');
+  client.emit('interactionCreate', pick(A, 'titre', 'judas'));
+  await wait();
+  assert.ok(last().reply.flags === 64 && /ne s'achète pas : il faut 3 trahisons/.test(last().reply.content), '/cum titre : titre à débloquer, refus privé');
   client.emit('interactionCreate', pick(K1, 'braqueurs', null));
   await wait();
   assert.ok(!last().reply.flags && /braqueurs/.test(last().reply.embeds[0].title) && last().reply.allowedMentions.parse.length === 0, '/cum braqueurs : public, sans ping');
   client.emit('interactionCreate', sub(A, 'cum', 'solde', { id: '999', bot: true }));
   await wait();
-  assert.ok(/Alarme/.test(last().reply.embeds[0].description), '/cum solde sur le bot : niveau d\'alarme');
+  assert.ok(/Alarme/.test(last().reply.embeds[0].description) && /\*\*Casse\*\* · possible maintenant/.test(last().reply.embeds[0].description), '/cum solde sur le bot : niveau d\'alarme et prochain casse');
+
+  // /casse : indice secret en réponse privée, choix du partage sans rien dévoiler.
+  const [S1, S2] = ['191919191919191919', '202020202020202020'];
+  eco.credit(S1, 1000); eco.credit(S2, 1000);
+  const hg = casse.open({ channelId: 'c8', userId: S1, stake: 500, role: 'cerveau' }).game;
+  casse.join(hg.id, S2, 'hacker', 500); hg.message = message;
+  casse.launch(hg.id, S1);
+  const free = [0, 1, 2, 3, 4].find((d) => !hg.guards.includes(d));
+  casse.play(hg.id, S1, 'door', String(free)); casse.play(hg.id, S2, 'door', String(free));
+  if (hg.state === 'imprevu') { // tiré au sort : seulement s'il tombe avant le coffre
+    client.emit('interactionCreate', button(S1, `cs:event:${hg.id}:0`));
+    await wait();
+    assert.ok(/Imprévu/.test(last().update.embeds[0].title), '/casse : vote sur l\'imprévu');
+    casse.play(hg.id, S2, 'event', '0');
+  }
+  assert.equal(hg.state, 'coffre');
+  client.emit('interactionCreate', button(S1, `cs:clue:${hg.id}`));
+  await wait();
+  assert.ok(last().reply.flags === 64 && /Ton indice/.test(last().reply.content), '/casse : indice secret, visible par soi seul');
+  n = out.length;
+  client.emit('interactionCreate', button(A, `cs:clue:${hg.id}`));
+  await wait();
+  assert.ok(out.length === n + 1 && last().defer, '/casse : pas d\'indice pour un spectateur');
+  hg.state = 'partage'; hg.kept = 900; hg.votes.clear(); hg.deadline = Date.now() + 30_000;
+  client.emit('interactionCreate', button(S1, `cs:watch:${hg.id}`));
+  await wait();
+  assert.ok(/✅ a choisi/.test(last().update.embeds[0].description) && last().update.components[0].components.length === 3 && hg.state === 'partage', '/casse : choix enregistré sans le montrer');
+  client.emit('interactionCreate', button(S2, `cs:betray:${hg.id}`));
+  await wait();
+  assert.ok(hg.state === 'done' && /quelqu'un surveillait/.test(last().update.embeds[0].description) && eco.jailedUntil(S2, Date.now()), '/casse : traître pris par celui qui surveillait');
+  assert.ok(logs.some((l) => l.startsWith('casse share choices=') && l.includes(`caught=1`)), '/casse : partage noté au journal');
 
   // /cum pret
   client.emit('interactionCreate', pick(D1, 'pret', null));

@@ -63,13 +63,13 @@ ok(braquage.commandPayload().name === 'braquage' && braquage.commandPayload().op
 const doc = JSON.parse(fs.readFileSync(process.env.BRAQUAGE_FILE, 'utf8'));
 ok(Object.keys(doc.tries).length <= 3, 'seuls les délais encore utiles restent dans le fichier');
 
-// Banque : abri de 6 h et alarme après un casse réussi (src/casse.js), classement des braqueurs.
+// Banque : abri de 2 h et alarme après un casse réussi (src/casse.js), classement des braqueurs.
 const LATER = NOW + 10 * H;
 const [T1, T2] = ['666666666666666661', '666666666666666662'];
 braquage.teamStart([T1, T2], LATER);
 ok(braquage.rob({ thiefId: T1, targetId: B, now: LATER + 30 * 60_000 }).reason === 'cooldown', 'un casse compte comme la tentative de l\'heure');
 braquage.teamEnd([{ id: T1, loot: 9000, win: 1, betrayal: 1 }, { id: T2 }], true, LATER);
-ok(braquage.status(braquage.BANK, LATER).shielded_until === LATER + 6 * H && braquage.alarm(LATER) === 1 && braquage.alarm(LATER + 12 * H) === 0, 'casse réussi : banque à l\'abri 6 h, alarme +1, -1 toutes les 12 h');
+ok(braquage.status(braquage.BANK, LATER).shielded_until === LATER + 2 * H && braquage.alarm(LATER) === 1 && braquage.alarm(LATER + 12 * H) === 0, 'casse réussi : banque à l\'abri 2 h, alarme +1, -1 toutes les 12 h');
 for (let i = 0; i < 9; i++) braquage.teamEnd([], true, LATER);
 ok(braquage.alarm(LATER) === braquage.ALARM_MAX, 'alarme plafonnée');
 const bd = braquage.boardMessage().embeds[0].description;

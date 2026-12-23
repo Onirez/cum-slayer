@@ -165,7 +165,7 @@ function createGames({ client, log, slashAllowed }) {
     } else if (sub === 'braqueurs') {
       m = braquage.boardMessage();
     } else if (sub === 'boutique') {
-      m = economy.shopMessage(interaction.user.id);
+      m = economy.shopMessage(interaction.user.id, braquage.stats()[interaction.user.id]);
     } else if (sub === 'titre') {
       // Acheter ou porter un titre : l'argent va à la banque ; refus en privé.
       const res = economy.chooseTitle(interaction.user.id, interaction.options.getString('choix'), interaction.options.getString('texte'));
@@ -174,6 +174,7 @@ function createGames({ client, log, slashAllowed }) {
           funds: () => `**${res.title.label}** coûte ${economy.money(res.title.price, false)} : tu n'as que ${economy.money(res.balance, false)}.`,
           needtext: () => `Donne ton titre avec l'option \`texte\` (${economy.CUSTOM_MAX} caractères au plus).`,
           text: () => `Texte refusé : ${economy.CUSTOM_MAX} caractères au plus, sans lien, mention ni mise en forme.`,
+          locked: () => `**${res.title.label}** ne s'achète pas : il faut ${res.title.need} ${res.title.unit}. Ton avancée est dans \`/cum boutique\`.`,
           taken: () => `**${res.text}** est déjà pris : un titre personnalisé est unique. Choisis un autre texte.`,
         }[res.reason];
         await interaction.reply({ content: why ? why() : 'Titre inconnu : `/cum boutique` pour la liste.', flags: 64 }).catch(() => {});
@@ -190,6 +191,21 @@ function createGames({ client, log, slashAllowed }) {
       }
       log(`slash /cum joker user=${interaction.user.id} price=${economy.JOKER_PRICE}`);
       m = economy.jokerMessage(interaction.user.id, res);
+    } else if (sub === 'caution') {
+      // Caution : sortir un autre membre de prison, l'argent va à la banque ; refus en privé.
+      const target = interaction.options.getUser('membre');
+      const res = economy.bail(interaction.user.id, target.id);
+      if (!res.ok) {
+        await priv(interaction, {
+          self: 'Payer sa propre caution, ça ne marche pas : demande à un pote.',
+          free: `<@${target.id}> n'est pas en prison.`,
+          jail: '🚔 Tu es en prison aussi : quelqu\'un de libre doit payer.',
+          funds: `La caution coûte ${economy.money(res.price ?? 0, false)} : tu n'as que ${economy.money(res.balance ?? 0, false)}.`,
+        }[res.reason]);
+        return;
+      }
+      log(`slash /cum caution user=${interaction.user.id} target=${target.id} price=${res.price}`);
+      m = economy.bailMessage(interaction.user.id, target.id, res);
     } else if (sub === 'pret') {
       // Prêt de la banque, repris sur le quotidien suivant ; refus en privé.
       const res = economy.borrow(interaction.user.id);
@@ -209,7 +225,7 @@ function createGames({ client, log, slashAllowed }) {
       // Le bot lui-même : la banque cûm slayer.
       if (target.bot && target.id !== client.user?.id) { await interaction.reply({ content: `Les bots n'ont pas de ${economy.unit()}.`, flags: 64 }).catch(() => {}); return; }
       const member = interaction.options.getMember?.('membre') || (target.id === interaction.user.id ? interaction.member : null);
-      m = target.bot ? economy.bankMessage(undefined, [braquage.alarmText(braquage.alarm())]) : economy.balanceMessage(target.id, whoOf(target, member));
+      m = target.bot ? economy.bankMessage(undefined, [`${casse.openText()}\n${braquage.alarmText(braquage.alarm())}`]) : economy.balanceMessage(target.id, whoOf(target, member));
     }
     await interaction.reply(duelOpts(m)).catch((err) => log(`slash /cum ${sub} reply failed: ${err.message}`));
   }
@@ -538,15 +554,34 @@ function createGames({ client, log, slashAllowed }) {
     if (!g.message || g.pushing) { g.dirty = true; return; }
     g.pushing = true; g.dirty = false; g.shownAt = Date.now();
     const at = g.shownAt;
-    withTimeout(g.message.edit(duelOpts(render(g))), 10_000)
-      .catch((err) => { g.editFails = (g.editFails || 0) + 1; log(`${name} edit failed id=${g.id} state=${g.state} code=${err.code ?? 'none'}: ${err.message}`); })
+    const body = duelOpts(render(g));
+    const { view, route } = g;
+    const fast = Boolean(route) && route.id === g.message.id && at < route.until;
+    withTimeout(fast ? route.edit(body) : g.message.edit(body), 10_000)
+      .then((m) => showed(view, m))
+      .catch((err) => {
+        g.editFails = (g.editFails || 0) + 1; log(`${name} edit failed id=${g.id} state=${g.state} via=${fast ? 'interaction' : 'message'} code=${err.code ?? 'none'}: ${err.message}`);
+        if (fast && g.route === route) { g.route = null; g.dirty = true; } // on recommence par la voie ordinaire
+      })
       .finally(() => {
         const ms = Date.now() - at;
-        g.edits = (g.edits || 0) + 1; g.editMax = Math.max(g.editMax || 0, ms);
+        g.edits = (g.edits || 0) + 1; g.editMax = Math.max(g.editMax || 0, ms); g.editSum = (g.editSum || 0) + ms;
         if (ms >= SLOW_EDIT_MS) log(`${name} edit slow id=${g.id} state=${g.state} ms=${ms}`);
         g.pushing = false;
-        if (g.dirty) pushLive(g, render, name);
+        if (g.dirty) pushLive(g, render, name); else if (name === 'crash') sweepCrash(); // prévoit l'image suivante
       });
+  }
+  // Voie rapide : modifier un message par l'interaction qui l'a posé (valable 15 min) est plus rapide que par le salon, et Discord
+  // y accepte 5 modifications en 2 s au lieu de 5 en 5 s. Absente pour une partie lancée en parlant (pas d'interaction).
+  const ROUTE_MS = 14 * 60_000;
+  function setRoute(g, interaction) {
+    g.route = g.message && typeof interaction.editReply === 'function' ? { id: g.message.id, until: Date.now() + ROUTE_MS, edit: (o) => interaction.editReply(o) } : null;
+  }
+  // Crash : heure de Discord où l'image s'est affichée (à défaut, celle de la confirmation).
+  function showed(view, m) {
+    if (!view) return;
+    const at = m && m.editedTimestamp;
+    view.at = at && Math.abs(Date.now() - at) < 10_000 ? at : Date.now();
   }
   const allowed = async (interaction) => {
     if (slashAllowed(interaction)) return true;
@@ -565,18 +600,24 @@ function createGames({ client, log, slashAllowed }) {
   async function replyGame(interaction, g, render, name) {
     slash.markCooldown(name, interaction.user.id);
     try {
-      await interaction.reply(duelOpts(render(g)));
+      const body = duelOpts(render(g));
+      const { view } = g;
+      await interaction.reply(body);
       g.message = await interaction.fetchReply();
       g.shownAt = Date.now();
+      setRoute(g, interaction); showed(view);
     } catch (err) {
       log(`slash /${name} reply failed: ${err.message}`);
     }
   }
   // « Rejouer » : la nouvelle partie remplace le message de fin.
   async function replaceGame(interaction, g, render, name) {
-    await interaction.update(duelOpts(render(g))).catch((err) => log(`${name} replay update failed: ${err.message}`));
+    const body = duelOpts(render(g));
+    const { view } = g;
+    await interaction.update(body).then(() => showed(view)).catch((err) => log(`${name} replay update failed: ${err.message}`));
     g.message = interaction.message;
     g.shownAt = Date.now();
+    setRoute(g, interaction);
   }
 
   // ---- /mines (src/mines.js) ----
@@ -681,8 +722,8 @@ function createGames({ client, log, slashAllowed }) {
   // manche est supprimé (une manche relancée plus haut dans le salon restait invisible, sans bouton pour encaisser).
   async function showCrashHere(interaction, g) {
     const old = g.message;
-    if (interaction.isChatInputCommand()) await replyGame(interaction, g, crash.gameMessage, crash.COMMAND_NAME);
-    else await replaceGame(interaction, g, crash.gameMessage, 'crash');
+    if (interaction.isChatInputCommand()) await replyGame(interaction, g, crash.render, crash.COMMAND_NAME);
+    else await replaceGame(interaction, g, crash.render, 'crash');
     if (old && g.message && old.id !== g.message.id) old.delete().catch((err) => log(`crash old message delete failed: ${err.message}`));
   }
   async function handleCrashCommand(interaction) {
@@ -708,8 +749,8 @@ function createGames({ client, log, slashAllowed }) {
     // Depuis le message de la manche : il se met à jour, sans message privé. Sinon (message de fin, manche affichée ailleurs),
     // la manche vient s'afficher dans le message cliqué.
     if (interaction.message && res.game.message && interaction.message.id === res.game.message.id) {
-      await interaction.deferUpdate().catch(() => {});
-      pushLive(res.game, crash.gameMessage, 'crash');
+      await interaction.deferUpdate().then(() => { if (!res.game.route) setRoute(res.game, interaction); }).catch(() => {});
+      pushLive(res.game, crash.render, 'crash');
     } else await showCrashHere(interaction, res.game);
   }
   async function handleCrashButton(interaction, action, id) {
@@ -730,9 +771,10 @@ function createGames({ client, log, slashAllowed }) {
     const lag = now - interaction.createdTimestamp;
     const res = crash.cash(id, user, now, interaction.createdTimestamp);
     const g = crash.get(id);
-    log(`crash cash user=${user} id=${id} result=${res.ok ? (res.late ? 'ok_late' : 'ok') : res.reason}${res.ok ? ` mult=${res.player.cashed} paid=${res.player.payout}` : ''} state=${g ? g.state : 'gone'}${g && g.crashAt ? ` before_crash_ms=${Math.round(g.crashAt - interaction.createdTimestamp)}` : ''} lag_ms=${lag}`);
-    await interaction.deferUpdate().catch((err) => log(`crash ack failed user=${user} id=${id} code=${err.code ?? 'none'} lag_ms=${lag} ack_ms=${Date.now() - now}: ${err.message}`));
-    if (res.ok) pushLive(res.game, crash.gameMessage, 'crash');
+    log(`crash cash user=${user} id=${id} result=${res.ok ? (res.late ? 'ok_late' : 'ok') : res.reason}${res.ok ? ` mult=${res.player.cashed} paid=${res.player.payout}` : ''} state=${g ? g.state : 'gone'}${g && g.crashAt ? ` before_crash_ms=${Math.round(g.crashAt - interaction.createdTimestamp)}` : ''}${g && g.over && g.over.at < Infinity ? ` after_shown_ms=${interaction.createdTimestamp - g.over.at}` : ''} lag_ms=${lag}`);
+    const ack = interaction.deferUpdate().catch((err) => log(`crash ack failed user=${user} id=${id} code=${err.code ?? 'none'} lag_ms=${lag} ack_ms=${Date.now() - now}: ${err.message}`));
+    if (res.ok) pushLive(res.game, crash.render, 'crash'); // sans attendre l'accusé de réception
+    await ack;
     if (res.ok) logDone(res.game, 'crash', crashDone); // manche finie par ce clic : la minuterie ne la revoit pas
   }
 
@@ -839,6 +881,12 @@ function createGames({ client, log, slashAllowed }) {
   }
   async function handleCasseButton(interaction, action, id, arg) {
     const user = interaction.user.id;
+    if (action === 'clue') { // indice secret : réponse privée ; un spectateur est ignoré
+      const text = casse.clueText(id, user);
+      log(`casse clue user=${user} id=${id} result=${text ? 'ok' : 'none'}`);
+      if (text) await priv(interaction, text); else await interaction.deferUpdate().catch(() => {});
+      return;
+    }
     const lobby = { role: () => casse.pickRole(id, user, arg), go: () => casse.launch(id, user), quit: () => casse.quit(id, user) }[action];
     const res = lobby ? lobby() : casse.play(id, user, action, arg);
     if (!res.ok) {
@@ -856,18 +904,20 @@ function createGames({ client, log, slashAllowed }) {
 
   // Minuterie des jeux en direct : messages à mettre à jour, et une ligne de journal en fin de partie.
   function logDone(g, name, done) {
-    if (g.state === 'done' && !g.logged) { g.logged = true; log(`${name} done id=${g.id} ${done(g)}`); }
+    if (g.state === 'done' && g.closed !== false && !g.logged) { g.logged = true; log(`${name} done id=${g.id} ${done(g)}`); }
   }
   const liveSweep = (game, name, done) => () => {
     for (const g of game.sweep()) {
-      pushLive(g, game.gameMessage, name);
+      pushLive(g, game.render || game.gameMessage, name);
       logDone(g, name, done);
     }
   };
-  // settle_ms : retard de la fin de manche sur l'heure prévue du crash (0 si tout le monde a encaissé avant).
+  // settle_ms : retard de la fin de manche sur l'heure prévue du crash (0 si tout le monde a encaissé avant). shown_ms : temps mis
+  // par le crash pour s'afficher. late : clics payés après le crash, parce qu'il n'était pas encore affiché. Notée quand la manche
+  // n'attend plus de clic.
   const crashDone = (g) => {
     const all = [...g.players.values()];
-    return `crash=${g.result.crash} players=${all.length} cashed=${all.filter((p) => p.cashed !== null).length} bet=${all.reduce((t, p) => t + p.bet, 0)} paid=${all.reduce((t, p) => t + p.payout, 0)} settle_ms=${Math.max(0, Math.round(g.endedAt - g.crashAt))} edits=${g.edits || 0} edit_max_ms=${g.editMax || 0} edit_fails=${g.editFails || 0}`;
+    return `crash=${g.result.crash} players=${all.length} cashed=${all.filter((p) => p.cashed !== null).length} late=${all.filter((p) => p.late).length} bet=${all.reduce((t, p) => t + p.bet, 0)} paid=${all.reduce((t, p) => t + p.payout, 0)} settle_ms=${Math.max(0, Math.round(g.endedAt - g.crashAt))} ${g.over && g.over.at < Infinity && !g.result.early ? `shown_ms=${Math.round(g.over.at - g.crashAt)} ` : ''}via=${g.route ? 'interaction' : 'message'} edits=${g.edits || 0} edit_avg_ms=${Math.round((g.editSum || 0) / (g.edits || 1))} edit_max_ms=${g.editMax || 0} edit_fails=${g.editFails || 0}`;
   };
   const crashTick = liveSweep(crash, 'crash', crashDone);
   // Décollage et crash à la milliseconde près : une minuterie sur le prochain événement, en plus du passage toutes les 500 ms.

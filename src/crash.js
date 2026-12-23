@@ -1,10 +1,13 @@
 'use strict';
 // /crash mise:<$CUM> : une manche collective par salon. 10 s d'embarquement (les autres montent avec /crash ou le bouton
-// « Miser »), puis le multiplicateur décolle (×2 en 7 s, ×10 en 23 s) jusqu'à un point de crash tiré au départ. Chacun encaisse
-// avec le bouton, au multiplicateur du moment du clic (horodatage de Discord, pas l'arrivée chez nous) ; un clic fait moins de
-// GRACE_MS après le crash, quand le message ne pouvait pas encore l'afficher, est payé au point de crash. Ensuite, les mises
-// encore en vol sont perdues. Encaissement automatique (option auto, ou la fenêtre de mise) : payé pile à son multiplicateur
-// s'il est atteint avant le crash (minuterie dédiée, et réglé au crash si elle a du retard).
+// « Miser »), puis le multiplicateur décolle (×2 en 7 s, ×10 en 23 s) jusqu'à un point de crash tiré au départ.
+// On encaisse ce qui est affiché : chaque image envoyée est notée (render) avec l'heure de Discord où elle s'est affichée, et un
+// clic est payé au multiplicateur de la dernière image affichée à son heure (horodatage de Discord lui aussi). Tant que le crash
+// n'est pas affiché, plus LATE_MS (le temps que l'image arrive chez le joueur et que son clic revienne), un clic reste payé. Le
+// crash tombe au changement d'image, jamais entre deux (sinon l'image affichée vaudrait un peu moins que ce qu'elle promet).
+// Simulé sur 400 000 manches : 97 à 99 % des mises rendues selon la connexion.
+// Encaissement automatique (option auto, ou la fenêtre de mise) : payé pile à son multiplicateur s'il est atteint avant le crash
+// (minuterie dédiée, et réglé au crash si elle a du retard).
 // Point de crash : P(≥ x) ≈ 0,97 / x (quelques crashs immédiats), plafonné à ×100 (ceux encore en vol sont alors payés ×100).
 // Les mises sont débitées à l'embarquement (economy.hold), remboursées si le pont redémarre. Une manche par joueur à la fois.
 // Pas de modèle, pas de Discord ici : slash_games.js applique les messages.
@@ -23,9 +26,13 @@ const MAX_MULT = 100;
 const MIN_AUTO = 1.01;
 const HOUSE = 0.97;
 const MAX_PLAYERS = 20;
-const EDIT_MS = 1_000; // rafraîchissement du message pendant le vol
-const GRACE_MS = 250; // délai d'affichage du crash : un clic fait avant est payé au point de crash (500 ms donnaient ~101,6 % aux joueurs)
-const STATS_MS = GRACE_MS + 5_000; // après le crash, plus aucun clic tardif ne peut être payé : bilan casino de la manche
+const FRAME_MS = 500; // rafraîchissement en vol par la voie des interactions (Discord y accepte 5 modifications en 2 s)
+const SLOW_FRAME_MS = 1_000; // par la voie ordinaire, manche lancée en parlant (5 en 5 s)
+const SEEN_MS = 100; // une image compte pour les clics à partir de là : personne ne peut l'avoir vue et cliquée plus tôt
+const LATE_MS = 400; // crash affiché : un clic parti avant de le voir met au plus ce temps (au-delà, une connexion lente serait avantagée)
+const CLOSE_MS = 1_500; // le bouton « Encaisser » reste sous le crash ce temps-là : retiré d'un coup, Discord refuse les clics en route
+const HANG_MS = 10_000; // affichage du crash jamais confirmé : on n'attend pas plus
+const STATS_MS = HANG_MS + LATE_MS + 5_000; // plus aucun clic tardif ne peut être payé : bilan casino de la manche
 const FINISHED_MS = 30 * 60_000;
 const COOLDOWN_MS = 3_000;
 
@@ -67,7 +74,7 @@ function open({ channelId, userId, bet, auto = null, now = Date.now(), crash = n
   // Ce que la banque peut payer à ce joueur (mise comprise), en multiplicateur : il encaisse d'office s'il l'atteint.
   const limit = bet > 0 ? Math.floor(((economy.bank() + bet) / bet) * 100 + 1e-9) / 100 : MAX_MULT;
   if (limit < MIN_AUTO) return { ok: false, reason: 'bank' };
-  const g = cur || { id: newId(), channelId, state: 'boarding', launchAt: now + BOARD_MS, crash: crash ?? crashPoint(), flyAt: null, crashAt: null, players: new Map(), message: null, dirty: false, shownAt: 0, result: null };
+  const g = cur || { id: newId(), channelId, state: 'boarding', launchAt: now + BOARD_MS, crash: crash ?? crashPoint(), flyAt: null, crashAt: null, players: new Map(), message: null, dirty: false, shownAt: 0, views: [], view: null, over: null, closed: false, result: null };
   const held = economy.hold(userId, holdKey(g, userId), bet);
   if (!held.ok) return { ok: false, reason: 'funds', balance: held.balance };
   if (!cur) { rounds.set(g.id, g); byChannel.set(channelId, g.id); }
@@ -115,14 +122,30 @@ function settle(g, now = Date.now()) {
     if (p.cashed === null) economy.settle(p.id, holdKey(g, p.id), 0); // mise perdue : à la banque (un clic de justesse reste payé)
   }
   g.state = 'done'; g.endedAt = now; g.dirty = true;
+  g.closed = allCashed(g); // plus personne en vol : aucun clic à attendre
   byChannel.delete(g.channelId);
   g.result = { crash: g.crash, early: now < g.crashAt };
   return g;
 }
 
+// Image envoyée au salon. En vol, son multiplicateur est noté ; at (heure de Discord où elle s'est affichée) est posé par
+// slash_games.js à la confirmation de l'envoi. over : l'image qui montre le crash.
+function render(g, now = Date.now()) {
+  g.view = null;
+  if (g.state === 'flying' && now >= g.crashAt) settle(g, now); // le crash est passé : cette image le montre
+  if (g.state === 'flying') { g.view = { mult: Math.min(multAt(now - g.flyAt), g.crash), at: Infinity }; g.views.push(g.view); }
+  else if (g.state === 'done') { g.over = g.over || { at: Infinity }; if (g.over.at === Infinity) g.view = g.over; }
+  return gameMessage(g, now);
+}
+const overAt = (g) => Math.min(g.over ? g.over.at : Infinity, g.endedAt + HANG_MS);
+// Multiplicateur que le joueur avait sous les yeux : une image pas encore confirmée n'a pas pu être vue.
+function seenMult(g, t) {
+  const seen = g.views.filter((v) => v.at + SEEN_MS <= t);
+  return seen.length ? seen[seen.length - 1].mult : 1;
+}
+
 // Encaisser. clickedAt : heure du clic chez Discord (horodatage de l'interaction) ; une horloge douteuse (clic « dans le
-// futur » ou vieux de plus de 5 s) retombe sur l'heure d'arrivée. Un clic fait avant le crash est payé à son multiplicateur même
-// s'il arrive après ; un clic fait dans les GRACE_MS qui suivent le crash est payé au point de crash. late : payé de justesse.
+// futur » ou vieux de plus de 5 s) retombe sur l'heure d'arrivée. late : payé alors que le crash était passé, mais pas encore vu.
 function cash(id, userId, now = Date.now(), clickedAt = now) {
   const g = get(id);
   const p = g && g.players.get(userId);
@@ -134,20 +157,26 @@ function cash(id, userId, now = Date.now(), clickedAt = now) {
   else if (g.state === 'flying') autoCash(g, now); // son encaissement auto est passé avant le clic
   if (p.cashed !== null) return { ok: false, reason: 'already', player: p };
   const t = clickedAt <= now && now - clickedAt < 5_000 ? clickedAt : now;
-  if (t >= g.crashAt + GRACE_MS) return { ok: false, reason: 'crashed', game: g };
-  const balance = pay(g, p, Math.min(multAt(t - g.flyAt), g.crash));
+  if (g.state === 'done' && t >= overAt(g) + LATE_MS) return { ok: false, reason: 'crashed', game: g };
+  p.late = g.state === 'done';
+  const balance = pay(g, p, seenMult(g, t));
   if (g.state !== 'done' && allCashed(g)) settle(g, now);
-  return { ok: true, game: g, player: p, balance, late: t >= g.crashAt };
+  g.closed = g.state === 'done' && allCashed(g);
+  return { ok: true, game: g, player: p, balance, late: p.late };
 }
 
-// Prochain décollage, encaissement auto ou crash, pour une minuterie à la milliseconde (la minuterie commune ne passe que
-// toutes les 500 ms).
+const frameAt = (g) => g.shownAt + (g.route ? FRAME_MS : SLOW_FRAME_MS); // image suivante
+// Le crash se montre à la première image qui le suit.
+const crashDue = (g) => (g.message ? Math.max(g.crashAt, frameAt(g)) : g.crashAt);
+// Prochain décollage, encaissement auto, crash ou rafraîchissement, pour une minuterie à la milliseconde (la minuterie commune ne
+// passe que toutes les 500 ms). Pendant un envoi (pushing), le rafraîchissement suivant est décidé à la fin de l'envoi.
 function nextEvent() {
   let at = Infinity;
   for (const g of rounds.values()) {
     if (g.state === 'boarding') at = Math.min(at, g.launchAt);
-    else if (g.state === 'flying') {
-      at = Math.min(at, g.crashAt);
+    else if (g.state === 'done') { if (!g.closed) at = Math.min(at, overAt(g) + CLOSE_MS); } else {
+      at = Math.min(at, crashDue(g));
+      if (g.message && !g.pushing) at = Math.min(at, frameAt(g));
       for (const p of g.players.values()) { const due = autoDue(g, p); if (due !== null) at = Math.min(at, due); }
     }
   }
@@ -160,13 +189,14 @@ function sweep(now = Date.now()) {
   for (const g of [...rounds.values()]) {
     if (g.state === 'done') {
       if (!g.recorded && now - g.endedAt >= STATS_MS) { g.recorded = true; for (const p of g.players.values()) economy.recordCasino(p.id, COMMAND_NAME, p.bet, p.payout, p.cashed); }
+      if (!g.closed && now >= overAt(g) + CLOSE_MS) { g.closed = true; g.dirty = true; }
       if (now - g.endedAt > FINISHED_MS) rounds.delete(g.id); else if (g.dirty) out.push(g);
       continue;
     }
     if (g.state === 'boarding' && now >= g.launchAt) { g.state = 'flying'; g.flyAt = now; g.crashAt = now + msFor(g.crash); g.dirty = true; }
-    if (g.state === 'flying' && now >= g.crashAt) settle(g, now);
+    if (g.state === 'flying' && now >= crashDue(g)) settle(g, now);
     else if (g.state === 'flying') { autoCash(g, now); if (allCashed(g)) settle(g, now); }
-    if (g.dirty || (g.state === 'flying' && now - g.shownAt >= EDIT_MS)) out.push(g);
+    if (g.dirty || (g.state === 'flying' && now >= frameAt(g))) out.push(g);
   }
   return out;
 }
@@ -215,7 +245,7 @@ function gameMessage(g, now = Date.now(), rand = Math.random) {
     : `🚀 <@${p.id}> ${fmt(p.bet)} → ${fmt(Math.floor(p.bet * m + 1e-9))}${autoTag(p)}`));
   return {
     content: '',
-    embeds: [{ color: 0x57f287, title: `🚀 ${x(m)}`, description: list(lines), footer: { text: 'Encaisse avant le crash !' } }],
+    embeds: [{ color: 0x57f287, title: `🚀 ${x(m)}`, description: list(lines), footer: { text: 'Encaisse avant le crash : tu touches ce qui est affiché.' } }],
     components: [{ type: 1, components: [{ type: 2, style: 3, label: 'Encaisser', emoji: { name: '💰' }, custom_id: `cr:cash:${g.id}` }] }],
     allowed_mentions: NO_PING,
   };
@@ -236,7 +266,12 @@ function resultMessage(g, rand = Math.random) {
       title: r.early ? `🛬 Tout le monde a encaissé · ça allait crasher à ${x(r.crash)}` : r.crash >= MAX_MULT ? `🏆 ${x(MAX_MULT)} atteint` : `💥 Crash à ${x(r.crash)}`,
       description: `${list(lines)}\n\n*${pick(phrase, rand)}*${banked.length ? `\n\n🏦 Encaissé d'office au maximum que la banque pouvait payer : ${banked.map((p) => `<@${p.id}>`).join(', ')}.` : ''}${capped.length ? `\n\n🏦 La banque n'avait pas assez : gain plafonné pour ${capped.map((p) => `<@${p.id}>`).join(', ')}.` : ''}`,
     }],
-    components: [{ type: 1, components: [{ type: 2, style: 1, label: 'Nouvelle manche', emoji: { name: '🔁' }, custom_id: `cr:bet:${g.id}` }] }],
+    // Juste après le crash : « Encaisser » passe en second, à l'écart du doigt, pour que les clics déjà partis arrivent, et
+    // « Nouvelle manche » attend (sinon un clic pour encaisser ouvrait la fenêtre de mise).
+    components: [{ type: 1, components: [
+      { type: 2, style: 1, label: 'Nouvelle manche', emoji: { name: '🔁' }, custom_id: `cr:bet:${g.id}`, disabled: !g.closed },
+      ...(g.closed ? [] : [{ type: 2, style: 2, label: 'Encaisser', emoji: { name: '💰' }, custom_id: `cr:cash:${g.id}` }]),
+    ] }],
     allowed_mentions: NO_PING,
   };
 }
@@ -273,6 +308,6 @@ function commandPayload() {
 
 module.exports = {
   COMMAND_NAME, BUTTON_RE, MODAL_RE, MIN_BET, MAX_BET, BOARD_MS, MAX_MULT, MIN_AUTO, MAX_PLAYERS, COOLDOWN_MS,
-  GRACE_MS, multAt, msFor, crashPoint, fmtMult: x, open, join, cash, sweep, nextEvent, get, busy, parseBet, parseAuto, resetForTests,
-  gameMessage, resultMessage, betModal, commandPayload,
+  FRAME_MS, SLOW_FRAME_MS, SEEN_MS, LATE_MS, CLOSE_MS, HANG_MS, STATS_MS, multAt, msFor, crashPoint, fmtMult: x, open, join, cash, sweep, nextEvent, get, busy, parseBet, parseAuto, resetForTests,
+  render, gameMessage, resultMessage, betModal, commandPayload,
 };
