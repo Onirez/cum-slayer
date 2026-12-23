@@ -170,6 +170,7 @@ function createGames({ client, log, slashAllowed }) {
           funds: () => `**${res.title.label}** coûte ${economy.money(res.title.price, false)} : tu n'as que ${economy.money(res.balance, false)}.`,
           needtext: () => `Donne ton titre avec l'option \`texte\` (${economy.CUSTOM_MAX} caractères au plus).`,
           text: () => `Texte refusé : ${economy.CUSTOM_MAX} caractères au plus, sans lien, mention ni mise en forme.`,
+          taken: () => `**${res.text}** est déjà pris : un titre personnalisé est unique. Choisis un autre texte.`,
         }[res.reason];
         await interaction.reply({ content: why ? why() : 'Titre inconnu : `/cum boutique` pour la liste.', flags: 64 }).catch(() => {});
         return;
@@ -189,7 +190,8 @@ function createGames({ client, log, slashAllowed }) {
       const target = interaction.options.getUser('membre') || interaction.user;
       // Le bot lui-même : la banque cûm slayer.
       if (target.bot && target.id !== client.user?.id) { await interaction.reply({ content: `Les bots n'ont pas de ${economy.unit()}.`, flags: 64 }).catch(() => {}); return; }
-      m = target.bot ? economy.bankMessage() : economy.balanceMessage(target.id, target.displayAvatarURL ? target.displayAvatarURL({ size: 128 }) : null);
+      const member = interaction.options.getMember?.('membre') || (target.id === interaction.user.id ? interaction.member : null);
+      m = target.bot ? economy.bankMessage() : economy.balanceMessage(target.id, { name: member?.displayName || target.displayName || target.username || 'Membre', avatar: target.displayAvatarURL ? target.displayAvatarURL({ size: 64 }) : null });
     }
     await interaction.reply(duelOpts(m)).catch((err) => log(`slash /cum ${sub} reply failed: ${err.message}`));
   }

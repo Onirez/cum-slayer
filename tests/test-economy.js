@@ -41,10 +41,12 @@ ok(lad[0].id === B && lad[0].balance === 2050 && lad[1].id === A, 'classement tr
 const T = (m) => `${m.content}\n${JSON.stringify(m.embeds)}`;
 ok(T(eco.leaderboardMessage()).includes(`<@${B}>`) && eco.leaderboardMessage().allowed_mentions.parse.length === 0, 'classement : sans ping');
 ok(T(eco.balanceMessage(A)).includes('650'), 'solde affiché');
+const who = eco.balanceMessage(A, { name: 'Alice', avatar: 'https://cdn.example/a.png' }).embeds[0];
+ok(who.author.name === 'Alice' && who.author.icon_url === 'https://cdn.example/a.png' && !who.thumbnail && !who.title && !who.description.includes('<@'), 'solde : nom et avatar en petite icône en haut, pas de vignette qui rétrécit la grille');
 ok(T(eco.dailyMessage({ ok: false, balance: 10 })).includes('demain'), 'déjà récupéré');
 const MIDNIGHT = Math.floor(Date.parse('2026-12-22T23:00:00Z') / 1000);
 ok(T(eco.dailyMessage({ ok: false, balance: 10 }, D1)).includes(`<t:${MIDNIGHT}:R>`), 'prochaine récompense : minuit heure de Paris, en compte à rebours');
-ok(T(eco.balanceMessage(B, null, Date.parse('2026-12-23T10:00:00Z'))).includes('/cum quotidien') && T(eco.balanceMessage(B, null, Date.parse('2026-12-22T23:45:00Z'))).includes('Prochaine récompense'), 'solde : récompense du jour disponible ou non');
+ok(T(eco.balanceMessage(B, null, Date.parse('2026-12-25T10:00:00Z'))).includes('prêt, `/cum quotidien`') && T(eco.balanceMessage(B, null, Date.parse('2026-12-22T23:45:00Z'))).includes('**Quotidien** · prochain <t:'), 'solde : récompense du jour disponible ou non');
 for (let i = 0; i < 9; i++) eco.credit(`9999999999999999${10 + i}`, 5000);
 ok(T(eco.leaderboardMessage(undefined, A)).includes(`<@${A}> (toi)`) && !T(eco.leaderboardMessage(undefined, B)).includes('(toi)'), 'classement : ta place sous le top 10 si tu n\'y es pas');
 ok(eco.commandPayload().dm_permission === false && eco.commandPayload().options.map((o) => o.name).join() === 'solde,quotidien,classement,donner,casino,boutique,joker,titre', 'commande de salon (plus de /cum ajouter ni de /cum retirer)');
@@ -65,7 +67,15 @@ eco.recordCasino(CS, 'roulette', 100, 0);
 const cs = eco.casinoOf(CS);
 ok(cs.mines.games === 2 && cs.mines.bet === 200 && cs.mines.net === 220 && cs.mines.best === 320 && cs.mines.mult === 4.2 && cs.blackjack.mult === 0 && !cs.roulette, 'bilan casino par jeu');
 const sol = T(eco.balanceMessage(CS));
-ok(/Casino/.test(sol) && /Mines · 2 parties · bilan \*\*\+220\*\* · record \+320 \(meilleur ×4,2\)/.test(sol) && /Blackjack · 1 partie · bilan \*\*\+300\*\*/.test(sol) && !/Crash/.test(sol), 'solde : bilan casino affiché');
+const solf = eco.balanceMessage(CS).embeds[0].fields;
+const cf = solf.find((f) => f.name === '🎰 Casino');
+const rows = solf.map((f) => f.value.split('\n').length);
+ok(/Casino/.test(sol) && !cf.inline && cf.value === `📈 Bilan **+520** 💧CUM · 3 parties\n${'━'.repeat(16)}\n\`+300\` 🃏 Blackjack · 1 partie\n\`+220\` 💣 Mines · 2 parties · ×4,2` && !/Crash/.test(sol), 'solde : casino compact, une ligne par jeu joué, bilans alignés');
+const sd = eco.balanceMessage(CS).embeds[0].description.split('\n'); const nd = eco.balanceMessage('555555555555555555').embeds[0];
+ok(solf.length === 2 && !solf.some((f) => f.inline) && /^━+$/.test(solf[1].name) && rows[1] === 5 && solf[1].value.split('\n').every((l) => l.length <= 42) && /^## /.test(sd[1]) && /^━+$/.test(sd[2]) && /^🎁/.test(sd[3]) && /^🔥/.test(sd[4]) && /^💬/.test(sd[5]) && /^━+$/.test(sd[6]) && nd.fields.length === 1 && !/━$/.test(nd.description), 'solde : une ligne par info entre deux séparateurs, casino, commandes sous un séparateur (pas de double séparateur sans casino)');
+const wide = eco.balanceMessage('555555555555555555');
+eco.recordCasino('565656565656565656', 'crash', 100, 43_660, 436.6); eco.recordCasino('565656565656565656', 'pont', 100, 0, 0);
+ok(/`\+43 560` 🚀 Crash/.test(eco.balanceMessage('565656565656565656').embeds[0].fields[0].value.replace(/\u202f/g, ' ')) && eco.balanceMessage('565656565656565656').embeds[0].fields[0].value.includes('`   -100` 🌉 Pont') && wide.embeds[0].title, 'solde : bilans alignés à droite sur le plus large ; titre seulement sans nom en haut');
 ok(!/Casino/.test(T(eco.balanceMessage('555555555555555555'))), 'solde : rien sans partie de casino');
 // Banque cûm slayer : elle encaisse les mises perdues au casino et paie les gains, au plus ce qu'elle a.
 const BK = '888888888888888888';
@@ -111,7 +121,7 @@ ok(eco.talk(TK, T0 + 30_000) === 0 && eco.balance(TK) === 1010, 'moins d\'une mi
 let got = 0;
 for (let i = 1; i <= 30; i++) got += eco.talk(TK, T0 + i * 60_000);
 ok(got === 190 && eco.balance(TK) === 1200, 'plafond de 200 $CUM par jour en parlant');
-ok(T(eco.balanceMessage(TK, null, T0 + 3_600_000)).includes('200/200'), 'solde : gains du jour en parlant affichés');
+ok(T(eco.balanceMessage(TK, null, T0 + 3_600_000)).includes('**En parlant** · 200 / 200 aujourd'), 'solde : gains du jour en parlant affichés');
 ok(eco.talk(TK, Date.parse('2026-12-23T10:00:00Z')) === 10, 'le plafond repart le lendemain');
 
 // Transfert (braquage) : jamais plus que le solde de celui qui paie.
@@ -135,9 +145,9 @@ const SR = '121212121212121212';
 const day = (n) => Date.parse('2026-12-01T10:00:00Z') + n * 86_400_000;
 const amounts = [0, 1, 2, 3, 4, 5, 6, 7].map((n) => eco.claimDaily(SR, day(n)).amount);
 ok(amounts.join() === '500,550,600,650,700,750,750,750', 'série : +50 par jour, plafonnée à +250');
-ok(T(eco.balanceMessage(SR, null, day(7))).includes('Série de 8 jours') && T(eco.dailyMessage(eco.claimDaily(SR, day(8)), day(8))).includes('bonus maximum'), 'série affichée dans le solde et le quotidien');
+ok(T(eco.balanceMessage(SR, null, day(7))).includes('**Série** · 8 jours · prochain +250') && T(eco.dailyMessage(eco.claimDaily(SR, day(8)), day(8))).includes('bonus maximum'), 'série affichée dans le solde et le quotidien');
 const broken = eco.claimDaily(SR, day(10));
-ok(broken.streak === 1 && broken.amount === 500 && !T(eco.balanceMessage(SR, null, day(12))).includes('Série'), 'un jour raté : la série repart à 1');
+ok(broken.streak === 1 && broken.amount === 500 && eco.balanceMessage(SR, null, day(12)).embeds[0].description.includes('**Série** · aucune'), 'un jour raté : la série repart à 1');
 const dst = eco.claimDaily(SR, Date.parse('2027-03-28T09:00:00Z'));
 ok(dst.ok && eco.claimDaily(SR, Date.parse('2027-03-29T09:00:00Z')).streak === 2, 'série : jours de Paris, même au changement d\'heure');
 
@@ -149,7 +159,7 @@ eco.credit(JK, 2000);
 [0, 1, 2].forEach((n) => eco.claimDaily(JK, day(n)));
 const jb = eco.buyJoker(JK, day(2));
 ok(jb.ok && jb.streak === 3 && eco.balance(JK) === 1500 + 500 + 550 + 600 && eco.bank() === 1500 && eco.buyJoker(JK, day(2)).reason === 'owned', 'joker acheté : à la banque, un seul à la fois');
-ok(/Joker de série prêt/.test(T(eco.balanceMessage(JK, null, day(3)))) && /Série de 3 jours/.test(T(eco.balanceMessage(JK, null, day(4)))) && /🃏 \*\*Joker de série\*\* · à toi/.test(T(eco.shopMessage(JK))), 'joker affiché ; la série tient encore le lendemain du jour raté');
+ok(eco.balanceMessage(JK, null, day(3)).embeds[0].description.includes('🃏 **Joker** · prêt') && T(eco.balanceMessage(JK, null, day(4))).includes('**Série** · 3 jours') && eco.shopMessage(JK).embeds[0].fields[2].value.startsWith('`  à toi` ✅ Prêt à servir'), 'joker affiché ; la série tient encore le lendemain du jour raté');
 const saved = eco.claimDaily(JK, day(4));
 ok(saved.joker && saved.streak === 4 && saved.amount === 650 && !eco.load().players[JK].joker && /Joker utilisé/.test(T(eco.dailyMessage(saved, day(4)))), 'un jour raté avec un joker : la série continue, le joker est utilisé');
 eco.buyJoker(JK, day(4));
@@ -162,29 +172,34 @@ const TT = '131313131313131313';
 eco.setBankForTests(0);
 ok(eco.chooseTitle(TT, 'baron').reason === 'funds' && eco.balance(TT) === 1000, 'titre trop cher : refusé, rien de débité');
 const bought = eco.chooseTitle(TT, 'fauche');
-ok(bought.ok && bought.action === 'buy' && eco.balance(TT) === 500 && eco.bank() === 500, 'titre acheté : l\'argent va à la banque');
-ok(T(eco.balanceMessage(TT)).includes('Fauché professionnel') && T(eco.leaderboardMessage(undefined, TT)).includes('Fauché professionnel') && /👑 \*\*Fauché professionnel\*\* · à toi/.test(T(eco.shopMessage(TT))), 'titre affiché dans le solde, le classement et la boutique');
-ok(eco.chooseTitle(TT, eco.NO_TITLE).action === 'none' && !T(eco.balanceMessage(TT)).includes('Fauché') && eco.chooseTitle(TT, 'fauche').action === 'wear' && eco.balance(TT) === 500, 'on retire son titre, on le remet sans le repayer');
+ok(bought.ok && bought.action === 'buy' && eco.balance(TT) === 0 && eco.bank() === 1000, 'titre acheté : l\'argent va à la banque');
+ok(T(eco.balanceMessage(TT)).includes('Fauché professionnel') && T(eco.leaderboardMessage(undefined, TT)).includes('Fauché professionnel') && eco.shopMessage(TT).embeds[0].fields[0].value.includes('`  à toi` 👑 Fauché professionnel') && eco.shopMessage(TT).embeds[0].fields[0].value.includes('`100 000` 🏷️ Légende du Royaume'), 'titre affiché dans le solde, le classement et la boutique');
+ok(eco.chooseTitle(TT, eco.NO_TITLE).action === 'none' && !T(eco.balanceMessage(TT)).includes('Fauché') && eco.chooseTitle(TT, 'fauche').action === 'wear' && eco.balance(TT) === 0, 'on retire son titre, on le remet sans le repayer');
 ok(eco.chooseTitle(TT, 'nimporte').reason === 'unknown' && eco.commandPayload().options.find((o) => o.name === 'titre').options[0].choices.length === eco.TITLES.length + 2, 'titre inconnu refusé ; tous les titres dans la commande, avec le titre personnalisé');
 
-// Titre personnalisé : 25 000, son texte nettoyé, changé gratuitement ensuite.
+// Titre personnalisé : 150 000 (le plus cher), son texte nettoyé et unique, changé gratuitement ensuite.
 const CT = '191919191919191919';
 ok(eco.chooseTitle(CT, 'perso', 'Le roi des rats').reason === 'funds' && eco.chooseTitle(CT, 'perso').reason === 'needtext' && eco.balance(CT) === 1000, 'titre personnalisé : trop cher ou sans texte, rien de débité');
-eco.credit(CT, 30_000);
+ok(eco.CUSTOM_TITLE.price > Math.max(...eco.TITLES.map((t) => t.price)), 'le titre personnalisé est le plus cher');
+eco.credit(CT, 155_000);
 const bank0 = eco.bank();
-ok(eco.chooseTitle(CT, 'perso', '**x**').reason === 'text' && eco.balance(CT) === 31_000, 'titre personnalisé : texte trop court une fois nettoyé, refusé');
+ok(eco.chooseTitle(CT, 'perso', '**x**').reason === 'text' && eco.balance(CT) === 156_000, 'titre personnalisé : texte trop court une fois nettoyé, refusé');
 const cbuy = eco.chooseTitle(CT, 'perso', '  Le **roi** <@123> des @everyone rats https://x.y discord.gg/abc ');
-ok(cbuy.ok && cbuy.action === 'buy' && cbuy.title.label === 'Le roi 123 des everyone rats' && eco.balance(CT) === 6000 && eco.bank() === bank0 + 25_000, 'titre personnalisé acheté : texte nettoyé (mentions, liens, mise en forme), argent à la banque');
-ok(T(eco.balanceMessage(CT)).includes('*Le roi 123 des everyone rats*') && /à toi : \*Le roi 123/.test(T(eco.shopMessage(CT))) && /achète le titre personnalisé/.test(T(eco.titleMessage(CT, cbuy))), 'titre personnalisé affiché dans le solde, la boutique et l\'annonce');
+ok(cbuy.ok && cbuy.action === 'buy' && cbuy.title.label === 'Le roi 123 des everyone rats' && eco.balance(CT) === 6000 && eco.bank() === bank0 + 150_000, 'titre personnalisé acheté : texte nettoyé (mentions, liens, mise en forme), argent à la banque');
+ok(T(eco.balanceMessage(CT)).includes('*Le roi 123 des everyone rats*') && eco.shopMessage(CT).embeds[0].fields[1].value.startsWith('`  à toi` 👑 *Le roi 123') && /achète le titre personnalisé/.test(T(eco.titleMessage(CT, cbuy))), 'titre personnalisé affiché dans le solde, la boutique et l\'annonce');
 const ren = eco.chooseTitle(CT, 'perso', 'Cochon 🐷 en chef');
 ok(ren.action === 'rename' && ren.title.label === 'Cochon 🐷 en chef' && eco.balance(CT) === 6000 && /change son titre personnalisé/.test(T(eco.titleMessage(CT, ren))), 'texte changé gratuitement');
 eco.chooseTitle(CT, eco.NO_TITLE);
 ok(eco.chooseTitle(CT, 'perso').action === 'wear' && T(eco.balanceMessage(CT)).includes('Cochon 🐷 en chef') && [...eco.cleanTitle('🐷'.repeat(40))].length === eco.CUSTOM_MAX, 'on le remet sans texte ni paiement ; 30 caractères sans couper d\'emoji');
+const C2 = '202020202020202020';
+eco.credit(C2, 150_000);
+ok(eco.chooseTitle(C2, 'perso', 'COCHON 🐷 en chèf !').reason === 'taken' && eco.chooseTitle(C2, 'perso', 'roi du casino').reason === 'taken' && eco.balance(C2) === 151_000, 'titre personnalisé unique : déjà pris (même sans le porter) ou titre de la boutique, refusé sans débit');
+ok(eco.chooseTitle(CT, 'perso', 'COCHON 🐷 EN CHEF').ok && eco.chooseTitle(C2, 'perso', 'Cochon en chef').ok && eco.balance(C2) === 1000, 'son propre texte se reprend ; un texte différent passe');
 
 // Commission de la banque sur les mises de duel gagnées.
 eco.setBankForTests(0);
 const pot = eco.payPot(TT, 600);
-ok(pot.paid === 570 && pot.fee === 30 && eco.balance(TT) === 1070 && eco.bank() === 30, 'mise de duel : 5 % pour la banque');
+ok(pot.paid === 570 && pot.fee === 30 && eco.balance(TT) === 570 && eco.bank() === 30, 'mise de duel : 5 % pour la banque');
 
 // Relevé du jour de la banque : encaissé, payé, plus gros perdant et gagnant, derniers braquages.
 const NOWB = Date.now();
