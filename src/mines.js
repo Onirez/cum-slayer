@@ -37,7 +37,8 @@ function multiplier(mines, picks) {
   for (let i = 0; i < picks; i++) m *= (CELLS - i) / (CELLS - mines - i);
   return Math.floor(m * 100 + 1e-9) / 100;
 }
-const cashValue = (g, picks = g.picks.length) => Math.min(MAX_PAYOUT, Math.floor(g.bet * multiplier(g.mines, picks) + 1e-9));
+// Plafond de la partie : MAX_PAYOUT, ou moins si la banque ne peut pas payer plus (fixé au départ, mise comprise).
+const cashValue = (g, picks = g.picks.length) => Math.min(g.cap, Math.floor(g.bet * multiplier(g.mines, picks) + 1e-9));
 const safeLeft = (g) => CELLS - g.mines - g.picks.length;
 
 function layout(count, randomInt = crypto.randomInt) {
@@ -50,10 +51,13 @@ function start({ userId, channelId, bet, mines = DEFAULT_MINES, now = Date.now()
   if (!Number.isInteger(bet) || bet < MIN_BET || bet > MAX_BET) return { ok: false, reason: 'bet' };
   if (!Number.isInteger(mines) || mines < MIN_MINES || mines > MAX_MINES) return { ok: false, reason: 'mines' };
   if (busy(userId)) return { ok: false, reason: 'busy' };
+  // Ce que la banque peut payer (mise comprise) ; si elle ne peut même pas payer la première case, on ne joue pas.
+  const cap = bet > 0 ? Math.min(MAX_PAYOUT, economy.bank() + bet) : MAX_PAYOUT;
+  if (bet > 0 && cap < Math.floor(bet * multiplier(mines, 1) + 1e-9)) return { ok: false, reason: 'bank' };
   const id = newId();
   const held = economy.hold(userId, id, bet);
   if (!held.ok) return { ok: false, reason: 'funds', balance: held.balance };
-  const g = { id, userId, channelId, bet, mines, board: minesAt ? new Set(minesAt) : layout(mines), picks: [], state: 'playing', deadline: now + ACTION_MS, message: null, result: null };
+  const g = { id, userId, channelId, bet, mines, cap, board: minesAt ? new Set(minesAt) : layout(mines), picks: [], state: 'playing', deadline: now + ACTION_MS, message: null, result: null };
   games.set(id, g);
   return { ok: true, game: g };
 }
@@ -85,7 +89,7 @@ function reveal(id, userId, cell, now = Date.now()) {
   if (g.board.has(cell)) return { ok: true, game: settle(g, 'boom', { hit: cell }) };
   g.picks.push(cell);
   if (!safeLeft(g)) settle(g, 'clear');
-  else if (cashValue(g) >= MAX_PAYOUT) settle(g, 'cap');
+  else if (cashValue(g) >= g.cap) settle(g, 'cap');
   else g.deadline = now + ACTION_MS;
   return { ok: true, game: g };
 }
@@ -144,7 +148,7 @@ function gameMessage(g, rand = Math.random) {
   if (g.state === 'done') return resultMessage(g, rand);
   const picks = g.picks.length;
   const now = cashValue(g);
-  const next = Math.min(MAX_PAYOUT, Math.floor(g.bet * multiplier(g.mines, picks + 1) + 1e-9));
+  const next = cashValue(g, picks + 1);
   return {
     content: '',
     embeds: [{
@@ -157,7 +161,7 @@ function gameMessage(g, rand = Math.random) {
         `➡️ Case suivante : **${fmt(next)}** (${x(multiplier(g.mines, picks + 1))}) · risque ${Math.round((g.mines / (CELLS - picks)) * 100)} %`,
         `⏱️ Fin du tour <t:${Math.floor(g.deadline / 1000)}:R>`,
       ].join('\n'),
-      footer: { text: `Gain plafonné à ${fmt(MAX_PAYOUT)} ${economy.UNIT} (et à ce que la banque peut payer)` },
+      footer: { text: `Gain plafonné à ${fmt(g.cap)} ${economy.UNIT}${g.cap < MAX_PAYOUT ? ' : ce que la banque peut payer' : ''}` },
     }],
     components: [...grid(g, false), { type: 1, components: [
       { type: 2, style: 3, label: picks ? `Encaisser ${fmt(now)}` : 'Encaisser', emoji: { name: '💰' }, custom_id: `mn:cash:${g.id}`, disabled: !picks },

@@ -138,14 +138,19 @@ ok(cs.games === 2 && cs.bet === 200 && cs.net === mines.multiplier(1, 1) * 100 -
 
 // Banque cûm slayer : une mine lui donne la mise ; à court, le gain est plafonné à ce qu'elle a et la partie le dit.
 reset(); eco.setBankForTests(10);
+ok(play(100).reason === 'bank' && eco.balance(U) === 1000, 'banque qui ne peut même pas payer la première case : partie refusée');
+eco.setBankForTests(30);
 g = play(100).game;
-mines.reveal(g.id, U, 0);
-ok(g.result.outcome === 'boom' && eco.bank() === 110, 'mine : la mise va à la banque');
-eco.setBankForTests(10);
+ok(g.cap === 130 && /130 .*ce que la banque peut payer/.test(JSON.stringify(mines.gameMessage(g).embeds)), 'plafond de la partie : ce que la banque peut payer, affiché');
+mines.reveal(g.id, U, 5);
+ok(g.state === 'playing' && mines.cashOut(g.id, U).ok === true && g.result.payout === 114 && eco.bank() === 16, 'gain sous le plafond : payé par la banque');
+eco.setBankForTests(30);
 g = play(100).game;
 mines.reveal(g.id, U, 5); mines.reveal(g.id, U, 6);
-g = mines.cashOut(g.id, U).game;
-ok(g.result.payout === 110 && g.result.due === Math.floor(100 * mines.multiplier(3, 2)) && eco.bank() === 0 && eco.balance(U) === 910 && /n'avait pas assez/.test(JSON.stringify(mines.gameMessage(g).embeds)), 'banque à court : gain plafonné, affiché dans la partie');
+ok(g.state === 'done' && g.result.outcome === 'cap' && g.result.payout === 130 && !g.result.due && eco.bank() === 0, 'plafond de la banque atteint : encaissé d\'office');
+g = (eco.setBankForTests(1000), play(100)).game;
+mines.reveal(g.id, U, 0);
+ok(g.result.outcome === 'boom' && eco.bank() === 1100, 'mine : la mise va à la banque');
 
 fs.rmSync(tmp, { recursive: true, force: true });
 if (fail) { console.log(`${fail} échec(s)`); process.exit(1); }

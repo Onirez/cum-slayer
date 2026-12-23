@@ -66,13 +66,22 @@ ok(stand(g.id, U).reason === 'gone', 'partie finie : plus d\'action');
 reset();
 g = play(100, ['A♠', 'K♥', '9♦', '7♣']).game;
 ok(g.state === 'done' && g.result.outcome === 'blackjack' && g.result.net === 150 && eco.balance(U) === 1150, 'blackjack payé 3:2');
-// Banque cûm slayer à court : le gain est plafonné à ce qu'elle a (la mise est toujours rendue), et la partie le dit.
-reset(); eco.setBankForTests(40);
+// Banque cûm slayer : elle doit pouvoir payer un blackjack (3:2) pour qu'on joue, et toute la mise pour doubler ou séparer.
+reset(); eco.setBankForTests(149);
+ok(play(100, ['A♠', 'K♥', '9♦', '7♣']).reason === 'bank' && eco.balance(U) === 1000, 'banque trop pauvre pour payer un blackjack : partie refusée, rien de débité');
+eco.setBankForTests(150);
 g = play(100, ['A♠', 'K♥', '9♦', '7♣']).game;
-ok(g.result.payout === 140 && g.result.net === 40 && g.result.due === 250 && eco.bank() === 0 && eco.balance(U) === 1040 && /n'avait pas assez/.test(T(bj.gameMessage(g))), 'banque à court : blackjack plafonné, affiché');
-g = play(100, ['10♠', '9♥', 'K♦', 'Q♣']).game;
+ok(g.result.outcome === 'blackjack' && g.result.payout === 250 && eco.bank() === 0 && eco.balance(U) === 1150, 'blackjack payé par la banque');
+eco.setBankForTests(150);
+g = play(100, ['6♠', '5♥', 'K♦', '7♣', '10♠']).game;
+ok(bj.double(g.id, U, NOW).reason === 'bank' && /"disabled":true/.test(JSON.stringify(bj.gameMessage(g).components[0].components[2])), 'doubler refusé si la banque ne couvre pas toute la mise');
 fin(bj.stand(g.id, U, NOW));
-ok(g.result.outcome === 'lose' && eco.bank() === 100, 'main perdue : la mise va à la banque');
+ok(g.result.outcome === 'lose' && eco.bank() === 250, 'main perdue : la mise va à la banque');
+// Filet de sécurité : la banque vidée pendant la partie (autres joueurs), le gain est plafonné et la partie le dit.
+g = play(100, ['10♠', '9♥', 'K♦', '7♣']).game;
+eco.setBankForTests(0);
+fin(bj.stand(g.id, U, NOW));
+ok(g.result.outcome === 'win' && g.result.payout === 100 && g.result.due === 200 && /n'avait pas assez/.test(T(bj.gameMessage(g))), 'banque vidée en cours de partie : gain plafonné, affiché');
 reset();
 g = play(10, ['A♠', 'K♥', '9♦', '7♣']).game;
 ok(g.result.net === 15, 'blackjack sur 10 : +15');
@@ -106,9 +115,17 @@ r = play(100, ['10♠', '9♥', '10♦', '6♣', '5♠']);
 g = stand(r.game.id, U).game;
 ok(g.dealer.length === 3 && bj.total(g.dealer) === 21 && g.result.outcome === 'lose', 'croupier à 16 : il tire (21), il gagne');
 reset();
-r = play(100, ['10♠', '9♥', 'A♦', '6♣', '5♠']);
+r = play(100, ['10♠', '9♥', 'A♦', '6♣', '2♠']);
 g = stand(r.game.id, U).game;
-ok(g.dealer.length === 2 && bj.total(g.dealer) === 17 && g.result.outcome === 'win', 'croupier à 17 (as + 6) : il s\'arrête');
+ok(g.dealer.length === 3 && bj.total(g.dealer) === 19 && g.result.outcome === 'push', 'croupier à 17 souple (as + 6) : il tire (19)');
+reset();
+r = play(100, ['10♠', '9♥', '10♦', '7♣', '5♠']);
+g = stand(r.game.id, U).game;
+ok(g.dealer.length === 2 && bj.total(g.dealer) === 17 && g.result.outcome === 'win', 'croupier à 17 dur (10 + 7) : il s\'arrête');
+reset();
+r = play(100, ['10♠', '9♥', 'A♦', '6♣', 'K♠']);
+g = stand(r.game.id, U).game;
+ok(g.dealer.length === 3 && bj.total(g.dealer) === 17 && g.result.outcome === 'win', 'croupier à 17 souple qui tire une figure : 17 dur, il s\'arrête');
 
 // Le croupier joue carte par carte : il retourne sa carte, puis une carte par seconde
 reset();

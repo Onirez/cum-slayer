@@ -41,14 +41,14 @@ function settle(g, winnerId = null) {
 // ---------- textes ----------
 const coin = () => economy.coin();
 // Défi et partie en cours.
-const line = (g) => (g.stake ? `${coin()} Mise : **${economy.fmt(g.stake.amount)}** ${economy.UNIT} chacun · le gagnant empoche **${economy.fmt(g.stake.amount * 2)}**` : null);
+const line = (g) => (g.stake ? `${coin()} Mise : **${economy.fmt(g.stake.amount)}** ${economy.unit()} chacun · le gagnant empoche **${economy.fmt(g.stake.amount * 2)}**` : null);
 // Fin : qui empoche, ou mises rendues. name(id) : le nom à afficher.
 function result(g, name) {
   const d = g.stake && g.stake.done;
   if (!d) return null;
-  if (d.winner) return `${coin()} ${name(d.winner)} empoche **${economy.fmt(d.pot)}** ${economy.UNIT}`;
+  if (d.winner) return `${coin()} ${name(d.winner)} empoche **${economy.fmt(d.pot)}** ${economy.unit()}`;
   if (!d.refunded) return null;
-  return `${coin()} ${d.refunded > 1 ? 'Mises rendues' : 'Mise rendue'} (${economy.fmt(g.stake.amount)} ${economy.UNIT}${d.refunded > 1 ? ' chacun' : ''}).`;
+  return `${coin()} ${d.refunded > 1 ? 'Mises rendues' : 'Mise rendue'} (${economy.fmt(g.stake.amount)} ${economy.unit()}${d.refunded > 1 ? ' chacun' : ''}).`;
 }
 
 module.exports = { MIN, MAX, open, join, settle, line, result };
