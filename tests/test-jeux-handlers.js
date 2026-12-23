@@ -212,6 +212,22 @@ const duel = require('../src/duel');
   await wait();
   assert.ok(last().reply.flags === 64 && eco.balance(A) === ga - 50, '/cum donner : au-delà du solde, refus privé');
 
+  // /cum titre, /cum boutique, /cum casino
+  const pick = (user, subName, str) => ({ ...cmd(user, 'cum'), options: { getSubcommand: () => subName, getUser: () => null, getMember: () => null, getInteger: () => null, getString: () => str } });
+  client.emit('interactionCreate', pick(A, 'titre', 'legende'));
+  await wait();
+  assert.ok(last().reply.flags === 64 && /coûte/.test(last().reply.content), '/cum titre : trop cher, refus privé');
+  const [ta, tb] = [eco.balance(A), eco.bank()];
+  client.emit('interactionCreate', pick(A, 'titre', 'fauche'));
+  await wait();
+  assert.ok(!last().reply.flags && /Titre acheté/.test(last().reply.embeds[0].title) && eco.balance(A) === ta - 500 && eco.bank() === tb + 500, '/cum titre : acheté, public, l\'argent va à la banque');
+  client.emit('interactionCreate', pick(A, 'boutique', null));
+  await wait();
+  assert.ok(/Boutique/.test(last().reply.embeds[0].title) && /👑/.test(last().reply.embeds[0].description), '/cum boutique : titre porté marqué');
+  client.emit('interactionCreate', pick(A, 'casino', null));
+  await wait();
+  assert.ok(/Classement casino/.test(last().reply.embeds[0].title) && !last().reply.flags, '/cum casino : public');
+
 
   // /duel avec mise : contre l'IA, refusée.
   const duelAI = { ...cmd(A, 'duel'), options: { getUser: () => null, getMember: () => null, getInteger: (n) => (n === 'mise' ? 100 : null), getString: (n) => (n === 'jeu' ? 'echecs' : null) } };

@@ -158,6 +158,19 @@ function createGames({ client, log, slashAllowed }) {
       m = economy.dailyMessage(economy.claimDaily(interaction.user.id));
     } else if (sub === 'classement') {
       m = economy.leaderboardMessage(undefined, interaction.user.id);
+    } else if (sub === 'casino') {
+      m = economy.casinoBoardMessage(interaction.options.getString('jeu'));
+    } else if (sub === 'boutique') {
+      m = economy.shopMessage(interaction.user.id);
+    } else if (sub === 'titre') {
+      // Acheter ou porter un titre : l'argent va à la banque ; refus en privé.
+      const res = economy.chooseTitle(interaction.user.id, interaction.options.getString('choix'));
+      if (!res.ok) {
+        await interaction.reply({ content: res.reason === 'funds' ? `**${res.title.label}** coûte ${economy.money(res.title.price, false)} : tu n'as que ${economy.money(res.balance, false)}.` : 'Titre inconnu : `/cum boutique` pour la liste.', flags: 64 }).catch(() => {});
+        return;
+      }
+      if (res.action === 'buy') log(`slash /cum titre user=${interaction.user.id} buy=${res.title.key} price=${res.title.price}`);
+      m = economy.titleMessage(interaction.user.id, res);
     } else {
       const target = interaction.options.getUser('membre') || interaction.user;
       // Le bot lui-même : la banque cûm slayer.
