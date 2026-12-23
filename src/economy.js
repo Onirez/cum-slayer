@@ -1,7 +1,7 @@
 'use strict';
 // Économie du serveur : la monnaie $CUM (appelée « jetons » dans le code), un solde par membre dans data/economy.json.
-// Départ à 1000, +500 par jour (jour de Paris) avec /cum quotidien, quelques $CUM en parlant (talk), et des dons entre membres
-// (/cum donner). Aucune commande ne crée ni ne retire de $CUM (demandé par le créateur le 23 déc. 2026).
+// Départ à 1000, +500 par jour (jour de Paris) avec /cum quotidien (plus la série), quelques $CUM en parlant (talk), des dons
+// entre membres (/cum donner) et une boutique de titres. Aucune commande ne crée ni ne retire de $CUM (demandé par le créateur le 23 déc. 2026).
 // Les mises en cours (blackjack…) sont débitées tout de suite et notées dans `pending` : si le pont redémarre en pleine
 // partie, elles sont remboursées au démarrage. La banque cûm slayer (`bank`) encaisse les mises perdues au casino et paie les
 // gains (settle). Pas de Discord ici : slash_games.js applique les messages.
@@ -39,6 +39,8 @@ function load() {
     pending: doc && typeof doc.pending === 'object' && doc.pending ? doc.pending : {},
     // Banque cûm slayer : au premier passage, elle démarre avec ce que le casino avait déjà fait perdre aux joueurs (bilans).
     bank: doc && Number.isInteger(doc.bank) ? doc.bank : Math.max(0, -Object.values(players).reduce((s, p) => s + Object.values(p.casino || {}).reduce((t, c) => t + (c.net || 0), 0), 0)),
+    bankDay: doc && doc.bankDay && typeof doc.bankDay === 'object' ? doc.bankDay : null,
+    heists: doc && Array.isArray(doc.heists) ? doc.heists : [],
   };
 }
 function save(doc) { dataIo.writeJsonAtomic(file(), doc, { space: 1 }); }
@@ -53,7 +55,8 @@ function balance(id) { return (load().players[id] || { balance: START }).balance
 function summary(id, now = Date.now()) {
   const p = load().players[id] || { balance: START, daily: null };
   const today = parisDay(now);
-  return { balance: p.balance, daily_available: p.daily !== today, talk_today: p.talkDay === today ? p.talk || 0 : 0 };
+  const t = titleOf(p);
+  return { balance: p.balance, daily_available: p.daily !== today, talk_today: p.talkDay === today ? p.talk || 0 : 0, streak: streakOf(p, now), ...(t ? { title: t.label } : {}) };
 }
 
 // Débit : refusé si le solde ne couvre pas le montant.
@@ -90,6 +93,18 @@ function release(gameId) {
   const doc = load();
   if (doc.pending[gameId]) { delete doc.pending[gameId]; save(doc); }
 }
+// Relevé du jour de la banque (demandé par le créateur le 23 déc. 2026) : encaissé et payé (casino, braquages, boutique,
+// commissions), bilan de chaque membre face à elle (casino et braquages seulement : id null pour la boutique et les
+// commissions), remis à zéro chaque jour de Paris. delta > 0 : la banque encaisse.
+function bankMove(doc, id, delta, now = Date.now()) {
+  if (!delta) return;
+  const day = parisDay(now);
+  if (!doc.bankDay || doc.bankDay.day !== day) doc.bankDay = { day, in: 0, out: 0, net: {} };
+  const b = doc.bankDay;
+  if (delta > 0) b.in += delta; else b.out -= delta;
+  if (id) b.net[id] = (b.net[id] || 0) + delta;
+}
+
 // Règle une partie de casino (blackjack, mines, pont, crash ; demandé par le créateur le 23 déc. 2026) : la mise bloquée part
 // à la banque cûm slayer, qui verse ce qui est dû au joueur (mise comprise), au plus ce qu'elle a. Une mise déjà réglée
 // (encaissement de justesse au crash) n'est pas comptée deux fois. capped : la banque n'avait pas tout.
@@ -102,24 +117,69 @@ function settle(id, gameId, due) {
   delete doc.pending[gameId];
   const payout = Math.min(due, doc.bank + held);
   doc.bank += held - payout; p.balance += payout;
+  bankMove(doc, id, held - payout);
   save(doc);
   return { payout, balance: p.balance, capped: payout < due };
 }
 const bank = () => load().bank;
 // Braquage de la banque (src/braquage.js) : butin pris à la banque (au plus ce qu'elle a), ou amende versée à la banque (au plus
-// le solde). Renvoie le montant déplacé.
-function fromBank(id, amount) {
+// le solde). Noté dans les 5 derniers braquages. Renvoie le montant déplacé.
+const HEISTS_KEPT = 5;
+function heist(doc, id, success, amount, now) {
+  doc.heists = [{ id, success, amount, at: now }, ...doc.heists].slice(0, HEISTS_KEPT);
+  bankMove(doc, id, success ? -amount : amount, now);
+}
+function fromBank(id, amount, now = Date.now()) {
   const doc = load(); const p = player(doc, id);
   const moved = Math.max(0, Math.min(Math.floor(amount), doc.bank));
-  doc.bank -= moved; p.balance += moved; save(doc);
+  doc.bank -= moved; p.balance += moved; heist(doc, id, true, moved, now); save(doc);
   return moved;
 }
-function toBank(id, amount) {
+function toBank(id, amount, now = Date.now()) {
   const doc = load(); const p = player(doc, id);
   const moved = Math.max(0, Math.min(Math.floor(amount), p.balance));
-  p.balance -= moved; doc.bank += moved; save(doc);
+  p.balance -= moved; doc.bank += moved; heist(doc, id, false, moved, now); save(doc);
   return moved;
 }
+
+// Mise de duel gagnée (src/duel_stakes.js) : le gagnant empoche le pot moins la commission de la banque (DUEL_FEE, demandée
+// par le créateur le 23 déc. 2026). Les mises bloquées sont libérées à part (release). Renvoie { paid, fee }.
+const DUEL_FEE = 0.05;
+function payPot(id, pot, now = Date.now()) {
+  const doc = load(); const p = player(doc, id);
+  const fee = Math.floor(pot * DUEL_FEE);
+  p.balance += pot - fee; doc.bank += fee; bankMove(doc, null, fee, now); save(doc);
+  return { paid: pot - fee, fee };
+}
+
+// Boutique de titres (demandée par le créateur le 23 déc. 2026) : un titre acheté s'affiche à côté du nom dans /cum solde et
+// /cum classement ; l'argent va à la banque. Un titre acheté reste à soi, on porte celui qu'on veut (ou aucun).
+const TITLES = [
+  { key: 'fauche', label: 'Fauché professionnel', price: 500 },
+  { key: 'pigeon', label: 'Pigeon du casino', price: 1000 },
+  { key: 'flambeur', label: 'Flambeur', price: 2500 },
+  { key: 'ruine', label: 'Ruiné notoire', price: 5000 },
+  { key: 'baron', label: 'Baron du cum', price: 10_000 },
+  { key: 'roi', label: 'Roi du casino', price: 25_000 },
+  { key: 'magnat', label: 'Magnat de la goutte', price: 50_000 },
+  { key: 'legende', label: 'Légende du Royaume', price: 100_000 },
+];
+const NO_TITLE = 'aucun';
+const titleByKey = (key) => TITLES.find((t) => t.key === key) || null;
+// Acheter (si pas encore à soi) puis porter un titre ; NO_TITLE : n'en porter aucun.
+function chooseTitle(id, key, now = Date.now()) {
+  const doc = load(); const p = player(doc, id);
+  if (key === NO_TITLE) { const had = p.title; delete p.title; save(doc); return { ok: true, action: 'none', had: titleByKey(had) }; }
+  const t = titleByKey(key);
+  if (!t) return { ok: false, reason: 'unknown' };
+  const owned = (p.titles || []).includes(key);
+  if (!owned && p.balance < t.price) return { ok: false, reason: 'funds', balance: p.balance, title: t };
+  if (!owned) { p.balance -= t.price; doc.bank += t.price; bankMove(doc, null, t.price, now); p.titles = [...(p.titles || []), key]; }
+  p.title = key; save(doc);
+  return { ok: true, action: owned ? 'wear' : 'buy', title: t, balance: p.balance };
+}
+const titleOf = (p) => (p && titleByKey(p.title)) || null;
+const titleTag = (p) => { const t = titleOf(p); return t ? ` · *${t.label}*` : ''; };
 function setBankForTests(n) { const doc = load(); doc.bank = n; save(doc); }
 
 // Au démarrage : les parties en mémoire ont disparu, on rend les mises.
@@ -204,11 +264,21 @@ function casinoLines(id) {
   return lines.length ? lines.join('\n') : null;
 }
 
+// Série (demandée par le créateur le 23 déc. 2026) : chaque jour de suite ajoute STREAK_STEP au quotidien, jusqu'à STREAK_MAX
+// en plus ; un jour sans /cum quotidien et la série repart à 1.
+const STREAK_STEP = 50;
+const STREAK_MAX = 250;
+const prevDay = (day) => { const [y, m, d] = day.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10); };
+const streakBonus = (streak) => Math.min(STREAK_MAX, STREAK_STEP * Math.max(0, streak - 1));
+// Série en cours (récompense prise aujourd'hui ou hier), sinon 0.
+const streakOf = (p, now = Date.now()) => (p && (p.daily === parisDay(now) || p.daily === prevDay(parisDay(now))) ? p.streak || 1 : 0);
 function claimDaily(id, now = Date.now()) {
   const doc = load(); const p = player(doc, id); const today = parisDay(now);
-  if (p.daily === today) return { ok: false, balance: p.balance };
-  p.daily = today; p.balance += DAILY; save(doc);
-  return { ok: true, amount: DAILY, balance: p.balance };
+  if (p.daily === today) return { ok: false, balance: p.balance, streak: p.streak || 1 };
+  p.streak = p.daily === prevDay(today) ? (p.streak || 1) + 1 : 1;
+  const bonus = streakBonus(p.streak);
+  p.daily = today; p.balance += DAILY + bonus; save(doc);
+  return { ok: true, amount: DAILY + bonus, bonus, streak: p.streak, balance: p.balance };
 }
 
 // Classement : seulement les membres encore sur le serveur (src/on_server.js).
@@ -226,19 +296,20 @@ const GAMES = '/blackjack, /mines, /pont, /crash, /braquage';
 
 function balanceMessage(userId, avatarUrl = null, now = Date.now()) {
   const p = load().players[userId] || { balance: START, daily: null };
-  const daily = p.daily === parisDay(now) ? `🎁 Prochaine récompense du jour ${nextDaily(now)}` : '🎁 Récompense du jour disponible : `/cum quotidien`';
+  const streak = streakOf(p, now);
+  const daily = (p.daily === parisDay(now) ? `🎁 Prochaine récompense du jour ${nextDaily(now)}` : '🎁 Récompense du jour disponible : `/cum quotidien`') + (streak ? `\n🔥 Série de ${streak} jour${streak > 1 ? 's' : ''} · +${fmt(streakBonus(streak + 1))} de bonus au prochain quotidien` : '');
   const talked = p.talkDay === parisDay(now) ? p.talk || 0 : 0;
   const casino = casinoLines(userId);
   return msg({
     color: 0xf5b400, title: `${coin()} Solde`,
-    description: `<@${userId}>\n\n${coin()} ${money(p.balance)}\n\n${daily}\n💬 En parlant aujourd'hui : ${fmt(talked)}/${fmt(TALK_DAILY_CAP)} ${unit()}${casino ? `\n\n**🎰 Casino**\n${casino}` : ''}`,
+    description: `<@${userId}>${titleTag(p)}\n\n${coin()} ${money(p.balance)}\n\n${daily}\n💬 En parlant aujourd'hui : ${fmt(talked)}/${fmt(TALK_DAILY_CAP)} ${unit()}${casino ? `\n\n**🎰 Casino**\n${casino}` : ''}`,
     ...(avatarUrl ? { thumbnail: { url: avatarUrl } } : {}),
     footer: { text: `+${DAILY} ${UNIT} par jour avec /cum quotidien · jeux : ${GAMES}` },
   });
 }
 function dailyMessage(res, now = Date.now()) {
   return res.ok
-    ? msg({ color: 0x57f287, title: `${coin()} Récompense du jour`, description: `**+${fmt(res.amount)}** ${unit()}\nNouveau solde : ${money(res.balance)}\n\nProchaine récompense ${nextDaily(now)}` })
+    ? msg({ color: 0x57f287, title: `${coin()} Récompense du jour`, description: `**+${fmt(res.amount)}** ${unit()}${res.bonus ? ` (dont +${fmt(res.bonus)} de série)` : ''}\nNouveau solde : ${money(res.balance)}\n\n🔥 Série de ${res.streak} jour${res.streak > 1 ? 's' : ''}${res.bonus < STREAK_MAX ? ` · demain +${fmt(streakBonus(res.streak + 1))}` : ' · bonus maximum'}\nProchaine récompense ${nextDaily(now)}` })
     : msg({ color: 0x4f545c, title: `${coin()} Déjà récupéré`, description: `Tu as déjà pris ta récompense aujourd'hui.\nSolde : ${money(res.balance)}\nProchaine récompense ${nextDaily(now)} (minuit, heure de Paris), à demain.` });
 }
 // Don public : seul celui qui reçoit est notifié.
@@ -262,26 +333,82 @@ function leaderboardMessage(doc = load(), viewerId = null) {
   const rows = all.slice(0, TOP);
   const mine = viewerId ? all.findIndex((p) => p.id === viewerId) : -1;
   const description = (rows.length
-    ? rows.map((p, i) => `${MEDALS[i] || `\`${String(i + 1).padStart(2, ' ')}.\``} <@${p.id}>\n┗ ${money(p.balance)}`).join('\n\n') + (mine >= TOP ? `\n\n━━━━━━━━━━\n\`${mine + 1}.\` <@${viewerId}> (toi)\n┗ ${money(all[mine].balance)}` : '')
+    ? rows.map((p, i) => `${MEDALS[i] || `\`${String(i + 1).padStart(2, ' ')}.\``} <@${p.id}>${titleTag(doc.players[p.id])}\n┗ ${money(p.balance)}`).join('\n\n') + (mine >= TOP ? `\n\n━━━━━━━━━━\n\`${mine + 1}.\` <@${viewerId}>${titleTag(doc.players[viewerId])} (toi)\n┗ ${money(all[mine].balance)}` : '')
     : `Personne n'a encore de ${unit()}.`) + `\n\n━━━━━━━━━━\n${bankLine(doc)}`;
   return msg({ color: 0xfee75c, title: `${coin()} Les plus riches`, description, footer: { text: `Top ${TOP} · la banque encaisse les mises perdues au casino et paie les gains` } });
 }
-// /cum solde sur le bot : la banque.
-function bankMessage() {
+const signedMoney = (n) => (n > 0 ? `+${fmt(n)}` : n < 0 ? `-${fmt(-n)}` : '±0');
+// /cum solde sur le bot : la banque, son relevé du jour (membres encore sur le serveur) et les derniers braquages.
+function bankMessage(now = Date.now()) {
+  const doc = load();
+  const b = doc.bankDay && doc.bankDay.day === parisDay(now) ? doc.bankDay : { in: 0, out: 0, net: {} };
+  const net = Object.entries(b.net).filter(([id, v]) => v && onServer.here(id)).sort((x, y) => y[1] - x[1]);
+  const lines = [
+    `${money(doc.bank)}`,
+    'Tout ce que vous perdez au casino (/blackjack, /mines, /pont, /crash), c\'est elle qui l\'encaisse, comme la boutique de titres et 5 % des mises de duel gagnées ; c\'est aussi elle qui paie vos gains, au plus ce qu\'elle a.',
+    `**Aujourd'hui** · encaissé **+${fmt(b.in)}** · payé **-${fmt(b.out)}** · bilan **${signedMoney(b.in - b.out)}**`,
+    net.length && net[0][1] > 0 ? `📉 Plus gros perdant du jour : <@${net[0][0]}> (${signedMoney(-net[0][1])})` : null,
+    net.length && net[net.length - 1][1] < 0 ? `📈 Plus gros gagnant du jour : <@${net[net.length - 1][0]}> (${signedMoney(-net[net.length - 1][1])})` : null,
+    doc.heists.length ? `**Derniers braquages**\n${doc.heists.map((h) => `${h.success ? '🔫' : '🚨'} <@${h.id}> ${h.success ? `**+${fmt(h.amount)}**` : `amende **${fmt(h.amount)}**`} · <t:${Math.floor(h.at / 1000)}:R>`).join('\n')}` : null,
+  ];
+  return msg({ color: 0xfee75c, title: '🏦 Banque cûm slayer', description: lines.filter(Boolean).join('\n\n') });
+}
+
+// /cum boutique : les titres, leur prix, ceux qu'on a et celui qu'on porte.
+function shopMessage(userId) {
+  const p = load().players[userId] || {};
+  const owned = new Set(p.titles || []);
+  const rows = TITLES.map((t) => `${p.title === t.key ? '👑' : owned.has(t.key) ? '✅' : '🏷️'} **${t.label}** · ${owned.has(t.key) ? 'à toi' : money(t.price)}`);
   return msg({
-    color: 0xfee75c, title: '🏦 Banque cûm slayer',
-    description: `${money(bank())}\n\nTout ce que vous perdez au casino (/blackjack, /mines, /pont, /crash), c'est elle qui l'encaisse ; c'est aussi elle qui paie vos gains. Si elle n'a pas assez, le gain est plafonné à ce qu'elle a.`,
+    color: 0xfee75c, title: '🛒 Boutique de titres',
+    description: `${rows.join('\n')}\n\nAcheter ou porter un titre : \`/cum titre\`. Il s'affiche à côté de ton nom dans \`/cum solde\` et \`/cum classement\`. Ton solde : ${money(p.balance ?? START)}`,
+    footer: { text: 'L\'argent de la boutique va à la banque cûm slayer · 👑 porté · ✅ à toi' },
   });
 }
-// Ligne ajoutée à la fin d'une partie quand la banque n'a pas pu tout payer.
+// Achat ou changement de titre : public, sans ping.
+function titleMessage(userId, res) {
+  const text = res.action === 'buy'
+    ? `<@${userId}> achète le titre **${res.title.label}** pour ${money(res.title.price)}. La banque encaisse.\nNouveau solde : ${money(res.balance)}`
+    : res.action === 'wear' ? `<@${userId}> porte maintenant le titre **${res.title.label}**.` : `<@${userId}> ne porte plus de titre.`;
+  return msg({ color: 0x57f287, title: res.action === 'buy' ? '🛒 Titre acheté' : '🏷️ Titre', description: text });
+}
+
+// /cum casino (demandé par le créateur le 23 déc. 2026) : meilleurs bilans, plus gros gains, meilleurs multiplicateurs et plus
+// grosses pertes, tous jeux ou un seul, membres encore sur le serveur.
+const icon = (k) => CASINO[k].split(' ')[0];
+function casinoBoardMessage(game = null) {
+  const keys = game && CASINO[game] ? [game] : Object.keys(CASINO);
+  const rows = Object.entries(load().players).filter(([id]) => onServer.here(id)).map(([id, p]) => {
+    const st = keys.map((k) => [k, (p.casino || {})[k]]).filter(([, x]) => x && x.games);
+    if (!st.length) return null;
+    const top = (f) => st.reduce((b, [k, x]) => (x[f] > b.v ? { v: x[f], k } : b), { v: 0, k: null });
+    return { id, net: st.reduce((t, [, x]) => t + x.net, 0), best: top('best'), mult: top('mult') };
+  }).filter(Boolean);
+  const list = (arr, line) => arr.slice(0, 5).map((r, i) => `${MEDALS[i] || `${i + 1}.`} ${line(r)}`).join('\n');
+  const tag = (k) => (keys.length > 1 && k ? ` ${icon(k)}` : '');
+  const fields = [
+    { name: '📈 Meilleurs bilans', value: list([...rows].filter((r) => r.net > 0).sort((a, b) => b.net - a.net), (r) => `<@${r.id}> **${signedMoney(r.net)}**`) },
+    { name: '💰 Plus gros gains (une partie)', value: list(rows.filter((r) => r.best.v > 0).sort((a, b) => b.best.v - a.best.v), (r) => `<@${r.id}> **+${fmt(r.best.v)}**${tag(r.best.k)}`) },
+    { name: '✖️ Meilleurs multiplicateurs', value: list(rows.filter((r) => r.mult.v > 0).sort((a, b) => b.mult.v - a.mult.v), (r) => `<@${r.id}> **${multText(r.mult.v)}**${tag(r.mult.k)}`) },
+    { name: '📉 Plus grosses pertes', value: list([...rows].filter((r) => r.net < 0).sort((a, b) => a.net - b.net), (r) => `<@${r.id}> **${signedMoney(r.net)}**`) },
+  ].filter((f) => f.value);
+  return msg({
+    color: 0xfee75c, title: `🎰 Classement casino · ${keys.length > 1 ? 'tous les jeux' : CASINO[keys[0]]}`,
+    description: fields.length ? 'Parties jouées avec une mise (pas les parties à 0).' : 'Personne n\'a encore joué au casino.',
+    ...(fields.length ? { fields } : {}),
+    footer: { text: 'Bilan casino de /cum solde · membres encore sur le serveur' },
+  });
+}
+
 // Refus d'une partie que la banque ne pourrait pas payer (blackjack, mines, pont, crash).
 const BANK_SHORT = '🏦 La banque cûm slayer n\'a pas de quoi payer cette mise : mise moins, ou joue pour le fun avec 0 (`/cum solde` sur le bot pour voir la banque).';
+// Ligne ajoutée à la fin d'une partie quand la banque n'a pas pu tout payer.
 const cappedLine = (due, paid) => `🏦 La banque n'avait pas assez : ${money(paid, false)} versés au lieu de ${money(due, false)}.`;
 
 function commandPayload() {
   return {
     name: COMMAND_NAME,
-    description: `Tes ${UNIT} : solde, récompense du jour, classement, dons`,
+    description: `Tes ${UNIT} : solde, quotidien, classements, dons, boutique de titres`,
     dm_permission: false,
     options: [
       { type: 1, name: 'solde', description: 'Voir un solde', options: [{ type: 6, name: 'membre', description: 'Par défaut, toi', required: false }] },
@@ -291,12 +418,20 @@ function commandPayload() {
         { type: 6, name: 'membre', description: 'Qui reçoit', required: true },
         { type: 4, name: 'montant', description: `Combien de ${UNIT}`, required: true, min_value: 1 },
       ] },
+      { type: 1, name: 'casino', description: 'Classement casino : bilans, gros gains, multiplicateurs', options: [
+        { type: 3, name: 'jeu', description: 'Par défaut, tous les jeux', required: false, choices: Object.entries(CASINO).map(([value, name]) => ({ name, value })) },
+      ] },
+      { type: 1, name: 'boutique', description: 'Voir les titres à acheter' },
+      { type: 1, name: 'titre', description: 'Acheter ou porter un titre (l\'argent va à la banque)', options: [
+        { type: 3, name: 'choix', description: 'Le titre', required: true, choices: [...TITLES.map((t) => ({ name: `${t.label} (${fmt(t.price)})`, value: t.key })), { name: 'Aucun titre', value: NO_TITLE }] },
+      ] },
     ],
   };
 }
 
 module.exports = {
   COMMAND_NAME, UNIT, unit, START, DAILY, CHIP, EMOJI_KEYS, TALK, TALK_EVERY_MS, TALK_DAILY_CAP, fmt, money, coin,
-  CASINO, recordCasino, casinoOf, balance, summary, nextDailyAt, debit, credit, hold, addToHold, release, settle, bank, fromBank, toBank, setBankForTests, refundPending, claimDaily, ladder, load, parseBet, transfer, give, talk, resetTalkForTests,
+  CASINO, recordCasino, casinoOf, balance, summary, nextDailyAt, debit, credit, hold, addToHold, release, settle, bank, fromBank, toBank, setBankForTests,
+  DUEL_FEE, payPot, TITLES, NO_TITLE, chooseTitle, STREAK_STEP, STREAK_MAX, shopMessage, titleMessage, casinoBoardMessage, refundPending, claimDaily, ladder, load, parseBet, transfer, give, talk, resetTalkForTests,
   balanceMessage, dailyMessage, giveMessage, leaderboardMessage, bankMessage, cappedLine, BANK_SHORT, commandPayload,
 };

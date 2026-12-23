@@ -1,6 +1,7 @@
 'use strict';
 // Mise d'un duel entre deux membres (/duel mise, demandé par le créateur le 22 déc. 2026) : chacun mise le même montant et le
-// gagnant empoche les deux mises. Nulle, défi refusé, expiré ou retiré, partie annulée : chacun récupère la sienne.
+// gagnant empoche les deux mises, moins 5 % pour la banque cûm slayer (economy.payPot, demandé par le créateur le 23 déc. 2026).
+// Nulle, défi refusé, expiré ou retiré, partie annulée : chacun récupère la sienne.
 // La mise du défieur est débitée au défi, celle du défié quand il accepte (economy.hold : rendues si le pont redémarre).
 // Utilisé par src/duel.js (pierre-feuille-ciseaux) et src/game_table.js (échecs, puissance 4). Pas de Discord ici.
 const economy = require('./economy');
@@ -31,22 +32,22 @@ function settle(g, winnerId = null) {
   const s = g.stake;
   if (!s || s.done) return s ? s.done : null;
   const won = winnerId && s.held.length === 2 && s.held.includes(winnerId);
-  if (won) economy.credit(winnerId, s.amount * 2);
-  else for (const id of s.held) economy.credit(id, s.amount);
+  const paid = won ? economy.payPot(winnerId, s.amount * 2) : null;
+  if (!won) for (const id of s.held) economy.credit(id, s.amount);
   for (const id of s.held) economy.release(holdKey(g, id));
-  s.done = won ? { winner: winnerId, pot: s.amount * 2 } : { refunded: s.held.length };
+  s.done = won ? { winner: winnerId, pot: paid.paid, fee: paid.fee } : { refunded: s.held.length };
   return s.done;
 }
 
 // ---------- textes ----------
 const coin = () => economy.coin();
 // Défi et partie en cours.
-const line = (g) => (g.stake ? `${coin()} Mise : **${economy.fmt(g.stake.amount)}** ${economy.unit()} chacun · le gagnant empoche **${economy.fmt(g.stake.amount * 2)}**` : null);
+const line = (g) => (g.stake ? `${coin()} Mise : **${economy.fmt(g.stake.amount)}** ${economy.unit()} chacun · le gagnant empoche **${economy.fmt(g.stake.amount * 2 - Math.floor(g.stake.amount * 2 * economy.DUEL_FEE))}** (${Math.round(economy.DUEL_FEE * 100)} % pour la banque)` : null);
 // Fin : qui empoche, ou mises rendues. name(id) : le nom à afficher.
 function result(g, name) {
   const d = g.stake && g.stake.done;
   if (!d) return null;
-  if (d.winner) return `${coin()} ${name(d.winner)} empoche **${economy.fmt(d.pot)}** ${economy.unit()}`;
+  if (d.winner) return `${coin()} ${name(d.winner)} empoche **${economy.fmt(d.pot)}** ${economy.unit()}${d.fee ? ` (${economy.fmt(d.fee)} pour la banque)` : ''}`;
   if (!d.refunded) return null;
   return `${coin()} ${d.refunded > 1 ? 'Mises rendues' : 'Mise rendue'} (${economy.fmt(g.stake.amount)} ${economy.unit()}${d.refunded > 1 ? ' chacun' : ''}).`;
 }
