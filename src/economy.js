@@ -159,20 +159,24 @@ function payPot(id, pot, now = Date.now()) {
 
 // Boutique de titres (demandée par le créateur le 23 déc. 2026) : un titre acheté s'affiche à côté du nom dans /cum solde et
 // /cum classement ; l'argent va à la banque. Un titre acheté reste à soi, on porte celui qu'on veut (ou aucun).
+// Prix revus le 23 déc. 2026 (demandé par le créateur) : tout s'atteint, mais avec le temps. En gagnant ~950 par jour (quotidien
+// avec série et messages), Légende du Royaume prend ~3 mois et demi, le titre personnalisé (le plus cher) ~5 mois.
 const TITLES = [
-  { key: 'fauche', label: 'Fauché professionnel', price: 500 },
-  { key: 'pigeon', label: 'Pigeon du casino', price: 1000 },
-  { key: 'flambeur', label: 'Flambeur', price: 2500 },
-  { key: 'ruine', label: 'Ruiné notoire', price: 5000 },
-  { key: 'baron', label: 'Baron du cum', price: 10_000 },
-  { key: 'roi', label: 'Roi du casino', price: 25_000 },
-  { key: 'magnat', label: 'Magnat de la goutte', price: 50_000 },
+  { key: 'fauche', label: 'Fauché professionnel', price: 1000 },
+  { key: 'pigeon', label: 'Pigeon du casino', price: 2500 },
+  { key: 'flambeur', label: 'Flambeur', price: 5000 },
+  { key: 'ruine', label: 'Ruiné notoire', price: 10_000 },
+  { key: 'baron', label: 'Baron du cum', price: 20_000 },
+  { key: 'roi', label: 'Roi du casino', price: 35_000 },
+  { key: 'magnat', label: 'Magnat de la goutte', price: 60_000 },
   { key: 'legende', label: 'Légende du Royaume', price: 100_000 },
 ];
 const NO_TITLE = 'aucun';
-// Titre personnalisé (demandé par le créateur le 23 déc. 2026) : acheté une fois, son texte se change ensuite gratuitement.
-// Texte nettoyé : pas de mention, de lien, d'invitation ni de mise en forme, CUSTOM_MAX caractères au plus.
-const CUSTOM_TITLE = { key: 'perso', label: 'Titre personnalisé', price: 25_000 };
+// Titre personnalisé (demandé par le créateur le 23 déc. 2026) : le plus cher, acheté une fois, son texte se change ensuite
+// gratuitement. Texte nettoyé : pas de mention, de lien, d'invitation ni de mise en forme, CUSTOM_MAX caractères au plus.
+// Unique : un texte déjà pris par un autre membre (même parti du serveur) ou celui d'un titre de la boutique est refusé,
+// sans tenir compte des majuscules, des accents, des espaces ni de la ponctuation.
+const CUSTOM_TITLE = { key: 'perso', label: 'Titre personnalisé', price: 150_000 };
 const CUSTOM_MAX = 30;
 const cleanTitle = (text) => String(text || '').normalize('NFC')
   .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, ' ')
@@ -180,6 +184,11 @@ const cleanTitle = (text) => String(text || '').normalize('NFC')
   .replace(/[*_~`|>[\]()<@\\]/g, '')
   .replace(/\s+/g, ' ').trim();
 const cleanTitleText = (text) => [...cleanTitle(text)].slice(0, CUSTOM_MAX).join('').trim(); // sans couper un emoji
+const sameTitle = (text) => String(text || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}\p{Extended_Pictographic}]/gu, '');
+const titleTaken = (doc, id, text) => {
+  const k = sameTitle(text);
+  return TITLES.some((t) => sameTitle(t.label) === k) || Object.entries(doc.players).some(([other, q]) => other !== id && q.customTitle && sameTitle(q.customTitle) === k);
+};
 const titleByKey = (key) => TITLES.find((t) => t.key === key) || null;
 // Acheter (si pas encore à soi) puis porter un titre ; NO_TITLE : n'en porter aucun ; CUSTOM_TITLE avec son texte.
 function chooseTitle(id, key, text = null, now = Date.now()) {
@@ -190,6 +199,7 @@ function chooseTitle(id, key, text = null, now = Date.now()) {
     const clean = text == null || text === '' ? null : cleanTitleText(text);
     if (clean !== null && clean.length < 2) return { ok: false, reason: 'text' };
     if (!clean && !p.customTitle) return { ok: false, reason: 'needtext' };
+    if (clean && titleTaken(doc, id, clean)) return { ok: false, reason: 'taken', text: clean };
     if (!owned && p.balance < CUSTOM_TITLE.price) return { ok: false, reason: 'funds', balance: p.balance, title: CUSTOM_TITLE };
     if (!owned) { p.balance -= CUSTOM_TITLE.price; doc.bank += CUSTOM_TITLE.price; bankMove(doc, null, CUSTOM_TITLE.price, now); p.titles = [...(p.titles || []), key]; }
     const renamed = owned && clean && clean !== p.customTitle;
@@ -280,15 +290,23 @@ function recordCasino(id, game, bet, payout, mult = null) {
 }
 const casinoOf = (id) => (load().players[id] || {}).casino || {};
 const multText = (m) => `×${String(m).replace('.', ',')}`;
-// Une ligne par jeu joué, ou null si aucun.
-function casinoLines(id) {
+// /cum solde, compact : peu de lignes, colonnes alignées (chiffres dans une étiquette à largeur fixe, comme la boutique).
+const trend = (n) => (n > 0 ? '📈' : n < 0 ? '📉' : '➖');
+const plural = (n, word) => `${fmt(n)} ${word}${n > 1 ? 's' : ''}`;
+const RULE = '━'.repeat(16); // séparateur : sous le total du casino, avant les commandes
+// Noms courts : une ligne trop longue passe à la ligne sur téléphone.
+const CARD_NAME = { ...CASINO, pont: '🌉 Pont' };
+// Casino : le total, un séparateur, puis une ligne par jeu joué (bilan aligné à droite) ; null si aucune partie.
+function casinoField(id) {
   const casino = casinoOf(id);
-  const lines = Object.keys(CASINO).filter((k) => casino[k]).map((k) => {
-    const s = casino[k];
-    const net = s.net > 0 ? `+${fmt(s.net)}` : s.net < 0 ? `-${fmt(-s.net)}` : '±0';
-    return `${CASINO[k]} · ${fmt(s.games)} partie${s.games > 1 ? 's' : ''} · bilan **${net}**${s.best > 0 ? ` · record +${fmt(s.best)}` : ''}${s.mult ? ` (meilleur ${multText(s.mult)})` : ''}`;
-  });
-  return lines.length ? lines.join('\n') : null;
+  const keys = Object.keys(CASINO).filter((k) => casino[k]);
+  if (!keys.length) return null;
+  const games = keys.reduce((t, k) => t + casino[k].games, 0);
+  const net = keys.reduce((t, k) => t + casino[k].net, 0);
+  const cells = keys.map((k) => signedMoney(casino[k].net).replace(/\s/g, ' '));
+  const width = Math.max(...cells.map((c) => c.length));
+  const lines = keys.map((k, i) => `\`${cells[i].padStart(width, ' ')}\` ${CARD_NAME[k]} · ${plural(casino[k].games, 'partie')}${casino[k].mult ? ` · ${multText(casino[k].mult)}` : ''}`);
+  return { name: '🎰 Casino', value: `${trend(net)} Bilan **${signedMoney(net)}** ${unit()} · ${plural(games, 'partie')}\n${RULE}\n${lines.join('\n')}` };
 }
 
 // Série (demandée par le créateur le 23 déc. 2026) : chaque jour de suite ajoute STREAK_STEP au quotidien, jusqu'à STREAK_MAX
@@ -335,19 +353,40 @@ const fmt = (n) => Number(n).toLocaleString('fr-FR');
 // « **1 250** 💧CUM » (gras) ou « 1 250 💧CUM », avec l'emoji de la goutte s'il est publié.
 const money = (n, bold = true) => (bold ? `**${fmt(n)}** ${unit()}` : `${fmt(n)} ${unit()}`);
 const MEDALS = ['🥇', '🥈', '🥉'];
-const GAMES = '/blackjack, /mines, /pont, /crash, /braquage';
+const GAMES = ['/blackjack', '/mines', '/pont', '/crash'];
+const CHALLENGES = ['/duel', '/braquage'];
+const PARTY = ['/reflexe', '/qui-a-dit']; // lignes courtes : une commande coupée en fin de ligne sur téléphone, c'est illisible
 
-function balanceMessage(userId, avatarUrl = null, now = Date.now()) {
+// who = { name, avatar } : nom et avatar en petite icône en haut (une vignette, sur PC, rétrécirait toute la grille).
+// Le solde en gros, puis entre deux séparateurs une ligne pleine par info (lisible sur téléphone), le casino, les commandes.
+function balanceMessage(userId, who = null, now = Date.now()) {
   const p = load().players[userId] || { balance: START, daily: null };
   const streak = streakOf(p, now);
-  const daily = (p.daily === parisDay(now) ? `🎁 Prochaine récompense du jour ${nextDaily(now)}` : '🎁 Récompense du jour disponible : `/cum quotidien`') + (streak ? `\n🔥 Série de ${streak} jour${streak > 1 ? 's' : ''} · +${fmt(streakBonus(streak + 1))} de bonus au prochain quotidien` : '') + (p.joker ? '\n🃏 Joker de série prêt : il sauve ta série si tu rates un jour' : '');
   const talked = p.talkDay === parisDay(now) ? p.talk || 0 : 0;
-  const casino = casinoLines(userId);
+  const code = (cmds) => cmds.map((c) => `\`${c}\``).join(' ');
+  const t = titleOf(p);
+  const casino = casinoField(userId);
+  const lines = [
+    who ? null : `<@${userId}>`,
+    t ? `*${t.label}*` : null,
+    `## ${coin()} ${fmt(p.balance)} ${unit()}`,
+    RULE,
+    `🎁 **Quotidien** · ${p.daily === parisDay(now) ? `prochain ${nextDaily(now)}` : 'prêt, `/cum quotidien`'}`,
+    `🔥 **Série** · ${streak ? `${plural(streak, 'jour')} · prochain +${fmt(streakBonus(streak + 1))}` : 'aucune'}`,
+    p.joker ? '🃏 **Joker** · prêt, il sauve ta série une fois' : null,
+    `💬 **En parlant** · ${fmt(talked)} / ${fmt(TALK_DAILY_CAP)} aujourd'hui`,
+    casino ? RULE : null, // sans casino, le séparateur des commandes suffit
+  ];
   return msg({
-    color: 0xf5b400, title: `${coin()} Solde`,
-    description: `<@${userId}>${titleTag(p)}\n\n${coin()} ${money(p.balance)}\n\n${daily}\n💬 En parlant aujourd'hui : ${fmt(talked)}/${fmt(TALK_DAILY_CAP)} ${unit()}${casino ? `\n\n**🎰 Casino**\n${casino}` : ''}`,
-    ...(avatarUrl ? { thumbnail: { url: avatarUrl } } : {}),
-    footer: { text: `+${DAILY} ${UNIT} par jour avec /cum quotidien · jeux : ${GAMES}` },
+    color: 0xf5b400,
+    description: lines.filter(Boolean).join('\n'),
+    fields: [
+      casino,
+      // Les commandes sous un séparateur (dans le nom du champ : pas de ligne vide au-dessus).
+      { name: RULE, value: [`🎲 ${code(GAMES)}`, `⚔️ ${code(CHALLENGES)}`, `🎉 ${code(PARTY)}`, `🏆 ${code(['/cum classement', '/cum casino'])}`, `🛒 ${code(['/cum boutique', '/cum donner'])}`].join('\n') },
+    ].filter(Boolean),
+    ...(who ? { author: { name: who.name, ...(who.avatar ? { icon_url: who.avatar } : {}) } } : { title: `${coin()} Solde` }),
+    footer: { text: `Quotidien : ${DAILY} + jusqu'à ${STREAK_MAX} de série, remis à minuit (Paris)` },
   });
 }
 function dailyMessage(res, now = Date.now()) {
@@ -424,18 +463,24 @@ function takeBankReport(now = Date.now()) {
   return msg({ color: 0xfee75c, title: `🏦 Rapport de la banque · ${date}`, description: lines.filter(Boolean).join('\n\n'), footer: { text: 'Banque cûm slayer · /cum solde sur le bot pour le relevé du jour' } });
 }
 
-// /cum boutique : les titres, leur prix, ceux qu'on a et celui qu'on porte.
+// /cum boutique : les titres, le titre personnalisé et le joker, prix alignés, ce qu'on a et ce qu'on porte.
 function shopMessage(userId) {
   const p = load().players[userId] || {};
   const owned = new Set(p.titles || []);
-  const rows = TITLES.map((t) => `${p.title === t.key ? '👑' : owned.has(t.key) ? '✅' : '🏷️'} **${t.label}** · ${owned.has(t.key) ? 'à toi' : money(t.price)}`);
+  const width = fmt(CUSTOM_TITLE.price).length;
+  // Prix (ou état) dans une étiquette à largeur fixe, puis l'icône : 👑 porté, ✅ à toi, 🏷️ à acheter.
+  const cell = (key, price, have = owned.has(key)) => `\`${(have ? 'à toi' : fmt(price)).replace(/\s/g, ' ').padStart(width, ' ')}\` ${p.title === key ? '👑' : have ? '✅' : '🏷️'}`;
+  const titles = TITLES.map((t) => `${cell(t.key, t.price)} ${t.label}`);
   const custom = owned.has(CUSTOM_TITLE.key);
-  rows.push(`${p.title === CUSTOM_TITLE.key ? '👑' : custom ? '✅' : '✏️'} **${CUSTOM_TITLE.label}** · ${custom ? `à toi : *${p.customTitle}*` : money(CUSTOM_TITLE.price)}\n┗ ton propre texte (${CUSTOM_MAX} caractères), à changer gratuitement ensuite : \`/cum titre\` choix ${CUSTOM_TITLE.label}, option texte`);
-  const joker = `🃏 **Joker de série** · ${p.joker ? 'à toi' : money(JOKER_PRICE)}\nSauve ta série une fois si tu rates un jour de \`/cum quotidien\`. Un seul à la fois : \`/cum joker\`.`;
   return msg({
-    color: 0xfee75c, title: '🛒 Boutique',
-    description: `**Titres**\n${rows.join('\n')}\n\nAcheter ou porter un titre : \`/cum titre\`. Il s'affiche à côté de ton nom dans \`/cum solde\` et \`/cum classement\`.\n\n${joker}\n\nTon solde : ${money(p.balance ?? START)}`,
-    footer: { text: 'L\'argent de la boutique va à la banque cûm slayer · 👑 porté · ✅ à toi' },
+    color: 0xfee75c, title: '🛒 Boutique cûm slayer',
+    description: `Ton solde : ${money(p.balance ?? START)}\n-# Tout l'argent de la boutique va à la banque cûm slayer.`,
+    fields: [
+      { name: '🏷️ Titres', value: `${titles.join('\n')}\n-# \`/cum titre\` pour acheter ou porter un titre, affiché à côté de ton nom dans /cum solde et /cum classement` },
+      { name: '✏️ Titre personnalisé', value: `${cell(CUSTOM_TITLE.key, CUSTOM_TITLE.price)} ${custom ? `*${p.customTitle}*` : 'Ton propre texte'}\n-# ${CUSTOM_MAX} caractères · unique, personne d'autre ne peut le prendre · texte modifiable gratuitement\n-# \`/cum titre\` choix ${CUSTOM_TITLE.label}, option texte` },
+      { name: '🃏 Joker de série', value: `${cell('joker', JOKER_PRICE, Boolean(p.joker))} ${p.joker ? 'Prêt à servir' : 'Sauve ta série une fois si tu rates un jour'}\n-# Un seul à la fois · \`/cum joker\`` },
+    ],
+    footer: { text: '👑 porté · ✅ à toi · 🏷️ à acheter' },
   });
 }
 // Achat ou changement de titre : public, sans ping.
