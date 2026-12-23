@@ -363,7 +363,32 @@ const duel = require('../src/duel');
   assert.ok(!last().reply.flags && /braqueurs/.test(last().reply.embeds[0].title) && last().reply.allowedMentions.parse.length === 0, '/cum braqueurs : public, sans ping');
   client.emit('interactionCreate', sub(A, 'cum', 'solde', { id: '999', bot: true }));
   await wait();
-  assert.ok(/Alarme/.test(last().reply.embeds[0].description), '/cum solde sur le bot : niveau d\'alarme');
+  assert.ok(/Alarme/.test(last().reply.embeds[0].description) && /\*\*Casse\*\* · possible maintenant/.test(last().reply.embeds[0].description), '/cum solde sur le bot : niveau d\'alarme et prochain casse');
+
+  // /casse : indice secret en réponse privée, choix du partage sans rien dévoiler.
+  const [S1, S2] = ['191919191919191919', '202020202020202020'];
+  eco.credit(S1, 1000); eco.credit(S2, 1000);
+  const hg = casse.open({ channelId: 'c8', userId: S1, stake: 500, role: 'cerveau' }).game;
+  casse.join(hg.id, S2, 'hacker', 500); hg.message = message;
+  casse.launch(hg.id, S1);
+  const free = [0, 1, 2, 3, 4].find((d) => !hg.guards.includes(d));
+  casse.play(hg.id, S1, 'door', String(free)); casse.play(hg.id, S2, 'door', String(free));
+  assert.equal(hg.state, 'coffre');
+  client.emit('interactionCreate', button(S1, `cs:clue:${hg.id}`));
+  await wait();
+  assert.ok(last().reply.flags === 64 && /Ton indice/.test(last().reply.content), '/casse : indice secret, visible par soi seul');
+  n = out.length;
+  client.emit('interactionCreate', button(A, `cs:clue:${hg.id}`));
+  await wait();
+  assert.ok(out.length === n + 1 && last().defer, '/casse : pas d\'indice pour un spectateur');
+  hg.state = 'partage'; hg.kept = 900; hg.votes.clear(); hg.deadline = Date.now() + 30_000;
+  client.emit('interactionCreate', button(S1, `cs:watch:${hg.id}`));
+  await wait();
+  assert.ok(/✅ a choisi/.test(last().update.embeds[0].description) && last().update.components[0].components.length === 3 && hg.state === 'partage', '/casse : choix enregistré sans le montrer');
+  client.emit('interactionCreate', button(S2, `cs:betray:${hg.id}`));
+  await wait();
+  assert.ok(hg.state === 'done' && /quelqu'un surveillait/.test(last().update.embeds[0].description) && eco.jailedUntil(S2, Date.now()), '/casse : traître pris par celui qui surveillait');
+  assert.ok(logs.some((l) => l.startsWith('casse share choices=') && l.includes(`caught=1`)), '/casse : partage noté au journal');
 
   // /cum pret
   client.emit('interactionCreate', pick(D1, 'pret', null));

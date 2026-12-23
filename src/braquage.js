@@ -21,7 +21,7 @@ const MIN_BALANCE = 100;
 const COOLDOWN_MS = 60 * 60_000; // entre deux tentatives d'un même braqueur
 const SHIELD_MS = 60 * 60_000; // un membre braqué avec succès est tranquille une heure
 const BANK = 'bank'; // clé de la banque dans les abris
-const BANK_SHIELD_MS = 6 * 60 * 60_000;
+const BANK_SHIELD_MS = 2 * 60 * 60_000; // ramené de 6 h le 23 déc. 2026 : un casse réussi bloquait tout le serveur
 // Alarme (demandée par le créateur le 23 déc. 2026) : +1 à chaque casse réussi, -1 toutes les
 // ALARM_DECAY_MS. Chaque niveau ajoute ALARM_RISK de risque d'échec.
 const ALARM_MAX = 5;

@@ -209,7 +209,7 @@ function createGames({ client, log, slashAllowed }) {
       // Le bot lui-même : la banque cûm slayer.
       if (target.bot && target.id !== client.user?.id) { await interaction.reply({ content: `Les bots n'ont pas de ${economy.unit()}.`, flags: 64 }).catch(() => {}); return; }
       const member = interaction.options.getMember?.('membre') || (target.id === interaction.user.id ? interaction.member : null);
-      m = target.bot ? economy.bankMessage(undefined, [braquage.alarmText(braquage.alarm())]) : economy.balanceMessage(target.id, whoOf(target, member));
+      m = target.bot ? economy.bankMessage(undefined, [`${casse.openText()}\n${braquage.alarmText(braquage.alarm())}`]) : economy.balanceMessage(target.id, whoOf(target, member));
     }
     await interaction.reply(duelOpts(m)).catch((err) => log(`slash /cum ${sub} reply failed: ${err.message}`));
   }
@@ -865,6 +865,12 @@ function createGames({ client, log, slashAllowed }) {
   }
   async function handleCasseButton(interaction, action, id, arg) {
     const user = interaction.user.id;
+    if (action === 'clue') { // indice secret : réponse privée ; un spectateur est ignoré
+      const text = casse.clueText(id, user);
+      log(`casse clue user=${user} id=${id} result=${text ? 'ok' : 'none'}`);
+      if (text) await priv(interaction, text); else await interaction.deferUpdate().catch(() => {});
+      return;
+    }
     const lobby = { role: () => casse.pickRole(id, user, arg), go: () => casse.launch(id, user), quit: () => casse.quit(id, user) }[action];
     const res = lobby ? lobby() : casse.play(id, user, action, arg);
     if (!res.ok) {

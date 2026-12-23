@@ -3,10 +3,10 @@
 // équipe à la fois. Chacun prend un rôle avec sa mise, puis trois étapes dans un seul message :
 //   1. repérage : l'équipe vote pour une entrée, deux sur cinq sont gardées (le cerveau en repère une) ;
 //   2. coffre, chacun son tour : un code à trouver avec des indices (le hacker donne un essai de plus), ou un point faible à
-//      percer dans une grille (le gros bras donne une mèche de plus) ;
+//      percer dans une grille (le gros bras donne une mèche de plus) ; chacun a un indice secret différent, à mettre en commun ;
 //   3. fuite : l'équipe vote, plus c'est risqué plus on garde de butin (le chauffeur ajoute des chances).
 // À chaque étape, l'alarme de la banque (src/braquage.js) peut tout faire rater. Réussi : chacun reprend sa mise et sa part du
-// butin, au prorata des mises, sauf si un membre tente de trahir pour tout garder. Raté : mises perdues et prison.
+// butin, au prorata des mises, après un choix secret : partager, surveiller ou trahir. Raté : mises perdues et prison.
 // Le butin suit les chances de l'équipe (odds) : même jouée parfaitement, une équipe rend en moyenne RTP de ses mises.
 // Mises débitées à l'arrivée dans l'équipe (economy.hold), rendues si le pont redémarre. Pas de modèle, pas de Discord ici.
 const crypto = require('crypto');
@@ -15,7 +15,7 @@ const economy = require('./economy');
 const braquage = require('./braquage');
 
 const COMMAND_NAME = 'casse';
-const BUTTON_RE = /^cs:(role|go|quit|door|digit|del|drill|road|share|betray):([a-f0-9]{8})(?::([a-z0-9]+))?$/;
+const BUTTON_RE = /^cs:(role|go|quit|door|digit|del|drill|clue|road|share|watch|betray):([a-f0-9]{8})(?::([a-z0-9]+))?$/;
 const MODAL_RE = /^cs:mod:([a-f0-9]{8}):([a-z]+)$/;
 const MIN_STAKE = 300;
 const MAX_STAKE = 5000;
@@ -27,10 +27,12 @@ const RTP = { 2: 0.84, 3: 0.88, 4: 0.92 }; // part des mises rendue en moyenne �
 const LOBBY_MS = 3 * 60_000;
 const VOTE_MS = 40_000;
 const TRY_MS = 60_000;
-const SHARE_MS = 25_000;
+const CLUE_MS = 30_000; // en plus au premier tour, le temps de mettre les indices en commun
+const SHARE_MS = 40_000;
 const JAIL_MS = 2 * 60 * 60_000;
 const TRAITOR_JAIL_MS = 4 * 60 * 60_000;
-const BETRAY_CHANCE = 0.3;
+const BETRAY_MAX = 0.5; // chance de trahir : sa part des mises, à ce plafond (30 % pour tous rendait la trahison trop rentable avec une petite mise)
+const WATCH_FEE = 0.1; // surveiller coûte cette part de son butin, laissée à la banque
 const COOLDOWN_MS = 3_000;
 const DONE_KEEP_MS = 10 * 60_000;
 
@@ -42,15 +44,38 @@ const ROLES = {
 };
 const DOORS = [['🚪', 'Porte de service'], ['🌀', 'Aération'], ['🕳️', 'Égouts'], ['🚗', 'Parking'], ['🏠', 'Toit']];
 const GUARDS = 2;
-// best : chances d'ouvrir en jouant parfaitement, avec 3 puis 4 essais (calcul exact, revérifié dans tests/test-casse.js).
+// best : chances d'ouvrir en 3 essais en jouant parfaitement, tous les indices mis en commun, selon la taille de l'équipe (calcul
+// exact, revérifié dans tests/test-casse.js). Avec 4 essais, un jeu parfait ouvre pratiquement toujours : compté 1.
 const SAFES = {
-  code: { role: 'hacker', best: { 3: 0.242, 4: 0.816 } }, // 3 chiffres différents de 0 à 9
-  perceuse: { role: 'bras', best: { 3: 0.35, 4: 0.75 } }, // grille de 5 × 4
+  code: { role: 'hacker', best: { 2: 0.766, 3: 0.953, 4: 1 } }, // 3 chiffres différents de 0 à 9
+  perceuse: { role: 'bras', best: { 2: 0.782, 3: 0.907, 4: 0.95 } }, // grille de 5 × 4
 };
 const TRIES = 3;
 const CODE_LEN = 3;
 const GRID_W = 5;
 const GRID_H = 4;
+const col = (i) => i % GRID_W;
+const line = (i) => Math.floor(i / GRID_W);
+const NTH = ['1er', '2e', '3e'];
+const nth = (i) => (i ? `${i + 1}e` : '1re');
+// Indices secrets, un différent par personne : make tire l'indice d'après le secret (toujours le même nombre de tirages
+// possibles, sinon les chances calculées seraient fausses), fits dit si un secret lui correspond.
+const CLUES = {
+  code: [
+    { make: (s) => { const p = randInt(CODE_LEN); return [p, s[p] % 2]; }, fits: (s, [p, odd]) => s[p] % 2 === odd, text: ([p, odd]) => `le ${NTH[p]} chiffre est ${odd ? 'impair' : 'pair'}` },
+    { make: (s) => { const out = [...Array(10).keys()].filter((d) => !s.includes(d)); return draw(out.length, 2).map((i) => out[i]).sort(); }, fits: (s, v) => !v.some((d) => s.includes(d)), text: ([a, b]) => `ni ${a} ni ${b} dans le code` },
+    { make: (s) => s.indexOf(Math.max(...s)), fits: (s, p) => s.indexOf(Math.max(...s)) === p, text: (p) => `le plus grand chiffre est en ${nth(p)} position` },
+    { make: (s) => sum(s) >= 14, fits: (s, big) => sum(s) >= 14 === big, text: (big) => `la somme des trois chiffres fait ${big ? '14 ou plus' : '13 ou moins'}` },
+  ],
+  perceuse: [
+    { make: (s) => line(s) % 2, fits: (s, v) => line(s) % 2 === v, text: (v) => `il est sur la ${v ? '2e ou la 4e' : '1re ou la 3e'} ligne` },
+    { make: (s) => { const c = randInt(GRID_W - 1); return c + (c >= col(s) ? 1 : 0); }, fits: (s, c) => col(s) !== c, text: (c) => `il n'est pas dans la ${nth(c)} colonne` },
+    { make: (s) => onEdge(s), fits: (s, v) => onEdge(s) === v, text: (v) => (v ? 'il touche le bord de la grille' : 'il ne touche pas le bord de la grille') },
+    { make: (s) => col(s) % 2, fits: (s, v) => col(s) % 2 === v, text: (v) => `il est dans la ${v ? '2e ou la 4e' : '1re, la 3e ou la 5e'} colonne` },
+  ],
+};
+const sum = (s) => s.reduce((a, b) => a + b, 0);
+const onEdge = (i) => col(i) === 0 || col(i) === GRID_W - 1 || line(i) === 0 || line(i) === GRID_H - 1;
 const ROADS = {
   foncer: { icon: '🛣️', name: 'Foncer', chance: 0.35, keep: 1 },
   ruelles: { icon: '🏘️', name: 'Petites rues', chance: 0.5, keep: 0.55 },
@@ -77,8 +102,9 @@ const roadChance = (g, key) => ROADS[key].chance + (withRole(g, 'chauffeur') ? D
 // exactement RTP. L'alarme baisse les chances sans augmenter le butin.
 function odds(g, alarm = braquage.alarm()) {
   const scouted = withRole(g, 'cerveau') ? 1 : 0;
-  const inside = ((DOORS.length - GUARDS) / (DOORS.length - scouted)) * SAFES[g.kind].best[triesFor(g)];
-  const target = RTP[Math.max(MIN_TEAM, g.players.size)] / inside;
+  const size = Math.max(MIN_TEAM, g.players.size);
+  const inside = ((DOORS.length - GUARDS) / (DOORS.length - scouted)) * (triesFor(g) > TRIES ? 1 : SAFES[g.kind].best[size]);
+  const target = RTP[size] / inside;
   const mult = Math.min(MAX_MULT, ...Object.keys(ROADS).map((k) => 1 + (target / roadChance(g, k) - 1) / ROADS[k].keep));
   const chance = inside * roadChance(g, 'foncer') * (1 - braquage.ALARM_RISK * alarm) ** 3;
   return { chance, mult: Math.floor(mult * 100) / 100 };
@@ -223,8 +249,16 @@ function resolveVote(g, now) {
 
 function openSafe(g, now) {
   const secret = g.kind === 'code' ? draw(10, CODE_LEN) : randInt(GRID_W * GRID_H);
-  g.safe = { secret, max: triesFor(g), tries: [], entry: [] };
-  phase(g, 'coffre', TRY_MS, now);
+  const kinds = draw(CLUES[g.kind].length, g.order.length);
+  const clues = new Map(g.order.map((id, i) => { const clue = CLUES[g.kind][kinds[i]]; return [id, clue.text(clue.make(secret))]; }));
+  g.safe = { secret, clues, max: triesFor(g), tries: [], entry: [] };
+  phase(g, 'coffre', TRY_MS + CLUE_MS, now);
+}
+// Indice secret d'un membre de l'équipe, montré à lui seul (null : pas le moment, ou pas dans l'équipe).
+function clueText(id, userId) {
+  const g = get(id);
+  const clue = g && g.state === 'coffre' && g.safe.clues.get(userId);
+  return clue ? `🤫 **Ton indice** : ${clue}.\nPersonne d'autre ne l'a : dis-le à ton équipe.` : null;
 }
 const turnOf = (g) => g.order[g.safe.tries.length % g.order.length];
 // Indices d'un code : 2 = bien placé, 1 = présent mais mal placé, 0 = absent.
@@ -268,11 +302,10 @@ function play(id, userId, action, arg = null, now = Date.now()) {
       s.entry.push(n); g.dirty = true;
       if (s.entry.length === CODE_LEN) attempt(g, s.entry, now);
     }
-  } else if (g.state === 'partage' && action === 'share') {
-    g.votes.set(userId, 'share'); g.dirty = true;
-    if (g.votes.size === g.players.size) win(g, null, now);
-  } else if (g.state === 'partage' && action === 'betray') win(g, userId, now);
-  else return { ok: false, reason: 'cant' };
+  } else if (g.state === 'partage' && CHOICES[action]) {
+    g.votes.set(userId, action); g.dirty = true;
+    if (g.votes.size === g.players.size) win(g, now);
+  } else return { ok: false, reason: 'cant' };
   return { ok: true, game: g };
 }
 
@@ -284,25 +317,37 @@ function lose(g, at, now) {
   braquage.teamEnd(team(g).map((p) => ({ id: p.id })), false, now);
   finish(g, { outcome: 'fail', at, rows: team(g).map((p) => ({ id: p.id, net: -p.stake })), jail: now + JAIL_MS }, now);
 }
-// Partage au prorata des mises. traitor : il tente de tout prendre ; réussi, les autres ne reprennent que leur mise ; raté, il
-// perd sa mise et sa part au profit des autres et va en prison plus longtemps.
-function win(g, traitor, now) {
+// Choix secrets du partage, révélés ensemble ; sans choix, on partage. Sans traître : butin au prorata des mises, un peu moins
+// pour ceux qui surveillent. Un traître seul, sans personne pour surveiller, a sa part des mises comme chance de tout prendre
+// (les autres reprennent leur mise). Sinon les traîtres sont pris : mise et part aux autres (à la banque si tous ont trahi),
+// et prison plus longue.
+const CHOICES = { share: '🤝', watch: '👀', betray: '🗡️' };
+const betrayChance = (g, p) => Math.min(BETRAY_MAX, p.stake / g.pot);
+function win(g, now) {
   const loot = g.kept;
-  const stolen = traitor ? rand() < BETRAY_CHANCE : null;
+  const choice = (p) => g.votes.get(p.id) || 'share';
+  const by = (c) => team(g).filter((p) => choice(p) === c);
+  const traitors = by('betray');
+  const watched = by('watch').length > 0;
+  const stolen = traitors.length === 1 && !watched && rand() < betrayChance(g, traitors[0]);
+  const caught = stolen ? [] : traitors;
+  const lost = caught.reduce((t, p) => t + p.stake, 0);
   const due = team(g).map((p) => {
-    if (!traitor) return { p, amount: p.stake + Math.floor((loot * p.stake) / g.pot) };
-    if (stolen) return { p, amount: p.stake + (p.id === traitor ? loot : 0) };
-    const lost = g.players.get(traitor).stake;
-    return { p, amount: p.id === traitor ? 0 : p.stake + Math.floor(((loot + lost) * p.stake) / (g.pot - lost)) };
+    if (stolen) return { p, amount: p.stake + (p === traitors[0] ? loot : 0) };
+    if (caught.includes(p)) return { p, amount: 0 };
+    const part = ((loot + lost) * p.stake) / (g.pot - lost);
+    return { p, amount: p.stake + Math.floor(part * (choice(p) === 'watch' ? 1 - WATCH_FEE : 1)) };
   });
   // Ceux qui rendent de l'argent à la banque d'abord : elle a de quoi payer les autres.
   const rows = [...due].sort((a, b) => (a.amount - a.p.stake) - (b.amount - b.p.stake))
-    .map(({ p, amount }) => ({ id: p.id, net: economy.settle(p.id, holdKey(g, p.id), amount).payout - p.stake }));
-  if (traitor && !stolen) economy.jail(traitor, now + TRAITOR_JAIL_MS);
+    .map(({ p, amount }) => ({ id: p.id, choice: choice(p), net: economy.settle(p.id, holdKey(g, p.id), amount).payout - p.stake }));
+  for (const p of caught) economy.jail(p.id, now + TRAITOR_JAIL_MS);
   const gained = rows.reduce((t, r) => t + r.net, 0);
-  economy.noteTeamHeist(g.hostId, g.players.size, true, gained, now);
-  braquage.teamEnd(rows.map((r) => ({ id: r.id, loot: Math.max(0, r.net), win: r.id === traitor && !stolen ? 0 : 1, betrayal: r.id === traitor && stolen ? 1 : 0 })), true, now);
-  finish(g, { outcome: 'win', loot, gained, rows: rows.sort((a, b) => b.net - a.net), traitor, stolen, jail: traitor && !stolen ? now + TRAITOR_JAIL_MS : null }, now);
+  const robbed = gained > 0; // tous traîtres : la banque a gardé le butin et les mises
+  economy.noteTeamHeist(g.hostId, g.players.size, robbed, Math.abs(gained), now);
+  braquage.teamEnd(rows.map((r) => ({ id: r.id, loot: Math.max(0, r.net), win: r.net > 0 || r.choice !== 'betray' ? 1 : 0, betrayal: stolen && r.choice === 'betray' ? 1 : 0 })), robbed, now);
+  g.log.push(`share choices=${rows.map((r) => r.choice).join('+')} stolen=${stolen ? 'yes' : 'no'} caught=${caught.length} gained=${gained}`);
+  finish(g, { outcome: 'win', loot, gained, rows: rows.sort((a, b) => b.net - a.net), traitors: traitors.map((p) => p.id), watched, stolen, jail: caught.length ? now + TRAITOR_JAIL_MS : null }, now);
 }
 
 // Minuterie : délais dépassés. Renvoie les casses dont le message est à mettre à jour.
@@ -313,7 +358,7 @@ function sweep(now = Date.now()) {
     if (now >= g.deadline) {
       if (g.state === 'lobby') { if (g.players.size >= MIN_TEAM) start(g, now); else cancel(g, 'alone', now); }
       else if (g.state === 'coffre') attempt(g, null, now);
-      else if (g.state === 'partage') win(g, null, now);
+      else if (g.state === 'partage') win(g, now);
       else resolveVote(g, now);
     }
     if (g.dirty) out.push(g);
@@ -343,7 +388,8 @@ const PHRASES = {
   win: ['Du travail propre. La banque porte plainte, évidemment.', 'Le coffre est vide et moi aussi.', 'Vous avez braqué MA banque. Je m\'en souviendrai.'],
   fail: ['Le casse du siècle, version bêta.', 'Même les pigeons du casino font mieux.', 'La banque vous remercie pour ce don généreux.'],
   stolen: ['L\'amitié, c\'est surfait.', 'On appelle ça un partage inéquitable.'],
-  caught: ['Trahir, d\'accord. Mais trahir mal, c\'est honteux.', 'Attrapé la main dans le sac des autres.'],
+  caught: ['Trahir, d\'accord. Mais trahir mal, c\'est honteux.', 'La main dans le sac des autres, en flagrant délit.'],
+  all: ['Une équipe soudée, vraiment.', 'La confiance règne. Moi, j\'encaisse.'],
 };
 
 function gameMessage(g) {
@@ -378,6 +424,7 @@ function doorMessage(g) {
   ], [row(...DOORS.map(([icon, name], i) => btn(i === g.spotted ? 4 : 2, name, icon, `cs:door:${g.id}:${i}`, i === g.spotted)))], `Butin visé : ${fmt(g.loot)} ${economy.UNIT}`);
 }
 const HINT = ['⬛', '🟨', '🟩'];
+const CLUE_LINE = '🤫 Chacun a un indice différent : lisez le vôtre et mettez-les en commun.';
 function safeMessage(g) {
   const s = g.safe;
   const left = `${g.kind === 'code' ? 'Essai' : 'Mèche'} ${s.tries.length + 1}/${s.max} · à <@${turnOf(g)}> de jouer, fin du tour ${until(g.deadline)}`;
@@ -388,20 +435,20 @@ function safeMessage(g) {
     const key = (d) => btn(known.has(d) ? [4, 1, 3][known.get(d)] : 2, String(d), null, `cs:digit:${g.id}:${d}`, s.entry.includes(d));
     return embed(0xf5b400, '🔐 Étape 2/3 · Le code du coffre', [
       ...history(g), '',
-      '3 chiffres, tous différents.', '🟩 bien placé · 🟨 présent, mal placé · ⬛ absent', '',
+      '3 chiffres, tous différents.', '🟩 bien placé · 🟨 présent, mal placé · ⬛ absent', CLUE_LINE, '',
       ...s.tries.map((t) => (t.value ? `\`${t.value.join(' ')}\` ${t.hint.map((h) => HINT[h]).join('')}` : `\`- - -\` <@${t.by}> n'a pas joué`)),
       `\`${Array.from({ length: CODE_LEN }, (_, i) => s.entry[i] ?? '_').join(' ')}\` ⬅️`, '', left,
-    ], [row(...[1, 2, 3, 4, 5].map(key)), row(...[6, 7, 8, 9, 0].map(key)), row(btn(2, 'Effacer', '↩️', `cs:del:${g.id}`, !s.entry.length))]);
+    ], [row(...[1, 2, 3, 4, 5].map(key)), row(...[6, 7, 8, 9, 0].map(key)), row(btn(2, 'Effacer', '↩️', `cs:del:${g.id}`, !s.entry.length), btn(2, 'Mon indice', '🤫', `cs:clue:${g.id}`))]);
   }
   const at = new Map(s.tries.filter((t) => t.value !== null).map((t) => [t.value, t.hint]));
   return embed(0xf5b400, '🛠️ Étape 2/3 · La perceuse', [
     ...history(g), '',
-    'Le point faible du coffre est sous une case. Perce-la.', '🔥 il est juste à côté (diagonales comprises) · 🧊 il est plus loin', '',
+    'Le point faible du coffre est sous une case. Perce-la.', '🔥 il est juste à côté (diagonales comprises) · 🧊 il est plus loin', CLUE_LINE, '',
     ...s.tries.filter((t) => t.value === null).map((t) => `⏱️ <@${t.by}> n'a pas joué, une mèche perdue.`), left,
-  ], Array.from({ length: GRID_H }, (_, y) => row(...Array.from({ length: GRID_W }, (__, x) => {
+  ], [...Array.from({ length: GRID_H }, (_, y) => row(...Array.from({ length: GRID_W }, (__, x) => {
     const i = y * GRID_W + x;
     return at.has(i) ? btn(at.get(i) ? 4 : 1, null, at.get(i) ? '🔥' : '🧊', `cs:drill:${g.id}:${i}`, true) : btn(2, null, '▫️', `cs:drill:${g.id}:${i}`);
-  }))));
+  }))), row(btn(2, 'Mon indice', '🤫', `cs:clue:${g.id}`))]);
 }
 function roadMessage(g) {
   return embed(0xf5b400, '🚐 Étape 3/3 · La fuite', [
@@ -414,25 +461,40 @@ function shareMessage(g) {
   return embed(0x57f287, '💰 Le butin est sur la table', [
     ...history(g), '',
     `${economy.money(g.kept)} à partager selon les mises :`,
-    ...team(g).map((p) => `${ROLES[p.role].icon} <@${p.id}> · **+${fmt(Math.floor((g.kept * p.stake) / g.pot))}**${g.votes.has(p.id) ? ' · 🤝' : ''}`), '',
-    `🗡️ Trahir : ${pct(BETRAY_CHANCE)} de tout rafler. Raté, tu perds ta mise et ta part, et tu prends ${TRAITOR_JAIL_MS / 3_600_000} h de prison.`,
-    `Partage automatique ${until(g.deadline)}.`,
-  ], [row(btn(3, 'Partager', '🤝', `cs:share:${g.id}`), btn(4, 'Trahir', '🗡️', `cs:betray:${g.id}`))]);
+    ...team(g).map((p) => `${ROLES[p.role].icon} <@${p.id}> · **+${fmt(Math.floor((g.kept * p.stake) / g.pot))}** · 🗡️ ${pct(betrayChance(g, p))}${g.votes.has(p.id) ? ' · ✅ a choisi' : ''}`), '',
+    `**Choix secrets, révélés ensemble** ${until(g.deadline)} (sans choix, tu partages)`,
+    '🤝 **Partager** · tu prends ta part.',
+    `👀 **Surveiller** · ta part moins ${pct(WATCH_FEE)}, mais un traître est pris à coup sûr.`,
+    `🗡️ **Trahir** · tout le butin pour toi, avec la chance affichée à côté de ton nom. Raté, ou à deux traîtres : mise et part perdues, ${TRAITOR_JAIL_MS / 3_600_000} h de prison.`,
+  ], [row(btn(3, 'Partager', '🤝', `cs:share:${g.id}`), btn(2, 'Surveiller', '👀', `cs:watch:${g.id}`), btn(4, 'Trahir', '🗡️', `cs:betray:${g.id}`))]);
 }
 function doneMessage(g) {
   const r = g.result;
   if (r.outcome === 'cancel') return embed(0x4f545c, '🏦 Casse annulé', [{ host: `<@${g.hostId}> a annulé le casse.`, alone: 'Personne n\'a rejoint l\'équipe à temps.', bank: 'Il ne reste presque rien dans le coffre.' }[r.why], 'Mises rendues.'], []);
-  const list = r.rows.map((x) => `${ROLES[g.players.get(x.id).role].icon} <@${x.id}> · **${signed(x.net)}**`);
+  const list = r.rows.map((x) => `${ROLES[g.players.get(x.id).role].icon} <@${x.id}>${x.choice ? ` ${CHOICES[x.choice]}` : ''} · **${signed(x.net)}**`);
   if (r.outcome === 'fail') {
     return embed(0xed4245, '🚔 Casse raté', [...history(g), '', `*${pick(PHRASES.fail)}*`, '', ...list, '', `Prison pour toute l'équipe, sortie ${until(r.jail)} : ni casino, ni braquage.`], []);
   }
-  const plot = !r.traitor ? null : r.stolen
-    ? `🗡️ <@${r.traitor}> a trahi l'équipe et part avec tout le butin. *${pick(PHRASES.stolen)}*`
-    : `🗡️ <@${r.traitor}> a voulu trahir et s'est fait prendre : sa mise et sa part vont aux autres. Sortie de prison ${until(r.jail)}. *${pick(PHRASES.caught)}*`;
+  const who = r.traitors.map((id) => `<@${id}>`).join(' et ');
+  const out = `Sortie de prison ${until(r.jail)}.`;
+  if (r.gained <= 0) {
+    return embed(0xed4245, '🗡️ Tout le monde a trahi tout le monde', [...history(g), '', `La banque garde le butin et les mises. *${pick(PHRASES.all)}*`, '', ...list, '', out], []);
+  }
+  const plot = !who ? `*${pick(PHRASES.win)}*` : r.stolen
+    ? `🗡️ ${who} a trahi l'équipe et part avec tout le butin. *${pick(PHRASES.stolen)}*`
+    : r.traitors.length > 1
+      ? `🗡️ ${who} ont trahi en même temps et se sont fait prendre : mises et parts aux autres. ${out} *${pick(PHRASES.caught)}*`
+      : `🗡️ ${who} a voulu trahir${r.watched ? ', mais quelqu\'un surveillait' : ' et s\'est fait prendre'} : sa mise et sa part vont aux autres. ${out} *${pick(PHRASES.caught)}*`;
   return embed(0x57f287, `🏦 Casse réussi · ${economy.coin()} ${fmt(r.loot)}`, [
-    ...history(g), '', plot || `*${pick(PHRASES.win)}*`, '', ...list, '',
-    `${r.traitor && !r.stolen ? '' : 'Mises rendues. '}La banque est à l'abri ${braquage.BANK_SHIELD_MS / 3_600_000} h et son alarme monte d'un cran.`,
+    ...history(g), '', plot, '', ...list, '',
+    `${who && !r.stolen ? '' : 'Mises rendues. '}La banque est à l'abri ${braquage.BANK_SHIELD_MS / 3_600_000} h et son alarme monte d'un cran.`,
   ], []);
+}
+// Prochain casse possible : dans /cum solde sur le bot, avec l'alarme (demandé par le créateur le 23 déc. 2026).
+function openText(now = Date.now()) {
+  const g = current();
+  const shield = braquage.status(braquage.BANK, now).shielded_until;
+  return `🔫 **Casse** · ${g ? `une équipe est dessus dans <#${g.channelId}>` : shield ? `coffre sous bonne garde, prochain possible ${until(shield)}` : 'possible maintenant, à 2 ou plus, avec `/casse`'}`;
 }
 
 // Fenêtre de mise (custom_id cs:mod:<id>:<rôle>), pré-remplie avec la mise de celui qui a lancé le casse.
@@ -459,6 +521,6 @@ function commandPayload() {
 
 module.exports = {
   COMMAND_NAME, BUTTON_RE, MODAL_RE, MIN_STAKE, MAX_STAKE, MIN_TEAM, MIN_BANK, LOOT_SHARE, MAX_MULT, RTP, ROLES, DOORS, GUARDS, SAFES, TRIES, CODE_LEN, GRID_W, GRID_H, ROADS,
-  DRIVER_BONUS, LOBBY_MS, VOTE_MS, TRY_MS, SHARE_MS, JAIL_MS, TRAITOR_JAIL_MS, BETRAY_CHANCE, COOLDOWN_MS, odds, roadChance, hintsFor, near, turnOf,
+  DRIVER_BONUS, LOBBY_MS, VOTE_MS, TRY_MS, SHARE_MS, JAIL_MS, TRAITOR_JAIL_MS, CLUE_MS, BETRAY_MAX, WATCH_FEE, CLUES, COOLDOWN_MS, betrayChance, clueText, openText, odds, roadChance, hintsFor, near, turnOf,
   open, pickRole, join, quit, launch, play, sweep, takeLog, get, current, resetForTests, gameMessage, stakeModal, parseStake, commandPayload,
 };
