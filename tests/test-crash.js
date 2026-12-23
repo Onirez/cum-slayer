@@ -17,6 +17,8 @@ const NOW = Date.parse('2026-12-22T12:00:00Z');
 const reset = () => { crash.resetForTests(); fs.rmSync(process.env.ECONOMY_FILE, { force: true }); eco.setBankForTests(BANK); };
 const open = (userId, bet, extra = {}) => crash.open({ channelId: 'c1', userId, bet, now: NOW, ...extra });
 const LAUNCH = NOW + crash.BOARD_MS;
+// Image du vol (ou du crash) affichée chez Discord à l'heure at : les clics la comptent SEEN_MS plus tard.
+const see = (game, at) => { crash.render(game, at); if (game.view) game.view.at = at; };
 
 // Courbe : ×2 toutes les 7 s.
 ok(crash.multAt(0) === 1 && crash.multAt(7000) === 2 && crash.multAt(14_000) === 4 && crash.multAt(-5) === 1, 'multiplicateur : ×2 en 7 s, ×4 en 14 s');
@@ -48,16 +50,25 @@ crash.sweep(LAUNCH);
 ok(g.state === 'flying' && g.flyAt === LAUNCH && Math.abs(g.crashAt - (LAUNCH + crash.msFor(3))) < 1e-6, 'décollage à l\'heure');
 ok(open(C, 10).reason === 'flying', 'en vol : on ne monte plus');
 ok(crash.cash(g.id, C, LAUNCH + 1).reason === 'not_player', 'pas misé : pas d\'encaissement');
-r = crash.cash(g.id, A, LAUNCH + 7000);
+see(g, LAUNCH + 7000);
+r = crash.cash(g.id, A, LAUNCH + 7000 + crash.SEEN_MS);
 ok(r.ok && r.player.cashed === 2 && r.player.payout === 200 && eco.balance(A) === 1100, 'encaissé à ×2 : +100');
 ok(crash.cash(g.id, A, LAUNCH + 8000).reason === 'already', 'une seule fois');
 ok(crash.sweep(LAUNCH + 7100).includes(g), 'en vol : message rafraîchi');
 ok(crash.nextEvent() === g.crashAt, 'prochain événement : le crash (minuterie à la milliseconde)');
-r = crash.cash(g.id, B, g.crashAt + crash.GRACE_MS + 1);
-ok(!r.ok && r.reason === 'crashed' && g.state === 'done' && eco.balance(B) === 800, 'clic après le crash et la tolérance : trop tard, mise perdue');
-ok(crash.nextEvent() === null, 'plus d\'événement en attente');
+see(g, g.crashAt);
+r = crash.cash(g.id, B, g.crashAt + crash.LATE_MS);
+ok(!r.ok && r.reason === 'crashed' && g.state === 'done' && eco.balance(B) === 800, 'crash affiché depuis LATE_MS : trop tard, mise perdue');
+ok(crash.nextEvent() === g.crashAt + crash.CLOSE_MS, 'prochain événement : la fin des clics tardifs');
 ok(g.result.crash === 3 && !g.result.early && Object.keys(eco.load().pending).length === 0, 'manche réglée, mises libérées');
 let m = crash.gameMessage(g, LAUNCH, () => 0);
+let bt = m.components[0].components;
+ok(bt[0].disabled && bt[0].custom_id === `cr:bet:${g.id}` && bt[1].custom_id === `cr:cash:${g.id}` && !bt[1].disabled, 'juste après le crash : « Encaisser » reste là, en second, « Nouvelle manche » attend');
+g.dirty = false;
+ok(!crash.sweep(g.crashAt + crash.CLOSE_MS - 1).includes(g) && crash.sweep(g.crashAt + crash.CLOSE_MS).includes(g) && g.closed, 'puis le message final part');
+ok(crash.nextEvent() === null, 'plus d\'événement en attente');
+m = crash.gameMessage(g, LAUNCH, () => 0); bt = m.components[0].components;
+ok(bt.length === 1 && !bt[0].disabled, 'message final : « Nouvelle manche » seul');
 ok(/Crash à ×3,00/.test(m.embeds[0].title) && m.components[0].components[0].custom_id === `cr:bet:${g.id}` && m.allowed_mentions.parse.length === 0, 'message de fin : crash et nouvelle manche');
 
 // Nouvelle manche depuis le message de fin
@@ -65,24 +76,40 @@ r = crash.join(g.id, B, 50, null, LAUNCH + 60_000);
 ok(r.ok && r.created && r.game !== g && r.game.channelId === 'c1', 'nouvelle manche dans le même salon');
 ok(crash.betModal(g.id, B).components[0].components[0].value === '50', 'mise pré-remplie avec la dernière');
 
-// Heure du clic chez Discord : un clic fait avant le crash compte même s'il arrive après ; un clic fait dans le quart de seconde
-// qui suit le crash (pas encore affiché) est payé au point de crash ; une horloge douteuse retombe sur l'heure d'arrivée.
+// On encaisse ce qui est affiché : le crash n'est compté qu'une fois affiché, et un clic déjà parti à ce moment-là est payé à la
+// dernière image du vol ; une horloge douteuse retombe sur l'heure d'arrivée.
 reset();
 const q = open(A, 100, { crash: 2 }).game;
 open(B, 100); open(C, 100);
 ok(crash.nextEvent() === LAUNCH, 'prochain événement : le décollage');
 crash.sweep(LAUNCH);
+see(q, LAUNCH + 5500); see(q, LAUNCH + 6500);
+const [v1, v2] = q.views.map((v) => v.mult);
 crash.sweep(q.crashAt);
 ok(q.state === 'done' && q.dirty, 'crash réglé à l\'heure');
-q.dirty = false;
-r = crash.cash(q.id, A, q.crashAt + 400, q.crashAt - 1000);
-ok(r.ok && !r.late && r.player.cashed === crash.multAt(q.crashAt - 1000 - q.flyAt) && q.dirty, 'clic fait avant le crash, arrivé après : payé à son multiplicateur');
-r = crash.cash(q.id, B, q.crashAt + 700, q.crashAt + 200);
-ok(r.ok && r.late && r.player.cashed === 2 && eco.balance(B) === 1100, 'clic dans la tolérance : payé au point de crash');
-r = crash.cash(q.id, C, q.crashAt + 600, q.crashAt + 60_000);
+crash.render(q, q.crashAt); q.dirty = false; // image du crash envoyée, pas encore affichée
+r = crash.cash(q.id, A, q.crashAt + 400, LAUNCH + 6500 + crash.SEEN_MS - 1);
+ok(r.ok && r.player.cashed === v1 && q.dirty, 'image tout juste affichée : le clic visait la précédente');
+r = crash.cash(q.id, B, q.crashAt + 700, q.crashAt + 600);
+ok(r.ok && r.late && r.player.cashed === v2 && v2 === 1.9 && eco.balance(B) === 1090, `crash passé mais pas affiché : payé ce qui était à l'écran (×${v2})`);
+q.over.at = q.crashAt + 650;
+r = crash.cash(q.id, C, q.crashAt + 650 + crash.LATE_MS, q.crashAt + 60_000);
 ok(!r.ok && r.reason === 'crashed' && eco.balance(C) === 900, 'horloge douteuse (clic dans le futur) : heure d\'arrivée, trop tard');
 m = crash.gameMessage(q);
-ok(/✅ <@222222222222222222> ×2,00/.test(m.embeds[0].description) && /💥 <@333333333333333333>/.test(m.embeds[0].description), 'message de fin mis à jour avec les clics de justesse');
+ok(/✅ <@222222222222222222> ×1,90/.test(m.embeds[0].description) && /💥 <@333333333333333333>/.test(m.embeds[0].description), 'message de fin mis à jour avec les clics de justesse');
+
+// Le crash tombe au changement d'image, jamais entre deux ; affichage jamais confirmé : on n'attend pas plus de HANG_MS.
+reset();
+const fr = open(A, 100, { crash: 2 }).game;
+open(B, 100);
+crash.sweep(LAUNCH);
+fr.message = { id: 'x' }; fr.route = {}; fr.shownAt = fr.crashAt - 200; fr.dirty = false;
+ok(crash.nextEvent() === fr.shownAt + crash.FRAME_MS && !crash.sweep(fr.crashAt + 1).length && fr.state === 'flying', 'crash entre deux images : montré à la suivante');
+crash.sweep(fr.shownAt + crash.FRAME_MS);
+ok(fr.state === 'done' && fr.result.crash === 2, 'image suivante : le crash');
+ok(crash.cash(fr.id, A, fr.endedAt + crash.HANG_MS + crash.LATE_MS).reason === 'crashed' && crash.cash(fr.id, B, fr.endedAt + 5_000).ok, 'affichage du crash non confirmé : clics payés 10 s au plus');
+fr.route = null; fr.state = 'flying'; fr.shownAt = LAUNCH;
+ok(crash.nextEvent() === fr.crashAt || crash.nextEvent() === LAUNCH + crash.SLOW_FRAME_MS, 'sans voie rapide : une image par seconde');
 
 // Tout le monde encaisse : fin anticipée
 reset();
@@ -154,11 +181,12 @@ reset();
 const cr = open(A, 100, { crash: 3 }).game;
 open(B, 50);
 crash.sweep(LAUNCH);
-crash.cash(cr.id, A, LAUNCH + crash.msFor(2));
+see(cr, LAUNCH + crash.msFor(2));
+crash.cash(cr.id, A, LAUNCH + crash.msFor(2) + crash.SEEN_MS);
 crash.sweep(LAUNCH + crash.msFor(3));
 ok(!eco.casinoOf(A).crash, 'bilan casino : pas encore écrit juste après le crash');
-crash.sweep(LAUNCH + crash.msFor(3) + 6_000);
-crash.sweep(LAUNCH + crash.msFor(3) + 7_000);
+crash.sweep(LAUNCH + crash.msFor(3) + crash.STATS_MS);
+crash.sweep(LAUNCH + crash.msFor(3) + crash.STATS_MS + 1_000);
 const ca = eco.casinoOf(A).crash; const cb2 = eco.casinoOf(B).crash;
 ok(ca && ca.games === 1 && ca.net === 100 && ca.mult === 2 && cb2.games === 1 && cb2.net === -50 && cb2.mult === 0, 'bilan casino de la manche : encaissé ×2, perdu au crash, une seule fois');
 
@@ -168,7 +196,8 @@ eco.debit(C, 1000);
 const z0 = open(C, 0, { crash: 3 }).game;
 ok(z0 && eco.balance(C) === 0 && Object.keys(eco.load().pending).length === 0, 'mise de 0 : manche possible sans $CUM, rien de bloqué');
 crash.sweep(LAUNCH);
-r = crash.cash(z0.id, C, LAUNCH + 7000);
+see(z0, LAUNCH + 7000);
+r = crash.cash(z0.id, C, LAUNCH + 7000 + crash.SEEN_MS);
 crash.sweep(LAUNCH + 60_000);
 ok(r.ok && r.player.cashed === 2 && r.player.payout === 0 && eco.balance(C) === 0 && !eco.casinoOf(C).crash, 'mise de 0 : encaissé sans rien toucher, hors bilan casino');
 
@@ -178,10 +207,11 @@ reset(); eco.setBankForTests(1000);
 const bk = open(A, 100, { crash: 2 }).game;
 open(B, 100);
 crash.sweep(LAUNCH);
+see(bk, LAUNCH + 6500);
 crash.sweep(bk.crashAt);
 ok(bk.state === 'done' && eco.bank() === 1200, 'mises perdues au crash : à la banque');
 r = crash.cash(bk.id, B, bk.crashAt + 300, bk.crashAt + 100);
-ok(r.ok && r.late && r.player.payout === 200 && eco.bank() === 1000 && eco.balance(B) === 1100 && eco.balance(A) === 900, 'clic de justesse : payé par la banque, mise pas comptée deux fois');
+ok(r.ok && r.late && r.player.payout === 190 && eco.bank() === 1010 && eco.balance(B) === 1090 && eco.balance(A) === 900, 'clic de justesse : payé par la banque, mise pas comptée deux fois');
 // Ce que la banque peut payer : affiché à bord, encaissé d'office à ce multiplicateur ; banque vide : on ne monte pas.
 reset(); eco.setBankForTests(0);
 ok(open(A, 100).reason === 'bank' && eco.balance(A) === 1000, 'banque vide : embarquement refusé');
@@ -199,7 +229,8 @@ reset(); eco.setBankForTests(1000);
 const cq = open(A, 100, { crash: 10 }).game;
 crash.sweep(LAUNCH);
 eco.setBankForTests(0);
-r = crash.cash(cq.id, A, LAUNCH + crash.msFor(2));
+see(cq, LAUNCH + crash.msFor(2));
+r = crash.cash(cq.id, A, LAUNCH + crash.msFor(2) + crash.SEEN_MS);
 ok(r.ok && r.player.payout === 100 && r.player.due === 200 && /n'avait pas assez/.test(JSON.stringify(crash.gameMessage(cq).embeds)), 'banque vidée pendant le vol : gain plafonné, affiché');
 
 fs.rmSync(tmp, { recursive: true, force: true });
