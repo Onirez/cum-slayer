@@ -6,6 +6,7 @@ const path = require('path');
 const config = require('./config');
 const dataIo = require('./data_io');
 const economy = require('./economy');
+const onServer = require('./on_server');
 const { seasonKey } = require('./seasons');
 
 const DAILY_CAP = 300;
@@ -40,6 +41,7 @@ function award(game, wins, now = Date.now()) {
 
 function top(game, n = 5, now = Date.now()) {
   return Object.entries(load(now).games[game] || {})
+    .filter(([id]) => onServer.here(id)) // membres encore sur le serveur (src/on_server.js)
     .map(([id, points]) => ({ id, points }))
     .sort((a, b) => b.points - a.points || a.id.localeCompare(b.id))
     .slice(0, n);

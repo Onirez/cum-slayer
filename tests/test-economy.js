@@ -46,7 +46,14 @@ ok(T(eco.dailyMessage({ ok: false, balance: 10 }, D1)).includes(`<t:${MIDNIGHT}:
 ok(T(eco.balanceMessage(B, null, Date.parse('2026-12-23T10:00:00Z'))).includes('/cum quotidien') && T(eco.balanceMessage(B, null, Date.parse('2026-12-22T23:45:00Z'))).includes('Prochaine récompense'), 'solde : récompense du jour disponible ou non');
 for (let i = 0; i < 9; i++) eco.credit(`9999999999999999${10 + i}`, 5000);
 ok(T(eco.leaderboardMessage(undefined, A)).includes(`<@${A}> (toi)`) && !T(eco.leaderboardMessage(undefined, B)).includes('(toi)'), 'classement : ta place sous le top 10 si tu n\'y es pas');
-ok(eco.commandPayload().dm_permission === false && eco.commandPayload().options.map((o) => o.name).join() === 'solde,quotidien,classement,donner,ajouter,retirer' && eco.commandPayload().options[4].options[0].max_value === eco.MINT_MAX && eco.commandPayload().options[5].options[0].max_value === eco.MINT_MAX, 'commande de salon (avec /cum ajouter)');
+ok(eco.commandPayload().dm_permission === false && eco.commandPayload().options.map((o) => o.name).join() === 'solde,quotidien,classement,donner', 'commande de salon (plus de /cum ajouter ni de /cum retirer)');
+// Classements sans les membres partis (src/on_server.js).
+const onServer = require('../src/on_server');
+onServer.set((id) => id !== B);
+ok(!eco.ladder().some((p) => p.id === B) && !T(eco.leaderboardMessage()).includes(`<@${B}>`), 'classement : sans les membres partis');
+onServer.set(() => { throw new Error('liste indisponible'); });
+ok(eco.ladder().some((p) => p.id === B), 'liste des membres indisponible : personne n\'est retiré');
+onServer.set(null);
 
 // Bilan casino : parties, bilan, record, meilleur multiplicateur (mines, pont, crash ; pas le blackjack).
 const CS = '444444444444444444';
@@ -59,19 +66,40 @@ ok(cs.mines.games === 2 && cs.mines.bet === 200 && cs.mines.net === 220 && cs.mi
 const sol = T(eco.balanceMessage(CS));
 ok(/Casino/.test(sol) && /Mines · 2 parties · bilan \*\*\+220\*\* · record \+320 \(meilleur ×4,2\)/.test(sol) && /Blackjack · 1 partie · bilan \*\*\+300\*\*/.test(sol) && !/Crash/.test(sol), 'solde : bilan casino affiché');
 ok(!/Casino/.test(T(eco.balanceMessage('555555555555555555'))), 'solde : rien sans partie de casino');
-const mm = eco.mintMessage(A, A, 5000, 6000);
-ok(/s'ajoute/.test(T(mm)) && mm.allowed_mentions.users.length === 0 && eco.mintMessage(A, B, 10, 20).allowed_mentions.users.join() === B, '/cum ajouter : message public, seul l\'autre membre est notifié');
-const rm = eco.mintMessage(A, B, 10, 20, true);
-ok(/retirés/.test(T(rm)) && /> retire /.test(T(rm)) && rm.allowed_mentions.users.join() === B && /se retire/.test(T(eco.mintMessage(A, A, 10, 20, true))), '/cum retirer : message public, seul l\'autre membre est notifié');
-const BR = '888888888888888888';
-eco.credit(BR, 0);
-const b1 = eco.burn(BR, 300);
-const b2 = eco.burn(BR, 1_000_000);
-const b3 = eco.burn(BR, 50);
-ok(b1.amount === 300 && b1.balance === eco.START - 300 && b2.amount === eco.START - 300 && b2.balance === 0 && b3.amount === 0 && eco.balance(BR) === 0, 'retrait : au plus le solde, jamais sous 0');
+// Banque cûm slayer : elle encaisse les mises perdues au casino et paie les gains, au plus ce qu'elle a.
+const BK = '888888888888888888';
+eco.setBankForTests(1000);
+eco.hold(BK, 'k1', 300);
+let st = eco.settle(BK, 'k1', 0);
+ok(st.payout === 0 && eco.bank() === 1300 && eco.balance(BK) === 700 && !eco.load().pending.k1, 'mise perdue : à la banque');
+eco.hold(BK, 'k2', 200);
+st = eco.settle(BK, 'k2', 500);
+ok(st.payout === 500 && !st.capped && eco.bank() === 1000 && eco.balance(BK) === 1000, 'gain payé par la banque, mise comprise');
+eco.hold(BK, 'k3', 100);
+st = eco.settle(BK, 'k3', 5000);
+ok(st.payout === 1100 && st.capped && eco.bank() === 0 && eco.balance(BK) === 2000, 'banque à court : gain plafonné à ce qu\'elle a');
+eco.hold(BK, 'k4', 100);
+st = eco.settle(BK, 'k4', 100);
+ok(st.payout === 100 && !st.capped && eco.bank() === 0 && eco.balance(BK) === 2000, 'mise rendue, même banque vide');
+eco.setBankForTests(1000); eco.hold(BK, 'k5', 100); eco.settle(BK, 'k5', 0);
+st = eco.settle(BK, 'k5', 250);
+ok(st.payout === 250 && eco.bank() === 850 && eco.balance(BK) === 2150, 'mise déjà à la banque (clic de justesse au crash) : pas comptée deux fois');
+ok(eco.settle(BK, 'k6', 0).payout === 0 && eco.bank() === 850, 'partie à 0 : rien ne bouge');
+ok(T(eco.leaderboardMessage()).includes('Banque cûm slayer') && T(eco.leaderboardMessage()).includes('850') && /850/.test(T(eco.bankMessage())), 'banque affichée sous le classement et sur /cum solde du bot');
+ok(/n'avait pas assez/.test(eco.cappedLine(5000, 1100)) && eco.cappedLine(5000, 1100).includes(eco.money(1100, false)) && eco.cappedLine(5000, 1100).includes(eco.money(5000, false)), 'ligne de gain plafonné');
+const ECO = process.env.ECONOMY_FILE;
+process.env.ECONOMY_FILE = path.join(tmp, 'avant-banque.json');
+fs.writeFileSync(process.env.ECONOMY_FILE, JSON.stringify({ players: { [A]: { balance: 10, casino: { crash: { net: 500 }, pont: { net: -2000 } } }, [B]: { balance: 10, casino: { blackjack: { net: -300 } } } }, pending: {} }));
+ok(eco.bank() === 1800, 'banque de départ : ce que le casino avait déjà fait perdre aux joueurs');
+eco.credit(A, 0);
+ok(JSON.parse(fs.readFileSync(process.env.ECONOMY_FILE, 'utf8')).bank === 1800, 'banque de départ enregistrée');
+process.env.ECONOMY_FILE = ECO;
 
-ok(eco.commandPayload().name === 'cum' && eco.UNIT === '$CUM' && T(eco.balanceMessage(A)).includes('$CUM') && !T(eco.balanceMessage(A)).includes('jetons'), 'monnaie affichée en $CUM, commande /cum');
-ok(eco.money(1250) === `**${(1250).toLocaleString('fr-FR')}** $CUM` && eco.coin() === '🪙', 'montant et pièce (repli 🪙 sans emoji publié)');
+ok(eco.commandPayload().name === 'cum' && eco.UNIT === '💧CUM' && T(eco.balanceMessage(A)).includes('💧CUM') && !T(eco.balanceMessage(A)).includes('$CUM') && !T(eco.balanceMessage(A)).includes('jetons'), 'monnaie affichée avec la goutte, commande /cum');
+ok(eco.money(1250) === `**${(1250).toLocaleString('fr-FR')}** 💧CUM` && eco.coin() === '🪙', 'montant et pièce (repli 💧 et 🪙 sans emoji publié)');
+require('../src/app_emojis').set([{ id: '123456789012345678', name: 'goutte' }]);
+ok(eco.money(5, false) === '5 <:goutte:123456789012345678>CUM' && eco.commandPayload().description.includes('💧CUM'), 'goutte en emoji d\'application dans les messages, 💧 dans les descriptions');
+require('../src/app_emojis').set([]);
 
 // Gains en parlant : 10 $CUM, une fois par minute, 200 par jour (jour de Paris).
 const TK = '333333333333333333';

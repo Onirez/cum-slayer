@@ -80,13 +80,15 @@ function join(id, userId, bet, auto = null, now = Date.now()) {
   return open({ channelId: g.channelId, userId, bet, auto, now });
 }
 
+// La banque encaisse la mise et paie (au plus ce qu'elle a) ; due : ce qui était dû, si elle n'avait pas tout.
 function pay(g, p, mult) {
   p.cashed = mult;
-  p.payout = Math.floor(p.bet * mult + 1e-9);
-  const balance = economy.credit(p.id, p.payout);
-  economy.release(holdKey(g, p.id));
+  const due = Math.floor(p.bet * mult + 1e-9);
+  const res = economy.settle(p.id, holdKey(g, p.id), due);
+  p.payout = res.payout;
+  if (res.capped) p.due = due;
   g.dirty = true;
-  return balance;
+  return res.balance;
 }
 // Heure de l'encaissement auto d'un joueur encore en vol (null : à la main, ou au-delà du point de crash).
 const autoDue = (g, p) => (p.cashed === null && p.auto !== null && p.auto <= g.crash ? g.flyAt + msFor(p.auto) : null);
@@ -104,7 +106,7 @@ function settle(g, now = Date.now()) {
   if (g.flyAt !== null) autoCash(g, Infinity);
   for (const p of g.players.values()) {
     if (p.cashed === null && g.crash >= MAX_MULT) pay(g, p, MAX_MULT);
-    economy.release(holdKey(g, p.id));
+    if (p.cashed === null) economy.settle(p.id, holdKey(g, p.id), 0); // mise perdue : à la banque (un clic de justesse reste payé)
   }
   g.state = 'done'; g.endedAt = now; g.dirty = true;
   byChannel.delete(g.channelId);
@@ -195,7 +197,7 @@ function gameMessage(g, now = Date.now(), rand = Math.random) {
           `**Passagers (${g.players.size})**\n${list(players(g).map((p) => `<@${p.id}> · ${fmt(p.bet)}${autoTag(p)}`))}`,
           'Le multiplicateur double toutes les 7 s. Encaisse avant le crash (ou d\'office avec l\'encaissement auto), sinon ta mise part en fumée.',
         ].join('\n\n'),
-        footer: { text: `${MIN_BET} à ${fmt(MAX_BET)} $CUM · ×${MAX_MULT} maximum` },
+        footer: { text: `${MIN_BET} à ${fmt(MAX_BET)} ${economy.UNIT} · ×${MAX_MULT} maximum` },
       }],
       components: [{ type: 1, components: [{ type: 2, style: 1, label: 'Miser', emoji: { name: '🎟️' }, custom_id: `cr:bet:${g.id}`, disabled: g.players.size >= MAX_PLAYERS }] }],
       allowed_mentions: NO_PING,
@@ -216,15 +218,16 @@ function gameMessage(g, now = Date.now(), rand = Math.random) {
 function resultMessage(g, rand = Math.random) {
   const r = g.result;
   const lines = players(g).map((p) => (p.cashed !== null
-    ? `✅ <@${p.id}> ${x(p.cashed)} · **${signed(p.payout - p.bet)}**`
+    ? `✅ <@${p.id}> ${x(p.cashed)} · **${signed(p.payout - p.bet)}**${p.due ? ' 🏦' : ''}`
     : `💥 <@${p.id}> **${signed(-p.bet)}**`));
+  const capped = players(g).filter((p) => p.due);
   const phrase = r.crash >= MAX_MULT ? PHRASES.max : r.early ? PHRASES.all : r.crash <= 1 ? PHRASES.instant : PHRASES.crash;
   return {
     content: '',
     embeds: [{
       color: r.crash >= MAX_MULT ? 0xfee75c : 0xed4245,
       title: r.early ? `🛬 Tout le monde a encaissé · ça allait crasher à ${x(r.crash)}` : r.crash >= MAX_MULT ? `🏆 ${x(MAX_MULT)} atteint` : `💥 Crash à ${x(r.crash)}`,
-      description: `${list(lines)}\n\n*${pick(phrase, rand)}*`,
+      description: `${list(lines)}\n\n*${pick(phrase, rand)}*${capped.length ? `\n\n🏦 La banque n'avait pas assez : gain plafonné pour ${capped.map((p) => `<@${p.id}>`).join(', ')}.` : ''}`,
     }],
     components: [{ type: 1, components: [{ type: 2, style: 1, label: 'Nouvelle manche', emoji: { name: '🔁' }, custom_id: `cr:bet:${g.id}` }] }],
     allowed_mentions: NO_PING,
@@ -252,10 +255,10 @@ const parseBet = (text, balance = 0) => economy.parseBet(text, balance, MAX_BET)
 function commandPayload() {
   return {
     name: COMMAND_NAME,
-    description: 'Crash à $CUM : le multiplicateur monte, encaisse avant qu\'il s\'écrase (manche à plusieurs)',
+    description: `Crash à ${economy.UNIT} : le multiplicateur monte, encaisse avant qu'il s'écrase (manche à plusieurs)`,
     dm_permission: false,
     options: [
-      { type: 4, name: 'mise', description: `Ta mise en $CUM (${MIN_BET} à ${fmt(MAX_BET)})`, required: true, min_value: MIN_BET, max_value: MAX_BET },
+      { type: 4, name: 'mise', description: `Ta mise en ${economy.UNIT} (${MIN_BET} à ${fmt(MAX_BET)})`, required: true, min_value: MIN_BET, max_value: MAX_BET },
       { type: 10, name: 'auto', description: 'Encaisse tout seul à ce multiplicateur (ex. 2 pour ×2)', required: false, min_value: MIN_AUTO, max_value: MAX_MULT },
     ],
   };

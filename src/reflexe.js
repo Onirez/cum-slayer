@@ -6,6 +6,7 @@
 // seulement s'il y avait au moins 2 joueurs. Pas de modèle, pas de Discord ici : slash_games.js applique les messages.
 const { newId } = require('./game_table');
 const partyScores = require('./party_scores');
+const economy = require('./economy');
 
 const COMMAND_NAME = 'reflexe';
 const GAME = 'reflexe';
@@ -113,8 +114,8 @@ function resultMessage(g, rand = Math.random) {
   const podium = g.clicks.slice(0, 5).map((c, i) => `${MEDALS[i] || `${i + 1}.`} <@${c.id}> · ${secs(c.ms)}`).join('\n');
   const out = g.out.size ? `💀 Trop tôt : ${[...g.out].map((id) => `<@${id}>`).join(', ')}` : null;
   const prize = !r.winner ? null
-    : r.award ? `🏅 <@${r.winner.id}> : +1 point${r.award.jetons ? ` · +${r.award.jetons} $CUM` : ' (plafond de $CUM du jour atteint)'} · ${r.award.points} point${r.award.points > 1 ? 's' : ''} cette saison`
-      : `Partie solo : pas de point ni de $CUM (${MIN_PLAYERS} joueurs minimum).`;
+    : r.award ? `🏅 <@${r.winner.id}> : +1 point${r.award.jetons ? ` · +${r.award.jetons} ${economy.unit()}` : ` (plafond de ${economy.unit()} du jour atteint)`} · ${r.award.points} point${r.award.points > 1 ? 's' : ''} cette saison`
+      : `Partie solo : pas de point ni de ${economy.unit()} (${MIN_PLAYERS} joueurs minimum).`;
   return {
     content: '',
     embeds: [{

@@ -7,13 +7,14 @@ const path = require('path');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crash-'));
 process.env.ECONOMY_FILE = path.join(tmp, 'economy.json');
 const eco = require('../src/economy');
+const BANK = 1e9; // banque bien remplie : les gains sont payés en entier (plafond de la banque testé à part)
 const crash = require('../src/crash');
 
 let fail = 0;
 const ok = (c, m) => { if (c) console.log(`PASS ${m}`); else { fail++; console.log(`FAIL ${m}`); } };
 const A = '111111111111111111'; const B = '222222222222222222'; const C = '333333333333333333';
 const NOW = Date.parse('2026-12-22T12:00:00Z');
-const reset = () => { crash.resetForTests(); fs.rmSync(process.env.ECONOMY_FILE, { force: true }); };
+const reset = () => { crash.resetForTests(); fs.rmSync(process.env.ECONOMY_FILE, { force: true }); eco.setBankForTests(BANK); };
 const open = (userId, bet, extra = {}) => crash.open({ channelId: 'c1', userId, bet, now: NOW, ...extra });
 const LAUNCH = NOW + crash.BOARD_MS;
 
@@ -170,6 +171,23 @@ crash.sweep(LAUNCH);
 r = crash.cash(z0.id, C, LAUNCH + 7000);
 crash.sweep(LAUNCH + 60_000);
 ok(r.ok && r.player.cashed === 2 && r.player.payout === 0 && eco.balance(C) === 0 && !eco.casinoOf(C).crash, 'mise de 0 : encaissé sans rien toucher, hors bilan casino');
+
+// Banque cûm slayer : les mises perdues au crash lui reviennent, elle paie les gains, au plus ce qu'elle a ; un clic de
+// justesse (mise déjà à la banque) n'est pas compté deux fois.
+reset(); eco.setBankForTests(0);
+const bk = open(A, 100, { crash: 2 }).game;
+open(B, 100);
+crash.sweep(LAUNCH);
+crash.sweep(bk.crashAt);
+ok(bk.state === 'done' && eco.bank() === 200, 'mises perdues au crash : à la banque');
+r = crash.cash(bk.id, B, bk.crashAt + 300, bk.crashAt + 100);
+ok(r.ok && r.late && r.player.payout === 200 && eco.bank() === 0 && eco.balance(B) === 1100 && eco.balance(A) === 900, 'clic de justesse : payé par la banque, mise pas comptée deux fois');
+reset(); eco.setBankForTests(50);
+const cp = open(A, 100, { crash: 10 }).game;
+crash.sweep(LAUNCH);
+r = crash.cash(cp.id, A, LAUNCH + crash.msFor(4));
+ok(r.ok && r.player.payout === 150 && r.player.due === Math.floor(100 * r.player.cashed) && eco.bank() === 0 && eco.balance(A) === 1050, 'banque à court : gain plafonné à ce qu\'elle a');
+ok(cp.state === 'done' && /n'avait pas assez/.test(JSON.stringify(crash.gameMessage(cp).embeds)), 'gain plafonné affiché en fin de manche');
 
 fs.rmSync(tmp, { recursive: true, force: true });
 if (fail) { console.log(`${fail} échec(s)`); process.exit(1); }

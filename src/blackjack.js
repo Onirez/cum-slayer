@@ -122,16 +122,16 @@ function settle(g, timeout = false) {
     else { outcome = 'lose'; payout = 0; }
     return { outcome, payout, bet: h.bet, net: payout - h.bet };
   });
-  const payout = results.reduce((s, r) => s + r.payout, 0);
+  const due = results.reduce((s, r) => s + r.payout, 0);
+  // La banque encaisse la mise et paie (au plus ce qu'elle a).
+  const { payout, balance, capped } = economy.settle(g.userId, g.id, due);
   const net = payout - totalBet(g);
-  const balance = payout ? economy.credit(g.userId, payout) : economy.balance(g.userId);
-  economy.release(g.id);
   economy.recordCasino(g.userId, COMMAND_NAME, totalBet(g), payout);
   games.delete(g.id);
   finished.set(g.id, { userId: g.userId, channelId: g.channelId, bet: g.baseBet, at: Date.now() });
   g.state = 'done';
   const outcome = results.length === 1 ? results[0].outcome : (net > 0 ? 'win' : net < 0 ? 'lose' : 'push');
-  g.result = { outcome, payout, net, balance, timeout, hands: results };
+  g.result = { outcome, payout, net, balance, timeout, hands: results, due: capped ? due : null };
   return g;
 }
 
@@ -311,7 +311,7 @@ function resultMessage(g, rand = Math.random) {
   const r = g.result;
   const phrase = r.timeout && r.outcome !== 'win' ? pick(PHRASES.timeout, rand) : pick(PHRASES[r.outcome], rand);
   const doubled = g.hands.some((h) => h.doubled);
-  const broke = r.balance <= 0 ? `\n\nPlus de $CUM ? \`/cum quotidien\` en donne ${economy.DAILY} par jour, ou rejoue avec une mise de 0.` : '';
+  const broke = r.balance <= 0 ? `\n\nPlus de ${economy.unit()} ? \`/cum quotidien\` en donne ${economy.DAILY} par jour, ou rejoue avec une mise de 0.` : '';
   return {
     content: '',
     embeds: [{
@@ -324,6 +324,7 @@ function resultMessage(g, rand = Math.random) {
         `*${phrase}*`,
         redCard(g),
         `${chip()} Mise **${fmt(totalBet(g))}**${doubled ? ' (doublée)' : ''} → **${signed(r.net)}** · Solde **${fmt(r.balance)}**${broke}`,
+        r.due ? economy.cappedLine(r.due, r.payout) : null,
       ].filter(Boolean).join('\n\n'),
       footer: { text: sabot(g) },
     }],
@@ -349,9 +350,9 @@ function betModal(id, userId) {
 function commandPayload() {
   return {
     name: COMMAND_NAME,
-    description: 'Une partie de blackjack contre le croupier, avec tes $CUM',
+    description: `Une partie de blackjack contre le croupier, avec tes ${economy.UNIT}`,
     dm_permission: false,
-    options: [{ type: 4, name: 'mise', description: `Ta mise en $CUM (${MIN_BET} à ${fmt(MAX_BET)})`, required: true, min_value: MIN_BET, max_value: MAX_BET }],
+    options: [{ type: 4, name: 'mise', description: `Ta mise en ${economy.UNIT} (${MIN_BET} à ${fmt(MAX_BET)})`, required: true, min_value: MIN_BET, max_value: MAX_BET }],
   };
 }
 

@@ -61,14 +61,14 @@ function start({ userId, channelId, bet, mines = DEFAULT_MINES, now = Date.now()
 // Fin de partie : outcome 'cash' (encaissé), 'clear' (toutes les cases sûres), 'cap' (plafond), 'boom' (mine), 'refund'
 // (délai dépassé sans case jouée : mise rendue).
 function settle(g, outcome, { hit = null, timeout = false } = {}) {
-  const payout = outcome === 'boom' ? 0 : outcome === 'refund' ? g.bet : cashValue(g);
-  const balance = payout ? economy.credit(g.userId, payout) : economy.balance(g.userId);
-  economy.release(g.id);
+  const due = outcome === 'boom' ? 0 : outcome === 'refund' ? g.bet : cashValue(g);
+  // La banque encaisse la mise et paie (au plus ce qu'elle a) ; mise rendue : rien ne change pour elle.
+  const { payout, balance, capped } = economy.settle(g.userId, g.id, due);
   if (outcome !== 'refund') economy.recordCasino(g.userId, COMMAND_NAME, g.bet, payout, multiplier(g.mines, g.picks.length));
   games.delete(g.id);
   finished.set(g.id, { userId: g.userId, channelId: g.channelId, bet: g.bet, mines: g.mines, at: Date.now() });
   g.state = 'done';
-  g.result = { outcome, payout, net: payout - g.bet, balance, hit, timeout, mult: multiplier(g.mines, g.picks.length) };
+  g.result = { outcome, payout, net: payout - g.bet, balance, hit, timeout, mult: multiplier(g.mines, g.picks.length), due: capped ? due : null };
   return g;
 }
 
@@ -124,7 +124,7 @@ const PHRASES = {
   cash: ['Tu encaisses. Lâche, mais riche.', 'Sage décision, pour une fois.', 'Tu repars avec le magot avant de tout faire sauter. Étonnant.'],
   clear: ['Toutes les cases sûres. Tricheur ou génie, on ne saura jamais.', 'Grille nettoyée. Même le démineur est jaloux.'],
   cap: ['Plafond atteint, la banque t\'arrête là. Va dépenser ça.'],
-  boom: ['Boum. Tu as marché dessus comme un grand.', 'La cupidité, ça explose à la figure.', 'Une mine. Tes $CUM sont partis en fumée.', 'Il fallait encaisser. Évidemment.'],
+  boom: ['Boum. Tu as marché dessus comme un grand.', 'La cupidité, ça explose à la figure.', 'Une mine. Ta mise est partie en fumée.', 'Il fallait encaisser. Évidemment.'],
   refund: ['Tu n\'as rien touché, je te rends ta mise. Reviens quand tu auras du courage.'],
   timeout: ['Tu t\'es endormi, j\'ai encaissé pour toi.'],
 };
@@ -157,7 +157,7 @@ function gameMessage(g, rand = Math.random) {
         `➡️ Case suivante : **${fmt(next)}** (${x(multiplier(g.mines, picks + 1))}) · risque ${Math.round((g.mines / (CELLS - picks)) * 100)} %`,
         `⏱️ Fin du tour <t:${Math.floor(g.deadline / 1000)}:R>`,
       ].join('\n'),
-      footer: { text: `Gain plafonné à ${fmt(MAX_PAYOUT)} $CUM` },
+      footer: { text: `Gain plafonné à ${fmt(MAX_PAYOUT)} ${economy.UNIT} (et à ce que la banque peut payer)` },
     }],
     components: [...grid(g, false), { type: 1, components: [
       { type: 2, style: 3, label: picks ? `Encaisser ${fmt(now)}` : 'Encaisser', emoji: { name: '💰' }, custom_id: `mn:cash:${g.id}`, disabled: !picks },
@@ -169,7 +169,7 @@ function gameMessage(g, rand = Math.random) {
 function resultMessage(g, rand = Math.random) {
   const r = g.result;
   const phrase = r.timeout && r.outcome === 'cash' ? pick(PHRASES.timeout, rand) : pick(PHRASES[r.outcome], rand);
-  const broke = r.balance <= 0 ? `\nPlus de $CUM ? \`/cum quotidien\` en donne ${economy.DAILY} par jour, ou rejoue avec une mise de 0.` : '';
+  const broke = r.balance <= 0 ? `\nPlus de ${economy.unit()} ? \`/cum quotidien\` en donne ${economy.DAILY} par jour, ou rejoue avec une mise de 0.` : '';
   return {
     content: '',
     embeds: [{
@@ -178,7 +178,7 @@ function resultMessage(g, rand = Math.random) {
       description: [
         `Partie de <@${g.userId}> · ${g.mines} mine${g.mines > 1 ? 's' : ''} · 💎 ${g.picks.length} case${g.picks.length > 1 ? 's' : ''} sûre${g.picks.length > 1 ? 's' : ''}${r.outcome === 'boom' || r.outcome === 'refund' ? '' : ` (${x(r.mult)})`}`,
         `*${phrase}*`,
-        `${economy.coin()} Mise **${fmt(g.bet)}** → **${signed(r.net)}** · Solde ${economy.money(r.balance)}${broke}`,
+        `${economy.coin()} Mise **${fmt(g.bet)}** → **${signed(r.net)}** · Solde ${economy.money(r.balance)}${broke}${r.due ? `\n${economy.cappedLine(r.due, r.payout)}` : ''}`,
       ].join('\n\n'),
     }],
     components: [...grid(g, true), { type: 1, components: [
@@ -206,10 +206,10 @@ function betModal(id, userId) {
 function commandPayload() {
   return {
     name: COMMAND_NAME,
-    description: 'Démineur à $CUM : chaque case sûre fait monter le gain, encaisse avant de sauter',
+    description: `Démineur à ${economy.UNIT} : chaque case sûre fait monter le gain, encaisse avant de sauter`,
     dm_permission: false,
     options: [
-      { type: 4, name: 'mise', description: `Ta mise en $CUM (${MIN_BET} à ${fmt(MAX_BET)})`, required: true, min_value: MIN_BET, max_value: MAX_BET },
+      { type: 4, name: 'mise', description: `Ta mise en ${economy.UNIT} (${MIN_BET} à ${fmt(MAX_BET)})`, required: true, min_value: MIN_BET, max_value: MAX_BET },
       { type: 4, name: 'mines', description: `Nombre de mines sur ${CELLS} cases (${MIN_MINES} à ${MAX_MINES}, ${DEFAULT_MINES} par défaut)`, required: false, min_value: MIN_MINES, max_value: MAX_MINES },
     ],
   };

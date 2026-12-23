@@ -7,13 +7,14 @@ const path = require('path');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mines-'));
 process.env.ECONOMY_FILE = path.join(tmp, 'economy.json');
 const eco = require('../src/economy');
+const BANK = 1e9; // banque bien remplie : les gains sont payés en entier (plafond de la banque testé à part)
 const mines = require('../src/mines');
 
 let fail = 0;
 const ok = (c, m) => { if (c) console.log(`PASS ${m}`); else { fail++; console.log(`FAIL ${m}`); } };
 const U = '111111111111111111'; const V = '222222222222222222';
 const NOW = Date.parse('2026-12-22T12:00:00Z');
-const reset = () => { mines.resetForTests(); fs.rmSync(process.env.ECONOMY_FILE, { force: true }); };
+const reset = () => { mines.resetForTests(); fs.rmSync(process.env.ECONOMY_FILE, { force: true }); eco.setBankForTests(BANK); };
 // Mines aux cases 0, 1, 2 par défaut.
 const play = (bet = 100, at = [0, 1, 2], uid = U) => mines.start({ userId: uid, channelId: '5', bet, mines: at.length, now: NOW, minesAt: at });
 
@@ -134,6 +135,17 @@ play(100, [0]);
 mines.sweep(NOW + mines.ACTION_MS + 1);
 const cs = eco.casinoOf(U).mines;
 ok(cs.games === 2 && cs.bet === 200 && cs.net === mines.multiplier(1, 1) * 100 - 200 && cs.mult === mines.multiplier(1, 1), 'bilan casino : parties jouées, bilan, meilleur multiplicateur (remboursement exclu)');
+
+// Banque cûm slayer : une mine lui donne la mise ; à court, le gain est plafonné à ce qu'elle a et la partie le dit.
+reset(); eco.setBankForTests(10);
+g = play(100).game;
+mines.reveal(g.id, U, 0);
+ok(g.result.outcome === 'boom' && eco.bank() === 110, 'mine : la mise va à la banque');
+eco.setBankForTests(10);
+g = play(100).game;
+mines.reveal(g.id, U, 5); mines.reveal(g.id, U, 6);
+g = mines.cashOut(g.id, U).game;
+ok(g.result.payout === 110 && g.result.due === Math.floor(100 * mines.multiplier(3, 2)) && eco.bank() === 0 && eco.balance(U) === 910 && /n'avait pas assez/.test(JSON.stringify(mines.gameMessage(g).embeds)), 'banque à court : gain plafonné, affiché dans la partie');
 
 fs.rmSync(tmp, { recursive: true, force: true });
 if (fail) { console.log(`${fail} échec(s)`); process.exit(1); }

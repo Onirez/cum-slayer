@@ -2,6 +2,7 @@
 // /elo : l'Elo d'un membre sur tous les jeux classés + l'Elo général, le top 10 d'un jeu ou du général, le palmarès des saisons.
 // Les jeux sont déclarés dans src/games.js ; les récompenses et les saisons dans src/ranked.js et src/seasons.js.
 const duel = require('./duel');
+const economy = require('./economy');
 const games = require('./games');
 const seasons = require('./seasons');
 
@@ -24,7 +25,7 @@ function profileField(game, userId) {
   const left = duel.PLACEMENT_GAMES - p.games;
   return {
     name: `${game.icon} ${game.label}`,
-    value: [`${duel.tag(duel.rankFor(p.elo, pos))} · **${p.elo} Elo** · #${pos}`, `${record} · ${p.games} ${game.unit}${p.games > 1 ? 's' : ''}${left > 0 ? ` · placement : encore ${left}` : ''}`, duel.rankBar(p.elo)].join('\n'),
+    value: [`${duel.tag(duel.rankFor(p.elo, pos))} · **${p.elo} Elo**${pos ? ` · #${pos}` : ''}`, `${record} · ${p.games} ${game.unit}${p.games > 1 ? 's' : ''}${left > 0 ? ` · placement : encore ${left}` : ''}`, duel.rankBar(p.elo)].join('\n'),
   };
 }
 function profileMessage(userId, avatarUrl = null, now = Date.now()) {
@@ -45,12 +46,12 @@ function profileMessage(userId, avatarUrl = null, now = Date.now()) {
 function palmaresMessage(now = Date.now()) {
   seasons.ensure(now);
   const last = seasons.lastClosed();
-  if (!last) return msg({ color: 0xfee75c, title: '🏅 Palmarès des saisons', description: `Aucune saison terminée pour le moment.\n\n${seasonLine(now)}\nÀ la fin du mois, le podium de chaque classement gagne des $CUM.` });
+  if (!last) return msg({ color: 0xfee75c, title: '🏅 Palmarès des saisons', description: `Aucune saison terminée pour le moment.\n\n${seasonLine(now)}\nÀ la fin du mois, le podium de chaque classement gagne des ${economy.unit()}.` });
   const fields = [games.GENERAL, ...games.GAMES].map((game) => {
     const rows = (last.games[game.key] || []).slice(0, 3);
     return { name: `${game.icon} ${game.label}`, value: rows.length ? rows.map((p, i) => `${MEDALS[i]} <@${p.id}> · **${p.elo} Elo** · ${recordText(game, p, '/')}`).join('\n') : 'Personne n\'a joué.' };
   });
-  return msg({ color: 0xfee75c, title: `🏅 Palmarès · saison ${last.season}`, description: `${seasonLine(now)}\nPodiums récompensés en $CUM (5 parties minimum).`, fields });
+  return msg({ color: 0xfee75c, title: `🏅 Palmarès · saison ${last.season}`, description: `${seasonLine(now)}\nPodiums récompensés en ${economy.unit()} (5 parties minimum).`, fields });
 }
 
 // Top 10 d'un jeu (ou du général) de la saison en cours ; PALMARES renvoie le palmarès.

@@ -181,7 +181,13 @@ const duel = require('../src/duel');
   const sub = (user, name, subName, target = null) => ({ ...cmd(user, name), options: { getSubcommand: () => subName, getUser: () => target, getMember: () => (target ? {} : null), getInteger: () => null, getString: () => null } });
   client.emit('interactionCreate', sub(A, 'cum', 'solde'));
   await wait();
-  assert.ok(/\$CUM/.test(last().reply.embeds[0].description) && !last().reply.flags, '/cum solde : public, en $CUM');
+  assert.ok(/💧CUM/.test(last().reply.embeds[0].description) && !last().reply.flags, '/cum solde : public, avec la goutte');
+  client.emit('interactionCreate', sub(A, 'cum', 'solde', { id: '999', bot: true }));
+  await wait();
+  assert.ok(!last().reply.flags && /Banque cûm slayer/.test(last().reply.embeds[0].title), '/cum solde sur le bot : la banque');
+  client.emit('interactionCreate', sub(A, 'cum', 'solde', { id: '999999999999999990', bot: true }));
+  await wait();
+  assert.ok(last().reply.flags === 64 && /bots/.test(last().reply.content), '/cum solde sur un autre bot : refus privé');
   client.emit('interactionCreate', sub(A, 'braquage', null, { id: '999999999999999990', bot: true }));
   await wait();
   assert.ok(last().reply.flags === 64 && /bots/.test(last().reply.content), '/braquage : les bots sont refusés en privé');
@@ -202,36 +208,6 @@ const duel = require('../src/duel');
   await wait();
   assert.ok(last().reply.flags === 64 && eco.balance(A) === ga - 50, '/cum donner : au-delà du solde, refus privé');
 
-  // /cum ajouter : le créateur du bot seulement.
-  const CREATOR = require('../src/config').CREATOR_ID;
-  const mint = (user, amount, target = null) => ({ ...cmd(user, 'cum'), user: { id: user }, options: { getSubcommand: () => 'ajouter', getUser: () => target, getMember: () => (target ? {} : null), getInteger: () => amount, getString: () => null } });
-  const aBefore = eco.balance(A);
-  client.emit('interactionCreate', mint(A, 5000));
-  await wait();
-  assert.ok(last().reply.flags === 64 && /créateur/.test(last().reply.content) && eco.balance(A) === aBefore, '/cum ajouter : refusé à un membre');
-  const cBefore = eco.balance(CREATOR);
-  client.emit('interactionCreate', mint(CREATOR, 5000));
-  await wait();
-  assert.ok(!last().reply.flags && /ajoutés/.test(last().reply.embeds[0].title) && eco.balance(CREATOR) === cBefore + 5000 && last().reply.allowedMentions.users.length === 0, '/cum ajouter : le créateur s\'ajoute des $CUM, sans ping');
-  client.emit('interactionCreate', mint(CREATOR, 300, { id: B, bot: false }));
-  await wait();
-  assert.ok(/<@222222222222222222>/.test(last().reply.embeds[0].description) && last().reply.allowedMentions.users.join() === B, '/cum ajouter : pour un membre, seul lui est notifié');
-  // /cum retirer : le créateur du bot seulement, au plus le solde.
-  const burn = (user, amount, target = null) => ({ ...mint(user, amount, target), options: { ...mint(user, amount, target).options, getSubcommand: () => 'retirer' } });
-  const bBefore = eco.balance(B);
-  client.emit('interactionCreate', burn(A, 100, { id: B, bot: false }));
-  await wait();
-  assert.ok(last().reply.flags === 64 && /créateur/.test(last().reply.content) && eco.balance(B) === bBefore, '/cum retirer : refusé à un membre');
-  client.emit('interactionCreate', burn(CREATOR, 200, { id: B, bot: false }));
-  await wait();
-  assert.ok(!last().reply.flags && /retirés/.test(last().reply.embeds[0].title) && eco.balance(B) === bBefore - 200 && last().reply.allowedMentions.users.join() === B, '/cum retirer : retiré à un membre, seul lui est notifié');
-  client.emit('interactionCreate', burn(CREATOR, 1_000_000, { id: B, bot: false }));
-  await wait();
-  assert.ok(eco.balance(B) === 0 && new RegExp(eco.fmt(bBefore - 200)).test(last().reply.embeds[0].description), '/cum retirer : au-delà du solde, tout le solde et pas plus');
-  client.emit('interactionCreate', burn(CREATOR, 10, { id: B, bot: false }));
-  await wait();
-  assert.ok(last().reply.flags === 64 && /plus de \$CUM/.test(last().reply.content) && eco.balance(B) === 0, '/cum retirer : solde vide, refus privé');
-  eco.credit(B, bBefore);
 
   // /duel avec mise : contre l'IA, refusée.
   const duelAI = { ...cmd(A, 'duel'), options: { getUser: () => null, getMember: () => null, getInteger: (n) => (n === 'mise' ? 100 : null), getString: (n) => (n === 'jeu' ? 'echecs' : null) } };

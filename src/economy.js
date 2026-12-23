@@ -1,24 +1,29 @@
 'use strict';
 // Économie du serveur : la monnaie $CUM (appelée « jetons » dans le code), un solde par membre dans data/economy.json.
 // Départ à 1000, +500 par jour (jour de Paris) avec /cum quotidien, quelques $CUM en parlant (talk), et des dons entre membres
-// (/cum donner).
+// (/cum donner). Aucune commande ne crée ni ne retire de $CUM (demandé par le créateur le 23 déc. 2026).
 // Les mises en cours (blackjack…) sont débitées tout de suite et notées dans `pending` : si le pont redémarre en pleine
-// partie, elles sont remboursées au démarrage. Pas de Discord ici : slash_games.js applique les messages.
+// partie, elles sont remboursées au démarrage. La banque cûm slayer (`bank`) encaisse les mises perdues au casino et paie les
+// gains (settle). Pas de Discord ici : slash_games.js applique les messages.
 const path = require('path');
 const dataIo = require('./data_io');
 const config = require('./config');
 const appEmojis = require('./app_emojis');
+const onServer = require('./on_server');
 const { msUntilNextParisMidnight } = require('./paris_time');
 
 const COMMAND_NAME = 'cum';
-const UNIT = '$CUM';
+// La monnaie s'écrit avec une goutte blanche à la place du « $ » (demandé par le créateur le 23 déc. 2026) : emoji
+// d'application `goutte` (assets/cards/goutte.png) dans les messages, 💧 en texte brut (descriptions des commandes, pieds de
+// page, boutons, fenêtres), où Discord n'affiche pas les emojis d'application.
+const UNIT = '💧CUM';
+const unit = () => `${appEmojis.markup('goutte', '💧')}CUM`;
 const START = 1000;
 const DAILY = 500;
-const MINT_MAX = 1_000_000; // /cum ajouter et /cum retirer, par commande
 const TOP = 10;
 const CHIP = '🪙';
-// La pièce d'or à la tête du bot (assets/cards/cum.png, publiée avec scripts/duel_emojis.js) ; repli 🪙.
-const EMOJI_KEYS = ['cum'];
+// La pièce d'or à la tête du bot et la goutte de la monnaie (assets/cards, publiées avec scripts/duel_emojis.js) ; repli 🪙.
+const EMOJI_KEYS = ['cum', 'goutte'];
 const coin = () => appEmojis.markup('cum', CHIP);
 // Gains en parlant : TALK $CUM par message, au plus un gain par minute et TALK_DAILY_CAP par jour (jour de Paris).
 const TALK = 10;
@@ -28,9 +33,12 @@ const TALK_DAILY_CAP = 200;
 function file() { return process.env.ECONOMY_FILE || path.join(config.DATA_DIR, 'economy.json'); }
 function load() {
   const doc = dataIo.readJson(file(), null);
+  const players = doc && typeof doc.players === 'object' && doc.players ? doc.players : {};
   return {
-    players: doc && typeof doc.players === 'object' && doc.players ? doc.players : {},
+    players,
     pending: doc && typeof doc.pending === 'object' && doc.pending ? doc.pending : {},
+    // Banque cûm slayer : au premier passage, elle démarre avec ce que le casino avait déjà fait perdre aux joueurs (bilans).
+    bank: doc && Number.isInteger(doc.bank) ? doc.bank : Math.max(0, -Object.values(players).reduce((s, p) => s + Object.values(p.casino || {}).reduce((t, c) => t + (c.net || 0), 0), 0)),
   };
 }
 function save(doc) { dataIo.writeJsonAtomic(file(), doc, { space: 1 }); }
@@ -82,6 +90,24 @@ function release(gameId) {
   const doc = load();
   if (doc.pending[gameId]) { delete doc.pending[gameId]; save(doc); }
 }
+// Règle une partie de casino (blackjack, mines, pont, crash ; demandé par le créateur le 23 déc. 2026) : la mise bloquée part
+// à la banque cûm slayer, qui verse ce qui est dû au joueur (mise comprise), au plus ce qu'elle a. Une mise déjà réglée
+// (encaissement de justesse au crash) n'est pas comptée deux fois. capped : la banque n'avait pas tout.
+function settle(id, gameId, due) {
+  const doc = load();
+  const held = doc.pending[gameId] ? doc.pending[gameId].amount : 0;
+  due = Math.max(0, Math.floor(due));
+  if (!held && !due) return { payout: 0, balance: balance(id), capped: false };
+  const p = player(doc, id);
+  delete doc.pending[gameId];
+  const payout = Math.min(due, doc.bank + held);
+  doc.bank += held - payout; p.balance += payout;
+  save(doc);
+  return { payout, balance: p.balance, capped: payout < due };
+}
+const bank = () => load().bank;
+function setBankForTests(n) { const doc = load(); doc.bank = n; save(doc); }
+
 // Au démarrage : les parties en mémoire ont disparu, on rend les mises.
 function refundPending() {
   const doc = load(); const ids = Object.keys(doc.pending);
@@ -108,14 +134,6 @@ function transfer(from, to, amount) {
   const moved = Math.max(0, Math.min(Math.floor(amount), a.balance));
   a.balance -= moved; b.balance += moved; save(doc);
   return moved;
-}
-
-// /cum retirer (créateur du bot) : au plus le solde, jamais sous 0. Renvoie le montant retiré et le nouveau solde.
-function burn(id, amount) {
-  const doc = load(); const p = player(doc, id);
-  const removed = Math.max(0, Math.min(Math.floor(amount), p.balance));
-  if (removed) { p.balance -= removed; save(doc); }
-  return { amount: removed, balance: p.balance };
 }
 
 // Don d'un membre à un autre (/cum donner) : montant entier, au plus son solde, jamais à soi-même.
@@ -179,15 +197,16 @@ function claimDaily(id, now = Date.now()) {
   return { ok: true, amount: DAILY, balance: p.balance };
 }
 
+// Classement : seulement les membres encore sur le serveur (src/on_server.js).
 function ladder(doc = load()) {
-  return Object.entries(doc.players).map(([id, p]) => ({ id, balance: p.balance })).sort((a, b) => b.balance - a.balance || a.id.localeCompare(b.id));
+  return Object.entries(doc.players).filter(([id]) => onServer.here(id)).map(([id, p]) => ({ id, balance: p.balance })).sort((a, b) => b.balance - a.balance || a.id.localeCompare(b.id));
 }
 
 const NO_PING = { parse: [] };
 const msg = (embed) => ({ content: '', embeds: [embed], components: [], allowed_mentions: NO_PING });
 const fmt = (n) => Number(n).toLocaleString('fr-FR');
-// « **1 250** $CUM » (gras) ou « 1 250 $CUM ».
-const money = (n, bold = true) => (bold ? `**${fmt(n)}** ${UNIT}` : `${fmt(n)} ${UNIT}`);
+// « **1 250** 💧CUM » (gras) ou « 1 250 💧CUM », avec l'emoji de la goutte s'il est publié.
+const money = (n, bold = true) => (bold ? `**${fmt(n)}** ${unit()}` : `${fmt(n)} ${unit()}`);
 const MEDALS = ['🥇', '🥈', '🥉'];
 const GAMES = '/blackjack, /mines, /pont, /crash, /braquage';
 
@@ -198,14 +217,14 @@ function balanceMessage(userId, avatarUrl = null, now = Date.now()) {
   const casino = casinoLines(userId);
   return msg({
     color: 0xf5b400, title: `${coin()} Solde`,
-    description: `<@${userId}>\n\n${coin()} ${money(p.balance)}\n\n${daily}\n💬 En parlant aujourd'hui : ${fmt(talked)}/${fmt(TALK_DAILY_CAP)} ${UNIT}${casino ? `\n\n**🎰 Casino**\n${casino}` : ''}`,
+    description: `<@${userId}>\n\n${coin()} ${money(p.balance)}\n\n${daily}\n💬 En parlant aujourd'hui : ${fmt(talked)}/${fmt(TALK_DAILY_CAP)} ${unit()}${casino ? `\n\n**🎰 Casino**\n${casino}` : ''}`,
     ...(avatarUrl ? { thumbnail: { url: avatarUrl } } : {}),
     footer: { text: `+${DAILY} ${UNIT} par jour avec /cum quotidien · jeux : ${GAMES}` },
   });
 }
 function dailyMessage(res, now = Date.now()) {
   return res.ok
-    ? msg({ color: 0x57f287, title: `${coin()} Récompense du jour`, description: `**+${fmt(res.amount)}** ${UNIT}\nNouveau solde : ${money(res.balance)}\n\nProchaine récompense ${nextDaily(now)}` })
+    ? msg({ color: 0x57f287, title: `${coin()} Récompense du jour`, description: `**+${fmt(res.amount)}** ${unit()}\nNouveau solde : ${money(res.balance)}\n\nProchaine récompense ${nextDaily(now)}` })
     : msg({ color: 0x4f545c, title: `${coin()} Déjà récupéré`, description: `Tu as déjà pris ta récompense aujourd'hui.\nSolde : ${money(res.balance)}\nProchaine récompense ${nextDaily(now)} (minuit, heure de Paris), à demain.` });
 }
 // Don public : seul celui qui reçoit est notifié.
@@ -222,61 +241,46 @@ function giveMessage(fromId, toId, res) {
   };
 }
 
-// /cum ajouter et /cum retirer (créateur du bot seulement) : des $CUM créés ou retirés, publics ; seul l'autre membre est
-// notifié, jamais soi-même.
-function mintMessage(fromId, toId, amount, balance, removed = false) {
-  const self = fromId === toId;
-  const verb = removed ? (self ? 'se retire' : 'retire') : (self ? 's\'ajoute' : 'ajoute');
-  return {
-    content: '',
-    embeds: [{
-      color: removed ? 0xed4245 : 0x57f287,
-      title: `${coin()} $CUM ${removed ? 'retirés' : 'ajoutés'}`,
-      description: `<@${fromId}> ${verb} ${coin()} ${money(amount)}${self ? '' : ` à <@${toId}>`}.\n\nNouveau solde : ${money(balance)}`,
-    }],
-    components: [],
-    allowed_mentions: { parse: [], users: self ? [] : [toId] },
-  };
-}
-
-// Top 10 ; viewerId hors du top : sa place est ajoutée en dessous.
+// Top 10 ; viewerId hors du top : sa place est ajoutée en dessous. La banque en bas.
+const bankLine = (doc) => `🏦 Banque cûm slayer · ${money(doc.bank)}`;
 function leaderboardMessage(doc = load(), viewerId = null) {
   const all = ladder(doc);
   const rows = all.slice(0, TOP);
   const mine = viewerId ? all.findIndex((p) => p.id === viewerId) : -1;
-  const description = rows.length
+  const description = (rows.length
     ? rows.map((p, i) => `${MEDALS[i] || `\`${String(i + 1).padStart(2, ' ')}.\``} <@${p.id}>\n┗ ${money(p.balance)}`).join('\n\n') + (mine >= TOP ? `\n\n━━━━━━━━━━\n\`${mine + 1}.\` <@${viewerId}> (toi)\n┗ ${money(all[mine].balance)}` : '')
-    : 'Personne n\'a encore de $CUM.';
-  return msg({ color: 0xfee75c, title: `${coin()} Les plus riches`, description, footer: { text: `Top ${TOP}` } });
+    : `Personne n'a encore de ${unit()}.`) + `\n\n━━━━━━━━━━\n${bankLine(doc)}`;
+  return msg({ color: 0xfee75c, title: `${coin()} Les plus riches`, description, footer: { text: `Top ${TOP} · la banque encaisse les mises perdues au casino et paie les gains` } });
 }
+// /cum solde sur le bot : la banque.
+function bankMessage() {
+  return msg({
+    color: 0xfee75c, title: '🏦 Banque cûm slayer',
+    description: `${money(bank())}\n\nTout ce que vous perdez au casino (/blackjack, /mines, /pont, /crash), c'est elle qui l'encaisse ; c'est aussi elle qui paie vos gains. Si elle n'a pas assez, le gain est plafonné à ce qu'elle a.`,
+  });
+}
+// Ligne ajoutée à la fin d'une partie quand la banque n'a pas pu tout payer.
+const cappedLine = (due, paid) => `🏦 La banque n'avait pas assez : ${money(paid, false)} versés au lieu de ${money(due, false)}.`;
 
 function commandPayload() {
   return {
     name: COMMAND_NAME,
-    description: 'Tes $CUM : solde, récompense du jour, classement, dons',
+    description: `Tes ${UNIT} : solde, récompense du jour, classement, dons`,
     dm_permission: false,
     options: [
       { type: 1, name: 'solde', description: 'Voir un solde', options: [{ type: 6, name: 'membre', description: 'Par défaut, toi', required: false }] },
-      { type: 1, name: 'quotidien', description: `Récupérer tes ${DAILY} $CUM du jour` },
+      { type: 1, name: 'quotidien', description: `Récupérer tes ${DAILY} ${UNIT} du jour` },
       { type: 1, name: 'classement', description: 'Voir les plus riches' },
-      { type: 1, name: 'donner', description: 'Donner des $CUM à un membre', options: [
+      { type: 1, name: 'donner', description: `Donner des ${UNIT} à un membre`, options: [
         { type: 6, name: 'membre', description: 'Qui reçoit', required: true },
-        { type: 4, name: 'montant', description: 'Combien de $CUM', required: true, min_value: 1 },
-      ] },
-      { type: 1, name: 'ajouter', description: 'Créer des $CUM (réservé au créateur du bot)', options: [
-        { type: 4, name: 'montant', description: 'Combien de $CUM créer', required: true, min_value: 1, max_value: MINT_MAX },
-        { type: 6, name: 'membre', description: 'Par défaut, toi', required: false },
-      ] },
-      { type: 1, name: 'retirer', description: 'Retirer des $CUM (réservé au créateur du bot)', options: [
-        { type: 4, name: 'montant', description: 'Combien de $CUM retirer (au plus le solde)', required: true, min_value: 1, max_value: MINT_MAX },
-        { type: 6, name: 'membre', description: 'Par défaut, toi', required: false },
+        { type: 4, name: 'montant', description: `Combien de ${UNIT}`, required: true, min_value: 1 },
       ] },
     ],
   };
 }
 
 module.exports = {
-  COMMAND_NAME, UNIT, START, DAILY, CHIP, EMOJI_KEYS, TALK, TALK_EVERY_MS, TALK_DAILY_CAP, fmt, money, coin,
-  CASINO, recordCasino, casinoOf, balance, summary, nextDailyAt, debit, credit, burn, hold, addToHold, release, refundPending, claimDaily, ladder, load, parseBet, transfer, give, talk, resetTalkForTests,
-  MINT_MAX, balanceMessage, dailyMessage, giveMessage, mintMessage, leaderboardMessage, commandPayload,
+  COMMAND_NAME, UNIT, unit, START, DAILY, CHIP, EMOJI_KEYS, TALK, TALK_EVERY_MS, TALK_DAILY_CAP, fmt, money, coin,
+  CASINO, recordCasino, casinoOf, balance, summary, nextDailyAt, debit, credit, hold, addToHold, release, settle, bank, setBankForTests, refundPending, claimDaily, ladder, load, parseBet, transfer, give, talk, resetTalkForTests,
+  balanceMessage, dailyMessage, giveMessage, leaderboardMessage, bankMessage, cappedLine, commandPayload,
 };
