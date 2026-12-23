@@ -64,19 +64,22 @@ const doc = JSON.parse(fs.readFileSync(process.env.BRAQUAGE_FILE, 'utf8'));
 ok(Object.keys(doc.tries).length <= 3, 'seuls les délais encore utiles restent dans le fichier');
 
 // Braquer la banque cûm slayer (targetId null) : 10 % de réussite, 5 % de la banque (5 000 au plus), banque à l'abri 6 h ;
-// raté, l'amende va à la banque.
+// raté, l'amende (10 % du solde, 150 au moins, au plus le solde) va à la banque.
 const BK1 = '666666666666666661'; const BK2 = '666666666666666662'; const BK3 = '666666666666666663';
 const LATER = NOW + 10 * H;
 eco.setBankForTests(80_000);
-ok(braquage.BANK_SUCCESS === 0.1 && braquage.rob({ thiefId: BK1, targetId: null, now: LATER, rand: () => 0.15 }).success === false && eco.balance(BK1) === 900 && eco.bank() === 80_100, 'banque : raté au-delà de 10 %, l\'amende va à la banque');
+ok(braquage.BANK_SUCCESS === 0.1 && braquage.rob({ thiefId: BK1, targetId: null, now: LATER, rand: () => 0.15 }).success === false && eco.balance(BK1) === 850 && eco.bank() === 80_150, 'banque : raté au-delà de 10 %, l\'amende (150 au moins) va à la banque');
 const rb = braquage.rob({ thiefId: BK2, targetId: null, now: LATER, rand: () => 0.05 });
-ok(rb.ok && rb.success && rb.bank && rb.amount === 4005 && eco.balance(BK2) === 5005 && eco.bank() === 76_095 && rb.target === 76_095, 'banque braquée : 5 % de la banque');
+ok(rb.ok && rb.success && rb.bank && rb.amount === 4007 && eco.balance(BK2) === 5007 && eco.bank() === 76_143 && rb.target === 76_143, 'banque braquée : 5 % de la banque');
 ok(braquage.rob({ thiefId: BK1, targetId: null, now: LATER + 30 * 60_000 }).reason === 'cooldown', 'même délai d\'une heure entre deux tentatives');
 const bsh = braquage.rob({ thiefId: BK3, targetId: null, now: LATER + 5 * H, rand: win });
 ok(bsh.reason === 'shield' && bsh.until === LATER + 6 * H && braquage.rob({ thiefId: BK3, targetId: null, now: LATER + 6 * H, rand: lose }).ok, 'banque à l\'abri 6 heures après un braquage réussi');
 eco.setBankForTests(200_000);
 const big = braquage.rob({ thiefId: BK1, targetId: null, now: LATER + 20 * H, rand: win });
 ok(big.success && big.amount === 5000 && eco.bank() === 195_000, 'banque braquée : 5 000 au plus');
+const BK4 = '666666666666666664'; const BK5 = '666666666666666665';
+eco.credit(BK4, 4000); eco.debit(BK5, 880);
+ok(braquage.BANK_MIN_FINE === 150 && braquage.rob({ thiefId: BK4, targetId: null, now: LATER + 27 * H, rand: lose }).amount === 500 && braquage.rob({ thiefId: BK5, targetId: null, now: LATER + 27 * H, rand: lose }).amount === 120 && eco.balance(BK5) === 0, 'amende de la banque : 10 % au-delà de 150, au plus le solde');
 eco.setBankForTests(50);
 ok(braquage.rob({ thiefId: BK2, targetId: null, now: LATER + 30 * H }).reason === 'broke', 'banque presque vide : rien à voler');
 const bm = braquage.bankResultMessage(BK2, rb);
