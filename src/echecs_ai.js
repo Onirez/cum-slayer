@@ -150,7 +150,15 @@ function bestMove(fen, level = 'moyen', rand = Math.random) {
 }
 
 // Lance la recherche dans un worker jetable ; repli sur un coup légal quelconque si le worker échoue.
-function think(fen, level = 'moyen') {
+// Au plus WORKERS calculs à la fois (machine de 256 Mo, parties du site comprises) : les autres attendent leur tour.
+const WORKERS = 2;
+let running = 0;
+const waiting = [];
+async function think(fen, level = 'moyen') {
+  if (running >= WORKERS) await new Promise((go) => { waiting.push(go); }); else running += 1;
+  try { return await compute(fen, level); } finally { const go = waiting.shift(); if (go) go(); else running -= 1; }
+}
+function compute(fen, level) {
   return new Promise((resolve) => {
     let done = false;
     const finish = (move) => { if (done) return; done = true; clearTimeout(timer); worker.terminate().catch(() => {}); resolve(move); };

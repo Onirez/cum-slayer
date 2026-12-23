@@ -308,6 +308,23 @@ ok(!T(eco.casinoBoardMessage()).includes(CA), 'classement casino : sans les memb
 require('../src/on_server').set(null);
 ok(!T(eco.casinoBoardMessage('pont')).includes(CA) && /Pont de verre/.test(eco.casinoBoardMessage('pont').embeds[0].title), 'classement casino d\'un seul jeu');
 
+// Gros gains du site : annoncés à partir de 5 000, ou de ×10 avec une vraie mise ; un message par membre et par 10 min, sauf plus gros.
+const wins = []; eco.onBigWin((w) => wins.push(w));
+const G1 = '181818181818181818'; const G2 = '191919191919191919';
+eco.recordCasino(G1, 'crash', 1000, 5999, 6, true); // +4 999 à ×6
+eco.recordCasino(G1, 'crash', 50, 1000, 20, true); // ×20 sur une petite mise
+eco.recordCasino(G1, 'blackjack', 10_000, 25_000); // gros, mais joué sur Discord
+ok(wins.length === 0, 'gros gains : sous le seuil ou joués sur Discord, rien');
+eco.recordCasino(G1, 'crash', 100, 1000, 10, true); eco.recordCasino(G1, 'mines', 1000, 6000, 6, true); eco.recordCasino(G1, 'mines', 1000, 6000, 6, true); eco.recordCasino(G2, 'blackjack', 5000, 10_000, null, true);
+ok(wins.map((w) => `${w.id === G1 ? 1 : 2}:${w.net}`).join() === '1:900,1:5000,2:5000', 'gros gains : ×10 et 5 000 annoncés, pas de répétition');
+process.env.SITE = 'on';
+const bw = eco.bigWinMessage(wins[0]);
+ok(bw.allowed_mentions.parse.length === 0 && !bw.allowed_mentions.users && /\+900/.test(T(bw)) && /×10/.test(T(bw)) && bw.components[0].components[0].url.endsWith('/casino?jeu=crash'), 'gros gains : message sans ping, lien vers le jeu');
+ok(eco.balanceMessage(G2).components[0].components.some((b) => b.style === 5 && b.url.endsWith('/casino')) && require('../src/puissance4').gameMessage(require('../src/puissance4').startAI({ channelId: 'c', userId: G2 }).game).components[1].components.at(-1).url.endsWith('jeu=puissance4'), 'bouton « Jouer sur le site » sous le solde et dans les parties');
+delete process.env.SITE;
+ok(eco.siteRow('crash').length === 0, 'site coupé : pas de bouton');
+eco.onBigWin(null);
+
 // Blackjack : l'as de pique du bot dans les messages (le ♠️ de Discord est presque noir), ♠️ dans les choix de la commande.
 require('../src/app_emojis').set([{ id: '123456789012345679', name: 'c_a_s' }]);
 ok(T(eco.balanceMessage(CS)).includes('<:c_a_s:123456789012345679> Blackjack') && eco.casinoBoardMessage('blackjack').embeds[0].title.endsWith('<:c_a_s:123456789012345679> Blackjack') && JSON.stringify(eco.commandPayload()).includes('♠️ Blackjack'), 'blackjack : as de pique du bot dans les messages');

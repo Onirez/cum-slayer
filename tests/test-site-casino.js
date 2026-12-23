@@ -20,11 +20,13 @@ const { createSite } = require('../site/server');
 let fail = 0;
 const ok = (c, m) => { if (c) console.log(`PASS ${m}`); else { fail++; console.log(`FAIL ${m}`); } };
 const A = { id: '100000000000000001', name: 'Alice' }; const B = { id: '100000000000000002', name: 'Bob' };
+const HIDDEN = '100000000000000003'; // membre en opt-out
 const BANK = 1e7;
 const reset = () => { for (const t of [mines, pont, blackjack, crash]) t.resetForTests(); fs.rmSync(process.env.ECONOMY_FILE, { force: true }); eco.setBankForTests(BANK); };
 reset();
 const lines = [];
-let casino = createCasino({ nameOf: (id) => (id === A.id ? 'Alice du serveur' : null), log: (l) => lines.push(l) });
+const person = (id) => (id === HIDDEN ? null : { name: id === A.id ? 'Alice du serveur' : null, avatar: null });
+let casino = createCasino({ person, log: (l) => lines.push(l) });
 const act = (user, jeu, action, extra = {}) => casino.act(user, { jeu, action, ...extra });
 const text = (r) => JSON.stringify(r);
 
@@ -106,7 +108,7 @@ ok(refused > 0 && refused < 60 && act(A, 'mines', 'etat').ok, 'clics en rafale f
 
 // ---------- crash ----------
 reset();
-casino = createCasino({ nameOf: (id) => (id === A.id ? 'Alice du serveur' : null) });
+casino = createCasino({ person });
 const T = 1_700_000_000_000;
 const flight = (point, bets = [[A.id, 100]]) => {
   crash.resetForTests();
@@ -142,6 +144,15 @@ f.round.logged = true;
 ok(crash.sweep(f.end + 60_000).length === 0, 'crash : manche du site finie, plus rien à redessiner sur Discord');
 f = flight(3);
 ok(crash.cash(f.round.id, 'x').reason === 'not_player' && crash.cashWeb(f.round.id, B.id, 2, f.fly + 7000).reason === 'gone', 'crash : il faut être à bord');
+// Manche commune avec Discord : même objet, passagers des deux côtés, membres en opt-out sans nom.
+crash.resetForTests();
+const shared = crash.open({ channelId: 'c1', userId: HIDDEN, bet: 0 }).game;
+r = act(A, 'crash', 'jouer', { mise: '50' });
+ok(r.ok && !r.elsewhere && r.game.id === shared.id && r.game.players.length === 2 && r.game.players[0].name === undefined && r.game.players[1].name === 'Alice du serveur' && crash.of(A.id) === shared, 'crash : la manche lancée sur Discord se rejoint depuis le site');
+crash.resetForTests();
+crash.open({ channelId: 'c1', userId: B.id, bet: 0 }); crash.open({ channelId: 'c2', userId: A.id, bet: 0 });
+ok(act(A, 'crash', 'etat').elsewhere === true && act(B, 'crash', 'etat').elsewhere === false, 'crash : dans une autre manche sur Discord, signalé');
+crash.resetForTests();
 // Rendu : même un robot qui annonce le maximum au bon moment ne gagne rien sur la durée.
 const N = 400_000;
 let worst = 0;
@@ -175,7 +186,19 @@ crash.resetForTests();
   const page = async (p) => (await fetch(base + p, { headers: { cookie } })).text();
   let html = await page('/casino?jeu=pont');
   ok(html.includes('data-jeu="pont"') && html.includes('href="/casino" aria-current="page"') && !/<script(?![^>]*src=)/.test(html), 'page du pont, onglet du menu, aucun script en ligne');
-  ok((await page('/casino?jeu=%22%3E%3Cb%3E')).includes('data-jeu="blackjack"'), 'jeu inconnu : le premier');
+  eco.credit('100000000000000011', 40_000); eco.recordCasino('100000000000000011', 'crash', 100, 7950, 79.5);
+  eco.credit(HIDDEN, 90_000); eco.recordCasino(HIDDEN, 'mines', 100, 90_100, 900);
+  fs.mkdirSync(process.env.USERMEM_DIR, { recursive: true });
+  fs.writeFileSync(path.join(process.env.USERMEM_DIR, '_optout.json'), JSON.stringify({ ids: [HIDDEN] }));
+  html = await page('/casino');
+  ok(!html.includes('data-jeu=') && ['blackjack', 'mines', 'pont', 'crash', 'echecs', 'puissance4'].every((g) => html.includes(`href="/casino?jeu=${g}"`)) && html.includes('href="/casino" aria-current="page"') && !/<script(?![^>]*src=)/.test(html), 'accueil : une affiche par jeu');
+  const art = await Promise.all([...html.matchAll(/src="(\/static\/casino-[a-z0-9]+\.webp)"/g)].map((m) => fetch(base + m[1])));
+  ok(art.length === 6 && art.every((r) => r.status === 200 && r.headers.get('content-type') === 'image/webp'), 'accueil : une illustration servie par jeu');
+  ok(/Les plus riches/.test(html) && html.includes(`href="/membres/${HIDDEN}"`) === false && html.includes('href="/membres/100000000000000011"') && html.includes('7 850'.replace(' ', '\u202f')), 'accueil : classements, sans les membres en opt-out');
+  html = await page('/casino?jeu=echecs');
+  ok(html.includes('data-duel') && html.includes('name="niveau"') && !/<script(?![^>]*src=)/.test(html) && (await fetch(`${base}/static/duels.js`)).status === 200 && (await fetch(`${base}/static/echecs.webp`)).status === 200, 'page des échecs : réglages, script et pièces servis');
+  html = await page('/casino?jeu=%22%3E%3Cb%3E');
+  ok(html.includes('cs-posters') && !html.includes('"><b>"'), 'jeu inconnu : l\'accueil');
   ok((await page('/classement')).includes('href="/casino"'), 'Casino dans le menu des autres pages');
   const post = (body, headers = {}) => fetch(`${base}/casino/api`, { method: 'POST', redirect: 'manual', headers: { cookie, 'Content-Type': 'application/json', Origin: base, ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) });
   res = await post({ jeu: 'pont', action: 'jouer', mise: '100' });
@@ -202,7 +225,7 @@ crash.resetForTests();
     }
   };
   d = await next();
-  ok(d.game === null && Math.abs(d.now - Date.now()) < 5000, 'flux : personne à bord, heure du serveur');
+  ok(crash.isViewing(A.id) && d.game === null && Math.abs(d.now - Date.now()) < 5000, 'flux : personne à bord, heure du serveur');
   await post({ jeu: 'crash', action: 'jouer', mise: '50', auto: '' });
   d = await next();
   const live = crash.of(A.id);
@@ -215,6 +238,8 @@ crash.resetForTests();
   ok(d.ok && d.game.state === 'done' && d.game.result.crash === 7.77 && d.me.balance === 900, 'crash : encaissé par la page');
   ok((await next()).game.state === 'done', 'flux : fin de manche');
   ctl.abort();
+  await new Promise((done) => setTimeout(done, 50));
+  ok(!crash.isViewing(A.id), 'flux fermé : plus compté comme présent sur le site');
   member = false;
   res = await post({ jeu: 'pont', action: 'etat' });
   ok(res.status === 302 && /erreur=membership/.test(res.headers.get('location')), 'plus membre du Royaume : refusé');

@@ -1,6 +1,7 @@
 'use strict';
 // Page Casino : dessine les parties et envoie les intentions du joueur à /casino/api. Aucune règle ici, le serveur décide de tout
-// et n'envoie jamais ce qui est caché. site.js appelle initializeCasino à chaque page affichée.
+// et n'envoie jamais ce qui est caché. site.js appelle initializeCasino à chaque page affichée. Échecs et puissance 4 : duels.js,
+// qui reprend les outils communs (casinoKit).
 (() => {
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
   const fmt = (n) => Number(n).toLocaleString('fr-FR');
@@ -29,8 +30,81 @@
     app?.close();
     app = null;
     const el = root.querySelector('.casino');
-    if (el) app = open(el);
+    if (el) app = 'duel' in el.dataset ? window.openDuel(el) : el.dataset.jeu ? open(el) : home(el);
   };
+
+  async function ask(jeu, body) {
+    const res = await fetch('/casino/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jeu, ...body }) });
+    if (!res.headers.get('content-type')?.includes('json')) { location.reload(); return null; } // session expirée
+    return res.json();
+  }
+  function write(say, text, bad = false) {
+    say.textContent = text;
+    say.classList.toggle('bad', bad);
+  }
+  const LOST = 'Connexion perdue, réessaie.';
+  const jailed = (me) => (me.jail && me.jail > Date.now() ? `En prison jusqu’à ${new Date(me.jail).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })} après un casse raté : seulement pour le fun, avec une mise de 0.` : '');
+
+  // Porte-monnaie en tête de page : solde animé, banque, quotidien et prêt.
+  function purse(el, me, act) {
+    const $ = (s) => el.querySelector(s);
+    const balance = $('[data-balance]');
+    const claim = $('[data-claim]');
+    const loan = $('[data-loan]');
+    let shown = me.balance;
+    let rolling = 0;
+    function roll(to) {
+      if (to === shown) return;
+      const from = shown;
+      shown = to;
+      cancelAnimationFrame(rolling);
+      balance.classList.remove('up', 'down');
+      if (calm.matches) { balance.textContent = fmt(to); return; }
+      balance.classList.add(to > from ? 'up' : 'down');
+      const start = performance.now();
+      const step = (t) => {
+        const k = Math.min(1, Math.max(0, (t - start) / 520));
+        balance.textContent = fmt(Math.round(from + (to - from) * (1 - (1 - k) ** 3)));
+        if (k < 1) rolling = requestAnimationFrame(step); else balance.classList.remove('up', 'down');
+      };
+      rolling = requestAnimationFrame(step);
+    }
+    claim.addEventListener('click', () => act({ action: 'quotidien' }));
+    loan.addEventListener('click', () => act({ action: 'pret' }));
+    return {
+      draw(now) {
+        roll(now.balance);
+        $('[data-bank]').textContent = `banque ${fmt(now.bank)}`;
+        claim.hidden = !now.daily;
+        claim.textContent = `Prendre mon quotidien +${fmt(now.daily)}`;
+        loan.hidden = !now.loan;
+        loan.textContent = `Emprunter ${fmt(now.loan)}`;
+        loan.title = `La banque reprendra ${fmt(now.loanDue)} sur ton prochain quotidien`;
+      },
+      close() { cancelAnimationFrame(rolling); },
+    };
+  }
+
+  window.casinoKit = { h, img, fmt, signed, store, calm, ask, write, purse, jailed, LOST };
+
+  // Accueil : seul le porte-monnaie est vivant. Quotidien et prêt ne dépendent d'aucun jeu, mais une demande en nomme toujours un.
+  function home(el) {
+    const { me } = JSON.parse(el.dataset.state);
+    const say = el.querySelector('[data-say]');
+    let closed = false;
+    let busy = false;
+    const money = purse(el, me, async (body) => {
+      if (busy) return;
+      busy = true;
+      try {
+        const r = await ask('blackjack', body);
+        if (r && !closed) { money.draw(r.me); write(say, r.error || r.note || '', !r.ok); }
+      } catch { write(say, LOST, true); } finally { busy = false; }
+    });
+    money.draw(me);
+    write(say, jailed(me), true);
+    return { close() { closed = true; money.close(); } };
+  }
 
   function open(el) {
     const $ = (s) => el.querySelector(s);
@@ -59,11 +133,7 @@
     const game = GAMES[jeu](ctx);
 
     // ---------- serveur ----------
-    async function send(body) {
-      const res = await fetch('/casino/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jeu, ...body }) });
-      if (!res.headers.get('content-type')?.includes('json')) { location.reload(); return null; } // session expirée
-      return res.json();
-    }
+    const send = (body) => ask(jeu, body);
     async function act(body) {
       if (busy) return;
       busy = true;
@@ -72,7 +142,7 @@
         const r = await send(body);
         if (r) apply(r);
       } catch {
-        tell('Connexion perdue, réessaie.', true);
+        tell(LOST, true);
       } finally {
         busy = false;
         if (!closed) panel();
@@ -80,7 +150,7 @@
     }
     // Encaisser au crash n'attend personne : le clic part tout de suite, avec le multiplicateur affiché.
     async function crashCash(vu) {
-      try { const r = await send({ action: 'encaisser', id: state.game.id, vu }); if (r) apply(r); } catch { tell('Connexion perdue, réessaie.', true); }
+      try { const r = await send({ action: 'encaisser', id: state.game.id, vu }); if (r) apply(r); } catch { tell(LOST, true); }
     }
     function apply(r) {
       if (closed) return;
@@ -93,42 +163,12 @@
       if (state.game?.state === 'done' && before?.state !== 'done') ctx.rest(700);
       draw();
     }
-    function tell(text, bad = false) {
-      say.textContent = text;
-      say.classList.toggle('bad', bad);
-    }
+    const tell = (text, bad) => write(say, text, bad);
+    const money = purse(el, state.me, act);
 
-    // ---------- porte-monnaie, statistiques ----------
-    const balance = $('[data-balance]');
-    let shown = state.me.balance;
-    let rolling = 0;
-    function roll(to) {
-      if (to === shown) return;
-      const from = shown;
-      shown = to;
-      cancelAnimationFrame(rolling);
-      balance.classList.remove('up', 'down');
-      if (calm.matches) { balance.textContent = fmt(to); return; }
-      balance.classList.add(to > from ? 'up' : 'down');
-      const start = performance.now();
-      const step = (t) => {
-        const k = Math.min(1, Math.max(0, (t - start) / 520));
-        balance.textContent = fmt(Math.round(from + (to - from) * (1 - (1 - k) ** 3)));
-        if (k < 1) rolling = requestAnimationFrame(step); else balance.classList.remove('up', 'down');
-      };
-      rolling = requestAnimationFrame(step);
-    }
     function wallet() {
       const { me } = state;
-      roll(me.balance);
-      $('[data-bank]').textContent = `banque ${fmt(me.bank)}`;
-      const claim = $('[data-claim]');
-      claim.hidden = !me.daily;
-      claim.textContent = `Prendre mon quotidien +${fmt(me.daily)}`;
-      const loan = $('[data-loan]');
-      loan.hidden = !me.loan;
-      loan.textContent = `Emprunter ${fmt(me.loan)}`;
-      loan.title = `La banque reprendra ${fmt(me.loanDue)} sur ton prochain quotidien`;
+      money.draw(me);
       const s = me.stats;
       const cells = s ? [['Parties', fmt(s.games)], ['Bilan', signed(s.net), s.net], ['Plus gros gain', s.best ? `+${fmt(s.best)}` : '—'], ...(jeu === 'blackjack' ? [] : [['Meilleur ×', s.mult ? times(s.mult) : '—']])]
         : [['Tes parties', 'Aucune pour l’instant']];
@@ -163,7 +203,7 @@
       }
       const rest = restUntil - performance.now();
       if (rest > 0) setTimeout(panel, rest + 20);
-      let main = state.elsewhere ? { text: 'Partie en cours sur Discord', off: true } : game.main?.(state.game);
+      let main = state.elsewhere ? { text: jeu === 'crash' ? 'Tu es dans une autre manche sur Discord' : 'Partie en cours sur Discord', off: true } : game.main?.(state.game);
       if (!main) {
         const n = parse();
         const again = state.game?.state === 'done' && jeu !== 'crash' ? 'Rejouer' : jeu === 'crash' ? 'Embarquer' : 'Jouer';
@@ -216,12 +256,10 @@
       else if ('double' in chip.dataset) setBet(Math.min(state.me.balance, (parse() || 0) * 2));
       else if ('max' in chip.dataset) setBet(state.me.balance);
     });
-    $('[data-claim]').addEventListener('click', () => act({ action: 'quotidien' }));
-    $('[data-loan]').addEventListener('click', () => act({ action: 'pret' }));
 
     draw();
-    if (state.me.jail && state.me.jail > Date.now()) tell(`En prison jusqu’à ${new Date(state.me.jail).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })} après un casse raté : seulement pour le fun, avec une mise de 0.`, true);
-    return { close() { closed = true; clearTimeout(poll); cancelAnimationFrame(rolling); game.close?.(); } };
+    if (jailed(state.me)) tell(jailed(state.me), true);
+    return { close() { closed = true; clearTimeout(poll); money.close(); game.close?.(); } };
   }
 
   // Bandeau en haut du plateau : une phrase avant, le gain pendant, le résultat après. Toujours la même place, rien ne saute.

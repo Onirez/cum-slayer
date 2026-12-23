@@ -6,6 +6,7 @@
 const duel = require('./duel');
 const ranked = require('./ranked');
 const stakes = require('./duel_stakes');
+const economy = require('./economy');
 const ai = require('./puissance4_ai');
 const appEmojis = require('./app_emojis');
 const table = require('./game_table');
@@ -28,7 +29,7 @@ const colorName = (player) => (player === 1 ? 'Rouges' : 'Jaunes');
 
 // ---------- parties ----------
 const games = table.createTable((g) => [g.a, g.b, g.p1, g.p2]);
-const { get, busy } = games;
+const { get, busy, of } = games;
 const resetForTests = () => games.reset();
 // g.p1 : id du joueur rouge (il commence), g.p2 : jaune ; null = IA. g.turn : 1 ou 2. g.moves : colonnes jouées.
 const playerOf = (g, n) => (n === 1 ? g.p1 : g.p2);
@@ -140,12 +141,12 @@ function buttons(g) {
   const col = (c) => ({ type: 2, style: 2, label: String(c + 1), emoji: appEmojis.button(player === 1 ? 'p4_dr' : 'p4_dy', player === 1 ? '🔴' : '🟡'), custom_id: `p4:col:${g.id}:${c}`, disabled: ai.freeRow(g.board, c) < 0 });
   return [
     { type: 1, components: [0, 1, 2, 3, 4].map(col) },
-    { type: 1, components: [col(5), col(6), { type: 2, style: 4, label: 'Abandonner', emoji: { name: '🏳️' }, custom_id: `p4:res:${g.id}` }] },
+    { type: 1, components: [col(5), col(6), { type: 2, style: 4, label: 'Abandonner', emoji: { name: '🏳️' }, custom_id: `p4:res:${g.id}` }, ...economy.siteButtons('puissance4')] },
   ];
 }
 
 const CHALLENGE_TITLE = '🔴 Défi de Puissance 4';
-const challengeMessage = (g) => table.challengeMessage(g, { prefix: 'p4', title: CHALLENGE_TITLE, game: 'au Puissance 4', text: 'Le premier à aligner 4 jetons gagne. Qui commence est tiré au sort.' });
+const challengeMessage = (g) => table.challengeMessage(g, { prefix: 'p4', title: CHALLENGE_TITLE, game: 'au Puissance 4', text: 'Le premier à aligner 4 jetons gagne. Qui commence est tiré au sort.', site: 'puissance4' });
 
 const AI_WIN = ['Une IA de niveau {level} t\'a battu. Réfléchis à tes choix de vie.', 'Quatre jetons alignés, zéro cerveau de ton côté.'];
 const AI_LOSS = ['Tu as battu une IA de niveau {level}. Ne prends pas la grosse tête.', 'Bravo, tu as gagné contre un programme qui joue au hasard avec style.'];
@@ -214,12 +215,12 @@ function endMessage(g, head, rand) {
   return {
     content: '',
     embeds: [{ color, title: '🏁 Puissance 4 · partie terminée', description: lines.join('\n\n'), footer: { text: `${g.moves.length} coup${g.moves.length > 1 ? 's' : ''}` } }],
-    components: [],
+    components: economy.siteRow('puissance4'),
     allowed_mentions: NO_PING,
   };
 }
 
 module.exports = {
   COMMAND_NAME, BUTTON_RE, COOLDOWN_MS, MOVE_MS, CHALLENGE_MS, EMOJI_KEYS, LEVELS: ai.LEVELS,
-  challenge, startAI, accept, refuse, get, busy, checkPlayer, play, resign, sweep, resetForTests, gameMessage, boardText,
+  challenge, startAI, accept, refuse, get, busy, of, checkPlayer, play, resign, sweep, resetForTests, gameMessage, boardText,
 };

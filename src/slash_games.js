@@ -442,7 +442,7 @@ function createGames({ client, log, slashAllowed }) {
     const res = vsAI
       ? game.startAI({ channelId: interaction.channelId, userId, level: interaction.options.getString('niveau') || 'moyen', color: interaction.options.getString('couleur') || 'w' })
       : game.challenge({ channelId: interaction.channelId, a: userId, b: target.id, stake });
-    if (!res.ok) { await refuse(res.reason === 'busy' ? `Toi ou ton adversaire avez déjà une partie ${label} en cours. Finissez-la d'abord.` : stakeText(res)); return null; }
+    if (!res.ok) { await refuse(res.reason === 'busy' ? `Toi ou ton adversaire avez déjà une partie ${label} en cours, ici ou sur le site. Finissez-la d'abord.` : stakeText(res)); return null; }
     slash.markCooldown(game.COMMAND_NAME, userId);
     log(`slash /duel ${name} user=${userId} ${vsAI ? `ia=${res.game.level}` : `target=${target.id}`}${stake ? ` stake=${stake}` : ''} channel=${interaction.channelId} id=${res.game.id}`);
     return res.game;
@@ -573,6 +573,25 @@ function createGames({ client, log, slashAllowed }) {
     for (const g of puissance4.sweep()) {
       log(`puissance4 timeout id=${g.id} result=${g.result.kind}`);
       if (g.message) g.message.edit(duelOpts(puissance4.gameMessage(g))).catch((err) => log(`puissance4 sweep edit failed: ${err.message}`));
+    }
+  }
+
+  // ---- échecs et puissance 4 joués depuis le site (site/duels.js) : même partie, même message dans le salon ----
+  // post : le défi lancé sur le site s'affiche dans le salon du casino, où il notifie le défié comme /duel ; send l'y envoie.
+  // sync : un coup joué sur le site met à jour le message de la partie, s'il y en a un.
+  const VERSUS = { echecs, puissance4 };
+  function syncVersus(name, g) {
+    if (!g.message) return;
+    if (name === 'echecs') echecsPush(g, () => g.message.edit(duelOpts(echecs.gameMessage(g))), 'site edit');
+    else pushLive(g, puissance4.gameMessage, name);
+  }
+  async function postVersus(name, g, send) {
+    const { state } = g;
+    try {
+      g.message = await send(VERSUS[name].gameMessage(g));
+      if (g.state !== state) syncVersus(name, g); // accepté ou retiré sur le site pendant l'envoi
+    } catch (err) {
+      log(`site ${name} post failed id=${g.id}: ${err.message}`);
     }
   }
 
@@ -743,7 +762,7 @@ function createGames({ client, log, slashAllowed }) {
   // ---- /crash (src/crash.js) : une manche collective par salon ----
   const CRASH_WHY = {
     gone: 'Cette manche est terminée depuis trop longtemps : relance avec `/crash`.', bet: `Mise entre ${crash.MIN_BET} et ${economy.fmt(crash.MAX_BET)}.`,
-    joined: 'Tu es déjà à bord de cette manche.', bank: economy.BANK_SHORT, jail: economy.JAIL_TEXT, busy: 'Tu es déjà dans une manche de crash, dans un autre salon ou sur le site.',
+    joined: 'Tu es déjà à bord de cette manche.', bank: economy.BANK_SHORT, jail: economy.JAIL_TEXT, busy: 'Tu es déjà dans une manche de crash. Si tu l\'as rejointe sur le site, `/crash` l\'affiche ici.',
     flying: 'Une manche est en vol dans ce salon : attends le crash pour monter à bord.', full: `La fusée est pleine (${crash.MAX_PLAYERS} joueurs).`,
     not_player: 'Tu n\'as pas misé sur cette manche.', boarding: 'On n\'a pas encore décollé !', crashed: '💥 Trop tard, ça a crashé.', already: 'Tu as déjà encaissé.',
     auto: `Encaissement auto entre ×${String(crash.MIN_AUTO).replace('.', ',')} et ×${crash.MAX_MULT} (ex. 2 ou 1,5), ou vide pour encaisser à la main.`,
@@ -1107,7 +1126,7 @@ function createGames({ client, log, slashAllowed }) {
     return { ok: true, name: spec.name };
   }
 
-  return { command, component, chatGame };
+  return { command, component, chatGame, versus: { post: postVersus, sync: syncVersus } };
 
 }
 

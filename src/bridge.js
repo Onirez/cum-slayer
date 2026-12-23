@@ -1237,23 +1237,33 @@ async function sendBirthdayWishes() {
 }
 setInterval(() => { sendBirthdayWishes().catch((err) => log(`anniv warn: ${err.message}`)); }, 60_000).unref();
 
-// Rapport de la banque cûm slayer à minuit (heure de Paris) : le bilan de la veille, une fois, dans le salon du casino.
+// Message dans le salon du casino (format API) : rapport de la banque, gros gains du site, défis lancés depuis le site.
+async function postCasino(m) {
+  const guild = client.guilds.cache.get([...allowedGuilds][0]);
+  // Message spontané : salons AGENTS uniquement.
+  const channelId = channelInAgents(guild, config.CASINO_CHANNEL_ID) ? config.CASINO_CHANNEL_ID : config.FALLBACK_CHANNEL_ID;
+  const channel = await client.channels.fetch(channelId);
+  return channel.send({ content: m.content || '', embeds: m.embeds, components: m.components, allowedMentions: m.allowed_mentions || { parse: [] } });
+}
+// Rapport de la banque cûm slayer à minuit (heure de Paris) : le bilan de la veille, une fois.
 async function sendBankReport() {
   if (!client.isReady()) return;
   const report = economy.takeBankReport();
   if (!report) return;
   try {
-    const guild = client.guilds.cache.get([...allowedGuilds][0]);
-    // Message spontané : salons AGENTS uniquement.
-    const channelId = channelInAgents(guild, config.CASINO_CHANNEL_ID) ? config.CASINO_CHANNEL_ID : config.FALLBACK_CHANNEL_ID;
-    const channel = await client.channels.fetch(channelId);
-    await channel.send({ embeds: report.embeds, components: report.components, allowedMentions: { parse: [] } });
-    log(`bank report sent channel=${channelId}`);
+    const sent = await postCasino({ embeds: report.embeds, components: report.components });
+    log(`bank report sent channel=${sent.channelId}`);
   } catch (err) {
     log(`bank report warn: send failed: ${err.message}`);
   }
 }
 setInterval(() => { sendBankReport().catch((err) => log(`bank report warn: ${err.message}`)); }, 60_000).unref();
+// Gros gain sur le site (src/economy.js) : annoncé sans ping.
+economy.onBigWin((w) => {
+  postCasino(economy.bigWinMessage(w))
+    .then(() => log(`site big win user=${w.id} game=${w.game} bet=${w.bet} net=${w.net} mult=${w.mult ?? 'none'}`))
+    .catch((err) => log(`site big win warn: send failed: ${err.message}`));
+});
 
 async function fireFollow(message) {
   try {
@@ -1558,7 +1568,7 @@ function readHealth() {
 }
 
 function createSiteSafe() {
-  if (!['1', 'on', 'true'].includes(String(process.env.SITE || 'off').trim().toLowerCase())) return null;
+  if (!config.siteOn()) return null;
   try {
     const { createDiscordAccess } = require('../site/access');
     const { createHofContext } = require('../site/hof-context');
@@ -1569,6 +1579,7 @@ function createSiteSafe() {
       isPinnedChannel,
       adminIds: [config.CREATOR_ID],
       casino: true,
+      versus: { post: (jeu, g) => slashApi.games.versus.post(jeu, g, postCasino), sync: (jeu, g) => slashApi.games.versus.sync(jeu, g) },
       readLogs: logStore ? (query) => logStore.tail(query) : null,
       readNames,
       readStats: logStore ? async (query) => ({ ...(await logStore.stats(query)), model: modelSwitch.current() }) : null,

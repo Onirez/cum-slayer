@@ -20,7 +20,7 @@ const { createAuth } = require('./auth');
 const { MEDIA_ORIGINS } = require('./context-media');
 const { createData } = require('./data');
 const V = require('./views');
-const { createCasino, GAMES, RULES } = require('./casino');
+const { createCasino, GAMES, DUELS, RULES } = require('./casino');
 const HOF = require('../src/halloffame');
 
 // Demo-only placeholder avatar (no real Discord pictures in the mockup).
@@ -39,12 +39,15 @@ const ROOT = path.join(__dirname, '..');
 const STATIC = {
   '/static/style.css': [path.join(__dirname, 'public', 'style.css'), 'text/css; charset=utf-8'],
   '/static/casino.js': [path.join(__dirname, 'public', 'casino.js'), 'text/javascript; charset=utf-8'],
+  '/static/duels.js': [path.join(__dirname, 'public', 'duels.js'), 'text/javascript; charset=utf-8'],
+  '/static/echecs.webp': [path.join(__dirname, 'public', 'echecs.webp'), 'image/webp'],
   '/static/cum.png': [path.join(ROOT, 'assets', 'cards', 'cum.png'), 'image/png'],
   '/static/goutte.png': [path.join(ROOT, 'assets', 'cards', 'goutte.png'), 'image/png'],
   '/static/site.js': [path.join(__dirname, 'public', 'site.js'), 'text/javascript; charset=utf-8'],
   '/static/avatar.jpg': [path.join(ROOT, 'assets', 'avatar.jpg'), 'image/jpeg'],
   '/static/banner.png': [path.join(ROOT, 'assets', 'banner_v2.png'), 'image/png'],
   '/static/royaume-hero.webp': [path.join(__dirname, 'public', 'royaume-hero.webp'), 'image/webp'],
+  ...Object.fromEntries(GAMES.map((g) => [`/static/casino-${g}.webp`, [path.join(__dirname, 'public', `casino-${g}.webp`), 'image/webp']])),
   '/static/fonts/barlowcondensed-bold.woff2': [path.join(__dirname, 'public', 'fonts', 'barlowcondensed-bold.woff2'), 'font/woff2'],
   '/static/fonts/inter-variable.woff2': [path.join(__dirname, 'public', 'fonts', 'inter-variable.woff2'), 'font/woff2'],
   '/static/fonts/PermanentMarker-Regular.ttf': [path.join(__dirname, 'public', 'fonts', 'PermanentMarker-Regular.ttf'), 'font/ttf'],
@@ -89,14 +92,14 @@ function loginUrl(destination, error) {
 
 function createSite({ dataDir, health = null, version = null, memberInfo = null, demoMembers = [], viewerAccess = null,
   historyForGuild = null, contextFor = null, isPinnedChannel = null, adminIds = [], readLogs = null, readNames = null, readStats = null, readHealth = null,
-  casino: casinoOn = false, log = () => {}, env = process.env } = {}) {
+  casino: casinoOn = false, versus = {}, log = () => {}, env = process.env } = {}) {
   const admins = new Set(adminIds.map(String));
   const auth = createAuth(env);
   const historyRanking = auth.configured && !auth.demo ? historyForGuild?.(auth.guildId) : null;
   const data = createData({ dataDir, health, version, memberInfo, historyRanking, demo: auth.demo });
 
   // Seulement dans le processus qui fait tourner les parties et leurs minuteries (le pont, ou la démo).
-  const casino = casinoOn ? createCasino({ nameOf: (id) => memberInfo?.(id)?.name, log }) : null;
+  const casino = casinoOn ? createCasino({ person: data.person, players: data.players, versus, log }) : null;
 
   function sendJson(res, code, value) {
     res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...SECURITY_HEADERS });
@@ -199,7 +202,7 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
       return true;
     }
     if (p === '/casino/flux') {
-      casino.stream(res, { 'Cache-Control': 'no-store', ...SECURITY_HEADERS });
+      casino.stream(user, res, { 'Cache-Control': 'no-store', ...SECURITY_HEADERS });
       return true;
     }
 
@@ -211,8 +214,9 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
       send(res, 200, V.home({ user, demo, status: data.status(), ov: data.overview(canRead), clash, pin,
         lb: data.leaderboard('7j', canRead), mentionFor }));
     } else if (p === '/casino') {
-      const jeu = GAMES.includes(url.searchParams.get('jeu')) ? url.searchParams.get('jeu') : GAMES[0];
-      send(res, 200, V.casino({ user, demo, jeu, state: casino.state(user, jeu, { fresh: true }), rules: RULES }));
+      const jeu = url.searchParams.get('jeu');
+      send(res, 200, GAMES.includes(jeu) ? V.casino({ user, demo, jeu, duel: DUELS.includes(jeu), state: casino.state(user, jeu, { fresh: true }), rules: RULES })
+        : V.casinoHome({ user, demo, ...casino.lobby(user) }));
     } else if (p === '/classement') {
       const period = ['7j', '30j', 'tout'].includes(url.searchParams.get('periode')) ? url.searchParams.get('periode') : '7j';
       send(res, 200, V.ranking({ user, demo, period, lb: data.leaderboard(period, canRead), ov: data.overview(canRead) }));
@@ -315,7 +319,7 @@ if (require.main === module) {
     demoMembers = demo.members;
     process.env.USERMEM_DIR = path.join(dataDir, 'users');
     // Casino de démo : soldes jetables, banque garnie, et la minuterie que le pont fournit d'habitude.
-    process.env.ECONOMY_FILE = path.join(dataDir, 'economy.json');
+    for (const name of ['ECONOMY', 'ECHECS', 'P4', 'DUEL', 'ELO_GENERAL', 'REWARDS', 'SEASONS']) process.env[`${name}_FILE`] = path.join(dataDir, `${name.toLowerCase()}.json`);
     require('../src/economy').setBankForTests(30_000);
     const tables = GAMES.map((name) => require(`../src/${name}`));
     setInterval(() => { for (const t of tables) t.sweep(); }, 50);

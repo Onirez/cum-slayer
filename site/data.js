@@ -21,6 +21,7 @@ const path = require('path');
 const dataIo = require('../src/data_io');
 const { BOT_APP_ID } = require('../src/config');
 const fiches = require('../src/fiches');
+const onServer = require('../src/on_server');
 
 const CACHE_MS = Number(process.env.SITE_CACHE_MS || 60_000);
 
@@ -207,6 +208,17 @@ function createData({ dataDir, selfId = BOT_APP_ID, health = null, version = nul
     };
   }
 
+  /** Name and avatar of one member (casino pages), or null once opted out. */
+  function person(id) {
+    if (!visible(id, usermem.loadOptoutFresh())) return null;
+    return { name: dirName(id, null), avatar: avatarUrl(id) };
+  }
+
+  /** Humans one can challenge from the casino pages, most active first. */
+  function players() {
+    return memberRows().filter((t) => !t.bot && onServer.here(t.id)).map((t) => ({ id: t.id, name: dirName(t.id, t.name), avatar: avatarUrl(t.id) }));
+  }
+
   /** Reuse the ranking and timestamps from the cached stats scan. */
   function members(canRead = defaultCanRead, bots = false) {
     const counts = new Map();
@@ -308,7 +320,7 @@ function createData({ dataDir, selfId = BOT_APP_ID, health = null, version = nul
     }));
   }
 
-  return { status, overview, leaderboard, members, publicProfile, memoryFor, ficheFor, mentionLookup, hallOfFame, pinnedJokes, demo };
+  return { status, overview, leaderboard, members, person, players, publicProfile, memoryFor, ficheFor, mentionLookup, hallOfFame, pinnedJokes, demo };
 }
 
 /** "deployment-01M8RM0NNCER4QXRRVRQHBSPZT" -> "build 8hspzt"; "v65" stays "v65". */

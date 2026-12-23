@@ -107,9 +107,7 @@ function bullets(items, max) {
 const BRAND_COLOR = 0xff91c6;
 const LIMITS = { title: 256, description: 4096, fields: 25, fieldName: 256, fieldValue: 1024, footer: 2048, author: 256, total: 6000 };
 
-function siteBaseUrl() {
-  return String(process.env.SITE_BASE_URL || 'https://cum-slayer-bridge.fly.dev').replace(/\/$/, '');
-}
+const { siteBaseUrl } = require('./config');
 
 function memberUrl(id) {
   return ID_RE.test(String(id || '')) ? `${siteBaseUrl()}/membres/${id}` : '';
