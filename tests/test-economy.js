@@ -49,7 +49,7 @@ ok(T(eco.dailyMessage({ ok: false, balance: 10 }, D1)).includes(`<t:${MIDNIGHT}:
 ok(T(eco.balanceMessage(B, null, Date.parse('2026-12-25T10:00:00Z'))).includes('prêt, `/cum quotidien`') && T(eco.balanceMessage(B, null, Date.parse('2026-12-22T23:45:00Z'))).includes('**Quotidien** · prochain <t:'), 'solde : récompense du jour disponible ou non');
 for (let i = 0; i < 9; i++) eco.credit(`9999999999999999${10 + i}`, 5000);
 ok(T(eco.leaderboardMessage(undefined, A)).includes(`<@${A}> (toi)`) && !T(eco.leaderboardMessage(undefined, B)).includes('(toi)'), 'classement : ta place sous le top 10 si tu n\'y es pas');
-ok(eco.commandPayload().dm_permission === false && eco.commandPayload().options.map((o) => o.name).join() === 'solde,quotidien,classement,donner,casino,boutique,joker,pret,titre', 'commande de salon (plus de /cum ajouter ni de /cum retirer)');
+ok(eco.commandPayload().dm_permission === false && eco.commandPayload().options.map((o) => o.name).join() === 'solde,quotidien,classement,donner,casino,braqueurs,boutique,joker,pret,titre', 'commande de salon (plus de /cum ajouter ni de /cum retirer)');
 // Classements sans les membres partis (src/on_server.js).
 const onServer = require('../src/on_server');
 onServer.set((id) => id !== B);
@@ -190,7 +190,12 @@ const repay = eco.claimDaily(PR, day(1));
 ok(repay.amount === 550 && repay.repaid === 330 && repay.balance === 220 && eco.balance(PR) === 220 && eco.bank() === 1030 && !eco.summary(PR, day(1)).loan, 'prêt repris sur le quotidien suivant, banque remboursée');
 ok(/Prêt remboursé : \*\*-330\*\*/.test(T(eco.dailyMessage(repay, day(1)))) && !eco.load().bankDay.net[PR], 'remboursement affiché ; un prêt n\'est ni un gain ni une perte au relevé');
 poor(0);
-ok(eco.borrow(PR, day(1)).ok && eco.claimDaily(PR, day(5)).repaid === 330 && eco.claimDaily(PR, day(6)).repaid === 0, 'prêt repris même des jours plus tard, une seule fois');
+ok(eco.borrow(PR, day(1)).ok && eco.balanceMessage(PR, null, day(2)).embeds[0].description.includes('330 repris') && eco.balanceMessage(PR, null, day(4)).embeds[0].description.includes('390 repris'), 'prêt : +30 par jour de retard, affiché dans le solde');
+const lateB = eco.balance(PR);
+const lateR = eco.claimDaily(PR, day(4));
+ok(lateR.repaid === 390 && lateR.late === 60 && eco.balance(PR) === lateB + 500 - 390 && /dont 60 de retard/.test(T(eco.dailyMessage(lateR, day(4)))) && eco.claimDaily(PR, day(5)).repaid === 0, 'prêt repris avec la pénalité de retard, une seule fois');
+poor(0);
+ok(eco.borrow(PR, day(5)).ok && eco.claimDaily(PR, day(40)).repaid === eco.LOAN_MAX_DUE && eco.LOAN_MAX_DUE < eco.DAILY, 'pénalité plafonnée : le quotidien couvre toujours la dette');
 
 // Bouton du quotidien : sous le solde quand il est prêt, retiré une fois pris.
 const DB = '232323232323232323';
@@ -240,18 +245,18 @@ const L1 = '141414141414141414'; const W1 = '151515151515151515';
 eco.setBankForTests(10_000);
 eco.hold(L1, 'r1', 400); eco.settle(L1, 'r1', 0);
 eco.hold(W1, 'r2', 100); eco.settle(W1, 'r2', 300);
-eco.fromBank(W1, 50, NOWB); eco.toBank(L1, 20, NOWB);
+eco.noteTeamHeist(W1, 3, true, 50, NOWB); eco.noteTeamHeist(L1, 2, false, 20, NOWB);
 const bm = T(eco.bankMessage(NOWB));
-ok(/Plus gros perdant du jour : <@141414141414141414> \(-420\)/.test(bm) && /Plus gros gagnant du jour : <@\d+> \(\+[\d\s\u202f]+\)/.test(bm) && eco.load().bankDay.net[W1] === -250 && /🔫 <@151515151515151515> \*\*\+50\*\*/.test(bm) && /🚨 <@141414141414141414> amende \*\*20\*\*/.test(bm), 'relevé de la banque : perdant, gagnant et braquages du jour');
+ok(/Plus gros perdant du jour : <@141414141414141414> \(-400\)/.test(bm) && /Plus gros gagnant du jour : <@\d+> \(\+[\d\s\u202f]+\)/.test(bm) && eco.load().bankDay.net[W1] === -200 && /🔫 <@151515151515151515> et 2 complices \*\*\+50\*\*/.test(bm) && /🚨 <@141414141414141414> et 1 complice \*\*-20\*\*/.test(bm), 'relevé de la banque : perdant, gagnant et braquages du jour');
 ok(/encaissé \*\*\+/.test(bm) && /payé \*\*-/.test(bm) && eco.load().heists.length === 2, 'relevé : encaissé et payé ; braquages gardés');
 
 // Rapport de minuit : le bilan de la veille, une seule fois, rien si la veille n'a rien bougé.
 const TOMORROW = NOWB + 86_400_000;
 ok(eco.takeBankReport(NOWB) === null, 'rapport : rien tant que la journée n\'est pas finie');
-eco.toBank(L1, 10, TOMORROW);
+eco.payPot(L1, 200, TOMORROW);
 const rep = eco.takeBankReport(TOMORROW);
 const rt = T(rep);
-ok(rep && /Rapport de la banque/.test(rep.embeds[0].title) && /Plus gros perdant du jour : <@141414141414141414> \(-420\)/.test(rt) && /1 réussi, 1 raté/.test(rt) && /Dans le coffre/.test(rt) && bid(rep) === 'cum:quotidien' && rep.allowed_mentions.parse.length === 0, 'rapport de la veille : bilan, braquages, coffre, sans ping');
+ok(rep && /Rapport de la banque/.test(rep.embeds[0].title) && /Plus gros perdant du jour : <@141414141414141414> \(-400\)/.test(rt) && /1 réussi, 1 raté/.test(rt) && /Dans le coffre/.test(rt) && bid(rep) === 'cum:quotidien' && rep.allowed_mentions.parse.length === 0, 'rapport de la veille : bilan, braquages, coffre, sans ping');
 ok(eco.takeBankReport(TOMORROW + 60_000) === null && eco.load().bankReported === eco.load().bankPrev.day, 'rapport : une seule fois');
 ok(eco.takeBankReport(TOMORROW + 2 * 86_400_000) === null, 'rapport : rien si la veille n\'a rien bougé');
 

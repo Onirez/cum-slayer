@@ -41,6 +41,7 @@ const cashValue = (g, steps = g.steps.length) => Math.min(g.cap, Math.floor(g.be
 // solid : côté de la vitre qui tient dans chaque rangée (0 = gauche, 1 = droite), tiré au départ.
 function start({ userId, channelId, bet, now = Date.now(), solid = null }) {
   if (!Number.isInteger(bet) || bet < MIN_BET || bet > MAX_BET) return { ok: false, reason: 'bet' };
+  if (bet > 0 && economy.jailedUntil(userId, now)) return { ok: false, reason: 'jail' };
   if (busy(userId)) return { ok: false, reason: 'busy' };
   // Ce que la banque peut payer (mise comprise) ; si elle ne peut même pas payer la première vitre, on ne joue pas.
   const cap = bet > 0 ? Math.min(MAX_PAYOUT, economy.bank() + bet) : MAX_PAYOUT;

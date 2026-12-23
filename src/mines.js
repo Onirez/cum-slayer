@@ -50,6 +50,7 @@ function layout(count, randomInt = crypto.randomInt) {
 function start({ userId, channelId, bet, mines = DEFAULT_MINES, now = Date.now(), minesAt = null }) {
   if (!Number.isInteger(bet) || bet < MIN_BET || bet > MAX_BET) return { ok: false, reason: 'bet' };
   if (!Number.isInteger(mines) || mines < MIN_MINES || mines > MAX_MINES) return { ok: false, reason: 'mines' };
+  if (bet > 0 && economy.jailedUntil(userId, now)) return { ok: false, reason: 'jail' };
   if (busy(userId)) return { ok: false, reason: 'busy' };
   // Ce que la banque peut payer (mise comprise) ; si elle ne peut même pas payer la première case, on ne joue pas.
   const cap = bet > 0 ? Math.min(MAX_PAYOUT, economy.bank() + bet) : MAX_PAYOUT;

@@ -69,6 +69,7 @@ function freshShoe() {
 const draw = (deck) => { if (!deck.length) deck.push(...freshShoe()); return deck.pop(); };
 function start({ userId, channelId, bet, now = Date.now(), deck = null }) {
   if (!Number.isInteger(bet) || bet < MIN_BET || bet > MAX_BET) return { ok: false, reason: 'bet' };
+  if (bet > 0 && economy.jailedUntil(userId, now)) return { ok: false, reason: 'jail' };
   if (busy(userId)) return { ok: false, reason: 'busy' };
   // La banque doit pouvoir payer un blackjack (3:2) ; doubler ou séparer demandent ensuite qu'elle couvre toute la mise.
   if (economy.bank() < Math.floor(bet * 1.5)) return { ok: false, reason: 'bank' };

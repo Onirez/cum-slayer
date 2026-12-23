@@ -53,12 +53,18 @@ const nextDailyAt = (now = Date.now()) => now + msUntilNextParisMidnight(now);
 const nextDaily = (now = Date.now()) => `<t:${Math.floor(nextDailyAt(now) / 1000)}:R>`;
 
 function balance(id) { return (load().players[id] || { balance: START }).balance; }
+// Prison (casse raté, src/casse.js, demandé par le créateur le 23 déc. 2026) : jusqu'à `until`, ni casino (sauf mise de 0), ni
+// braquage, ni casse. Fin de la peine en ms, ou null.
+function jail(id, until) { const doc = load(); player(doc, id).jail = until; save(doc); }
+const jailOf = (p, now) => (p && p.jail > now ? p.jail : null);
+const jailedUntil = (id, now = Date.now()) => jailOf(load().players[id], now);
+const JAIL_TEXT = '🚔 Tu es en prison après un casse raté : pas de casino, sauf pour le fun avec une mise de 0. `/cum solde` pour ta date de sortie.';
 // Un membre en bref (jeux par la conversation) : solde, récompense du jour disponible, gains en parlant aujourd'hui.
 function summary(id, now = Date.now()) {
   const p = load().players[id] || { balance: START, daily: null };
   const today = parisDay(now);
   const t = titleOf(p);
-  return { balance: p.balance, daily_available: p.daily !== today, talk_today: p.talkDay === today ? p.talk || 0 : 0, streak: streakOf(p, now), ...(t ? { title: t.label } : {}), ...(p.loan ? { loan: p.loan } : {}) };
+  return { balance: p.balance, daily_available: p.daily !== today, talk_today: p.talkDay === today ? p.talk || 0 : 0, streak: streakOf(p, now), ...(t ? { title: t.label } : {}), ...(p.loan ? { loan: loanDue(p, today) } : {}), ...(jailOf(p, now) ? { jail: p.jail } : {}) };
 }
 
 // Débit : refusé si le solde ne couvre pas le montant.
@@ -127,24 +133,13 @@ function settle(id, gameId, due) {
   return { payout, balance: p.balance, capped: payout < due };
 }
 const bank = () => load().bank;
-// Braquage de la banque (src/braquage.js) : butin pris à la banque (au plus ce qu'elle a), ou amende versée à la banque (au plus
-// le solde). Noté dans les 5 derniers braquages. Renvoie le montant déplacé.
+// Casse de la banque (src/casse.js), parmi les 5 derniers : par qui, à combien, butin ou mises perdues. L'argent est déjà passé
+// par settle().
 const HEISTS_KEPT = 5;
-function heist(doc, id, success, amount, now) {
-  doc.heists = [{ id, success, amount, at: now }, ...doc.heists].slice(0, HEISTS_KEPT);
-  bankMove(doc, id, success ? -amount : amount, now);
-}
-function fromBank(id, amount, now = Date.now()) {
-  const doc = load(); const p = player(doc, id);
-  const moved = Math.max(0, Math.min(Math.floor(amount), doc.bank));
-  doc.bank -= moved; p.balance += moved; heist(doc, id, true, moved, now); save(doc);
-  return moved;
-}
-function toBank(id, amount, now = Date.now()) {
-  const doc = load(); const p = player(doc, id);
-  const moved = Math.max(0, Math.min(Math.floor(amount), p.balance));
-  p.balance -= moved; doc.bank += moved; heist(doc, id, false, moved, now); save(doc);
-  return moved;
+function noteTeamHeist(id, team, success, amount, now = Date.now()) {
+  const doc = load();
+  doc.heists = [{ id, team, success, amount, at: now }, ...doc.heists].slice(0, HEISTS_KEPT);
+  save(doc);
 }
 
 // Mise de duel gagnée (src/duel_stakes.js) : le gagnant empoche le pot moins la commission de la banque (DUEL_FEE, demandée
@@ -331,21 +326,28 @@ function claimDaily(id, now = Date.now()) {
   const doc = load(); const p = player(doc, id); const today = parisDay(now);
   if (p.daily === today) return { ok: false, balance: p.balance, streak: p.streak || 1 };
   const joker = jokerSaves(p, today);
+  const repaid = loanDue(p, today); // avant de changer p.daily : le retard se compte depuis le dernier quotidien
+  const late = repaid - (p.loan || 0);
   p.streak = p.daily === prevDay(today) || joker ? (p.streak || 1) + 1 : 1;
   if (joker) delete p.joker;
   const bonus = streakBonus(p.streak);
   // Prêt en cours : la banque reprend son dû sur cette récompense, toujours plus grosse que lui.
-  const repaid = p.loan || 0;
   delete p.loan;
   doc.bank += repaid; bankMove(doc, null, repaid, now);
   p.daily = today; p.balance += DAILY + bonus - repaid; save(doc);
-  return { ok: true, amount: DAILY + bonus, bonus, streak: p.streak, balance: p.balance, joker, repaid };
+  return { ok: true, amount: DAILY + bonus, bonus, streak: p.streak, balance: p.balance, joker, repaid, late };
 }
 
 // Prêt de la banque (/cum pret, demandé par le créateur le 23 déc. 2026) : pour qui est à sec (moins de LOAN_UNDER) et a déjà
-// pris son quotidien. La banque verse LOAN et reprend LOAN_DUE sur le quotidien suivant ; un seul prêt à la fois.
+// pris son quotidien. La banque verse LOAN et reprend LOAN_DUE sur le quotidien suivant ; un seul prêt à la fois. Pénalité de
+// retard (demandée par le créateur le 23 déc. 2026) : LOAN_LATE par jour sans quotidien, LOAN_MAX_DUE au plus (sous DAILY : le
+// quotidien couvre toujours la dette). Le jour du prêt est celui du dernier quotidien, exigé pour emprunter.
 const LOAN = 300;
 const LOAN_DUE = 330;
+const LOAN_LATE = 30;
+const LOAN_MAX_DUE = 450;
+const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000);
+const loanDue = (p, today) => (p.loan ? Math.min(LOAN_MAX_DUE, p.loan + LOAN_LATE * Math.max(0, daysBetween(p.daily, today) - 1)) : 0);
 const LOAN_UNDER = 100;
 function loanRefusal(p, now) {
   if (p.loan) return 'owed';
@@ -379,7 +381,7 @@ const fmt = (n) => Number(n).toLocaleString('fr-FR');
 const money = (n, bold = true) => (bold ? `**${fmt(n)}** ${unit()}` : `${fmt(n)} ${unit()}`);
 const MEDALS = ['🥇', '🥈', '🥉'];
 const GAMES = ['/blackjack', '/mines', '/pont', '/crash'];
-const CHALLENGES = ['/duel', '/braquage'];
+const CHALLENGES = ['/duel', '/braquage', '/casse'];
 // Bouton « Prendre mon quotidien » (demandé par le créateur le 23 déc. 2026) : sous /cum solde quand la récompense est prête, et
 // sous le rapport de minuit. Il sert à qui clique ; ownerId = le membre du solde affiché, dont le message est mis à jour.
 const BUTTON_RE = /^cum:quotidien(?::(\d+))?$/;
@@ -403,10 +405,11 @@ function balanceMessage(userId, who = null, now = Date.now(), claimed = null) {
     `## ${coin()} ${fmt(p.balance)} ${unit()}`,
     claimed ? `-# 🎁 +${fmt(claimed.amount)} de quotidien${claimed.joker ? ' · 🃏 joker utilisé' : ''}${claimed.repaid ? ` · 🏦 -${fmt(claimed.repaid)} de prêt` : ''}` : null,
     RULE,
+    jailOf(p, now) ? `🚔 **Prison** · sortie <t:${Math.ceil(p.jail / 1000)}:R>` : null,
     `🎁 **Quotidien** · ${available ? 'prêt, `/cum quotidien`' : `prochain ${nextDaily(now)}`}`,
     `🔥 **Série** · ${streak ? `${plural(streak, 'jour')} · prochain +${fmt(streakBonus(streak + 1))}` : 'aucune'}`,
     p.joker ? '🃏 **Joker** · prêt, il sauve ta série une fois' : null,
-    p.loan ? `🏦 **Prêt** · ${fmt(p.loan)} repris au quotidien` : !loanRefusal(p, now) ? `🏦 **Prêt** · ${fmt(LOAN)} possibles, \`/cum pret\`` : null,
+    p.loan ? `🏦 **Prêt** · ${fmt(loanDue(p, parisDay(now)))} repris au quotidien` : !loanRefusal(p, now) ? `🏦 **Prêt** · ${fmt(LOAN)} possibles, \`/cum pret\`` : null,
     `💬 **En parlant** · ${fmt(talked)} / ${fmt(TALK_DAILY_CAP)} aujourd'hui`,
     casino ? RULE : null, // sans casino, le séparateur des commandes suffit
   ];
@@ -426,7 +429,7 @@ function balanceMessage(userId, who = null, now = Date.now(), claimed = null) {
 // userId : nommé dans le message (sans ping) quand le quotidien est pris avec un bouton, où Discord n'affiche pas qui a cliqué.
 function dailyMessage(res, now = Date.now(), userId = null) {
   return res.ok
-    ? msg({ color: 0x57f287, title: `${coin()} Récompense du jour`, description: `${userId ? `<@${userId}> · ` : ''}**+${fmt(res.amount)}** ${unit()}${res.bonus ? ` (dont +${fmt(res.bonus)} de série)` : ''}${res.joker ? '\n🃏 Joker utilisé : ta série continue malgré le jour raté.' : ''}${res.repaid ? `\n🏦 Prêt remboursé : **-${fmt(res.repaid)}** pour la banque.` : ''}\nNouveau solde : ${money(res.balance)}\n\n🔥 Série de ${res.streak} jour${res.streak > 1 ? 's' : ''}${res.bonus < STREAK_MAX ? ` · demain +${fmt(streakBonus(res.streak + 1))}` : ' · bonus maximum'}\nProchaine récompense ${nextDaily(now)}` })
+    ? msg({ color: 0x57f287, title: `${coin()} Récompense du jour`, description: `${userId ? `<@${userId}> · ` : ''}**+${fmt(res.amount)}** ${unit()}${res.bonus ? ` (dont +${fmt(res.bonus)} de série)` : ''}${res.joker ? '\n🃏 Joker utilisé : ta série continue malgré le jour raté.' : ''}${res.repaid ? `\n🏦 Prêt remboursé : **-${fmt(res.repaid)}** pour la banque${res.late ? ` (dont ${fmt(res.late)} de retard)` : ''}.` : ''}\nNouveau solde : ${money(res.balance)}\n\n🔥 Série de ${res.streak} jour${res.streak > 1 ? 's' : ''}${res.bonus < STREAK_MAX ? ` · demain +${fmt(streakBonus(res.streak + 1))}` : ' · bonus maximum'}\nProchaine récompense ${nextDaily(now)}` })
     : msg({ color: 0x4f545c, title: `${coin()} Déjà récupéré`, description: `Tu as déjà pris ta récompense aujourd'hui.\nSolde : ${money(res.balance)}\nProchaine récompense ${nextDaily(now)} (minuit, heure de Paris), à demain.` });
 }
 // Don public : seul celui qui reçoit est notifié.
@@ -465,14 +468,16 @@ function dayLines(b, label) {
     net.length && net[net.length - 1][1] < 0 ? `📈 Plus gros gagnant du jour : <@${net[net.length - 1][0]}> (${signedMoney(-net[net.length - 1][1])})` : null,
   ];
 }
-function bankMessage(now = Date.now()) {
+// extra : lignes en plus (niveau d'alarme, src/braquage.js).
+function bankMessage(now = Date.now(), extra = []) {
   const doc = load();
   const b = doc.bankDay && doc.bankDay.day === parisDay(now) ? doc.bankDay : { in: 0, out: 0, net: {} };
   const lines = [
     `${money(doc.bank)}`,
     'Tout ce que vous perdez au casino (/blackjack, /mines, /pont, /crash), c\'est elle qui l\'encaisse, comme la boutique et 5 % des mises de duel gagnées ; c\'est aussi elle qui paie vos gains, au plus ce qu\'elle a.',
     ...dayLines(b, 'Aujourd\'hui'),
-    doc.heists.length ? `**Derniers braquages**\n${doc.heists.map((h) => `${h.success ? '🔫' : '🚨'} <@${h.id}> ${h.success ? `**+${fmt(h.amount)}**` : `amende **${fmt(h.amount)}**`} · <t:${Math.floor(h.at / 1000)}:R>`).join('\n')}` : null,
+    ...extra,
+    doc.heists.length ? `**Derniers braquages**\n${doc.heists.map((h) => `${h.success ? '🔫' : '🚨'} <@${h.id}>${h.team > 1 ? ` et ${plural(h.team - 1, 'complice')}` : ''} **${h.success ? '+' : '-'}${fmt(h.amount)}** · <t:${Math.floor(h.at / 1000)}:R>`).join('\n')}` : null,
   ];
   return msg({ color: 0xfee75c, title: '🏦 Banque cûm slayer', description: lines.filter(Boolean).join('\n\n') });
 }
@@ -534,7 +539,7 @@ function jokerMessage(userId, res) {
 
 // Prêt accordé : public, sans ping.
 function loanMessage(userId, res, now = Date.now()) {
-  return msg({ color: 0x57f287, title: '🏦 Prêt de la banque', description: `<@${userId}> emprunte ${money(LOAN)} à la banque cûm slayer.\nElle reprendra ${money(LOAN_DUE)} sur son prochain quotidien, disponible ${nextDaily(now)}.\nNouveau solde : ${money(res.balance)}` });
+  return msg({ color: 0x57f287, title: '🏦 Prêt de la banque', description: `<@${userId}> emprunte ${money(LOAN)} à la banque cûm slayer.\nElle reprendra ${money(LOAN_DUE)} sur son prochain quotidien, disponible ${nextDaily(now)} (+${LOAN_LATE} par jour de retard).\nNouveau solde : ${money(res.balance)}` });
 }
 
 // /cum casino (demandé par le créateur le 23 déc. 2026) : meilleurs bilans, plus gros gains, meilleurs multiplicateurs et plus
@@ -584,6 +589,7 @@ function commandPayload() {
       { type: 1, name: 'casino', description: 'Classement casino : bilans, gros gains, multiplicateurs', options: [
         { type: 3, name: 'jeu', description: 'Par défaut, tous les jeux', required: false, choices: Object.entries(CASINO).map(([value, name]) => ({ name, value })) },
       ] },
+      { type: 1, name: 'braqueurs', description: 'Classement des braqueurs : butin, braquages réussis, trahisons' },
       { type: 1, name: 'boutique', description: 'Voir les titres et le joker de série à acheter' },
       { type: 1, name: 'joker', description: `Acheter un joker de série (${fmt(JOKER_PRICE)} ${UNIT}) : sauve ta série si tu rates un jour` },
       { type: 1, name: 'pret', description: `Moins de ${LOAN_UNDER} ${UNIT} ? La banque te prête ${LOAN} et reprend ${LOAN_DUE} sur ton prochain quotidien` },
@@ -597,7 +603,7 @@ function commandPayload() {
 
 module.exports = {
   COMMAND_NAME, BUTTON_RE, UNIT, unit, START, DAILY, CHIP, EMOJI_KEYS, TALK, TALK_EVERY_MS, TALK_DAILY_CAP, fmt, money, coin,
-  CASINO, recordCasino, casinoOf, balance, summary, nextDailyAt, nextDaily, debit, credit, hold, addToHold, release, settle, bank, fromBank, toBank, setBankForTests,
-  DUEL_FEE, payPot, TITLES, NO_TITLE, CUSTOM_TITLE, CUSTOM_MAX, cleanTitle: cleanTitleText, chooseTitle, STREAK_STEP, STREAK_MAX, JOKER_PRICE, buyJoker, jokerMessage, LOAN, LOAN_DUE, LOAN_UNDER, borrow, loanMessage, takeBankReport, shopMessage, titleMessage, casinoBoardMessage, refundPending, claimDaily, ladder, load, parseBet, transfer, give, talk, resetTalkForTests,
+  jail, jailedUntil, JAIL_TEXT, noteTeamHeist, MEDALS, plural, CASINO, recordCasino, casinoOf, balance, summary, nextDailyAt, nextDaily, debit, credit, hold, addToHold, release, settle, bank, setBankForTests,
+  DUEL_FEE, payPot, TITLES, NO_TITLE, CUSTOM_TITLE, CUSTOM_MAX, cleanTitle: cleanTitleText, chooseTitle, STREAK_STEP, STREAK_MAX, JOKER_PRICE, buyJoker, jokerMessage, LOAN, LOAN_DUE, LOAN_LATE, LOAN_MAX_DUE, LOAN_UNDER, borrow, loanMessage, takeBankReport, shopMessage, titleMessage, casinoBoardMessage, refundPending, claimDaily, ladder, load, parseBet, transfer, give, talk, resetTalkForTests,
   balanceMessage, dailyMessage, giveMessage, leaderboardMessage, bankMessage, cappedLine, BANK_SHORT, commandPayload,
 };
