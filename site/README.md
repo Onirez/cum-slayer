@@ -8,6 +8,7 @@ En production, le site tourne dans le pont Discord. Le mode démo local utilise 
 |---|---|
 | `/login` | Mur d'entrée : connexion Discord (ou connexion démo en maquette) |
 | `/` | QG : statut (en ligne, version), compteurs, podium de la semaine, clash le plus voté |
+| `/casino` | Accueil du casino : solde, quotidien, prêt, et une affiche par jeu (`site/public/casino-<jeu>.webp`) |
 | `/casino?jeu=blackjack\|mines\|pont\|crash` | Casino : les mêmes parties, soldes et banque que sur Discord (voir plus bas) |
 | `/classement?periode=7j\|30j\|tout` | Classement issu de l’historique Discord. Les graphiques d’activité restent basés sur les messages en mémoire. |
 | `/membres?q=&tri=activite\|messages\|clashs\|nom` | Trombinoscope avec recherche et tri. Un badge « Fiche » marque les membres qui ont une fiche rédigée. L’onglet `?type=bots` affiche les bots qui ont une activité ou des notes enregistrées. |

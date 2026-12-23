@@ -45,6 +45,7 @@ const STATIC = {
   '/static/avatar.jpg': [path.join(ROOT, 'assets', 'avatar.jpg'), 'image/jpeg'],
   '/static/banner.png': [path.join(ROOT, 'assets', 'banner_v2.png'), 'image/png'],
   '/static/royaume-hero.webp': [path.join(__dirname, 'public', 'royaume-hero.webp'), 'image/webp'],
+  ...Object.fromEntries(GAMES.map((g) => [`/static/casino-${g}.webp`, [path.join(__dirname, 'public', `casino-${g}.webp`), 'image/webp']])),
   '/static/fonts/barlowcondensed-bold.woff2': [path.join(__dirname, 'public', 'fonts', 'barlowcondensed-bold.woff2'), 'font/woff2'],
   '/static/fonts/inter-variable.woff2': [path.join(__dirname, 'public', 'fonts', 'inter-variable.woff2'), 'font/woff2'],
   '/static/fonts/PermanentMarker-Regular.ttf': [path.join(__dirname, 'public', 'fonts', 'PermanentMarker-Regular.ttf'), 'font/ttf'],
@@ -211,8 +212,9 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
       send(res, 200, V.home({ user, demo, status: data.status(), ov: data.overview(canRead), clash, pin,
         lb: data.leaderboard('7j', canRead), mentionFor }));
     } else if (p === '/casino') {
-      const jeu = GAMES.includes(url.searchParams.get('jeu')) ? url.searchParams.get('jeu') : GAMES[0];
-      send(res, 200, V.casino({ user, demo, jeu, state: casino.state(user, jeu, { fresh: true }), rules: RULES }));
+      const jeu = url.searchParams.get('jeu');
+      send(res, 200, GAMES.includes(jeu) ? V.casino({ user, demo, jeu, state: casino.state(user, jeu, { fresh: true }), rules: RULES })
+        : V.casinoHome({ user, demo, me: casino.state(user, GAMES[0], { fresh: true }).me }));
     } else if (p === '/classement') {
       const period = ['7j', '30j', 'tout'].includes(url.searchParams.get('periode')) ? url.searchParams.get('periode') : '7j';
       send(res, 200, V.ranking({ user, demo, period, lb: data.leaderboard(period, canRead), ov: data.overview(canRead) }));

@@ -1576,6 +1576,7 @@ html:has(.context-media-viewer[open]) { overflow: hidden; }
 .casino { display: grid; gap: 14px; padding-bottom: 14px; }
 .cs-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 24px; }
 .cs-head h1 { margin: 0; font: 700 clamp(2.6rem, 5vw, 4.2rem)/.9 var(--display); text-transform: uppercase; }
+.cs-head h1 a { color: inherit; text-decoration: none; }
 .cs-wallet { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .cs-wallet > img { width: 52px; height: 52px; flex: none; filter: drop-shadow(0 6px 14px #d28a1a55); }
 .cs-wallet .small { display: flex; align-items: center; gap: 3px; white-space: nowrap; }
@@ -1586,6 +1587,42 @@ html:has(.context-media-viewer[open]) { overflow: hidden; }
 .cs-balance.down { color: var(--red); }
 .cs-wallet-actions { display: flex; flex-wrap: wrap; gap: 7px; }
 .cs-wallet-actions:not(:has(> :not([hidden]))) { display: none; }
+
+/* Accueil : l'image entière en haut, fondue dans la couleur du jeu, le nom dessous. */
+.cs-posters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin: 4px 0 0; padding: 0; list-style: none; }
+.cs-posters li { container-type: inline-size; }
+.cs-poster {
+  --ground: #0b1613;
+  --glow: #35d18d;
+  position: relative;
+  display: block;
+  height: 100%;
+  overflow: hidden;
+  isolation: isolate;
+  border: 1px solid color-mix(in srgb, var(--glow) 38%, var(--border));
+  border-radius: var(--radius);
+  background: var(--ground);
+  color: var(--text);
+  text-decoration: none;
+  transition: translate .35s var(--ease), border-color .25s, box-shadow .35s;
+}
+.cs-poster-mines { --ground: #1c0717; --glow: #ff4f7d; }
+.cs-poster-pont { --ground: #090d22; --glow: #64a8ff; }
+.cs-poster-crash { --ground: #140823; --glow: #b46bff; }
+.cs-poster img {
+  display: block;
+  width: 100%;
+  height: auto;
+  -webkit-mask-image: linear-gradient(#000 68%, transparent 99%);
+  mask-image: linear-gradient(#000 68%, transparent 99%);
+  transform-origin: 50% 40%;
+  transition: scale .6s var(--ease);
+}
+.cs-poster-text { position: relative; display: grid; gap: 2.6cqi; margin-top: -13%; padding: 0 7.4cqi 8cqi; }
+.cs-poster-text b { font: 700 20cqi/.86 var(--display); text-transform: uppercase; letter-spacing: -.01em; text-shadow: 0 2px 18px var(--ground); }
+.cs-poster-text span { color: #eadcee; font-size: clamp(.8rem, 5.4cqi, 1.1rem); line-height: 1.35; text-shadow: 0 1px 10px var(--ground); }
+.cs-poster:is(:hover, :focus-visible) { border-color: var(--glow); box-shadow: 0 22px 50px -26px var(--glow); }
+.cs-foot { margin: 4px 2px 0; color: var(--muted); font-size: .82rem; }
 
 .cs-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .cs-tabs a {
@@ -1825,7 +1862,15 @@ html:has(.context-media-viewer[open]) { overflow: hidden; }
 .cs-rules summary { width: fit-content; padding: 6px 4px; font-size: .84rem; }
 .cs-rules p { max-width: 82ch; margin: 4px; color: var(--muted); font-size: .86rem; }
 
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .cs-poster:hover { translate: 0 -5px; }
+  .cs-poster:hover img { scale: 1.045; }
+}
 @media (prefers-reduced-motion: no-preference) {
+  .cs-posters li { animation: enter .5s var(--ease) both; }
+  .cs-posters li:nth-child(2) { animation-delay: .06s; }
+  .cs-posters li:nth-child(3) { animation-delay: .12s; }
+  .cs-posters li:nth-child(4) { animation-delay: .18s; }
   .cs-tile:is([data-kind="safe"], [data-kind="boom"]) :is(img, svg) { animation: cs-pop .34s var(--ease) both; }
   .cs-tile[data-kind="boom"], .cs-flight.boom { animation: cs-shake .38s linear; }
   .cs-pane[data-kind="here"] .cs-token { animation: cs-land .32s var(--ease) both; }
@@ -1846,6 +1891,10 @@ html:has(.context-media-viewer[open]) { overflow: hidden; }
   .cs-bridge { gap: 5px; }
   .cs-mult { font-size: .63rem; letter-spacing: -.02em; }
 }
+@media (max-width: 1040px) and (min-width: 721px) and (orientation: portrait) {
+  .cs-posters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cs-poster img { aspect-ratio: 1.14; object-fit: cover; object-position: top; }
+}
 @media (max-width: 850px) {
   /* Le mode d'emploi reste en pied de page : cinq onglets tiennent, six pour le créateur (Logs). */
   .top nav a[href="/guide"] { display: none; }
@@ -1855,6 +1904,9 @@ html:has(.context-media-viewer[open]) { overflow: hidden; }
   .stage:has(> #contenu > .casino) > .topline { display: none; }
   .casino { gap: 10px; padding-top: 11px; }
   .cs-head h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .cs-posters { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .cs-poster { border-radius: 18px; }
+  .cs-poster-text { margin-top: -20%; }
   .cs-wallet { flex: 1; gap: 9px; }
   .cs-wallet > img { width: 42px; height: 42px; }
   .cs-balance { font-size: 1.75rem; }

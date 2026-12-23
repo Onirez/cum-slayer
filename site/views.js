@@ -672,14 +672,39 @@ ${masthead('Mode d’emploi', 'Comment me parler sans te ridiculiser. Enfin, en 
 }
 
 const CASINO = {
-  blackjack: ['Blackjack', '♠', 'Approche-toi de 21 sans dépasser, et bats le croupier. Il tire jusqu’à 16 et sur 17 souple, puis s’arrête. Un blackjack paie 3 pour 2, une égalité rend la mise. On peut doubler sur deux cartes et séparer deux cartes de même valeur, une fois.', 'Bien joué, il rend 99,7 % des mises en moyenne.'],
-  mines: ['Mines', '✹', 'Vingt cases, et des mines cachées dedans. Chaque case sûre fait monter le gain, une mine fait tout perdre. Encaisse quand tu veux. Plus il y a de mines, plus ça monte vite.', 'Il rend 97 % des mises en moyenne.'],
-  pont: ['Pont', '⧉', 'Dix rangées de deux vitres : une tient, l’autre casse. Chaque rangée traversée double le gain. Encaisse avant la chute, ou va au bout pour ×993,28.', 'Il rend 97 % des mises en moyenne.'],
-  crash: ['Crash', '➚', 'Une seule manche pour tous ceux qui jouent ici. Après dix secondes d’embarquement, le multiplicateur double toutes les sept secondes, jusqu’au crash. Encaisse avant, à la main ou avec l’encaissement auto.', 'Il rend 97 % des mises en moyenne.'],
+  blackjack: ['Blackjack', '♠', 'Bats le croupier à 21', 'Approche-toi de 21 sans dépasser, et bats le croupier. Il tire jusqu’à 16 et sur 17 souple, puis s’arrête. Un blackjack paie 3 pour 2, une égalité rend la mise. On peut doubler sur deux cartes et séparer deux cartes de même valeur, une fois.', 'Bien joué, il rend 99,7 % des mises en moyenne.'],
+  mines: ['Mines', '✹', 'Un clic de trop, boum', 'Vingt cases, et des mines cachées dedans. Chaque case sûre fait monter le gain, une mine fait tout perdre. Encaisse quand tu veux. Plus il y a de mines, plus ça monte vite.', 'Il rend 97 % des mises en moyenne.'],
+  pont: ['Pont', '⧉', 'Gauche ou droite ?', 'Dix rangées de deux vitres : une tient, l’autre casse. Chaque rangée traversée double le gain. Encaisse avant la chute, ou va au bout pour ×993,28.', 'Il rend 97 % des mises en moyenne.'],
+  crash: ['Crash', '➚', 'Encaisse à temps', 'Une seule manche pour tous ceux qui jouent ici. Après dix secondes d’embarquement, le multiplicateur double toutes les sept secondes, jusqu’au crash. Encaisse avant, à la main ou avec l’encaissement auto.', 'Il rend 97 % des mises en moyenne.'],
 };
+function casinoHead(me) {
+  return `<header class="cs-head">
+    <h1><a href="/casino">Casino</a></h1>
+    <div class="cs-wallet">
+      <img src="/static/cum.png" alt="" width="52" height="52">
+      <div><b class="cs-balance" data-balance>${fr(me.balance)}</b><span class="small"><img src="/static/goutte.png" alt="" width="14" height="14">CUM · <span data-bank></span></span></div>
+      <div class="cs-wallet-actions"><button type="button" class="btn" data-claim hidden></button><button type="button" class="btn subtle" data-loan hidden></button></div>
+    </div>
+  </header>`;
+}
+// Accueil : une affiche par jeu, illustrée avec le personnage du site.
+function casinoHome({ user, demo, me }) {
+  const posters = Object.entries(CASINO).map(([k, [name, , hook]]) => `<li><a class="cs-poster cs-poster-${k}" href="/casino?jeu=${k}">
+      <img src="/static/casino-${k}.webp" alt="" width="800" height="1000">
+      <span class="cs-poster-text"><b>${name}</b><span>${hook}</span></span>
+    </a></li>`).join('');
+  const body = `
+<section class="casino cs-home" data-state="${esc(JSON.stringify({ me }))}">
+  ${casinoHead(me)}
+  <p class="cs-say" role="status" data-say></p>
+  <ul class="cs-posters">${posters}</ul>
+  <p class="cs-foot">Même solde, même banque et mêmes règles que sur Discord. Les 💧CUM n’ont aucune valeur réelle.</p>
+</section>`;
+  return layout({ title: 'Casino', active: '/casino', user, demo, body });
+}
 // La page donne la structure et l'état de départ ; site/public/casino.js dessine le jeu et parle à /casino/api.
 function casino({ user, demo, jeu, state, rules }) {
-  const [name, , rule, back] = CASINO[jeu];
+  const [name, , , rule, back] = CASINO[jeu];
   const chips = [100, 500, 1000, 5000].map((n) => `<button type="button" class="cs-chip" data-mise="${n}">${fr(n)}</button>`).join('');
   const option = jeu === 'mines' ? `<label class="cs-option"><span>Mines <output data-mines-out>${rules.mines.start}</output></span>
       <input type="range" name="mines" min="${rules.mines.min}" max="${rules.mines.max}" value="${rules.mines.start}"></label>`
@@ -687,14 +712,7 @@ function casino({ user, demo, jeu, state, rules }) {
       <span class="cs-field"><b aria-hidden="true">×</b><input name="auto" inputmode="decimal" autocomplete="off" maxlength="6" placeholder="à la main"></span></label>` : '';
   const body = `
 <section class="casino cs-${jeu}" data-jeu="${jeu}" data-user="${esc(user.id)}" data-state="${esc(JSON.stringify(state))}" data-rules="${esc(JSON.stringify(rules))}">
-  <header class="cs-head">
-    <h1>Casino</h1>
-    <div class="cs-wallet">
-      <img src="/static/cum.png" alt="" width="52" height="52">
-      <div><b class="cs-balance" data-balance>${fr(state.me.balance)}</b><span class="small"><img src="/static/goutte.png" alt="" width="14" height="14">CUM · <span data-bank></span></span></div>
-      <div class="cs-wallet-actions"><button type="button" class="btn" data-claim hidden></button><button type="button" class="btn subtle" data-loan hidden></button></div>
-    </div>
-  </header>
+  ${casinoHead(state.me)}
   <nav class="cs-tabs" aria-label="Jeux">${Object.entries(CASINO).map(([k, [label, glyph]]) => `<a href="/casino?jeu=${k}"${k === jeu ? ' aria-current="page"' : ''}><span aria-hidden="true">${glyph}</span>${label}</a>`).join('')}</nav>
   <div class="cs-table">
     <div class="cs-stage" data-stage><noscript>Le casino a besoin de JavaScript.</noscript></div>
@@ -947,4 +965,4 @@ function accessUnavailable({ user, demo, destination }) {
   return layout({ title: 'Vérification indisponible', user, demo, body: `<div class="card empty"><h1>Vérification indisponible</h1><p>Impossible de vérifier ton accès au Royaume pour le moment.</p>${arrowLink(esc(destination), 'Réessayer')}</div>` });
 }
 
-module.exports = { esc, layout, adminLogs, logFeed, login, home, ranking, memberList, memberPage, hallOfFame, hallContext, guide, casino, notFound, noProfile, accessUnavailable };
+module.exports = { esc, layout, adminLogs, logFeed, login, home, ranking, memberList, memberPage, hallOfFame, hallContext, guide, casino, casinoHome, notFound, noProfile, accessUnavailable };
