@@ -4,7 +4,7 @@
 // Une tentative par heure et par braqueur. Refusés : soi-même, les bots et les soldes sous 100 (des deux côtés) ; les membres
 // protégés (/protection) peuvent être braqués (demandé par le créateur le 22 déc. 2026). Délais dans data/braquage.json.
 // Braquer la banque cûm slayer (/braquage sur le bot, demandé par le créateur le 23 déc. 2026) : 10 % de réussite, tu prends
-// 10 % de la banque (5 000 au plus) et elle est à l'abri 6 heures ; raté, ton amende (10 % de ton solde, 1 000 au plus) va à la
+// 5 % de la banque (5 000 au plus) et elle est à l'abri 6 heures ; raté, ton amende (10 % de ton solde, 1 000 au plus) va à la
 // banque. Même délai d'une heure entre deux tentatives que pour un membre.
 // Pas de modèle, pas de Discord ici : slash_games.js applique les messages.
 const path = require('path');
@@ -22,6 +22,7 @@ const COOLDOWN_MS = 60 * 60_000; // entre deux tentatives d'un même braqueur
 const SHIELD_MS = 60 * 60_000; // un membre braqué avec succès est tranquille une heure
 const BANK = 'bank'; // clé de la banque dans les abris
 const BANK_SUCCESS = 0.1;
+const BANK_SHARE = 0.05;
 const BANK_MAX_STEAL = 5000;
 const BANK_SHIELD_MS = 6 * 60 * 60_000;
 
@@ -45,7 +46,7 @@ function rob({ thiefId, targetId, now = Date.now(), rand = Math.random }) {
   if (mine < MIN_BALANCE) return { ok: false, reason: 'poor' };
   if (theirs < MIN_BALANCE) return { ok: false, reason: 'broke' };
   const success = rand() < (bank ? BANK_SUCCESS : SUCCESS);
-  const loot = Math.min(bank ? BANK_MAX_STEAL : MAX_STEAL, Math.floor(theirs * SHARE));
+  const loot = bank ? Math.min(BANK_MAX_STEAL, Math.floor(theirs * BANK_SHARE)) : Math.min(MAX_STEAL, Math.floor(theirs * SHARE));
   const fine = Math.min(MAX_FINE, Math.floor(mine * SHARE));
   const amount = bank
     ? (success ? economy.fromBank(thiefId, loot) : economy.toBank(thiefId, fine))
@@ -121,4 +122,4 @@ function commandPayload() {
   };
 }
 
-module.exports = { COMMAND_NAME, SUCCESS, SHARE, MAX_STEAL, MAX_FINE, MIN_BALANCE, COOLDOWN_MS, SHIELD_MS, BANK_SUCCESS, BANK_MAX_STEAL, BANK_SHIELD_MS, rob, status, resultMessage, bankResultMessage, commandPayload };
+module.exports = { COMMAND_NAME, SUCCESS, SHARE, MAX_STEAL, MAX_FINE, MIN_BALANCE, COOLDOWN_MS, SHIELD_MS, BANK_SUCCESS, BANK_SHARE, BANK_MAX_STEAL, BANK_SHIELD_MS, rob, status, resultMessage, bankResultMessage, commandPayload };
