@@ -165,7 +165,7 @@ function createGames({ client, log, slashAllowed }) {
     } else if (sub === 'braqueurs') {
       m = braquage.boardMessage();
     } else if (sub === 'boutique') {
-      m = economy.shopMessage(interaction.user.id);
+      m = economy.shopMessage(interaction.user.id, braquage.stats()[interaction.user.id]);
     } else if (sub === 'titre') {
       // Acheter ou porter un titre : l'argent va à la banque ; refus en privé.
       const res = economy.chooseTitle(interaction.user.id, interaction.options.getString('choix'), interaction.options.getString('texte'));
@@ -174,6 +174,7 @@ function createGames({ client, log, slashAllowed }) {
           funds: () => `**${res.title.label}** coûte ${economy.money(res.title.price, false)} : tu n'as que ${economy.money(res.balance, false)}.`,
           needtext: () => `Donne ton titre avec l'option \`texte\` (${economy.CUSTOM_MAX} caractères au plus).`,
           text: () => `Texte refusé : ${economy.CUSTOM_MAX} caractères au plus, sans lien, mention ni mise en forme.`,
+          locked: () => `**${res.title.label}** ne s'achète pas : il faut ${res.title.need} ${res.title.unit}. Ton avancée est dans \`/cum boutique\`.`,
           taken: () => `**${res.text}** est déjà pris : un titre personnalisé est unique. Choisis un autre texte.`,
         }[res.reason];
         await interaction.reply({ content: why ? why() : 'Titre inconnu : `/cum boutique` pour la liste.', flags: 64 }).catch(() => {});
@@ -190,6 +191,21 @@ function createGames({ client, log, slashAllowed }) {
       }
       log(`slash /cum joker user=${interaction.user.id} price=${economy.JOKER_PRICE}`);
       m = economy.jokerMessage(interaction.user.id, res);
+    } else if (sub === 'caution') {
+      // Caution : sortir un autre membre de prison, l'argent va à la banque ; refus en privé.
+      const target = interaction.options.getUser('membre');
+      const res = economy.bail(interaction.user.id, target.id);
+      if (!res.ok) {
+        await priv(interaction, {
+          self: 'Payer sa propre caution, ça ne marche pas : demande à un pote.',
+          free: `<@${target.id}> n'est pas en prison.`,
+          jail: '🚔 Tu es en prison aussi : quelqu\'un de libre doit payer.',
+          funds: `La caution coûte ${economy.money(res.price ?? 0, false)} : tu n'as que ${economy.money(res.balance ?? 0, false)}.`,
+        }[res.reason]);
+        return;
+      }
+      log(`slash /cum caution user=${interaction.user.id} target=${target.id} price=${res.price}`);
+      m = economy.bailMessage(interaction.user.id, target.id, res);
     } else if (sub === 'pret') {
       // Prêt de la banque, repris sur le quotidien suivant ; refus en privé.
       const res = economy.borrow(interaction.user.id);

@@ -5,6 +5,7 @@
 //   2. coffre, chacun son tour : un code à trouver avec des indices (le hacker donne un essai de plus), ou un point faible à
 //      percer dans une grille (le gros bras donne une mèche de plus) ; chacun a un indice secret différent, à mettre en commun ;
 //   3. fuite : l'équipe vote, plus c'est risqué plus on garde de butin (le chauffeur ajoute des chances).
+// Un imprévu par casse, tiré au sort (EVENTS), tombe avant le coffre ou avant la fuite : l'équipe vote entre deux réactions.
 // À chaque étape, l'alarme de la banque (src/braquage.js) peut tout faire rater. Réussi : chacun reprend sa mise et sa part du
 // butin, au prorata des mises, après un choix secret : partager, surveiller ou trahir. Raté : mises perdues et prison.
 // Le butin suit les chances de l'équipe (odds) : même jouée parfaitement, une équipe rend en moyenne RTP de ses mises.
@@ -15,7 +16,7 @@ const economy = require('./economy');
 const braquage = require('./braquage');
 
 const COMMAND_NAME = 'casse';
-const BUTTON_RE = /^cs:(role|go|quit|door|digit|del|drill|clue|road|share|watch|betray):([a-f0-9]{8})(?::([a-z0-9]+))?$/;
+const BUTTON_RE = /^cs:(role|go|quit|door|event|digit|del|drill|clue|road|share|watch|betray):([a-f0-9]{8})(?::([a-z0-9]+))?$/;
 const MODAL_RE = /^cs:mod:([a-f0-9]{8}):([a-z]+)$/;
 const MIN_STAKE = 300;
 const MAX_STAKE = 5000;
@@ -26,6 +27,7 @@ const MAX_MULT = 10;
 const RTP = { 2: 0.84, 3: 0.88, 4: 0.92 }; // part des mises rendue en moyenne à une équipe parfaite, selon sa taille
 const LOBBY_MS = 3 * 60_000;
 const VOTE_MS = 40_000;
+const EVENT_MS = 30_000;
 const TRY_MS = 60_000;
 const CLUE_MS = 30_000; // en plus au premier tour, le temps de mettre les indices en commun
 const SHARE_MS = 40_000;
@@ -44,11 +46,11 @@ const ROLES = {
 };
 const DOORS = [['🚪', 'Porte de service'], ['🌀', 'Aération'], ['🕳️', 'Égouts'], ['🚗', 'Parking'], ['🏠', 'Toit']];
 const GUARDS = 2;
-// best : chances d'ouvrir en 3 essais en jouant parfaitement, tous les indices mis en commun, selon la taille de l'équipe (calcul
-// exact, revérifié dans tests/test-casse.js). Avec 4 essais, un jeu parfait ouvre pratiquement toujours : compté 1.
+// best[essais][taille de l'équipe] : chances d'ouvrir en jouant parfaitement, tous les indices mis en commun (calcul exact,
+// revérifié dans tests/test-casse.js). Avec 4 essais ou plus, un jeu parfait ouvre pratiquement toujours : compté 1.
 const SAFES = {
-  code: { role: 'hacker', best: { 2: 0.766, 3: 0.953, 4: 1 } }, // 3 chiffres différents de 0 à 9
-  perceuse: { role: 'bras', best: { 2: 0.782, 3: 0.907, 4: 0.95 } }, // grille de 5 × 4
+  code: { role: 'hacker', best: { 2: { 2: 0.155, 3: 0.31, 4: 0.524 }, 3: { 2: 0.766, 3: 0.953, 4: 1 } } }, // 3 chiffres différents de 0 à 9
+  perceuse: { role: 'bras', best: { 2: { 2: 0.434, 3: 0.613, 4: 0.75 }, 3: { 2: 0.782, 3: 0.907, 4: 0.95 } } }, // grille de 5 × 4
 };
 const TRIES = 3;
 const CODE_LEN = 3;
@@ -82,6 +84,35 @@ const ROADS = {
   lacher: { icon: '💸', name: 'Lâcher des sacs', chance: 0.7, keep: 0.3 },
 };
 const DRIVER_BONUS = 0.1;
+// Imprévus (demandés par le créateur le 23 déc. 2026). at : l'étape qu'il retarde ; role tranche une égalité. Deux réactions, la
+// première si personne ne vote : risk = chance de tout rater, tries = essais au coffre, loot = butin multiplié, road = chances de
+// fuite en plus ou en moins, quick = tours deux fois plus courts. Le butin de départ en tient compte (odds).
+const EVENTS = {
+  chien: { at: 'coffre', role: 'bras', icon: '🐕', name: 'Chien de garde', text: 'Il vous a repérés et il a l\'air d\'avoir faim.', options: [
+    { icon: '🥩', name: 'L\'amadouer', effect: 'un essai de moins au coffre', tries: -1, ok: 'il a mangé votre sandwich et votre temps, un essai de moins.' },
+    { icon: '🏃', name: 'Forcer le passage', effect: '20 % de risque de tout rater', risk: 0.2, ok: 'passés en trombe, il n\'a rien compris.', ko: 'il a réveillé tout le quartier.' },
+  ] },
+  courant: { at: 'coffre', role: 'hacker', icon: '⚡', name: 'Coupure de courant', text: 'Plus de lumière dans la salle des coffres.', options: [
+    { icon: '🔦', name: 'À la lampe', effect: 'tours de 30 s au coffre', quick: true, ok: 'la pile faiblit, 30 s par tour.' },
+    { icon: '🔌', name: 'Rallumer', effect: '10 % de risque de tout rater', risk: 0.1, ok: 'la lumière est revenue, personne n\'a rien vu.', ko: 'l\'alarme est revenue avec la lumière.' },
+  ] },
+  badge: { at: 'coffre', role: 'cerveau', icon: '🪪', name: 'Badge oublié', text: 'Un badge de la banque traîne sur un bureau.', options: [
+    { icon: '✋', name: 'Le laisser', effect: 'rien ne change', ok: 'pas touche, on continue.' },
+    { icon: '🪪', name: 'L\'utiliser', effect: 'un essai de plus au coffre, 15 % de risque de tout rater', tries: 1, risk: 0.15, ok: 'accès autorisé, un essai de plus.', ko: 'badge signalé volé, la sécurité débarque.' },
+  ] },
+  garde: { at: 'fuite', role: 'cerveau', icon: '👮', name: 'Garde à soudoyer', text: 'Il bloque la sortie, et il regarde vos sacs.', options: [
+    { icon: '💵', name: 'Le payer', effect: '20 % du butin pour lui', loot: 0.8, ok: 'il n\'a rien vu, pour 20 % du butin.' },
+    { icon: '🥊', name: 'L\'assommer', effect: '20 % de risque de tout rater', risk: 0.2, ok: 'il dort comme un bébé.', ko: 'il était ceinture noire.' },
+  ] },
+  reserve: { at: 'fuite', role: 'bras', icon: '🗄️', name: 'Deuxième coffre', text: 'Un petit coffre entrouvert, juste à côté de la sortie.', options: [
+    { icon: '🏃', name: 'Filer', effect: 'rien ne change', ok: 'pas de gourmandise, on file.' },
+    { icon: '💰', name: 'Le vider aussi', effect: '50 % de butin en plus, 10 % de chances en moins à la fuite', loot: 1.5, road: -0.1, ok: '50 % de butin en plus, mais la police approche.' },
+  ] },
+  helico: { at: 'fuite', role: 'chauffeur', icon: '🚁', name: 'Hélicoptère', text: 'La police tourne au-dessus du quartier.', options: [
+    { icon: '🌙', name: 'Voyager léger', effect: '25 % du butin abandonné', loot: 0.75, ok: '25 % du butin laissé dans une poubelle.' },
+    { icon: '💨', name: 'Foncer dessous', effect: '10 % de chances en moins à la fuite', road: -0.1, ok: 'le projecteur vous suit, la fuite sera plus dure.' },
+  ] },
+};
 
 const table = createTable((g) => [...g.players.keys()]);
 let rand = () => crypto.randomInt(1e9) / 1e9;
@@ -96,18 +127,31 @@ const team = (g) => [...g.players.values()];
 const withRole = (g, role) => team(g).find((p) => p.role === role) || null;
 const potOf = (g) => team(g).reduce((t, p) => t + p.stake, 0);
 const triesFor = (g) => TRIES + (withRole(g, SAFES[g.kind].role) ? 1 : 0);
-const roadChance = (g, key) => ROADS[key].chance + (withRole(g, 'chauffeur') ? DRIVER_BONUS : 0);
+const roadChance = (g, key) => ROADS[key].chance + (withRole(g, 'chauffeur') ? DRIVER_BONUS : 0) + (g.mod ? g.mod.road : 0);
 
-// Chances de l'équipe si elle joue parfaitement, et multiplicateur des mises qui en découle : la route la plus rentable rend
-// exactement RTP. L'alarme baisse les chances sans augmenter le butin.
+// Une équipe parfaite, une fois entrée : part des mises rendue en moyenne (value) et chances de réussir (chance), avec la
+// meilleure réaction à chaque imprévu et la meilleure des routes données.
+function perfect(g, mult, roads = Object.keys(ROADS)) {
+  const size = Math.max(MIN_TEAM, g.players.size);
+  const opened = (n) => (n > TRIES ? 1 : SAFES[g.kind].best[n][size]);
+  const best = (list) => list.reduce((a, b) => (b.value > a.value ? b : a));
+  const all = Object.values(EVENTS).map((e) => best(e.options.flatMap((o) => roads.map((k) => {
+    const chance = (1 - (o.risk || 0)) * opened(triesFor(g) + (o.tries || 0)) * (ROADS[k].chance + (withRole(g, 'chauffeur') ? DRIVER_BONUS : 0) + (o.road || 0));
+    return { chance, value: chance * (1 + (mult - 1) * ROADS[k].keep * (o.loot || 1)) };
+  }))));
+  const mean = (key) => all.reduce((t, x) => t + x[key], 0) / all.length;
+  return { value: mean('value'), chance: mean('chance') };
+}
+// Chances de l'équipe si elle joue parfaitement (en fonçant, pour tout le butin), et multiplicateur des mises qui en découle : une
+// équipe parfaite récupère en moyenne RTP. L'alarme baisse les chances sans augmenter le butin.
 function odds(g, alarm = braquage.alarm()) {
   const scouted = withRole(g, 'cerveau') ? 1 : 0;
-  const size = Math.max(MIN_TEAM, g.players.size);
-  const inside = ((DOORS.length - GUARDS) / (DOORS.length - scouted)) * (triesFor(g) > TRIES ? 1 : SAFES[g.kind].best[size]);
-  const target = RTP[size] / inside;
-  const mult = Math.min(MAX_MULT, ...Object.keys(ROADS).map((k) => 1 + (target / roadChance(g, k) - 1) / ROADS[k].keep));
-  const chance = inside * roadChance(g, 'foncer') * (1 - braquage.ALARM_RISK * alarm) ** 3;
-  return { chance, mult: Math.floor(mult * 100) / 100 };
+  const entry = (DOORS.length - GUARDS) / (DOORS.length - scouted);
+  const target = RTP[Math.max(MIN_TEAM, g.players.size)] / entry;
+  let [lo, hi] = [1, MAX_MULT];
+  for (let i = 0; i < 30; i++) { const mid = (lo + hi) / 2; if (perfect(g, mid).value > target) hi = mid; else lo = mid; }
+  const mult = Math.floor(lo * 100) / 100;
+  return { chance: entry * perfect(g, mult, ['foncer']).chance * (1 - braquage.ALARM_RISK * alarm) ** 3, mult };
 }
 const lootFor = (g, mult) => Math.min(Math.floor(potOf(g) * (mult - 1)), Math.floor(economy.bank() * LOOT_SHARE));
 
@@ -137,7 +181,7 @@ function open({ channelId, userId, stake, role = 'cerveau', now = Date.now() }) 
   if (no) return no;
   if (!ROLES[role]) return { ok: false, reason: 'role' };
   const kinds = Object.keys(SAFES);
-  const g = { id: newId(), channelId, hostId: userId, kind: kinds[randInt(kinds.length)], state: 'lobby', players: new Map(), deadline: now + LOBBY_MS, votes: new Map(), steps: [], log: [], message: null, dirty: false, result: null };
+  const g = { id: newId(), channelId, hostId: userId, kind: kinds[randInt(kinds.length)], state: 'lobby', players: new Map(), deadline: now + LOBBY_MS, votes: new Map(), steps: [], event: null, mod: { tries: 0, loot: 1, road: 0, quick: false }, log: [], message: null, dirty: false, result: null };
   const res = enter(g, userId, role, stake);
   if (!res.ok) return res;
   g.dirty = false;
@@ -196,7 +240,8 @@ function start(g, now) {
   g.order = [...(expert ? [expert.id] : []), ...team(g).filter((p) => p !== expert).map((p) => p.id)];
   g.guards = draw(DOORS.length, GUARDS);
   g.spotted = withRole(g, 'cerveau') ? g.guards[0] : null;
-  g.log.push(`start players=${g.players.size} roles=${team(g).map((p) => p.role).join('+')} safe=${g.kind} pot=${g.pot} mult=${g.mult} loot=${g.loot} alarm=${g.alarm}`);
+  g.event = Object.keys(EVENTS)[randInt(Object.keys(EVENTS).length)];
+  g.log.push(`start players=${g.players.size} roles=${team(g).map((p) => p.role).join('+')} safe=${g.kind} pot=${g.pot} mult=${g.mult} loot=${g.loot} alarm=${g.alarm} event=${g.event}`);
   phase(g, 'reperage', VOTE_MS, now);
 }
 function phase(g, state, ms, now) { g.state = state; g.deadline = now + ms; g.votes.clear(); g.dirty = true; }
@@ -228,14 +273,32 @@ function vote(g, userId, choice, now) {
   g.votes.set(userId, choice); g.dirty = true;
   if (g.votes.size === g.players.size) resolveVote(g, now);
 }
+// Étape suivante, précédée de l'imprévu s'il tombe là.
+function next(g, step, now) {
+  if (g.event && EVENTS[g.event].at === step) { phase(g, 'imprevu', EVENT_MS, now); return; }
+  if (step === 'coffre') openSafe(g, now); else phase(g, 'fuite', VOTE_MS, now);
+}
+// Imprévu réglé : pas d'alarme ici, et sans vote l'équipe prend la première réaction.
+function resolveEvent(g, now) {
+  const e = EVENTS[g.event];
+  const o = e.options[winnerOf(g, e.role) ?? 0];
+  const failed = Boolean(o.risk) && rand() < o.risk;
+  g.steps.push({ name: 'imprevu', ok: !failed, text: `${e.icon} ${e.name}. ${o.icon} ${o.name} : ${failed ? o.ko : o.ok}` });
+  g.log.push(`step=imprevu event=${g.event} choice=${e.options.indexOf(o)} result=${failed ? 'fail' : 'ok'}`);
+  if (failed) { lose(g, 'imprevu', now); return; }
+  g.mod = { tries: o.tries || 0, loot: o.loot || 1, road: o.road || 0, quick: Boolean(o.quick) };
+  g.event = null;
+  next(g, e.at, now);
+}
 function resolveVote(g, now) {
+  if (g.state === 'imprevu') { resolveEvent(g, now); return; }
   if (g.state === 'reperage') {
     const d = winnerOf(g, 'cerveau');
     if (d === null) { stepDone(g, 'reperage', false, 'Personne n\'a choisi d\'entrée : la patrouille vous a cueillis.', now); return; }
     const guarded = g.guards.includes(d);
     const door = `${DOORS[d][0]} ${DOORS[d][1]}`;
     if (!stepDone(g, 'reperage', !guarded, guarded ? `${door} : un garde vous attendait.` : `${door} : la voie était libre.`, now)) return;
-    openSafe(g, now);
+    next(g, 'coffre', now);
     return;
   }
   const k = winnerOf(g, 'chauffeur');
@@ -243,16 +306,20 @@ function resolveVote(g, now) {
   const road = ROADS[k];
   const escaped = rand() < roadChance(g, k);
   if (!stepDone(g, 'fuite', escaped, escaped ? `${road.icon} ${road.name} : la police est semée.` : `${road.icon} ${road.name} : barrage de police au bout de la rue.`, now)) return;
-  g.kept = Math.floor(g.loot * road.keep);
+  g.kept = keptBy(g, k);
   phase(g, 'partage', SHARE_MS, now);
 }
 
+// Butin gardé par une route : jamais plus de LOOT_SHARE du coffre, même avec un deuxième coffre.
+const keptBy = (g, k) => Math.min(Math.floor(g.loot * g.mod.loot * ROADS[k].keep), Math.floor(economy.bank() * LOOT_SHARE));
+
+const tryMs = (g) => (g.mod.quick ? TRY_MS / 2 : TRY_MS);
 function openSafe(g, now) {
   const secret = g.kind === 'code' ? draw(10, CODE_LEN) : randInt(GRID_W * GRID_H);
   const kinds = draw(CLUES[g.kind].length, g.order.length);
   const clues = new Map(g.order.map((id, i) => { const clue = CLUES[g.kind][kinds[i]]; return [id, clue.text(clue.make(secret))]; }));
-  g.safe = { secret, clues, max: triesFor(g), tries: [], entry: [] };
-  phase(g, 'coffre', TRY_MS + CLUE_MS, now);
+  g.safe = { secret, clues, max: triesFor(g) + g.mod.tries, tries: [], entry: [] };
+  phase(g, 'coffre', tryMs(g) + CLUE_MS, now);
 }
 // Indice secret d'un membre de l'équipe, montré à lui seul (null : pas le moment, ou pas dans l'équipe).
 function clueText(id, userId) {
@@ -270,9 +337,9 @@ function attempt(g, value, now) {
   const code = g.kind === 'code';
   const opened = value !== null && (code ? value.join('') === s.secret.join('') : value === s.secret);
   s.tries.push({ by: turnOf(g), value, hint: value === null ? null : code ? hintsFor(s.secret, value) : near(value, s.secret) });
-  s.entry = []; g.dirty = true; g.deadline = now + TRY_MS;
+  s.entry = []; g.dirty = true; g.deadline = now + tryMs(g);
   if (opened) {
-    if (stepDone(g, 'coffre', true, code ? `Le code était ${s.secret.join(' ')}, coffre ouvert.` : 'Point faible percé, coffre ouvert.', now)) phase(g, 'fuite', VOTE_MS, now);
+    if (stepDone(g, 'coffre', true, code ? `Le code était ${s.secret.join(' ')}, coffre ouvert.` : 'Point faible percé, coffre ouvert.', now)) next(g, 'fuite', now);
   } else if (s.tries.length >= s.max) {
     stepDone(g, 'coffre', false, code ? `Plus d'essai : le code était ${s.secret.join(' ')}.` : 'Plus de mèche : le coffre a tenu.', now);
   }
@@ -286,6 +353,9 @@ function play(id, userId, action, arg = null, now = Date.now()) {
   const n = Number(arg);
   if (action === 'door' && g.state === 'reperage') {
     if (!DOORS[n] || n === g.spotted) return { ok: false, reason: 'cant' };
+    vote(g, userId, n, now);
+  } else if (action === 'event' && g.state === 'imprevu') {
+    if (!EVENTS[g.event].options[n]) return { ok: false, reason: 'cant' };
     vote(g, userId, n, now);
   } else if (action === 'road' && g.state === 'fuite') {
     if (!ROADS[arg]) return { ok: false, reason: 'cant' };
@@ -345,9 +415,11 @@ function win(g, now) {
   const gained = rows.reduce((t, r) => t + r.net, 0);
   const robbed = gained > 0; // tous traîtres : la banque a gardé le butin et les mises
   economy.noteTeamHeist(g.hostId, g.players.size, robbed, Math.abs(gained), now);
-  braquage.teamEnd(rows.map((r) => ({ id: r.id, loot: Math.max(0, r.net), win: r.net > 0 || r.choice !== 'betray' ? 1 : 0, betrayal: stolen && r.choice === 'betray' ? 1 : 0 })), robbed, now);
+  const stats = braquage.teamEnd(rows.map((r) => { const won = r.net > 0 || r.choice !== 'betray' ? 1 : 0; return { id: r.id, loot: Math.max(0, r.net), win: won, heist: won, betrayal: stolen && r.choice === 'betray' ? 1 : 0 }; }), robbed, now);
+  // Titres à débloquer (economy.EARNED) : accordés dès le palier atteint.
+  const unlocked = rows.flatMap((r) => economy.EARNED.filter((t) => (stats[r.id][t.stat] || 0) >= t.need && economy.unlockTitle(r.id, t.key)).map((t) => ({ id: r.id, label: t.label })));
   g.log.push(`share choices=${rows.map((r) => r.choice).join('+')} stolen=${stolen ? 'yes' : 'no'} caught=${caught.length} gained=${gained}`);
-  finish(g, { outcome: 'win', loot, gained, rows: rows.sort((a, b) => b.net - a.net), traitors: traitors.map((p) => p.id), watched, stolen, jail: caught.length ? now + TRAITOR_JAIL_MS : null }, now);
+  finish(g, { outcome: 'win', loot, gained, rows: rows.sort((a, b) => b.net - a.net), unlocked, traitors: traitors.map((p) => p.id), watched, stolen, jail: caught.length ? now + TRAITOR_JAIL_MS : null }, now);
 }
 
 // Minuterie : délais dépassés. Renvoie les casses dont le message est à mettre à jour.
@@ -381,7 +453,7 @@ const embed = (color, title, lines, components, footer = null) => ({
   embeds: [{ color, title, description: lines.filter((l) => l !== null).join('\n'), ...(footer ? { footer: { text: footer } } : {}) }],
   components, allowed_mentions: NO_PING,
 });
-const STEP_NAME = { reperage: 'Repérage', coffre: 'Coffre', fuite: 'Fuite' };
+const STEP_NAME = { reperage: 'Repérage', imprevu: 'Imprévu', coffre: 'Coffre', fuite: 'Fuite' };
 const history = (g) => g.steps.map((s) => `${s.ok ? '✅' : '❌'} **${STEP_NAME[s.name]}** · ${s.text}`);
 const voters = (g, key) => { const ids = [...g.votes].filter(([, v]) => v === key).map(([id]) => `<@${id}>`); return ids.length ? ` · ${ids.join(' ')}` : ''; };
 const PHRASES = {
@@ -393,7 +465,7 @@ const PHRASES = {
 };
 
 function gameMessage(g) {
-  return { lobby: lobbyMessage, reperage: doorMessage, coffre: safeMessage, fuite: roadMessage, partage: shareMessage, done: doneMessage }[g.state](g);
+  return { lobby: lobbyMessage, reperage: doorMessage, imprevu: eventMessage, coffre: safeMessage, fuite: roadMessage, partage: shareMessage, done: doneMessage }[g.state](g);
 }
 function lobbyMessage(g) {
   const alarm = braquage.alarm();
@@ -422,6 +494,14 @@ function doorMessage(g) {
     chief ? `🧠 <@${chief.id}> a repéré un garde : ${DOORS[g.spotted][0]} ${DOORS[g.spotted][1]}.` : null, '',
     ...DOORS.map(([icon, name], i) => `${icon} ${i === g.spotted ? `~~${name}~~ · 👮` : `${name}${voters(g, i)}`}`),
   ], [row(...DOORS.map(([icon, name], i) => btn(i === g.spotted ? 4 : 2, name, icon, `cs:door:${g.id}:${i}`, i === g.spotted)))], `Butin visé : ${fmt(g.loot)} ${economy.UNIT}`);
+}
+function eventMessage(g) {
+  const e = EVENTS[g.event];
+  return embed(0xeb459e, `❗ Imprévu · ${e.icon} ${e.name}`, [
+    ...history(g), '',
+    `${e.text} Votez, fin ${until(g.deadline)}.`, '',
+    ...e.options.map((o, i) => `${o.icon} **${o.name}** · ${o.effect}${voters(g, i)}`),
+  ], [row(...e.options.map((o, i) => btn(2, o.name, o.icon, `cs:event:${g.id}:${i}`)))]);
 }
 const HINT = ['⬛', '🟨', '🟩'];
 const CLUE_LINE = '🤫 Chacun a un indice différent : lisez le vôtre et mettez-les en commun.';
@@ -454,7 +534,7 @@ function roadMessage(g) {
   return embed(0xf5b400, '🚐 Étape 3/3 · La fuite', [
     ...history(g), '',
     `Votez pour la route, fin du vote ${until(g.deadline)}.${withRole(g, 'chauffeur') ? ` 🚐 Chauffeur : +${pct(DRIVER_BONUS)} partout.` : ''}`, '',
-    ...Object.entries(ROADS).map(([k, r]) => `${r.icon} **${r.name}** · ${pct(roadChance(g, k))} · butin ${fmt(Math.floor(g.loot * r.keep))}${voters(g, k)}`),
+    ...Object.entries(ROADS).map(([k, r]) => `${r.icon} **${r.name}** · ${pct(roadChance(g, k))} · butin ${fmt(keptBy(g, k))}${voters(g, k)}`),
   ], [row(...Object.entries(ROADS).map(([k, r]) => btn(2, r.name, r.icon, `cs:road:${g.id}:${k}`)))]);
 }
 function shareMessage(g) {
@@ -473,7 +553,7 @@ function doneMessage(g) {
   if (r.outcome === 'cancel') return embed(0x4f545c, '🏦 Casse annulé', [{ host: `<@${g.hostId}> a annulé le casse.`, alone: 'Personne n\'a rejoint l\'équipe à temps.', bank: 'Il ne reste presque rien dans le coffre.' }[r.why], 'Mises rendues.'], []);
   const list = r.rows.map((x) => `${ROLES[g.players.get(x.id).role].icon} <@${x.id}>${x.choice ? ` ${CHOICES[x.choice]}` : ''} · **${signed(x.net)}**`);
   if (r.outcome === 'fail') {
-    return embed(0xed4245, '🚔 Casse raté', [...history(g), '', `*${pick(PHRASES.fail)}*`, '', ...list, '', `Prison pour toute l'équipe, sortie ${until(r.jail)} : ni casino, ni braquage.`], []);
+    return embed(0xed4245, '🚔 Casse raté', [...history(g), '', `*${pick(PHRASES.fail)}*`, '', ...list, '', `Prison pour toute l'équipe, sortie ${until(r.jail)} : ni casino, ni braquage.\n-# Un pote peut payer la caution : \`/cum caution\``], []);
   }
   const who = r.traitors.map((id) => `<@${id}>`).join(' et ');
   const out = `Sortie de prison ${until(r.jail)}.`;
@@ -488,6 +568,7 @@ function doneMessage(g) {
   return embed(0x57f287, `🏦 Casse réussi · ${economy.coin()} ${fmt(r.loot)}`, [
     ...history(g), '', plot, '', ...list, '',
     `${who && !r.stolen ? '' : 'Mises rendues. '}La banque est à l'abri ${braquage.BANK_SHIELD_MS / 3_600_000} h et son alarme monte d'un cran.`,
+    ...r.unlocked.map((u) => `🏷️ <@${u.id}> débloque le titre **${u.label}**, à porter avec \`/cum titre\`.`),
   ], []);
 }
 // Prochain casse possible : dans /cum solde sur le bot, avec l'alarme (demandé par le créateur le 23 déc. 2026).
@@ -521,6 +602,6 @@ function commandPayload() {
 
 module.exports = {
   COMMAND_NAME, BUTTON_RE, MODAL_RE, MIN_STAKE, MAX_STAKE, MIN_TEAM, MIN_BANK, LOOT_SHARE, MAX_MULT, RTP, ROLES, DOORS, GUARDS, SAFES, TRIES, CODE_LEN, GRID_W, GRID_H, ROADS,
-  DRIVER_BONUS, LOBBY_MS, VOTE_MS, TRY_MS, SHARE_MS, JAIL_MS, TRAITOR_JAIL_MS, CLUE_MS, BETRAY_MAX, WATCH_FEE, CLUES, COOLDOWN_MS, betrayChance, clueText, openText, odds, roadChance, hintsFor, near, turnOf,
+  DRIVER_BONUS, LOBBY_MS, VOTE_MS, TRY_MS, SHARE_MS, JAIL_MS, TRAITOR_JAIL_MS, CLUE_MS, BETRAY_MAX, WATCH_FEE, CLUES, EVENTS, EVENT_MS, perfect, COOLDOWN_MS, betrayChance, clueText, openText, odds, roadChance, hintsFor, near, turnOf,
   open, pickRole, join, quit, launch, play, sweep, takeLog, get, current, resetForTests, gameMessage, stakeModal, parseStake, commandPayload,
 };

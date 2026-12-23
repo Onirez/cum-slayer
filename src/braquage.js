@@ -47,18 +47,20 @@ function bankHit(st, now) {
   st.alarm = { level: Math.min(ALARM_MAX, levelOf(st, now) + 1), at: now };
 }
 // Classement des braqueurs : butin total, braquages réussis et tentés, trahisons réussies.
-function note(st, id, { loot = 0, win = 0, betrayal = 0 }) {
+function note(st, id, { loot = 0, win = 0, betrayal = 0, heist = 0 }) {
   const s = st.stats[id] || (st.stats[id] = { loot: 0, wins: 0, tries: 0, betrayals: 0 });
   s.loot += loot; s.wins += win; s.tries += 1; s.betrayals += betrayal;
+  if (heist) s.heists = (s.heists || 0) + heist; // casses réussis (titre à débloquer)
 }
 // Casse en équipe : le départ consomme la tentative de l'heure de chacun ; la fin met à jour l'alarme et le classement
-// (rows = [{ id, loot, win, betrayal }]).
+// (rows = [{ id, loot, win, betrayal, heist }]). Renvoie les statistiques à jour.
 function teamStart(ids, now = Date.now()) { const st = load(); for (const id of ids) st.tries[id] = now; save(st, now); }
 function teamEnd(rows, success, now = Date.now()) {
   const st = load();
   if (success) bankHit(st, now);
   for (const r of rows) note(st, r.id, r);
   save(st, now);
+  return st.stats;
 }
 
 function rob({ thiefId, targetId, now = Date.now(), rand = Math.random }) {
@@ -119,6 +121,9 @@ function resultMessage(thiefId, targetId, res, rand = Math.random) {
 // Niveau d'alarme : dans /cum solde sur le bot et au départ d'un casse.
 const alarmText = (level) => `🚨 **Alarme** · niveau ${level}/${ALARM_MAX}${level ? ` · ${Math.round(level * ALARM_RISK * 100)} % de risque en plus` : ', tout est calme'}`;
 
+// Statistiques par membre : { loot, wins, tries, betrayals, heists } (avancée des titres à débloquer).
+const stats = () => load().stats;
+
 // /cum braqueurs (demandé par le créateur le 23 déc. 2026) : top 10 au butin, membres encore sur le serveur.
 function boardMessage() {
   const rows = Object.entries(load().stats).filter(([id]) => onServer.here(id)).map(([id, s]) => ({ id, ...s }))
@@ -141,4 +146,4 @@ function commandPayload() {
   };
 }
 
-module.exports = { COMMAND_NAME, SUCCESS, SHARE, MAX_STEAL, MAX_FINE, MIN_BALANCE, COOLDOWN_MS, SHIELD_MS, BANK_SHIELD_MS, BANK, ALARM_MAX, ALARM_RISK, ALARM_DECAY_MS, alarm, alarmText, teamStart, teamEnd, boardMessage, rob, status, resultMessage, commandPayload };
+module.exports = { COMMAND_NAME, SUCCESS, SHARE, MAX_STEAL, MAX_FINE, MIN_BALANCE, COOLDOWN_MS, SHIELD_MS, BANK_SHIELD_MS, BANK, ALARM_MAX, ALARM_RISK, ALARM_DECAY_MS, alarm, alarmText, teamStart, teamEnd, stats, boardMessage, rob, status, resultMessage, commandPayload };

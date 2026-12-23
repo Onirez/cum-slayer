@@ -28,6 +28,8 @@ const reset = (bank = 40_000, balances = 5000) => {
   for (const id of [A, B, C, D, E]) eco.credit(id, balances - 1000);
 };
 const total = () => { const d = eco.load(); return d.bank + Object.values(d.players).reduce((t, p) => t + p.balance, 0) + Object.values(d.pending).reduce((t, h) => t + h.amount, 0); };
+// Départ, sans imprévu (testés à part).
+const go = (x, event = null) => { const res = casse.launch(x.id, A, NOW); x.event = event; return res; };
 // Équipe prête au départ : coffre (0 = code, 0.9 = perceuse), rôles et mises.
 function squad(kind, members, now = NOW) {
   queue.push(kind === 'code' ? 0 : 0.9);
@@ -96,10 +98,11 @@ function chance(kind, k, t, samples) {
   }
   return p / subs.length;
 }
-const exact = Object.fromEntries(['perceuse', 'code'].map((kind) => [kind, Object.fromEntries([2, 3, 4].map((k) => [k, chance(kind, k, 3, 36)]))]));
-console.log(`     coffres en jeu parfait, 3 essais : ${JSON.stringify(exact)}`);
-ok([2, 3, 4].every((k) => { const d = casse.SAFES.perceuse.best[k] - exact.perceuse[k]; return d >= 0 && d < 0.002; }), 'perceuse : chances d\'un jeu parfait avec les indices, calculées exactement');
-ok([2, 3, 4].every((k) => Math.abs(casse.SAFES.code.best[k] - exact.code[k]) < 0.08), 'code : chances d\'un jeu parfait avec les indices (tirages résolus exactement)');
+const exact = Object.fromEntries(['perceuse', 'code'].map((kind) => [kind, Object.fromEntries([2, 3].map((t) => [t, Object.fromEntries([2, 3, 4].map((k) => [k, chance(kind, k, t, t === 2 ? 300 : 36)]))]))]));
+console.log(`     coffres en jeu parfait, 2 et 3 essais : ${JSON.stringify(exact)}`);
+const near2 = (kind, max) => [2, 3].every((t) => [2, 3, 4].every((k) => max(casse.SAFES[kind].best[t][k] - exact[kind][t][k])));
+ok(near2('perceuse', (d) => d >= 0 && d < 0.002), 'perceuse : chances d\'un jeu parfait avec les indices, calculées exactement');
+ok(near2('code', (d) => Math.abs(d) < 0.08), 'code : chances d\'un jeu parfait avec les indices (tirages résolus exactement)');
 ok(Object.values(casse.CLUES).every((l) => l.length === 4) && ['perceuse', 'code'].every((kind) => SAFE[kind].secrets.filter((_, i) => i % 7 === 0).every((s) => casse.CLUES[kind].every((c) => { const v = c.make(s); return c.fits(s, v) && c.text(v).length > 10; }))), 'chaque indice est vrai');
 const evenly = (kind) => casse.CLUES[kind].every((c) => new Set(SAFE[kind].secrets.filter((_, i) => i % (kind === 'code' ? 97 : 1) === 0).map((s) => valuesOf(c, s).length)).size === 1);
 ok(evenly('perceuse') && evenly('code'), 'chaque indice a toujours le même nombre de tirages possibles (sinon les chances seraient fausses)');
@@ -114,8 +117,13 @@ for (const kind of ['code', 'perceuse']) {
     if (rs.length < 2) continue;
     const g = { kind, players: new Map(rs.map((r, i) => [String(i), { id: String(i), role: r, stake: 1000 }])) };
     const { mult } = casse.odds(g, 0);
-    const inside = (3 / (rs.includes('cerveau') ? 4 : 5)) * (rs.includes(casse.SAFES[kind].role) ? 1 : casse.SAFES[kind].best[rs.length]);
-    const back = Math.max(...Object.entries(casse.ROADS).map(([k, r]) => inside * casse.roadChance(g, k) * (1 + (mult - 1) * r.keep)));
+    // Recalculé à part : meilleure réaction à chaque imprévu, puis meilleure route.
+    const entry = 3 / (rs.includes('cerveau') ? 4 : 5); const tries = rs.includes(casse.SAFES[kind].role) ? 4 : 3; const drive = rs.includes('chauffeur') ? 0.1 : 0;
+    const back = entry * Object.values(casse.EVENTS).reduce((t, e) => t + Math.max(...e.options.map((o) => {
+      const n = tries + (o.tries || 0); const safe = n >= 4 ? 1 : casse.SAFES[kind].best[n][rs.length];
+      return (1 - (o.risk || 0)) * safe * Math.max(...Object.values(casse.ROADS).map((r) => (r.chance + drive + (o.road || 0)) * (1 + (mult - 1) * r.keep * (o.loot || 1))));
+    })), 0) / Object.keys(casse.EVENTS).length;
+    ok(back <= casse.RTP[rs.length] && back > casse.RTP[rs.length] - 0.01, `${kind}, ${rs.join('+')} : ×${mult}, ${(100 * back).toFixed(1)} % des mises au mieux`);
     worst = Math.max(worst, back); least = Math.min(least, mult); seenMult.push(mult);
   }
 }
@@ -153,7 +161,7 @@ reset();
 const t0 = total();
 g = squad('code', [[A, 'cerveau', 1000], [B, 'hacker', 500], [C, 'chauffeur', 500]]);
 queue.push(0, 0.1); // gardes : entrées 0 et 1
-casse.launch(g.id, A, NOW);
+go(g);
 ok(g.state === 'reperage' && g.pot === 2000 && g.loot === Math.floor(2000 * (g.mult - 1)) && g.spotted === 0 && casse.gameMessage(g).components[0].components[0].disabled, 'départ : le cerveau repère un garde, entrée barrée');
 ok(braquage.status(A, NOW).next_try && braquage.status(C, NOW).next_try, 'départ : tentative de l\'heure consommée pour toute l\'équipe');
 ok(casse.play(g.id, D, 'door', '2', NOW).reason === 'not_player' && casse.play(g.id, A, 'door', '0', NOW).reason === 'cant', 'spectateur et entrée gardée connue refusés');
@@ -200,7 +208,7 @@ ok(braquage.alarm(NOW + 25 * H) === 0 && /niveau 1\/5/.test(braquage.alarmText(1
 reset();
 g = squad('perceuse', [[A, 'bras', 1000], [B, 'chauffeur', 1000]]);
 queue.push(0, 0.1);
-casse.launch(g.id, A, NOW);
+go(g);
 queue.push(0.99, 0); // pas d'alarme, point faible en case 0
 casse.play(g.id, A, 'door', '4', NOW); casse.play(g.id, B, 'door', '4', NOW);
 ok(g.state === 'coffre' && g.safe.secret === 0 && g.safe.max === 4 && casse.gameMessage(g).components.length === 5 && casse.gameMessage(g).components.slice(0, 4).every((r) => r.components.length === 5) && /Mon indice/.test(T(casse.gameMessage(g))), 'perceuse : grille de 20 cases, 4 mèches avec le gros bras');
@@ -219,24 +227,58 @@ ok(/Prison/.test(JSON.stringify(eco.balanceMessage(A).embeds)) && eco.summary(A)
 
 // Repérage et fuite ratés, aucun vote, alarme.
 const quick = (setup) => { reset(); const x = squad('perceuse', [[A, 'cerveau', 1000], [B, 'bras', 1000]]); setup(x); return x; };
-g = quick((x) => { queue.push(0, 0.1); casse.launch(x.id, A, NOW); casse.play(x.id, A, 'door', '1', NOW); casse.play(x.id, B, 'door', '1', NOW); });
+g = quick((x) => { queue.push(0, 0.1); go(x); casse.play(x.id, A, 'door', '1', NOW); casse.play(x.id, B, 'door', '1', NOW); });
 ok(g.result.outcome === 'fail' && g.result.at === 'reperage' && /garde vous attendait/.test(T(casse.gameMessage(g))), 'entrée gardée : raté');
-g = quick((x) => { queue.push(0, 0.1); casse.launch(x.id, A, NOW); casse.sweep(NOW + casse.VOTE_MS); });
+g = quick((x) => { queue.push(0, 0.1); go(x); casse.sweep(NOW + casse.VOTE_MS); });
 ok(g.result.outcome === 'fail' && /Personne n'a choisi/.test(g.steps[0].text), 'aucun vote : raté');
-g = quick((x) => { queue.push(0, 0.1); casse.launch(x.id, A, NOW); casse.play(x.id, A, 'door', '3', NOW); casse.sweep(NOW + casse.VOTE_MS); });
+g = quick((x) => { queue.push(0, 0.1); go(x); casse.play(x.id, A, 'door', '3', NOW); casse.sweep(NOW + casse.VOTE_MS); });
 ok(g.state === 'coffre', 'fin du délai : les votes exprimés suffisent');
 g = quick((x) => {
   fs.writeFileSync(process.env.BRAQUAGE_FILE, JSON.stringify({ alarm: { level: 5, at: NOW } }));
-  queue.push(0, 0.1); casse.launch(x.id, A, NOW); queue.push(0.2);
+  queue.push(0, 0.1); go(x); queue.push(0.2);
   casse.play(x.id, A, 'door', '3', NOW); casse.play(x.id, B, 'door', '3', NOW);
 });
 ok(g.alarm === 5 && g.result.outcome === 'fail' && /alarme s'est déclenchée/.test(g.steps[0].text), 'alarme au niveau 5 : 25 % de tout rater à chaque étape');
+
+// ---- imprévus ----
+ok(Object.values(casse.EVENTS).every((e) => e.options.length === 2 && ['coffre', 'fuite'].includes(e.at) && casse.ROLES[e.role] && e.options.every((o) => o.ok && Boolean(o.risk) === Boolean(o.ko))), 'imprévus bien formés');
+const surprise = (event, { kind = 'code', roll = [] } = {}) => {
+  reset();
+  const x = squad(kind, [[A, 'cerveau', 1000], [B, 'hacker', 1000]]);
+  queue.push(0, 0.1); go(x, event);
+  queue.push(0.99, ...roll); casse.play(x.id, A, 'door', '3', NOW); casse.play(x.id, B, 'door', '3', NOW);
+  return x;
+};
+reset(); g = squad('code', [[A, 'cerveau', 1000], [B, 'hacker', 1000]]); queue.push(0, 0.1, 0.2); casse.launch(g.id, A, NOW);
+ok(g.event === 'courant' && casse.takeLog(g).some((l) => / event=courant$/.test(l)), 'un imprévu tiré au départ, noté au journal');
+g = surprise('chien');
+ok(g.state === 'imprevu' && /Chien de garde/.test(T(casse.gameMessage(g))) && casse.gameMessage(g).components[0].components.length === 2 && !/Chien/.test(JSON.stringify(g.steps)), 'imprévu avant le coffre : deux réactions');
+ok(casse.play(g.id, D, 'event', '0', NOW).reason === 'not_player' && casse.play(g.id, A, 'event', '2', NOW).reason === 'cant' && casse.play(g.id, A, 'digit', '1', NOW).reason === 'cant', 'spectateur et choix inconnu refusés');
+casse.play(g.id, A, 'event', '0', NOW); casse.play(g.id, B, 'event', '0', NOW);
+ok(g.state === 'coffre' && g.safe.max === 3 && /Imprévu\*\* · 🐕/.test(T(casse.gameMessage(g))), 'chien amadoué : un essai de moins');
+g = surprise('chien'); queue.push(0.1);
+casse.play(g.id, A, 'event', '1', NOW); casse.play(g.id, B, 'event', '1', NOW);
+ok(g.result.outcome === 'fail' && g.result.at === 'imprevu' && /réveillé tout le quartier/.test(T(casse.gameMessage(g))) && eco.jailedUntil(A, NOW), 'passage en force raté : casse raté');
+g = surprise('courant'); casse.sweep(NOW + casse.EVENT_MS);
+ok(g.state === 'coffre' && g.deadline === NOW + casse.EVENT_MS + casse.TRY_MS / 2 + casse.CLUE_MS, 'aucun vote : première réaction ; à la lampe, tours de 30 s');
+g = surprise('badge'); queue.push(0.5); casse.play(g.id, A, 'event', '1', NOW); casse.play(g.id, B, 'event', '0', NOW);
+ok(g.state === 'coffre' && g.safe.max === 5, 'égalité : le spécialiste tranche ; badge utilisé, un essai de plus');
+const crackIt = (x) => { queue.push(0.99); g.safe.secret.forEach((d) => casse.play(x.id, casse.turnOf(x), 'digit', String(d), NOW)); };
+g = surprise('reserve'); ok(g.state === 'coffre', 'imprévu de la fuite : rien avant le coffre'); crackIt(g);
+ok(g.state === 'imprevu', 'imprévu avant la fuite');
+casse.play(g.id, A, 'event', '1', NOW); casse.play(g.id, B, 'event', '1', NOW);
+ok(g.state === 'fuite' && Math.abs(casse.roadChance(g, 'foncer') - 0.25) < 1e-9 && /25 %\*{0,2} · butin/.test(T(casse.gameMessage(g))), 'deuxième coffre : 10 % de chances en moins');
+queue.push(0.1); casse.play(g.id, A, 'road', 'foncer', NOW); casse.play(g.id, B, 'road', 'foncer', NOW);
+ok(g.kept === Math.min(Math.floor(g.loot * 1.5), 10_000), 'deuxième coffre : 50 % de butin en plus');
+g = surprise('reserve'); eco.setBankForTests(5000); crackIt(g); casse.play(g.id, A, 'event', '1', NOW); casse.play(g.id, B, 'event', '1', NOW);
+queue.push(0.1); casse.play(g.id, A, 'road', 'foncer', NOW); casse.play(g.id, B, 'road', 'foncer', NOW);
+ok(g.kept === 1250, 'même avec un deuxième coffre, 25 % de la banque au plus');
 
 // ---- trahison ----
 const heist = (roll) => {
   reset();
   const x = squad('perceuse', [[A, 'cerveau', 1000], [B, 'bras', 1000], [C, 'chauffeur', 2000]]);
-  queue.push(0, 0.1); casse.launch(x.id, A, NOW);
+  queue.push(0, 0.1); go(x);
   queue.push(0.99, 0); for (const id of [A, B, C]) casse.play(x.id, id, 'door', '3', NOW);
   queue.push(0.99); casse.play(x.id, B, 'drill', '0', NOW);
   queue.push(0.1, 0.99); for (const id of [A, B, C]) casse.play(x.id, id, 'road', 'foncer', NOW);
@@ -271,11 +313,21 @@ ok(g.result.outcome === 'win' && !g.result.traitors.length, 'sans choix : on par
 // Trahir n'est jamais plus rentable que partager, quelle que soit la mise.
 ok([[300, 3000], [300, 300], [5000, 300], [300, 5000, 5000, 5000]].every(([mine, ...o]) => { const pot = mine + o.reduce((t, n) => t + n, 0); return [1, 3].every((m) => { const loot = pot * m; return casse.betrayChance({ pot }, { stake: mine }) * (mine + loot) <= mine + (loot * mine) / pot; }); }), 'trahir ne rapporte jamais plus en moyenne que partager');
 
+// ---- titres à débloquer ----
+reset();
+fs.writeFileSync(process.env.BRAQUAGE_FILE, JSON.stringify({ stats: { [A]: { loot: 0, wins: 9, tries: 9, betrayals: 0, heists: 4 }, [B]: { loot: 0, wins: 4, tries: 9, betrayals: 2, heists: 1 } } }));
+const keep = fs.readFileSync(process.env.BRAQUAGE_FILE);
+ok(eco.chooseTitle(A, 'perceur').reason === 'locked' && /`\s+4\/5` 🔒 Perceur de coffres/.test(eco.shopMessage(A, braquage.stats()[A]).embeds[0].fields[1].value), 'titre à débloquer : pas à vendre, avancée dans la boutique');
+g = heist(0.2); fs.writeFileSync(process.env.BRAQUAGE_FILE, keep);
+pickAll(g, ['share', 'betray', 'share']);
+ok(g.result.stolen && g.result.unlocked.map((u) => `${u.id}:${u.label}`).sort().join() === `${A}:Perceur de coffres,${B}:Judas` && /débloque le titre \*\*Judas/.test(T(casse.gameMessage(g))), '5e casse réussi : Perceur de coffres ; 3e trahison : Judas');
+ok(!eco.unlockTitle(A, 'perceur') && eco.chooseTitle(A, 'perceur').action === 'wear' && /Perceur de coffres/.test(JSON.stringify(eco.balanceMessage(A))) && eco.chooseTitle(C, 'perso', 'jùdas').reason === 'taken', 'accordé une fois, portable, et réservé');
+
 // ---- argent : plafonds et redémarrage ----
 reset(4000);
 g = squad('code', [[A, 'cerveau', 2000], [B, 'hacker', 2000]]);
 ok(/plafond : 25 % du coffre/.test(T(casse.gameMessage(g))), 'butin plafonné affiché');
-casse.launch(g.id, A, NOW);
+go(g);
 ok(g.loot === 1000, 'butin : 25 % du coffre au plus');
 ok(eco.refundPending() === 2 && eco.balance(A) === 5000 && eco.balance(B) === 5000, 'redémarrage en plein casse : mises rendues');
 reset(1999);
@@ -283,7 +335,7 @@ ok(casse.open({ channelId: 'c1', userId: A, stake: 500, now: NOW }).reason === '
 reset();
 g = squad('code', [[A, 'cerveau', 500], [B, 'hacker', 500]]);
 eco.setBankForTests(100);
-casse.launch(g.id, A, NOW);
+go(g);
 ok(g.result.outcome === 'cancel' && g.result.why === 'bank' && eco.balance(A) === 5000, 'banque vidée pendant la préparation : annulé, mises rendues');
 ok(casse.takeLog(g).some((l) => l.startsWith('done outcome=cancel')) && casse.takeLog(g).length === 0, 'journal des étapes');
 

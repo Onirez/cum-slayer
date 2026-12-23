@@ -358,6 +358,17 @@ const duel = require('../src/duel');
   client.emit('interactionCreate', cmd(K1, 'mines', { mise: 100 }));
   await wait();
   assert.ok(last().reply.flags === 64 && /en prison/.test(last().reply.content), 'prison : casino refusé en privé');
+  // /cum caution : refus en privé, puis payée par quelqu'un de libre.
+  client.emit('interactionCreate', sub(K1, 'cum', 'caution', { id: K1 }));
+  await wait();
+  assert.ok(last().reply.flags === 64 && /demande à un pote/.test(last().reply.content), '/cum caution : pas pour soi');
+  eco.credit(A, 1000);
+  client.emit('interactionCreate', sub(A, 'cum', 'caution', { id: K1 }));
+  await wait();
+  assert.ok(!last().reply.flags && /Caution payée/.test(last().reply.embeds[0].title) && last().reply.allowedMentions.users.join() === K1 && !eco.jailedUntil(K1), '/cum caution : payée, public, sortie immédiate');
+  client.emit('interactionCreate', pick(A, 'titre', 'judas'));
+  await wait();
+  assert.ok(last().reply.flags === 64 && /ne s'achète pas : il faut 3 trahisons/.test(last().reply.content), '/cum titre : titre à débloquer, refus privé');
   client.emit('interactionCreate', pick(K1, 'braqueurs', null));
   await wait();
   assert.ok(!last().reply.flags && /braqueurs/.test(last().reply.embeds[0].title) && last().reply.allowedMentions.parse.length === 0, '/cum braqueurs : public, sans ping');
@@ -373,6 +384,12 @@ const duel = require('../src/duel');
   casse.launch(hg.id, S1);
   const free = [0, 1, 2, 3, 4].find((d) => !hg.guards.includes(d));
   casse.play(hg.id, S1, 'door', String(free)); casse.play(hg.id, S2, 'door', String(free));
+  if (hg.state === 'imprevu') { // tiré au sort : seulement s'il tombe avant le coffre
+    client.emit('interactionCreate', button(S1, `cs:event:${hg.id}:0`));
+    await wait();
+    assert.ok(/Imprévu/.test(last().update.embeds[0].title), '/casse : vote sur l\'imprévu');
+    casse.play(hg.id, S2, 'event', '0');
+  }
   assert.equal(hg.state, 'coffre');
   client.emit('interactionCreate', button(S1, `cs:clue:${hg.id}`));
   await wait();
