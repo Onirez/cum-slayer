@@ -1,11 +1,12 @@
 'use strict';
 // /blackjack mise:<$CUM> : une partie contre le croupier (le bot), jouée dans le salon avec des boutons.
-// Règles : le croupier tire à 16 et s'arrête sur tous les 17 ; blackjack payé 3:2 ; victoire 1:1 ; égalité = mise rendue ;
+// Règles : le croupier tire à 16 et sur 17 souple (un as compté 11), s'arrête sur les autres 17 (demandé par le créateur le
+// 23 déc. 2026 : en restant sur tous les 17, le jeu rendait plus que la mise à qui jouait parfaitement) ; blackjack payé 3:2 ; victoire 1:1 ; égalité = mise rendue ;
 // doubler avec les deux premières cartes d'une main (une seule carte puis on reste) ; séparer deux cartes de même valeur
 // (une seule séparation, mise égale sur la 2e main, doubler permis ensuite, un 21 après séparation paie 1:1 ; après une
 // séparation d'as, une seule carte par main) ; pas d'assurance.
 // Comme un vrai croupier, il joue carte par carte quand les mains sont finies : il retourne sa carte cachée, puis tire une
-// carte par seconde (DEALER_STEP_MS, avancé par sweep) jusqu'à 17 ou plus.
+// carte par seconde (DEALER_STEP_MS, avancé par sweep) jusqu'à 17 dur ou 18 et plus.
 // La mise est débitée au départ (economy.hold) et le paiement se règle à la fin. Les parties vivent en mémoire.
 // Pas de modèle, pas de Discord ici : slash_handlers.js applique les messages.
 const crypto = require('crypto');
@@ -43,6 +44,8 @@ function total(hand) {
 const isBlackjack = (hand) => hand.length === 2 && total(hand) === 21;
 // Main « souple » : un as compte encore pour 11.
 const isSoft = (hand) => hand.some((c) => c.r === 'A') && hand.reduce((sum, c) => sum + (c.r === 'A' ? 1 : cardValue(c)), 0) + 10 <= 21;
+// Le croupier s'arrête à 18 et plus, ou à 17 sans as compté 11 ; il tire sur 17 souple.
+const dealerStands = (hand) => total(hand) > 17 || (total(hand) === 17 && !isSoft(hand));
 
 // ---------- parties ----------
 // g.hands : une main (ou deux après séparation) { cards, bet, doubled, locked } ; g.active : la main en cours.
@@ -67,6 +70,8 @@ const draw = (deck) => { if (!deck.length) deck.push(...freshShoe()); return dec
 function start({ userId, channelId, bet, now = Date.now(), deck = null }) {
   if (!Number.isInteger(bet) || bet < MIN_BET || bet > MAX_BET) return { ok: false, reason: 'bet' };
   if (busy(userId)) return { ok: false, reason: 'busy' };
+  // La banque doit pouvoir payer un blackjack (3:2) ; doubler ou séparer demandent ensuite qu'elle couvre toute la mise.
+  if (economy.bank() < Math.floor(bet * 1.5)) return { ok: false, reason: 'bank' };
   let reshuffled = false;
   if (!deck) {
     if (shoe.length < RESHUFFLE_AT) { shoe.length = 0; shoe.push(...freshShoe()); reshuffled = true; }
@@ -94,10 +99,10 @@ function endHands(g, now = Date.now(), timeout = false) {
   g.state = 'dealer'; g.revealed = false; g.timedOut = timeout; g.dealerAt = now + DEALER_STEP_MS;
   return g;
 }
-// Un geste du croupier : retourner sa carte cachée, puis tirer une carte ; à 17 ou plus il s'arrête et la partie se règle.
+// Un geste du croupier : retourner sa carte cachée, puis tirer une carte ; arrêté (dealerStands), la partie se règle.
 function dealerStep(g, now = Date.now()) {
   if (g.revealed) g.dealer.push(draw(g.deck)); else g.revealed = true;
-  if (total(g.dealer) >= 17) return settle(g, g.timedOut);
+  if (dealerStands(g.dealer)) return settle(g, g.timedOut);
   g.dealerAt = now + DEALER_STEP_MS;
   return g;
 }
@@ -107,7 +112,7 @@ function settle(g, timeout = false) {
   const natural = g.hands.length === 1 && isBlackjack(g.hands[0].cards);
   const dealerNatural = isBlackjack(g.dealer);
   if (!natural && !dealerNatural && g.hands.some((h) => total(h.cards) <= 21)) {
-    while (total(g.dealer) < 17) g.dealer.push(draw(g.deck));
+    while (!dealerStands(g.dealer)) g.dealer.push(draw(g.deck));
   }
   const dt = total(g.dealer);
   const results = g.hands.map((h) => {
@@ -155,10 +160,13 @@ function stand(id, userId, now = Date.now()) {
   return { ok: true, game: c.game };
 }
 const canDouble = (g) => cur(g).cards.length === 2 && !cur(g).doubled && !cur(g).locked;
+// Doubler ou séparer : la banque doit pouvoir payer le gain de toute la mise, rallonge comprise.
+const bankCovers = (g) => economy.bank() >= totalBet(g) + cur(g).bet;
 function double(id, userId, now = Date.now()) {
   const c = check(id, userId); if (!c.ok) return c;
   const g = c.game; const h = cur(g);
   if (!canDouble(g)) return { ok: false, reason: 'cant' };
+  if (!bankCovers(g)) return { ok: false, reason: 'bank' };
   const more = economy.addToHold(userId, g.id, h.bet);
   if (!more.ok) return { ok: false, reason: 'funds', balance: more.balance };
   h.bet *= 2; h.doubled = true;
@@ -172,6 +180,7 @@ function split(id, userId, now = Date.now()) {
   const c = check(id, userId); if (!c.ok) return c;
   const g = c.game;
   if (!canSplit(g)) return { ok: false, reason: 'cant' };
+  if (!bankCovers(g)) return { ok: false, reason: 'bank' };
   const bet = g.hands[0].bet;
   const more = economy.addToHold(userId, g.id, bet);
   if (!more.ok) return { ok: false, reason: 'funds', balance: more.balance };
@@ -261,12 +270,13 @@ function buttons(g, bal) {
     ] }];
   }
   const h = cur(g);
+  const covered = bankCovers(g);
   const row = [
     { type: 2, style: 1, label: 'Tirer', emoji: { name: '🃏' }, custom_id: `bj:hit:${g.id}` },
     { type: 2, style: 3, label: 'Rester', emoji: { name: '✋' }, custom_id: `bj:std:${g.id}` },
-    { type: 2, style: 2, label: `Doubler (${fmt(h.bet)})`, emoji: { name: '⏫' }, custom_id: `bj:dbl:${g.id}`, disabled: !canDouble(g) || bal < h.bet },
+    { type: 2, style: 2, label: `Doubler (${fmt(h.bet)})`, emoji: { name: '⏫' }, custom_id: `bj:dbl:${g.id}`, disabled: !canDouble(g) || bal < h.bet || !covered },
   ];
-  if (canSplit(g)) row.push({ type: 2, style: 2, label: `Séparer (${fmt(h.bet)})`, emoji: { name: '✂️' }, custom_id: `bj:spl:${g.id}`, disabled: bal < h.bet });
+  if (canSplit(g)) row.push({ type: 2, style: 2, label: `Séparer (${fmt(h.bet)})`, emoji: { name: '✂️' }, custom_id: `bj:spl:${g.id}`, disabled: bal < h.bet || !covered });
   return [{ type: 1, components: row }];
 }
 // Fin de partie : rejouer la même mise, ou choisir une autre mise dans une fenêtre de saisie.
@@ -300,7 +310,7 @@ function gameMessage(g, rand = Math.random) {
         redCard(g),
         turn,
       ].filter(Boolean).join('\n\n'),
-      footer: { text: `${sabot(g)} · blackjack payé 3:2 · le croupier tire à 16, reste à 17` },
+      footer: { text: `${sabot(g)} · blackjack payé 3:2 · le croupier tire à 16 et sur 17 souple` },
     }],
     components: buttons(g, bal),
     allowed_mentions: NO_PING,

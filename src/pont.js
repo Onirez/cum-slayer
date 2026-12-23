@@ -35,16 +35,20 @@ function resetForTests() { table.reset(); finished.clear(); }
 
 // Multiplicateur après `steps` rangées traversées (arrondi au centième inférieur, comme l'affichage).
 const multiplier = (steps) => Math.floor(HOUSE * 2 ** steps * 100 + 1e-9) / 100;
-const cashValue = (g, steps = g.steps.length) => Math.min(MAX_PAYOUT, Math.floor(g.bet * multiplier(steps) + 1e-9));
+// Plafond de la partie : MAX_PAYOUT, ou moins si la banque ne peut pas payer plus (fixé au départ, mise comprise).
+const cashValue = (g, steps = g.steps.length) => Math.min(g.cap, Math.floor(g.bet * multiplier(steps) + 1e-9));
 
 // solid : côté de la vitre qui tient dans chaque rangée (0 = gauche, 1 = droite), tiré au départ.
 function start({ userId, channelId, bet, now = Date.now(), solid = null }) {
   if (!Number.isInteger(bet) || bet < MIN_BET || bet > MAX_BET) return { ok: false, reason: 'bet' };
   if (busy(userId)) return { ok: false, reason: 'busy' };
+  // Ce que la banque peut payer (mise comprise) ; si elle ne peut même pas payer la première vitre, on ne joue pas.
+  const cap = bet > 0 ? Math.min(MAX_PAYOUT, economy.bank() + bet) : MAX_PAYOUT;
+  if (bet > 0 && cap < Math.floor(bet * multiplier(1) + 1e-9)) return { ok: false, reason: 'bank' };
   const id = newId();
   const held = economy.hold(userId, id, bet);
   if (!held.ok) return { ok: false, reason: 'funds', balance: held.balance };
-  const g = { id, userId, channelId, bet, solid: solid || Array.from({ length: STEPS }, () => crypto.randomInt(2)), steps: [], state: 'playing', deadline: now + ACTION_MS, message: null, result: null };
+  const g = { id, userId, channelId, bet, cap, solid: solid || Array.from({ length: STEPS }, () => crypto.randomInt(2)), steps: [], state: 'playing', deadline: now + ACTION_MS, message: null, result: null };
   games.set(id, g);
   return { ok: true, game: g };
 }
@@ -78,7 +82,7 @@ function step(id, userId, side, now = Date.now()) {
   if (g.solid[g.steps.length] !== s) return { ok: true, game: settle(g, 'fall', { fell: s }) };
   g.steps.push(s);
   if (g.steps.length >= STEPS) settle(g, 'cross');
-  else if (cashValue(g) >= MAX_PAYOUT) settle(g, 'cap');
+  else if (cashValue(g) >= g.cap) settle(g, 'cap');
   else g.deadline = now + ACTION_MS;
   return { ok: true, game: g };
 }
@@ -160,7 +164,7 @@ function gameMessage(g, rand = Math.random) {
         `➡️ Rangée ${steps + 1}/${STEPS} : **${fmt(next)}** (${x(multiplier(steps + 1))}) · une vitre sur deux casse`,
         `⏱️ Fin du tour <t:${Math.floor(g.deadline / 1000)}:R>`,
       ].join('\n\n'),
-      footer: { text: `Gain plafonné à ${fmt(MAX_PAYOUT)} ${economy.UNIT} (et à ce que la banque peut payer)` },
+      footer: { text: `Gain plafonné à ${fmt(g.cap)} ${economy.UNIT}${g.cap < MAX_PAYOUT ? ' : ce que la banque peut payer' : ''}` },
     }],
     components: [{ type: 1, components: [
       { type: 2, style: 1, label: 'Gauche', emoji: { name: '⬅️' }, custom_id: `pt:L:${g.id}` },

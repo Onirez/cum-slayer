@@ -63,11 +63,14 @@ function open({ channelId, userId, bet, auto = null, now = Date.now(), crash = n
   if (busy(userId)) return { ok: false, reason: 'busy' };
   if (cur && cur.state === 'flying') return { ok: false, reason: 'flying', game: cur };
   if (cur && cur.players.size >= MAX_PLAYERS) return { ok: false, reason: 'full', game: cur };
+  // Ce que la banque peut payer à ce joueur (mise comprise), en multiplicateur : il encaisse d'office s'il l'atteint.
+  const limit = bet > 0 ? Math.floor(((economy.bank() + bet) / bet) * 100 + 1e-9) / 100 : MAX_MULT;
+  if (limit < MIN_AUTO) return { ok: false, reason: 'bank' };
   const g = cur || { id: newId(), channelId, state: 'boarding', launchAt: now + BOARD_MS, crash: crash ?? crashPoint(), flyAt: null, crashAt: null, players: new Map(), message: null, dirty: false, shownAt: 0, result: null };
   const held = economy.hold(userId, holdKey(g, userId), bet);
   if (!held.ok) return { ok: false, reason: 'funds', balance: held.balance };
   if (!cur) { rounds.set(g.id, g); byChannel.set(channelId, g.id); }
-  g.players.set(userId, { id: userId, bet, auto, cashed: null, payout: 0 });
+  g.players.set(userId, { id: userId, bet, auto, limit: limit < MAX_MULT ? limit : null, cashed: null, payout: 0 });
   lastBet.set(userId, bet);
   lastAuto.set(userId, auto);
   g.dirty = Boolean(cur);
@@ -90,14 +93,16 @@ function pay(g, p, mult) {
   g.dirty = true;
   return res.balance;
 }
-// Heure de l'encaissement auto d'un joueur encore en vol (null : à la main, ou au-delà du point de crash).
-const autoDue = (g, p) => (p.cashed === null && p.auto !== null && p.auto <= g.crash ? g.flyAt + msFor(p.auto) : null);
+// Encaissement d'office d'un joueur : son encaissement auto, ou plus tôt ce que la banque peut lui payer (limit).
+const autoAt = (p) => Math.min(p.auto ?? Infinity, p.limit ?? Infinity);
+// Heure de l'encaissement d'office d'un joueur encore en vol (null : à la main, ou au-delà du point de crash).
+const autoDue = (g, p) => (p.cashed === null && autoAt(p) <= g.crash ? g.flyAt + msFor(autoAt(p)) : null);
 const allCashed = (g) => [...g.players.values()].every((q) => q.cashed !== null);
 // Encaissements automatiques arrivés à échéance, payés pile à leur multiplicateur (même si la minuterie a un peu de retard).
 function autoCash(g, now) {
   for (const p of g.players.values()) {
     const due = autoDue(g, p);
-    if (due !== null && now >= due) pay(g, p, p.auto);
+    if (due !== null && now >= due) { p.banked = autoAt(p) < (p.auto ?? Infinity); pay(g, p, autoAt(p)); }
   }
 }
 
@@ -182,7 +187,7 @@ function list(lines) {
   return lines.length > SHOWN ? [...lines.slice(0, SHOWN), `… et ${lines.length - SHOWN} autre(s)`].join('\n') : lines.join('\n');
 }
 const players = (g) => [...g.players.values()];
-const autoTag = (p) => (p.auto !== null ? ` · auto ${x(p.auto)}` : '');
+const autoTag = (p) => `${p.auto !== null ? ` · auto ${x(p.auto)}` : ''}${p.limit !== null && p.limit < (p.auto ?? Infinity) ? ` · 🏦 max ${x(p.limit)}` : ''}`;
 
 function gameMessage(g, now = Date.now(), rand = Math.random) {
   if (g.state === 'done') return resultMessage(g, rand);
@@ -218,16 +223,17 @@ function gameMessage(g, now = Date.now(), rand = Math.random) {
 function resultMessage(g, rand = Math.random) {
   const r = g.result;
   const lines = players(g).map((p) => (p.cashed !== null
-    ? `✅ <@${p.id}> ${x(p.cashed)} · **${signed(p.payout - p.bet)}**${p.due ? ' 🏦' : ''}`
+    ? `✅ <@${p.id}> ${x(p.cashed)} · **${signed(p.payout - p.bet)}**${p.due || p.banked ? ' 🏦' : ''}`
     : `💥 <@${p.id}> **${signed(-p.bet)}**`));
   const capped = players(g).filter((p) => p.due);
+  const banked = players(g).filter((p) => p.banked && !p.due);
   const phrase = r.crash >= MAX_MULT ? PHRASES.max : r.early ? PHRASES.all : r.crash <= 1 ? PHRASES.instant : PHRASES.crash;
   return {
     content: '',
     embeds: [{
       color: r.crash >= MAX_MULT ? 0xfee75c : 0xed4245,
       title: r.early ? `🛬 Tout le monde a encaissé · ça allait crasher à ${x(r.crash)}` : r.crash >= MAX_MULT ? `🏆 ${x(MAX_MULT)} atteint` : `💥 Crash à ${x(r.crash)}`,
-      description: `${list(lines)}\n\n*${pick(phrase, rand)}*${capped.length ? `\n\n🏦 La banque n'avait pas assez : gain plafonné pour ${capped.map((p) => `<@${p.id}>`).join(', ')}.` : ''}`,
+      description: `${list(lines)}\n\n*${pick(phrase, rand)}*${banked.length ? `\n\n🏦 Encaissé d'office au maximum que la banque pouvait payer : ${banked.map((p) => `<@${p.id}>`).join(', ')}.` : ''}${capped.length ? `\n\n🏦 La banque n'avait pas assez : gain plafonné pour ${capped.map((p) => `<@${p.id}>`).join(', ')}.` : ''}`,
     }],
     components: [{ type: 1, components: [{ type: 2, style: 1, label: 'Nouvelle manche', emoji: { name: '🔁' }, custom_id: `cr:bet:${g.id}` }] }],
     allowed_mentions: NO_PING,

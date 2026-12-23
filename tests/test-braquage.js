@@ -63,6 +63,25 @@ ok(braquage.commandPayload().name === 'braquage' && braquage.commandPayload().op
 const doc = JSON.parse(fs.readFileSync(process.env.BRAQUAGE_FILE, 'utf8'));
 ok(Object.keys(doc.tries).length <= 3, 'seuls les délais encore utiles restent dans le fichier');
 
+// Braquer la banque cûm slayer (targetId null) : 10 % de réussite, 5 % de la banque (5 000 au plus), banque à l'abri 6 h ;
+// raté, l'amende va à la banque.
+const BK1 = '666666666666666661'; const BK2 = '666666666666666662'; const BK3 = '666666666666666663';
+const LATER = NOW + 10 * H;
+eco.setBankForTests(80_000);
+ok(braquage.BANK_SUCCESS === 0.1 && braquage.rob({ thiefId: BK1, targetId: null, now: LATER, rand: () => 0.15 }).success === false && eco.balance(BK1) === 900 && eco.bank() === 80_100, 'banque : raté au-delà de 10 %, l\'amende va à la banque');
+const rb = braquage.rob({ thiefId: BK2, targetId: null, now: LATER, rand: () => 0.05 });
+ok(rb.ok && rb.success && rb.bank && rb.amount === 4005 && eco.balance(BK2) === 5005 && eco.bank() === 76_095 && rb.target === 76_095, 'banque braquée : 5 % de la banque');
+ok(braquage.rob({ thiefId: BK1, targetId: null, now: LATER + 30 * 60_000 }).reason === 'cooldown', 'même délai d\'une heure entre deux tentatives');
+const bsh = braquage.rob({ thiefId: BK3, targetId: null, now: LATER + 5 * H, rand: win });
+ok(bsh.reason === 'shield' && bsh.until === LATER + 6 * H && braquage.rob({ thiefId: BK3, targetId: null, now: LATER + 6 * H, rand: lose }).ok, 'banque à l\'abri 6 heures après un braquage réussi');
+eco.setBankForTests(200_000);
+const big = braquage.rob({ thiefId: BK1, targetId: null, now: LATER + 20 * H, rand: win });
+ok(big.success && big.amount === 5000 && eco.bank() === 195_000, 'banque braquée : 5 000 au plus');
+eco.setBankForTests(50);
+ok(braquage.rob({ thiefId: BK2, targetId: null, now: LATER + 30 * H }).reason === 'broke', 'banque presque vide : rien à voler');
+const bm = braquage.bankResultMessage(BK2, rb);
+ok(/Banque braquée/.test(bm.embeds[0].title) && bm.allowed_mentions.parse.length === 0 && !bm.allowed_mentions.users && !bm.content, 'message du braquage de la banque : public, sans ping');
+
 fs.rmSync(tmp, { recursive: true, force: true });
 if (fail) { console.log(`${fail} échec(s)`); process.exit(1); }
 console.log('ok braquage');

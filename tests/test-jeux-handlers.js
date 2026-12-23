@@ -12,6 +12,7 @@ process.env.ECONOMY_FILE = path.join(tmp, 'economy.json');
 process.env.USERMEM_DIR = path.join(tmp, 'users');
 const { createSlash } = require('../src/slash_handlers');
 const eco = require('../src/economy');
+eco.setBankForTests(1e9); // banque bien remplie : les parties ne sont pas refusées
 const mines = require('../src/mines');
 const pont = require('../src/pont');
 const crash = require('../src/crash');
@@ -191,6 +192,9 @@ const duel = require('../src/duel');
   client.emit('interactionCreate', sub(A, 'braquage', null, { id: '999999999999999990', bot: true }));
   await wait();
   assert.ok(last().reply.flags === 64 && /bots/.test(last().reply.content), '/braquage : les bots sont refusés en privé');
+  client.emit('interactionCreate', sub(B, 'braquage', null, { id: '999', bot: true }));
+  await wait();
+  assert.ok(!last().reply.flags && /[Bb]anque/.test(last().reply.embeds[0].title) && last().reply.allowedMentions.parse.length === 0, '/braquage sur le bot : braquage de la banque, public, sans ping');
   client.emit('interactionCreate', sub(A, 'braquage', null, { id: B, bot: false }));
   await wait();
   assert.ok(!last().reply.flags && /Braquage/.test(last().reply.embeds[0].title) && last().reply.allowedMentions.users.join() === B, '/braquage : résultat public, seule la victime notifiée');

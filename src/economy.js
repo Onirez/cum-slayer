@@ -106,6 +106,20 @@ function settle(id, gameId, due) {
   return { payout, balance: p.balance, capped: payout < due };
 }
 const bank = () => load().bank;
+// Braquage de la banque (src/braquage.js) : butin pris à la banque (au plus ce qu'elle a), ou amende versée à la banque (au plus
+// le solde). Renvoie le montant déplacé.
+function fromBank(id, amount) {
+  const doc = load(); const p = player(doc, id);
+  const moved = Math.max(0, Math.min(Math.floor(amount), doc.bank));
+  doc.bank -= moved; p.balance += moved; save(doc);
+  return moved;
+}
+function toBank(id, amount) {
+  const doc = load(); const p = player(doc, id);
+  const moved = Math.max(0, Math.min(Math.floor(amount), p.balance));
+  p.balance -= moved; doc.bank += moved; save(doc);
+  return moved;
+}
 function setBankForTests(n) { const doc = load(); doc.bank = n; save(doc); }
 
 // Au démarrage : les parties en mémoire ont disparu, on rend les mises.
@@ -260,6 +274,8 @@ function bankMessage() {
   });
 }
 // Ligne ajoutée à la fin d'une partie quand la banque n'a pas pu tout payer.
+// Refus d'une partie que la banque ne pourrait pas payer (blackjack, mines, pont, crash).
+const BANK_SHORT = '🏦 La banque cûm slayer n\'a pas de quoi payer cette mise : mise moins, ou joue pour le fun avec 0 (`/cum solde` sur le bot pour voir la banque).';
 const cappedLine = (due, paid) => `🏦 La banque n'avait pas assez : ${money(paid, false)} versés au lieu de ${money(due, false)}.`;
 
 function commandPayload() {
@@ -281,6 +297,6 @@ function commandPayload() {
 
 module.exports = {
   COMMAND_NAME, UNIT, unit, START, DAILY, CHIP, EMOJI_KEYS, TALK, TALK_EVERY_MS, TALK_DAILY_CAP, fmt, money, coin,
-  CASINO, recordCasino, casinoOf, balance, summary, nextDailyAt, debit, credit, hold, addToHold, release, settle, bank, setBankForTests, refundPending, claimDaily, ladder, load, parseBet, transfer, give, talk, resetTalkForTests,
-  balanceMessage, dailyMessage, giveMessage, leaderboardMessage, bankMessage, cappedLine, commandPayload,
+  CASINO, recordCasino, casinoOf, balance, summary, nextDailyAt, debit, credit, hold, addToHold, release, settle, bank, fromBank, toBank, setBankForTests, refundPending, claimDaily, ladder, load, parseBet, transfer, give, talk, resetTalkForTests,
+  balanceMessage, dailyMessage, giveMessage, leaderboardMessage, bankMessage, cappedLine, BANK_SHORT, commandPayload,
 };

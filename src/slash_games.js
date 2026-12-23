@@ -181,6 +181,7 @@ function createGames({ client, log, slashAllowed }) {
     if (!res.ok) {
       if (res.reason === 'busy') await refuse('Tu as déjà une partie en cours : finis-la d\'abord.');
       else if (res.reason === 'funds') await refuse(fundsText(bet, res.balance));
+      else if (res.reason === 'bank') await refuse(economy.BANK_SHORT);
       else await refuse(BJ_WHY.bet);
       return;
     }
@@ -194,7 +195,7 @@ function createGames({ client, log, slashAllowed }) {
     }
   }
 
-  const BJ_WHY = { gone: 'Cette partie est terminée.', not_player: 'Pas touche : ce n\'est pas ta partie.', cant: 'Cette action n\'est pas possible maintenant.', funds: 'Solde insuffisant pour ça.', busy: 'Tu as déjà une partie en cours : finis-la d\'abord.', dealer: 'Le croupier joue, patience.', bet: `Mise entre ${blackjack.MIN_BET} et ${economy.fmt(blackjack.MAX_BET)}.` };
+  const BJ_WHY = { gone: 'Cette partie est terminée.', not_player: 'Pas touche : ce n\'est pas ta partie.', cant: 'Cette action n\'est pas possible maintenant.', funds: 'Solde insuffisant pour ça.', busy: 'Tu as déjà une partie en cours : finis-la d\'abord.', dealer: 'Le croupier joue, patience.', bank: economy.BANK_SHORT, bet: `Mise entre ${blackjack.MIN_BET} et ${economy.fmt(blackjack.MAX_BET)}.` };
   // « Rejouer » / « Autre mise » : la nouvelle partie remplace le message de fin.
   async function replayBlackjack(interaction, id, bet) {
     const res = blackjack.replay(id, interaction.user.id, bet);
@@ -241,22 +242,24 @@ function createGames({ client, log, slashAllowed }) {
     if (!(await allowed(interaction))) return;
     const target = interaction.options.getUser('membre');
     const refuse = (content) => priv(interaction, content);
-    if (target.bot) { await refuse(`On ne braque pas les bots : ils n'ont pas de ${economy.unit()}.`); return; }
-    if (!interaction.options.getMember('membre')) { await refuse('Ce membre n\'est plus sur le serveur.'); return; }
-    const res = braquage.rob({ thiefId: interaction.user.id, targetId: target.id });
+    // Le bot lui-même : on braque la banque cûm slayer.
+    const bank = target.bot && target.id === client.user?.id;
+    if (target.bot && !bank) { await refuse(`On ne braque pas les bots : ils n'ont pas de ${economy.unit()}. Le bot, lui, garde la banque.`); return; }
+    if (!bank && !interaction.options.getMember('membre')) { await refuse('Ce membre n\'est plus sur le serveur.'); return; }
+    const res = braquage.rob({ thiefId: interaction.user.id, targetId: bank ? null : target.id });
     if (!res.ok) {
       const at = (t) => `<t:${Math.ceil(t / 1000)}:R>`;
       await refuse({
         self: 'Te braquer toi-même ? Même toi tu vaux mieux que ça.',
         cooldown: `Tu sors d'un braquage. Prochaine tentative ${res.until ? at(res.until) : 'dans un moment'}.`,
-        shield: `Cette personne vient de se faire braquer : laisse-la souffler, retente ${res.until ? at(res.until) : 'plus tard'}.`,
+        shield: bank ? `La banque vient de se faire braquer : la sécurité est renforcée, retente ${res.until ? at(res.until) : 'plus tard'}.` : `Cette personne vient de se faire braquer : laisse-la souffler, retente ${res.until ? at(res.until) : 'plus tard'}.`,
         poor: `Il te faut au moins ${economy.money(braquage.MIN_BALANCE, false)} pour payer l'amende si ça rate.`,
-        broke: `Ce membre a moins de ${economy.money(braquage.MIN_BALANCE, false)} : rien à voler.`,
+        broke: bank ? `La banque a moins de ${economy.money(braquage.MIN_BALANCE, false)} : rien à voler.` : `Ce membre a moins de ${economy.money(braquage.MIN_BALANCE, false)} : rien à voler.`,
       }[res.reason] || 'Braquage impossible.');
       return;
     }
-    log(`slash /braquage user=${interaction.user.id} target=${target.id} success=${res.success ? 'yes' : 'no'} amount=${res.amount}`);
-    await interaction.reply(duelOpts(braquage.resultMessage(interaction.user.id, target.id, res))).catch((err) => log(`slash /braquage reply failed: ${err.message}`));
+    log(`slash /braquage user=${interaction.user.id} target=${bank ? 'bank' : target.id} success=${res.success ? 'yes' : 'no'} amount=${res.amount}`);
+    await interaction.reply(duelOpts(bank ? braquage.bankResultMessage(interaction.user.id, res) : braquage.resultMessage(interaction.user.id, target.id, res))).catch((err) => log(`slash /braquage reply failed: ${err.message}`));
   }
 
   // ---- saisons mensuelles (src/seasons.js) : vérifiées au démarrage puis chaque heure (minuterie commune) ----
@@ -509,7 +512,7 @@ function createGames({ client, log, slashAllowed }) {
   // ---- /mines (src/mines.js) ----
   const MINES_WHY = {
     gone: 'Cette partie est terminée.', not_player: 'Pas touche : ce n\'est pas ta partie.', cant: 'Action impossible maintenant.',
-    busy: 'Tu as déjà une partie de mines en cours : finis-la d\'abord.', funds: 'Solde insuffisant pour ça.',
+    busy: 'Tu as déjà une partie de mines en cours : finis-la d\'abord.', funds: 'Solde insuffisant pour ça.', bank: economy.BANK_SHORT,
     bet: `Mise entre ${mines.MIN_BET} et ${economy.fmt(mines.MAX_BET)}.`, mines: `Entre ${mines.MIN_MINES} et ${mines.MAX_MINES} mines.`,
   };
   async function handleMinesCommand(interaction) {
@@ -558,7 +561,7 @@ function createGames({ client, log, slashAllowed }) {
   const PONT_WHY = {
     gone: 'Cette partie est terminée.', not_player: 'Pas touche : ce n\'est pas ta partie.', cant: 'Action impossible maintenant.',
     busy: 'Tu es déjà sur un pont : finis ta partie d\'abord.', bet: `Mise entre ${pont.MIN_BET} et ${economy.fmt(pont.MAX_BET)}.`,
-    funds: 'Solde insuffisant pour ça.',
+    funds: 'Solde insuffisant pour ça.', bank: economy.BANK_SHORT,
   };
   async function handlePontCommand(interaction) {
     if (!(await ready(interaction, pont, 'Doucement, une partie à la fois.'))) return;
@@ -599,7 +602,7 @@ function createGames({ client, log, slashAllowed }) {
   // ---- /crash (src/crash.js) : une manche collective par salon ----
   const CRASH_WHY = {
     gone: 'Cette manche est terminée depuis trop longtemps : relance avec `/crash`.', bet: `Mise entre ${crash.MIN_BET} et ${economy.fmt(crash.MAX_BET)}.`,
-    joined: 'Tu es déjà à bord de cette manche.', busy: 'Tu es déjà dans une manche de crash, peut-être dans un autre salon.',
+    joined: 'Tu es déjà à bord de cette manche.', bank: economy.BANK_SHORT, busy: 'Tu es déjà dans une manche de crash, peut-être dans un autre salon.',
     flying: 'Une manche est en vol dans ce salon : attends le crash pour monter à bord.', full: `La fusée est pleine (${crash.MAX_PLAYERS} joueurs).`,
     not_player: 'Tu n\'as pas misé sur cette manche.', boarding: 'On n\'a pas encore décollé !', crashed: '💥 Trop tard, ça a crashé.', already: 'Tu as déjà encaissé.',
     auto: `Encaissement auto entre ×${String(crash.MIN_AUTO).replace('.', ',')} et ×${crash.MAX_MULT} (ex. 2 ou 1,5), ou vide pour encaisser à la main.`,
