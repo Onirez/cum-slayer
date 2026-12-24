@@ -1,6 +1,6 @@
 'use strict';
-// Commandes et boutons des jeux : /duel (pierre-feuille-ciseaux, échecs, puissance 4), /cum, /braquage, /casse, /blackjack, /mines, /pont, /crash,
-// /reflexe, /qui-a-dit, /elo, avec une minuterie commune pour les délais et les saisons. Extrait de slash_handlers.js ;
+// Commandes et boutons des jeux : /duel (pierre-feuille-ciseaux, échecs, puissance 4), /cum, /braquage, /casse, /blackjack, /mines, /pont, /crash, /roulette,
+// /poker, /reflexe, /qui-a-dit, /elo, avec une minuterie commune pour les délais et les saisons. Extrait de slash_handlers.js ;
 // le pont fournit client, log et slashAllowed. Aucun modèle, aucune modification Discord. chatGame lance aussi ces commandes
 // depuis la conversation (src/jeux_chat.js).
 const { ChannelType, PermissionFlagsBits } = require('discord.js');
@@ -15,6 +15,8 @@ const seasons = require('./seasons');
 const mines = require('./mines');
 const pont = require('./pont');
 const crash = require('./crash');
+const roulette = require('./roulette');
+const poker = require('./poker');
 const reflexe = require('./reflexe');
 const quiadit = require('./quiadit');
 const braquage = require('./braquage');
@@ -578,12 +580,13 @@ function createGames({ client, log, slashAllowed }) {
 
   // ---- jeux à plusieurs joués depuis le site (site/) : même partie, même message dans le salon ----
   // Tout jeu à plusieurs lancé sur le site est publié dans le salon du casino (demandé par le créateur le 24 déc. 2026) : défis (seul
-  // le défié est notifié, comme avec /duel), manches de crash et casses, avec leurs boutons. post : ce premier message, envoyé par
+  // le défié est notifié, comme avec /duel), manches de crash, casses, tours de roulette et tables de poker, avec leurs boutons. post : ce premier message, envoyé par
   // send(corps, message à reprendre). sync : une action faite sur le site met à jour le message, s'il y en a un.
   const pfcMessage = (g) => ({ pending: duel.challengeMessage, playing: duel.roundMessage }[g.state]?.(g) || g.end);
-  const RENDER = { echecs: echecs.gameMessage, puissance4: puissance4.gameMessage, pfc: pfcMessage, crash: crash.render, casse: casse.gameMessage };
+  const RENDER = { echecs: echecs.gameMessage, puissance4: puissance4.gameMessage, pfc: pfcMessage, crash: crash.render, casse: casse.gameMessage, roulette: roulette.gameMessage, poker: poker.gameMessage };
   function syncSite(name, g, res = {}) {
     if (name === 'casse') casseLog(g);
+    if (name === 'poker') { pokerLog(g); showHands(g); }
     if (name === 'pfc' && res.status && res.status !== 'waiting') g.end = duel.afterMove(res); // note de la manche, ou fin du duel
     else if (name === 'pfc' && 'cancelled' in res) g.end = duel.declinedMessage(g, Math.random, res.cancelled);
     if (!g.message) return;
@@ -591,21 +594,20 @@ function createGames({ client, log, slashAllowed }) {
     else pushLive(g, RENDER[name], name);
   }
   const memberName = (id) => { for (const guild of client.guilds?.cache?.values() || []) { const m = guild.members.cache.get(id); if (m) return nameOf(m.user, m); } return null; };
-  let siteCrash = null; // message de la dernière manche de crash lancée sur le site
+  const siteLast = { crash: null, roulette: null }; // message de la dernière manche de ces jeux lancée sur le site
   async function postSite(name, g, send) {
     const { state } = g;
     if (name === 'pfc') g.names = { [g.a]: memberName(g.a), [g.b]: memberName(g.b) };
     try {
       const body = RENDER[name](g);
       const { view } = g;
-      // Crash : tant que personne n'a écrit après elle, la manche précédente laisse sa place, comme avec « Nouvelle manche ».
-      const m = await send(body, name === 'crash' ? siteCrash : null);
-      if (name === 'crash') {
-        siteCrash = crash.publish(g, m) ? m : null;
-        if (!siteCrash) { await m.delete().catch(() => {}); return; } // affichée entre-temps par quelqu'un avec /crash
-        g.shownAt = Date.now(); showed(view, m);
-      } else g.message = m;
-      if (name === 'casse') g.channelId = m.channelId;
+      // Crash et roulette : tant que personne n'a écrit après elle, la manche précédente laisse sa place, comme en rejouant sur Discord.
+      const m = await send(body, siteLast[name] || null);
+      const taken = name === 'crash' ? !crash.publish(g, m) : Boolean(g.message);
+      if (name in siteLast) siteLast[name] = taken ? null : m;
+      if (taken) { await m.delete().catch(() => {}); return; } // affichée entre-temps par quelqu'un avec la commande
+      g.message = m;
+      if (name === 'crash') { g.shownAt = Date.now(); showed(view, m); } else if (['casse', 'roulette', 'poker'].includes(name)) g.channelId = m.channelId;
       log(`site ${name} posted id=${g.id} channel=${m.channelId}`);
       if (g.state !== state) syncSite(name, g); // accepté, retiré ou décollé pendant l'envoi
     } catch (err) {
@@ -785,23 +787,30 @@ function createGames({ client, log, slashAllowed }) {
     not_player: 'Tu n\'as pas misé sur cette manche.', boarding: 'On n\'a pas encore décollé !', crashed: '💥 Trop tard, ça a crashé.', already: 'Tu as déjà encaissé.',
     auto: `Encaissement auto entre ×${String(crash.MIN_AUTO).replace('.', ',')} et ×${crash.MAX_MULT} (ex. 2 ou 1,5), ou vide pour encaisser à la main.`,
   };
-  // La manche s'affiche là où le joueur la regarde : sa commande, ou le message dont il a cliqué « Miser ». L'ancien message de la
-  // manche est supprimé (une manche relancée plus haut dans le salon restait invisible, sans bouton pour encaisser).
-  async function showCrashHere(interaction, g) {
+  // Une manche (crash, roulette) ou une table (poker) s'affiche là où le joueur la regarde : sa commande, ou le message dont il a
+  // cliqué le bouton. Son ancien message est supprimé (une manche relancée plus haut dans le salon restait invisible).
+  async function showHere(interaction, g, name) {
     const old = g.message;
-    if (interaction.isChatInputCommand()) await replyGame(interaction, g, crash.render, crash.COMMAND_NAME);
-    else await replaceGame(interaction, g, crash.render, 'crash');
-    if (old && g.message && old.id !== g.message.id) old.delete().catch((err) => log(`crash old message delete failed: ${err.message}`));
+    if (interaction.isChatInputCommand()) await replyGame(interaction, g, RENDER[name], name);
+    else await replaceGame(interaction, g, RENDER[name], name);
+    if (old && g.message && old.id !== g.message.id) old.delete().catch((err) => log(`${name} old message delete failed: ${err.message}`));
+  }
+  // Mise prise dans une fenêtre : si c'est le message de la manche, il se met à jour, sans message privé. Sinon (message de fin, manche
+  // affichée ailleurs), la manche vient s'afficher dans le message cliqué.
+  async function showJoined(interaction, g, name) {
+    if (!(interaction.message && g.message && interaction.message.id === g.message.id)) { await showHere(interaction, g, name); return; }
+    await interaction.deferUpdate().then(() => { if (!g.route) setRoute(g, interaction); }).catch(() => {});
+    pushLive(g, RENDER[name], name);
   }
   async function handleCrashCommand(interaction) {
     if (!(await ready(interaction, crash, 'Doucement, laisse la fusée respirer.'))) return;
     const bet = interaction.options.getInteger('mise');
     const auto = interaction.options.getNumber('auto');
     const res = crash.open({ channelId: interaction.channelId, userId: interaction.user.id, bet, auto });
-    if (!res.ok && res.reason === 'joined') { await showCrashHere(interaction, res.game); return; } // déjà à bord : la manche revient ici
+    if (!res.ok && res.reason === 'joined') { await showHere(interaction, res.game, 'crash'); return; } // déjà à bord : la manche revient ici
     if (!res.ok) { await (res.reason === 'funds' ? noFunds(interaction, bet, res.balance) : priv(interaction, CRASH_WHY[res.reason])); return; }
     log(`slash /crash user=${interaction.user.id} bet=${bet}${auto ? ` auto=${auto}` : ''} channel=${interaction.channelId} id=${res.game.id}${res.created ? ' new' : ''}`);
-    await showCrashHere(interaction, res.game);
+    await showHere(interaction, res.game, 'crash');
   }
   async function handleCrashModal(interaction, id) {
     const bet = crash.parseBet(interaction.fields.getTextInputValue('bet'), economy.balance(interaction.user.id)) ?? -1;
@@ -813,12 +822,7 @@ function createGames({ client, log, slashAllowed }) {
       return;
     }
     log(`crash join user=${interaction.user.id} bet=${bet}${auto ? ` auto=${auto}` : ''} id=${res.game.id}${res.created ? ' new' : ''}`);
-    // Depuis le message de la manche : il se met à jour, sans message privé. Sinon (message de fin, manche affichée ailleurs),
-    // la manche vient s'afficher dans le message cliqué.
-    if (interaction.message && res.game.message && interaction.message.id === res.game.message.id) {
-      await interaction.deferUpdate().then(() => { if (!res.game.route) setRoute(res.game, interaction); }).catch(() => {});
-      pushLive(res.game, crash.render, 'crash');
-    } else await showCrashHere(interaction, res.game);
+    await showJoined(interaction, res.game, 'crash');
   }
   async function handleCrashButton(interaction, action, id) {
     const user = interaction.user.id;
@@ -843,6 +847,111 @@ function createGames({ client, log, slashAllowed }) {
     if (res.ok) pushLive(res.game, crash.render, 'crash'); // sans attendre l'accusé de réception
     await ack;
     if (res.ok) logDone(res.game, 'crash', crashDone); // manche finie par ce clic : la minuterie ne la revoit pas
+  }
+
+  // ---- /roulette (src/roulette.js) : une seule table, le tapis est fait de boutons ----
+  const rouletteWhy = (res) => ({
+    spot: 'Choisis sur quoi tu mises : l\'option `pari` (rouge, noir, douzaine…) ou `numero` (0 à 36).', bet: `Mise entre ${roulette.MIN_BET} et ${economy.fmt(roulette.MAX_BET)}.`,
+    max: `${economy.fmt(roulette.MAX_BET)} au plus par tour, toutes tes mises réunies : il te reste ${economy.fmt(res.left)}.`, spots: `${roulette.MAX_SPOTS} cases différentes au plus par tour.`,
+    bank: `🏦 La banque ne pourrait pas payer cette mise${res.room > 0 ? ` : ${economy.fmt(res.room)} au plus sur cette case pour ce tour` : ' : mise moins, ou sur une autre case'}.`,
+    spinning: 'Rien ne va plus : attends que la bille s\'arrête.', full: `La table est pleine (${roulette.MAX_PLAYERS} joueurs).`, jail: economy.JAIL_TEXT,
+    not_player: 'Tu n\'as pas de mise à ce tour.', gone: 'Ce tour est terminé : mise sur une case pour relancer.',
+  }[res.reason]);
+  const refuseRoulette = (interaction, res) => (res.reason === 'funds' ? noFunds(interaction, res.need, res.balance) : priv(interaction, rouletteWhy(res) || 'Action impossible.'));
+  const rouletteLog = (interaction, res, bets) => log(`roulette bet user=${interaction.user.id} bets=${bets.map(([k, n]) => `${k}:${n}`).join(',')} channel=${interaction.channelId} id=${res.game.id}${res.created ? ' new' : ''}`);
+  async function handleRouletteCommand(interaction) {
+    if (!(await ready(interaction, roulette, 'Doucement, laisse la bille s\'arrêter.'))) return;
+    const bets = [[roulette.spotOf(interaction.options.getString('pari'), interaction.options.getInteger('numero')), interaction.options.getInteger('mise')]];
+    const res = roulette.place({ channelId: interaction.channelId, userId: interaction.user.id, bets });
+    if (!res.ok) { await refuseRoulette(interaction, res); return; }
+    rouletteLog(interaction, res, bets);
+    await showHere(interaction, res.game, 'roulette');
+  }
+  async function handleRouletteModal(interaction, id, spot) {
+    const field = (k) => interaction.fields.getTextInputValue(k);
+    const n = spot === 'num' ? String(field('numero')).trim() : null;
+    const bets = [[n === null ? spot : /^\d{1,2}$/.test(n) ? `n${Number(n)}` : null, roulette.parseBet(field('bet'), economy.balance(interaction.user.id)) ?? -1]];
+    const res = roulette.place({ channelId: interaction.channelId, userId: interaction.user.id, bets });
+    if (!res.ok) { await (n !== null && res.reason === 'spot' ? priv(interaction, 'Un numéro de 0 à 36.') : refuseRoulette(interaction, res)); return; }
+    rouletteLog(interaction, res, bets);
+    await showJoined(interaction, res.game, 'roulette');
+  }
+  async function handleRouletteButton(interaction, action, id, spot) {
+    const user = interaction.user.id;
+    if (action === 'bet') {
+      const modal = roulette.betModal(id, spot, user);
+      if (!modal) { await priv(interaction, 'Ce tapis est trop vieux : relance avec `/roulette`.'); return; }
+      await interaction.showModal(modal).catch((err) => log(`roulette modal failed: ${err.message}`));
+      return;
+    }
+    const res = action === 'again' ? roulette.again(id, user, { channelId: interaction.channelId }) : action === 'go' ? roulette.ready(id, user) : roulette.clear(id, user);
+    if (!res.ok) { await refuseRoulette(interaction, res); return; }
+    if (action === 'again') rouletteLog(interaction, res, [...res.game.players.get(user).bets]);
+    await showJoined(interaction, res.game, 'roulette');
+  }
+
+  // ---- /poker (src/poker.js) : une seule table, un seul message ; les cartes de chacun en réponse privée ----
+  const pokerWhy = (res) => ({
+    cave: `Cave entre ${poker.MIN_CAVE} et ${economy.fmt(poker.MAX_CAVE)}.`, other_cave: `La table ouverte se joue à ${economy.fmt(res.game?.cave)} de cave : tape \`/poker\` sans montant, ou clique « S'asseoir ».`,
+    seated: 'Tu es déjà à table.', full: `La table est complète (${poker.SEATS} joueurs).`, jail: '🚔 Tu es en prison : pas de poker avant ta sortie (`/cum solde` pour la date).',
+    not_player: 'Tu n\'es pas à cette table.', no_raise: 'Tu ne peux pas relancer là : suis ou couche-toi.', raise: `Relance entre ${economy.fmt(res.min)} et ${economy.fmt(res.max)}.`,
+    not_turn: 'Ce n\'est plus ton tour.', gone: 'Cette main est terminée.',
+  }[res.reason]);
+  const refusePoker = (interaction, res) => (res.reason === 'funds' ? noFunds(interaction, res.need, res.balance) : priv(interaction, pokerWhy(res) || 'Action impossible.'));
+  const pokerLog = (g) => { for (const line of poker.takeLog(g)) log(`poker ${line} id=${g.id}`); };
+  // Cartes demandées avec « Mes cartes » : le message privé suit la main du joueur tant que Discord laisse le modifier.
+  const hands = new Map(); // membre -> { id: table, interaction, until, shown }
+  function showHands(g) {
+    for (const [user, h] of hands) {
+      if (h.id !== g.id || g.state === 'done' || Date.now() > h.until) { hands.delete(user); continue; }
+      const m = poker.handMessage(g.id, user);
+      if (!m || m.content === h.shown) continue;
+      h.shown = m.content;
+      h.interaction.editReply(m).catch((err) => { hands.delete(user); log(`poker hand edit failed user=${user}: ${err.message}`); });
+    }
+  }
+  async function showPoker(interaction, g) {
+    pokerLog(g);
+    await showClicked(interaction, g, 'poker');
+    showHands(g);
+  }
+  async function handlePokerCommand(interaction) {
+    if (!(await ready(interaction, poker, 'Doucement, laisse le temps de battre les cartes.'))) return;
+    const res = poker.sit({ channelId: interaction.channelId, userId: interaction.user.id, cave: interaction.options.getInteger('cave') });
+    if (!res.ok && res.reason !== 'seated') { await refusePoker(interaction, res); return; } // déjà à table : elle revient ici
+    log(`slash /poker user=${interaction.user.id} cave=${res.game.cave} channel=${interaction.channelId} id=${res.game.id}${res.created ? ' new' : ''}`);
+    pokerLog(res.game);
+    await showHere(interaction, res.game, 'poker');
+  }
+  async function handlePokerModal(interaction, id) {
+    const res = poker.act(id, interaction.user.id, 'raise', poker.parseRaise(id, interaction.fields.getTextInputValue('to')));
+    if (!res.ok) { await refusePoker(interaction, res); return; }
+    await showPoker(interaction, res.game);
+  }
+  async function handlePokerButton(interaction, action, id) {
+    const user = interaction.user.id;
+    if (action === 'cards') {
+      const m = poker.handMessage(id, user);
+      if (!m) { await priv(interaction, 'Tu n\'as pas de cartes dans cette main.'); return; }
+      hands.set(user, { id, interaction, until: Date.now() + ROUTE_MS, shown: m.content });
+      await priv(interaction, m.content);
+      return;
+    }
+    if (action === 'raise') {
+      const modal = poker.raiseModal(id, user);
+      if (modal) await interaction.showModal(modal).catch((err) => log(`poker modal failed: ${err.message}`)); else await interaction.deferUpdate().catch(() => {});
+      return;
+    }
+    const table = action === 'sit' || action === 'quit';
+    const cur = poker.current();
+    const res = action === 'quit' ? poker.quit(id, user) : !table ? poker.act(id, user, action)
+      : cur && cur.id === id ? poker.sit({ channelId: interaction.channelId, userId: user }) : { ok: false, reason: 'gone' };
+    // Pendant une main, un clic d'un spectateur ou hors de son tour est ignoré : le message dit déjà à qui de jouer.
+    if (!res.ok) { if (table) await refusePoker(interaction, res); else await interaction.deferUpdate().catch(() => {}); return; }
+    await showPoker(interaction, res.game);
+  }
+  function sweepPoker() {
+    for (const g of poker.sweep()) { pokerLog(g); pushLive(g, poker.gameMessage, 'poker'); showHands(g); }
   }
 
   // ---- /reflexe (src/reflexe.js) ----
@@ -920,15 +1029,15 @@ function createGames({ client, log, slashAllowed }) {
     }[res.reason]?.() || 'Action impossible.';
   }
   const casseLog = (g) => { for (const line of casse.takeLog(g)) log(`casse ${line} id=${g.id}`); };
-  // Le message du casse répond au clic ; si une mise à jour est déjà en route, le dernier état part juste après.
-  async function showCasse(interaction, g) {
-    casseLog(g);
-    if (g.pushing) { g.dirty = true; await interaction.deferUpdate().catch((err) => log(`casse ack failed id=${g.id}: ${err.message}`)); return; }
+  // Le message de la partie (casse, poker) répond au clic ; si une mise à jour est déjà en route, le dernier état part juste après.
+  async function showClicked(interaction, g, name) {
+    if (g.pushing) { g.dirty = true; await interaction.deferUpdate().catch((err) => log(`${name} ack failed id=${g.id}: ${err.message}`)); return; }
     g.pushing = true; g.dirty = false; g.message = interaction.message;
-    await interaction.update(duelOpts(casse.gameMessage(g))).catch((err) => log(`casse update failed id=${g.id} state=${g.state} code=${err.code ?? 'none'}: ${err.message}`));
+    await interaction.update(duelOpts(RENDER[name](g))).catch((err) => log(`${name} update failed id=${g.id} state=${g.state} code=${err.code ?? 'none'}: ${err.message}`));
     g.pushing = false;
-    if (g.dirty) pushLive(g, casse.gameMessage, 'casse');
+    if (g.dirty) pushLive(g, RENDER[name], name);
   }
+  const showCasse = (interaction, g) => { casseLog(g); return showClicked(interaction, g, 'casse'); };
   async function handleCasseCommand(interaction) {
     if (!(await ready(interaction, casse, 'Doucement, un casse, ça se prépare.'))) return;
     await openCasse(interaction, interaction.options.getInteger('mise'), interaction.options.getString('role') || undefined);
@@ -1003,6 +1112,10 @@ function createGames({ client, log, slashAllowed }) {
   }
   const sweepReflexe = liveSweep(reflexe, 'reflexe', (g) => `winner=${g.result.winner ? g.result.winner.id : 'none'} players=${g.result.players}`);
   const sweepQuiadit = liveSweep(quiadit, 'qui-a-dit', (g) => `players=${g.result.players} counted=${g.result.counted ? 'yes' : 'no'}`);
+  const sweepRoulette = liveSweep(roulette, 'roulette', (g) => {
+    const all = [...g.players.values()];
+    return g.result.cancelled ? 'cancelled' : `n=${g.n} players=${all.length} bet=${all.reduce((t, p) => t + p.stake, 0)} paid=${all.reduce((t, p) => t + p.payout, 0)}`;
+  });
   // Blackjack : le croupier tire carte par carte, et un tour trop long le fait jouer.
   const sweepBlackjack = liveSweep(blackjack, 'blackjack', (g) => `outcome=${g.result.outcome} net=${g.result.net}${g.result.timeout ? ' timeout' : ''}`);
 
@@ -1013,7 +1126,7 @@ function createGames({ client, log, slashAllowed }) {
   let nextSeason = Date.now() + SEASON_EVERY_MS;
   setInterval(() => {
     ticks += 1;
-    for (const job of [sweepDuel, sweepCrash, sweepReflexe, sweepQuiadit, sweepBlackjack, sweepCasse, ...(ticks % 2 ? [] : [sweepEchecs, sweepPuissance4, sweepMines, sweepPont])]) {
+    for (const job of [sweepDuel, sweepCrash, sweepReflexe, sweepQuiadit, sweepBlackjack, sweepCasse, sweepRoulette, sweepPoker, ...(ticks % 2 ? [] : [sweepEchecs, sweepPuissance4, sweepMines, sweepPont])]) {
       try { job(); } catch (err) { log(`${job.name} error: ${err.message}`); }
     }
     if (Date.now() >= nextSeason) { nextSeason = Date.now() + SEASON_EVERY_MS; checkSeason(); }
@@ -1029,6 +1142,8 @@ function createGames({ client, log, slashAllowed }) {
     [mines.COMMAND_NAME]: handleMinesCommand,
     [pont.COMMAND_NAME]: handlePontCommand,
     [crash.COMMAND_NAME]: handleCrashCommand,
+    [roulette.COMMAND_NAME]: handleRouletteCommand,
+    [poker.COMMAND_NAME]: handlePokerCommand,
     [reflexe.COMMAND_NAME]: handleReflexeCommand,
     [quiadit.COMMAND_NAME]: handleQuiaditCommand,
     [elo.COMMAND_NAME]: handleEloCommand,
@@ -1056,6 +1171,10 @@ function createGames({ client, log, slashAllowed }) {
       if (ks) { await handleCasseModal(interaction, ks[1], ks[2]); return true; }
       const cm = crash.MODAL_RE.exec(id);
       if (cm) { await handleCrashModal(interaction, cm[1]); return true; }
+      const rm = roulette.MODAL_RE.exec(id);
+      if (rm) { await handleRouletteModal(interaction, rm[1], rm[2]); return true; }
+      const pk = poker.MODAL_RE.exec(id);
+      if (pk) { await handlePokerModal(interaction, pk[1]); return true; }
       return false;
     }
     const ec = echecs.BUTTON_RE.exec(id);
@@ -1080,6 +1199,10 @@ function createGames({ client, log, slashAllowed }) {
     if (cs) { await handleCasseButton(interaction, cs[1], cs[2], cs[3]); return true; }
     const cr = crash.BUTTON_RE.exec(id);
     if (cr) { await handleCrashButton(interaction, cr[1], cr[2]); return true; }
+    const ro = roulette.BUTTON_RE.exec(id);
+    if (ro) { await handleRouletteButton(interaction, ro[1], ro[2], ro[3]); return true; }
+    const pk = poker.BUTTON_RE.exec(id);
+    if (pk) { await handlePokerButton(interaction, pk[1], pk[2]); return true; }
     const rx = reflexe.BUTTON_RE.exec(id);
     if (rx) { await handleReflexeButton(interaction, rx[1], rx[2]); return true; }
     const qd = quiadit.BUTTON_RE.exec(id);

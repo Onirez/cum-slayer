@@ -1,7 +1,7 @@
 'use strict';
-// Page Casino : dessine les parties et envoie les intentions du joueur à /casino/api. Aucune règle ici, le serveur décide de tout
+// Casino, et portefeuille de l'en-tête : dessine les parties et envoie les intentions du joueur à /casino/api. Aucune règle ici, le serveur décide de tout
 // et n'envoie jamais ce qui est caché. site.js appelle initializeCasino à chaque page affichée. Échecs, puissance 4 et pierre-feuille-ciseaux : duels.js,
-// et casse : casse.js, qui reprennent les outils communs (casinoKit).
+// casse, roulette et poker : casse.js, roulette.js et poker.js, qui reprennent les outils communs (casinoKit).
 (() => {
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
   const fmt = (n) => Number(n).toLocaleString('fr-FR');
@@ -37,15 +37,15 @@
     return k ? Math.round(Number(k[1].replace(',', '.')) * 1000) : /^\d{1,9}$/.test(t) ? Number(t) : null;
   }
 
+  const ROOMS = { casse: 'openCasse', roulette: 'openRoulette', poker: 'openPoker' };
   let app = null;
   window.initializeCasino = (root) => {
     app?.close();
     app = null;
     const el = root.querySelector('.casino');
-    // Sur téléphone les onglets défilent : celui du jeu ouvert reste en vue.
-    const tab = el?.querySelector('.cs-tabs [aria-current]');
-    if (tab) tab.parentNode.scrollLeft = tab.offsetLeft - (tab.parentNode.clientWidth - tab.offsetWidth) / 2;
-    if (el) app = 'duel' in el.dataset ? window.openDuel(el) : 'casse' in el.dataset ? window.openCasse(el) : el.dataset.jeu ? open(el) : home(el);
+    room.start(root);
+    if (el) app = 'duel' in el.dataset ? window.openDuel(el) : 'room' in el.dataset ? window[ROOMS[el.dataset.jeu]](el) : el.dataset.jeu ? open(el) : home(el);
+    if (el?.dataset.jeu) theatre(el); else document.body.classList.remove('theatre');
   };
 
   async function ask(jeu, body) {
@@ -53,72 +53,234 @@
     if (!res.headers.get('content-type')?.includes('json')) { location.reload(); return null; } // session expirée
     return res.json();
   }
+  // La réponse à une demande faite depuis le portefeuille s'affiche aussi dans son panneau.
   function write(say, text, bad = false) {
-    say.textContent = text;
-    say.classList.toggle('bad', bad);
+    for (const node of wallet?.open && say !== wallet.say ? [say, wallet.say] : [say]) {
+      node.textContent = text;
+      node.classList.toggle('bad', bad);
+    }
   }
   const LOST = 'Connexion perdue, réessaie.';
   const jailed = (me) => (me.jail && me.jail > Date.now() ? `En prison jusqu’à ${new Date(me.jail).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })} après un casse raté : seulement pour le fun, avec une mise de 0.` : '');
 
-  // Porte-monnaie en tête de page : solde animé, banque, quotidien et prêt.
-  function purse(el, me, act) {
-    const $ = (s) => el.querySelector(s);
-    const balance = $('[data-balance]');
-    const claim = $('[data-claim]');
-    const loan = $('[data-loan]');
-    let shown = me.balance;
+  // ---------- portefeuille de l'en-tête, sur toutes les pages ----------
+  // Solde animé, quotidien, prêt, série, banque et prison. Le jeu ouvert peut traiter lui-même les demandes (purse) : il voit alors
+  // le nouveau solde. Sinon elles partent d'ici ; elles ne dépendent d'aucun jeu, mais une demande en nomme toujours un.
+  const wallet = (() => {
+    const el = document.querySelector('[data-purse]');
+    if (!el) return null;
+    const say = el.querySelector('[data-purse-say]');
+    const go = el.querySelector('[data-purse-go]');
+    const all = (s) => document.querySelectorAll(s);
+    const put = (s, text) => { for (const n of all(s)) n.textContent = text; };
+    const hour = (t) => new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+    const inTime = (t) => { const min = Math.max(1, Math.ceil((t - Date.now()) / 60_000)); return min < 60 ? `dans ${min} min` : `dans ${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')}`; };
+    const icon = (name) => { const use = go.querySelector('use'); use.setAttribute('href', use.getAttribute('href').replace(/#.*/, `#${name}`)); };
+    let shown = JSON.parse(el.dataset.purse).balance;
     let rolling = 0;
+    let busy = false;
+    const self = {
+      act: null, // le jeu ouvert, ou personne
+      say,
+      get open() { return el.open; },
+      async ask(body) {
+        if (busy) return;
+        if (self.act) { self.act(body); return; }
+        busy = true;
+        try { const r = await ask('blackjack', body); if (r) { self.draw(r.me); write(say, r.error || r.note || '', !r.ok); } } catch { write(say, LOST, true); } finally { busy = false; }
+      },
+      draw(me) {
+        roll(me.balance);
+        put('[data-bank]', fmt(me.bank));
+        put('[data-streak]', `${fmt(me.streak)} jour${me.streak > 1 ? 's' : ''}`);
+        put('[data-next]', me.daily ? 'à prendre' : inTime(me.dailyAt));
+        for (const b of all('[data-claim]')) { b.hidden = !me.daily; b.textContent = `Prendre +${fmt(me.daily)}`; }
+        for (const b of all('[data-loan]')) { b.hidden = !me.loan; b.textContent = `Emprunter ${fmt(me.loan)}`; b.title = `La banque reprendra ${fmt(me.loanDue)} sur ton prochain quotidien`; }
+        const jail = el.querySelector('[data-jail]');
+        jail.hidden = !(me.jail > Date.now());
+        jail.querySelector('dd').textContent = jail.hidden ? '' : `jusqu’à ${hour(me.jail)}`;
+        go.classList.toggle('gift', Boolean(me.daily));
+        go.querySelector('span').textContent = me.daily ? 'Quotidien' : 'Portefeuille';
+        icon(me.daily ? 'gift' : 'wallet');
+        // Accueil du casino : l'encart du quotidien une fois pris.
+        const promo = document.querySelector('[data-daily]');
+        if (promo && !me.daily) {
+          promo.querySelector('h2').textContent = me.streak > 1 ? `${fmt(me.streak)} jours de suite` : 'À demain';
+          promo.querySelector('p').textContent = 'Déjà pris aujourd’hui. Chaque jour de suite rapporte plus.';
+          promo.querySelectorAll('.pips i').forEach((pip, i) => pip.classList.toggle('on', i < me.streak));
+        }
+      },
+    };
     function roll(to) {
-      if (to === shown) return;
+      const nodes = all('[data-balance]');
+      if (to === shown) { for (const n of nodes) n.textContent = fmt(to); return; }
       const from = shown;
       shown = to;
       cancelAnimationFrame(rolling);
-      balance.classList.remove('up', 'down');
-      if (calm.matches) { balance.textContent = fmt(to); return; }
-      balance.classList.add(to > from ? 'up' : 'down');
+      const mark = (cls) => { for (const n of nodes) { n.classList.remove('up', 'down'); if (cls) n.classList.add(cls); } };
+      if (calm.matches) { mark(''); for (const n of nodes) n.textContent = fmt(to); return; }
+      mark(to > from ? 'up' : 'down');
       const start = performance.now();
       const step = (t) => {
         const k = Math.min(1, Math.max(0, (t - start) / 520));
-        balance.textContent = fmt(Math.round(from + (to - from) * (1 - (1 - k) ** 3)));
-        if (k < 1) rolling = requestAnimationFrame(step); else balance.classList.remove('up', 'down');
+        for (const n of nodes) n.textContent = fmt(Math.round(from + (to - from) * (1 - (1 - k) ** 3)));
+        if (k < 1) rolling = requestAnimationFrame(step); else mark('');
       };
       rolling = requestAnimationFrame(step);
     }
-    claim.addEventListener('click', () => act({ action: 'quotidien' }));
-    loan.addEventListener('click', () => act({ action: 'pret' }));
-    return {
-      draw(now) {
-        roll(now.balance);
-        $('[data-bank]').textContent = `banque ${fmt(now.bank)}`;
-        claim.hidden = !now.daily;
-        claim.textContent = `Prendre mon quotidien +${fmt(now.daily)}`;
-        loan.hidden = !now.loan;
-        loan.textContent = `Emprunter ${fmt(now.loan)}`;
-        loan.title = `La banque reprendra ${fmt(now.loanDue)} sur ton prochain quotidien`;
-      },
-      close() { cancelAnimationFrame(rolling); },
-    };
+    document.addEventListener('click', (e) => {
+      const b = e.target.closest?.('[data-claim], [data-loan]');
+      if (b) self.ask({ action: 'claim' in b.dataset ? 'quotidien' : 'pret' });
+    });
+    el.addEventListener('toggle', () => { if (!el.open) write(say, ''); });
+    self.draw(JSON.parse(el.dataset.purse));
+    return self;
+  })();
+  window.casinoWallet = wallet;
+  // Le jeu ouvert prend la main sur le portefeuille, jusqu'à sa fermeture.
+  function purse(me, act) {
+    wallet.act = act;
+    wallet.draw(me);
+    return { draw: wallet.draw, close() { if (wallet.act === act) wallet.act = null; } };
   }
 
-  window.casinoKit = { h, img, fmt, signed, store, calm, ask, write, purse, jailed, fresh, face, readBet, LOST };
+  // Bilan casino du joueur à ce jeu, sous les boutons.
+  function casinoStats(box, s) {
+    const cells = s ? [['Parties', fmt(s.games)], ['Bilan', signed(s.net), s.net], ['Plus gros gain', s.best ? `+${fmt(s.best)}` : '—'], ...(s.mult ? [['Meilleur ×', times(s.mult)]] : [])]
+      : [['Tes parties', 'Aucune pour l’instant']];
+    if (fresh(box, cells)) box.replaceChildren(...cells.map(([k, v, n]) => h('div', {}, h('dt', {}, k), h('dd', { class: n > 0 ? 'up' : n < 0 ? 'down' : null }, v))));
+  }
 
-  // Accueil : seul le porte-monnaie est vivant. Quotidien et prêt ne dépendent d'aucun jeu, mais une demande en nomme toujours un.
-  function home(el) {
-    const { me } = JSON.parse(el.dataset.state);
+  // Table commune à Discord et au site (casse, roulette, poker) : les autres jouent de partout, alors la page relit l'état à intervalle
+  // court. on.draw() : tout redessiner ; on.panel() : seule l'attente d'une réponse a changé ; on.took(état d'avant, demande du
+  // joueur) : juste avant de dessiner un nouvel état ; on.pace(partie en cours, ou null) : délai avant la prochaine lecture.
+  function follow(el, jeu, on) {
     const say = el.querySelector('[data-say]');
-    let closed = false;
-    let busy = false;
-    const money = purse(el, me, async (body) => {
-      if (busy) return;
-      busy = true;
-      try {
-        const r = await ask('blackjack', body);
-        if (r && !closed) { money.draw(r.me); write(say, r.error || r.note || '', !r.ok); }
-      } catch { write(say, LOST, true); } finally { busy = false; }
+    const room = { state: JSON.parse(el.dataset.state), busy: false, closed: false, say };
+    let skew = room.state.now - performance.now();
+    let timer = null;
+    const live = () => (room.state.game && room.state.game.state !== 'done' ? room.state.game : null);
+    room.clock = () => performance.now() + skew; // heure du serveur
+    room.plan = () => {
+      clearTimeout(timer);
+      if (room.closed || (document.hidden && !live())) return;
+      timer = setTimeout(look, document.hidden ? 5000 : on.pace(live()));
+    };
+    room.act = async (body) => {
+      if (room.busy) return;
+      room.busy = true;
+      clearTimeout(timer);
+      on.panel();
+      let r = null;
+      try { r = await ask(jeu, body); } catch { write(say, LOST, true); }
+      room.busy = false;
+      if (room.closed) return;
+      if (r) take(r, true); else { on.draw(); room.plan(); }
+    };
+    async function look() {
+      if (room.busy || room.closed) return;
+      const r = await ask(jeu, { action: 'etat' }).catch(() => null);
+      if (room.closed) return;
+      if (r && !room.busy) take(r); else room.plan();
+    }
+    function take(r, mine = false) {
+      if (r.now >= room.state.now) {
+        const before = room.state;
+        room.state = r;
+        skew = Math.max(skew, r.now - performance.now());
+        if (mine) write(say, r.error || r.note || '', !r.ok);
+        on.took?.(before, mine);
+        on.draw();
+      }
+      room.plan();
+    }
+    const wake = () => { if (!document.hidden) look(); };
+    document.addEventListener('visibilitychange', wake);
+    room.close = () => { room.closed = true; clearTimeout(timer); document.removeEventListener('visibilitychange', wake); };
+    return room;
+  }
+  // Champ de mise et ses raccourcis (½, ×2, Max, mises rapides), retenu d'une visite à l'autre. limits() : { min, max, balance }.
+  function betBox(form, jeu, limits, changed) {
+    const bet = form.elements.namedItem('mise');
+    bet.value = store.get(`${jeu}:mise`) || bet.value;
+    const set = (v) => { bet.value = v; store.set(`${jeu}:mise`, v); changed(); };
+    bet.addEventListener('input', () => set(bet.value));
+    form.addEventListener('click', (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      const { min, max, balance } = limits();
+      const now = readBet(bet.value, max) || 0;
+      if (b.dataset.mise) set(b.dataset.mise);
+      else if ('half' in b.dataset) set(String(Math.max(min, Math.floor(now / 2))));
+      else if ('double' in b.dataset) set(String(Math.min(max, balance, now * 2)));
+      else if ('max' in b.dataset) set(String(Math.min(max, balance)));
     });
-    money.draw(me);
-    write(say, jailed(me), true);
-    return { close() { closed = true; money.close(); } };
+    // Montant saisi, ou null s'il est illisible ou hors limites.
+    return () => { const { min, max, balance } = limits(); const n = readBet(bet.value, Math.min(balance, max)); return n === null || n < min || n > max ? null : n; };
+  }
+
+  window.casinoKit = { h, img, fmt, signed, store, calm, ask, write, purse, jailed, fresh, face, readBet, card, follow, betBox, casinoStats, LOST };
+
+  // ---------- la salle : parties récentes et compteurs « en jeu », relus tant que la page est regardée ----------
+  const room = (() => {
+    let timer = null;
+    let feeds = [];
+    let counts = [];
+    async function look() {
+      clearTimeout(timer);
+      if (!feeds.length && !counts.length) return;
+      timer = setTimeout(look, 6000);
+      if (document.hidden) return;
+      const r = await ask('blackjack', { action: 'salle' }).catch(() => null);
+      if (!r?.ok) return;
+      for (const body of feeds) {
+        const html = r[body.dataset.feed];
+        if (body.shown === html) continue;
+        const known = new Set([...body.children].map((tr) => tr.dataset.at));
+        body.innerHTML = html; // lignes écrites et échappées par le serveur (site/casino-views.js)
+        if (body.shown !== undefined) for (const tr of body.children) if (tr.dataset.at && !known.has(tr.dataset.at)) tr.classList.add('new');
+        body.shown = html;
+      }
+      for (const n of counts) { const c = r.live[n.dataset.live]; n.hidden = !c; n.textContent = c ? `${fmt(c)} en jeu` : ''; }
+      for (const n of document.querySelectorAll('[data-bank-total]')) n.textContent = fmt(r.bank);
+    }
+    return { start(root) { clearTimeout(timer); feeds = [...root.querySelectorAll('[data-feed]')]; counts = [...root.querySelectorAll('[data-live]')]; if (feeds.length || counts.length) timer = setTimeout(look, 3000); } };
+  })();
+
+  // Mode théâtre : le menu s'efface et la partie prend la largeur.
+  function theatre(el) {
+    const button = el.querySelector('[data-theatre]');
+    const set = (on) => { document.body.classList.toggle('theatre', on); button.setAttribute('aria-pressed', String(on)); store.set('theatre', on ? '1' : ''); window.dispatchEvent(new Event('resize')); };
+    set(store.get('theatre') === '1');
+    button.addEventListener('click', () => set(!document.body.classList.contains('theatre')));
+  }
+
+  // Accueil : recherche et filtres des affiches.
+  function home(el) {
+    const input = el.querySelector('[data-filter]');
+    const chips = [...el.querySelectorAll('[data-kind-filter]')];
+    const key = (t) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
+    let kind = 'tous';
+    function sift() {
+      const q = key(input.value);
+      let found = 0;
+      for (const group of el.querySelectorAll('.cs-row-games')) {
+        let n = 0;
+        for (const li of group.querySelectorAll('li')) { li.hidden = !(key(li.dataset.name).includes(q) && (kind === 'tous' || li.dataset.kind.split(' ').includes(kind))); n += !li.hidden; }
+        group.hidden = !n;
+        found += n;
+      }
+      el.querySelector('[data-none]').hidden = found > 0;
+    }
+    input.addEventListener('input', sift);
+    for (const chip of chips) {
+      chip.addEventListener('click', () => {
+        kind = chip.dataset.kindFilter;
+        for (const c of chips) { c.classList.toggle('on', c === chip); c.setAttribute('aria-pressed', String(c === chip)); }
+        sift();
+      });
+    }
+    return { close() {} };
   }
 
   function open(el) {
@@ -179,15 +341,12 @@
       draw();
     }
     const tell = (text, bad) => write(say, text, bad);
-    const money = purse(el, state.me, act);
+    const money = purse(state.me, act);
 
     function wallet() {
       const { me } = state;
       money.draw(me);
-      const s = me.stats;
-      const cells = s ? [['Parties', fmt(s.games)], ['Bilan', signed(s.net), s.net], ['Plus gros gain', s.best ? `+${fmt(s.best)}` : '—'], ...(jeu === 'blackjack' ? [] : [['Meilleur ×', s.mult ? times(s.mult) : '—']])]
-        : [['Tes parties', 'Aucune pour l’instant']];
-      $('[data-stats]').replaceChildren(...cells.map(([k, v, n]) => h('div', {}, h('dt', {}, k), h('dd', { class: n > 0 ? 'up' : n < 0 ? 'down' : null }, v))));
+      casinoStats($('[data-stats]'), me.stats);
     }
 
     // ---------- mise et bouton principal ----------

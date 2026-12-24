@@ -51,7 +51,7 @@ const dealerStands = (hand) => total(hand) > 17 || (total(hand) === 17 && !isSof
 // g.hands : une main (ou deux après séparation) { cards, bet, doubled, locked } ; g.active : la main en cours.
 const table = createTable((g) => [g.userId]); // id -> partie (src/game_table.js)
 const games = table.games;
-const { get, busy, of } = table;
+const { get, busy, of, live } = table;
 const finished = new Map(); // id -> { userId, channelId, bet, at } : parties terminées qu'on peut rejouer
 function resetForTests() { table.reset(); finished.clear(); shoe.length = 0; }
 const cur = (g) => g.hands[g.active];
@@ -372,6 +372,6 @@ function commandPayload() {
 
 module.exports = {
   COMMAND_NAME, BUTTON_RE, MODAL_RE, MIN_BET, MAX_BET, COOLDOWN_MS, ACTION_MS, DEALER_STEP_MS, EMOJI_KEYS,
-  newDeck, total, isSoft, isBlackjack, totalBet, canDouble, canSplit, start, get, busy, of, hit, stand, double, split, dealerStep, replay, parseBet, sweep, resetForTests,
-  phrase, gameMessage, resultMessage, betModal, commandPayload,
+  newDeck, total, isSoft, isBlackjack, totalBet, canDouble, canSplit, start, get, busy, of, live, hit, stand, double, split, dealerStep, replay, parseBet, sweep, resetForTests,
+  cardIcon, backIcon, phrase, gameMessage, resultMessage, betModal, commandPayload,
 };

@@ -22,6 +22,8 @@ function createTable(seats) {
     busy: (userId) => [...games.values()].some((g) => g.state !== 'done' && seats(g).includes(userId)),
     // Partie en cours d'un joueur (le site la reprend après un rechargement de page).
     of: (userId) => [...games.values()].find((g) => g.state !== 'done' && seats(g).includes(userId)) || null,
+    // Joueurs en partie, Discord et site confondus (compteurs du casino du site).
+    live: () => new Set([...games.values()].filter((g) => !['done', 'challenge', 'pending'].includes(g.state)).flatMap(seats).filter(Boolean)).size,
   };
 }
 

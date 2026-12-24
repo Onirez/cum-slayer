@@ -43,6 +43,7 @@ function load() {
     heists: doc && Array.isArray(doc.heists) ? doc.heists : [],
     bankPrev: doc && doc.bankPrev && typeof doc.bankPrev === 'object' ? doc.bankPrev : null,
     bankReported: doc && typeof doc.bankReported === 'string' ? doc.bankReported : null,
+    recent: doc && Array.isArray(doc.recent) ? doc.recent : [],
   };
 }
 function save(doc) { dataIo.writeJsonAtomic(file(), doc, { space: 1 }); }
@@ -150,6 +151,12 @@ function settle(id, gameId, due) {
   bankMove(doc, id, held - payout);
   save(doc);
   return { payout, balance: p.balance, capped: payout < due };
+}
+// Fin d'une main de poker (src/poker.js) : le tapis bloqué de chacun prend sa nouvelle valeur, la commission va à la banque.
+function settleTable(stacks, fee, now = Date.now()) {
+  const doc = load();
+  for (const { key, id, amount } of stacks) if (amount > 0) doc.pending[key] = { id, amount }; else delete doc.pending[key];
+  doc.bank += fee; bankMove(doc, null, fee, now); save(doc);
 }
 const bank = () => load().bank;
 // Casse de la banque (src/casse.js), parmi les 5 derniers : par qui, à combien, butin ou mises perdues. L'argent est déjà passé
@@ -302,11 +309,13 @@ function talk(id, now = Date.now()) {
 function resetTalkForTests() { talkAt.clear(); }
 
 // Bilan des jeux de casino par membre (demandé par le créateur le 22 déc. 2026), dans le même fichier que les soldes :
-// parties, total misé, gain net, plus gros gain d'une partie, meilleur multiplicateur encaissé (mines, pont, crash).
+// parties, total misé, gain net, plus gros gain d'une partie, meilleur multiplicateur encaissé (mines, pont, crash, roulette).
 // seen, wins, won, lost (demandés par le créateur le 23 déc. 2026, /cum stats) : parties dont l'issue est comptée, gagnées, total
 // des gains et des pertes ; seen peut être sous games pour les parties d'avant ces compteurs.
-const CASINO = { blackjack: '♠️ Blackjack', mines: '💣 Mines', pont: '🌉 Pont de verre', crash: '🚀 Crash' };
-const MULT_GAMES = new Set(['mines', 'pont', 'crash']);
+// Poker : une ligne par main, ce qu'on a mis dans le pot et ce qu'on en a tiré.
+const CASINO = { blackjack: '♠️ Blackjack', mines: '💣 Mines', pont: '🌉 Pont de verre', crash: '🚀 Crash', roulette: '🎡 Roulette', poker: '🃏 Poker' };
+const RECENT_MAX = 40;
+const MULT_GAMES = new Set(['mines', 'pont', 'crash', 'roulette']);
 // Dans les messages, l'as de pique des cartes du bot (fond blanc) : le ♠️ de Discord, presque noir, ne se voit pas en thème sombre.
 const gameIcon = (k) => (k === 'blackjack' ? appEmojis.markup('c_a_s', '♠️') : CASINO[k].split(' ')[0]);
 const gameName = (k) => CASINO[k].slice(CASINO[k].indexOf(' ') + 1);
@@ -322,9 +331,12 @@ function recordCasino(id, game, bet, payout, mult = null, web = false) {
   s.won = (s.won || 0) + Math.max(0, net); s.lost = (s.lost || 0) + Math.max(0, -net);
   if (net > s.best) s.best = net;
   if (MULT_GAMES.has(game) && payout > 0 && mult > s.mult) s.mult = mult;
+  doc.recent = [{ id, game, bet, payout, at: Date.now() }, ...doc.recent].slice(0, RECENT_MAX);
   save(doc);
   if (web) announceWin({ id, game, bet, net, mult: MULT_GAMES.has(game) ? mult : null });
 }
+// Dernières parties du casino, la plus récente d'abord (accueil et pages de jeu du site, demandé par le créateur le 24 déc. 2026).
+const recentGames = () => load().recent.filter((r) => onServer.here(r.id));
 // Gros gains du site (demandé par le créateur le 24 déc. 2026) : invisibles sur Discord, ils y sont annoncés sans ping dans le
 // salon du casino (src/bridge.js). À partir de BIG_WIN de gain, ou de ×BIG_MULT avec une vraie mise (BIG_BET). Par membre, un
 // message toutes les 10 min au plus, sauf gain encore plus gros.
@@ -456,12 +468,12 @@ const fmt = (n) => Number(n).toLocaleString('fr-FR');
 const money = (n, bold = true) => (bold ? `**${fmt(n)}** ${unit()}` : `${fmt(n)} ${unit()}`);
 const MEDALS = ['🥇', '🥈', '🥉'];
 const GAMES = ['/blackjack', '/mines', '/pont', '/crash'];
-const CHALLENGES = ['/duel', '/braquage', '/casse'];
+const CHALLENGES = ['/duel', '/braquage', '/casse', '/poker'];
 // Bouton « Prendre mon quotidien » (demandé par le créateur le 23 déc. 2026) : sous /cum solde quand la récompense est prête, et
 // sous le rapport de minuit. Il sert à qui clique ; ownerId = le membre du solde affiché, dont le message est mis à jour.
 const BUTTON_RE = /^cum:quotidien(?::(\d+))?$/;
 const dailyRow = (ownerId = null) => [{ type: 1, components: [{ type: 2, style: 3, label: 'Prendre mon quotidien', emoji: { name: '🎁' }, custom_id: `cum:quotidien${ownerId ? `:${ownerId}` : ''}` }] }];
-const PARTY = ['/reflexe', '/qui-a-dit']; // lignes courtes : une commande coupée en fin de ligne sur téléphone, c'est illisible
+const PARTY = ['/roulette', '/reflexe', '/qui-a-dit']; // lignes courtes : une commande coupée en fin de ligne sur téléphone, c'est illisible
 
 // who = { name, avatar } : nom et avatar en petite icône en haut (une vignette, sur PC, rétrécirait toute la grille).
 // claimed = quotidien (claimDaily) ou prêt ({ loan: true }) pris à l'instant avec le bouton, rappelé sous le solde.
@@ -675,7 +687,7 @@ function casinoBoardMessage(game = null) {
 // /cum stats (demandé par le créateur le 23 déc. 2026) : par jeu de casino, parties gagnées, gains, pertes et part des mises
 // rendue, pour tout le serveur ou un membre. RETURNS : part rendue en moyenne sur la durée (0,97 dans les gains de mines, pont et
 // crash ; blackjack joué parfaitement, simulé).
-const RETURNS = { blackjack: 99.7, mines: 97, pont: 97, crash: 97 };
+const RETURNS = { blackjack: 99.7, roulette: 97.3, mines: 97, pont: 97, crash: 97 };
 const percent = (n) => `${n.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %`;
 function statsMessage(userId = null, who = null) {
   const all = userId ? [casinoOf(userId)] : Object.values(load().players).map((p) => p.casino || {});
@@ -692,14 +704,14 @@ function statsMessage(userId = null, who = null) {
   }).filter(Boolean);
   return msg({
     color: 0x5865f2, title: `📊 Stats du casino${userId ? '' : ' · tout le serveur'}`,
-    description: fields.length ? `Sur la durée, le blackjack bien joué rend ${percent(RETURNS.blackjack)} des mises ; mines, pont et crash, ${percent(RETURNS.mines)}.` : 'Aucune partie de casino pour le moment.',
+    description: fields.length ? `Sur la durée, le blackjack bien joué rend ${percent(RETURNS.blackjack)} des mises, la roulette ${percent(RETURNS.roulette)}, mines, pont et crash ${percent(RETURNS.mines)}. Au poker, on joue entre membres.` : 'Aucune partie de casino pour le moment.',
     ...(fields.length ? { fields } : {}),
     ...(who ? { author: { name: who.name, ...(who.avatar ? { icon_url: who.avatar } : {}) } } : {}),
     footer: { text: userId ? 'Parties à 0 non comptées' : 'Parties à 0 non comptées · un seul membre : option membre' },
   });
 }
 
-// Refus d'une partie que la banque ne pourrait pas payer (blackjack, mines, pont, crash).
+// Refus d'une partie que la banque ne pourrait pas payer (blackjack, mines, pont, crash, roulette).
 const BANK_SHORT = '🏦 La banque cûm slayer n\'a pas de quoi payer cette mise : mise moins, ou joue pour le fun avec 0 (`/cum solde` sur le bot pour voir la banque).';
 // Ligne ajoutée à la fin d'une partie quand la banque n'a pas pu tout payer.
 const cappedLine = (due, paid) => `🏦 La banque n'avait pas assez : ${money(paid, false)} versés au lieu de ${money(due, false)}.`;
@@ -740,7 +752,7 @@ function commandPayload() {
 
 module.exports = {
   COMMAND_NAME, BUTTON_RE, UNIT, unit, START, DAILY, CHIP, EMOJI_KEYS, TALK, TALK_EVERY_MS, TALK_DAILY_CAP, fmt, money, coin,
-  jail, jailedUntil, JAIL_TEXT, BAIL, bail, bailMessage, EARNED, unlockTitle, noteTeamHeist, MEDALS, plural, CASINO, recordCasino, casinoOf, balance, summary, nextDailyAt, nextDaily, debit, credit, hold, addToHold, release, settle, bank, setBankForTests,
+  jail, jailedUntil, JAIL_TEXT, BAIL, bail, bailMessage, EARNED, unlockTitle, noteTeamHeist, MEDALS, plural, CASINO, recordCasino, recentGames, casinoOf, balance, summary, nextDailyAt, nextDaily, debit, credit, hold, addToHold, release, settle, settleTable, bank, setBankForTests,
   DUEL_FEE, payPot, TITLES, NO_TITLE, CUSTOM_TITLE, CUSTOM_MAX, cleanTitle: cleanTitleText, chooseTitle, STREAK_STEP, STREAK_MAX, JOKER_PRICE, buyJoker, jokerMessage, LOAN, LOAN_DUE, LOAN_LATE, LOAN_MAX_DUE, LOAN_UNDER, borrow, loanMessage, LOAN_BUTTON_RE, loanButtons, loanRow, brokeText, RETURNS, statsMessage, PAY_NAME, payPayload, takeBankReport, shopMessage, titleMessage, casinoBoards, casinoBoardMessage, onBigWin, bigWinMessage, siteButtons, siteRow, refundPending, claimDaily, ladder, load, parseBet, transfer, give, talk, resetTalkForTests,
   balanceMessage, dailyMessage, giveMessage, leaderboardMessage, bankMessage, cappedLine, BANK_SHORT, commandPayload,
 };

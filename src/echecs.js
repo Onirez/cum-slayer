@@ -35,7 +35,7 @@ const enSan = (txt) => txt.replace(/^[CFTDR]/, (c) => LETTER_EN[c]).replace(/=([
 
 // ---------- parties ----------
 const games = table.createTable((g) => [g.a, g.b, g.w, g.bl]);
-const { get, busy, of } = games;
+const { get, busy, of, live } = games;
 const resetForTests = () => games.reset();
 const other = (c) => (c === 'w' ? 'b' : 'w');
 // g.w / g.bl : id du joueur blanc / noir (null = IA) ; g.level : niveau de l'IA ou null
@@ -408,6 +408,6 @@ function moveModal(id) {
 
 module.exports = {
   COMMAND_NAME, BUTTON_RE, MODAL_RE, COOLDOWN_MS, MOVE_MS, CHALLENGE_MS, EMOJI_KEYS,
-  LEVELS: ai.LEVELS, movesByFrom, challenge, startAI, accept, refuse, get, busy, of, checkPlayer: check, checkTurn, aiToMove, signature, stale, select, clear, play, playText, aiMove, resign, offerDraw, answerDraw, sweep, resetForTests,
+  LEVELS: ai.LEVELS, movesByFrom, challenge, startAI, accept, refuse, get, busy, of, live, checkPlayer: check, checkTurn, aiToMove, signature, stale, select, clear, play, playText, aiMove, resign, offerDraw, answerDraw, sweep, resetForTests,
   gameMessage, moveModal,  boardText, frSan,
 };

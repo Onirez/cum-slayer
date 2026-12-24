@@ -2,7 +2,7 @@
 
 /**
  * Casino du site : blackjack, mines, pont et crash joués dans le navigateur (échecs, puissance 4 et pierre-feuille-ciseaux :
- * site/duels.js ; casse : site/casse.js).
+ * site/duels.js ; casse : site/casse.js ; roulette : site/roulette.js ; poker : site/poker.js).
  *
  * Mêmes moteurs que sur Discord (src/), donc mêmes règles, mêmes $CUM, même banque et mêmes bilans : ce module ne fait que
  * traduire. Le site tourne dans le pont, les parties en mémoire et la minuterie (src/slash_games.js) sont donc communes, et on
@@ -17,14 +17,25 @@ const blackjack = require('../src/blackjack');
 const mines = require('../src/mines');
 const pont = require('../src/pont');
 const crash = require('../src/crash');
+const pfc = require('../src/duel');
+const echecs = require('../src/echecs');
+const puissance4 = require('../src/puissance4');
+const roulette = require('../src/roulette');
+const poker = require('../src/poker');
+const casse = require('../src/casse');
 const usermem = require('../src/usermem');
 const duels = require('./duels');
 const heist = require('./casse');
+const wheel = require('./roulette');
+const cards = require('./poker');
 
 const { WEB } = crash;
 const ENGINES = { blackjack, mines, pont, crash };
-const GAMES = [...Object.keys(ENGINES), 'casse', ...duels.GAMES];
-const BOARD = 5; // lignes de chaque classement de l'accueil
+// Une seule table chacun, commune à Discord et au site.
+const ROOMS = { casse: heist.createCasse, roulette: wheel.createRoulette, poker: cards.createPoker };
+const GAMES = [...Object.keys(ENGINES), ...Object.keys(ROOMS), ...duels.GAMES];
+const BOARD = 10; // lignes de chaque classement de l'accueil
+const FEED = 12; // lignes du tableau des parties
 const STREAMS_MAX = 60;
 const STREAM_MS = 5 * 60_000; // au-delà, la page se reconnecte entre deux manches : la session et l'appartenance sont revérifiées
 const BEAT_MS = 20_000; // le proxy coupe une connexion muette au bout d'une minute
@@ -108,7 +119,7 @@ const MOVES = {
 
 /**
  * person(id) : { name, avatar } d'un membre, ou null s'il est en opt-out (affiché sans nom) ; players() : membres qu'on peut défier (site/data.js).
- * discord : messages des jeux à plusieurs lancés ici, défis, crash et casse { post(jeu, partie), sync(jeu, partie, coup) }
+ * discord : messages des jeux à plusieurs lancés ici, défis, crash, casse, roulette et poker { post(jeu, partie), sync(jeu, partie, coup) }
  * (src/slash_games.js), absent en démo.
  */
 function createCasino({ person = () => ({}), players = () => [], discord = {}, log = () => {} } = {}) {
@@ -124,7 +135,7 @@ function createCasino({ person = () => ({}), players = () => [], discord = {}, l
     return { name: p.name || s.name || null, avatar: p.avatar || s.avatar || null };
   };
   const versusGames = duels.createDuels({ face, players, log, ...discord });
-  const team = heist.createCasse({ face, log, ...discord });
+  const rooms = Object.fromEntries(Object.entries(ROOMS).map(([jeu, create]) => [jeu, create({ face, log, ...discord })]));
 
   // ---------- crash : une manche commune avec Discord, poussée à toutes les pages ouvertes ----------
   function roundView() {
@@ -177,7 +188,7 @@ function createCasino({ person = () => ({}), players = () => [], discord = {}, l
   }
   // fresh : page qu'on ouvre, on ne ressort pas une partie déjà finie. elsewhere : ce jeu est occupé par une partie sur Discord.
   function state(user, jeu, { fresh = false } = {}) {
-    if (jeu === 'casse') return { me: wallet(user.id, jeu), ...team.state(user, { fresh }) };
+    if (own(rooms, jeu)) return { me: wallet(user.id, jeu), ...rooms[jeu].state(user, { fresh }) };
     if (versusGames.has(jeu)) return { me: wallet(user.id, jeu), ...versusGames.state(user, jeu, { fresh }) };
     const live = ENGINES[jeu].of(user.id);
     const elsewhere = Boolean(live && (jeu === 'crash' ? !live.web : live.channelId !== WEB));
@@ -236,7 +247,7 @@ function createCasino({ person = () => ({}), players = () => [], discord = {}, l
     else if (!(b.jeu === 'crash' && b.action === 'encaisser') && tooFast(user.id)) res = { ok: false, reason: 'fast' };
     else if (b.action === 'quotidien') res = claim(user);
     else if (b.action === 'pret') res = borrow(user);
-    else if (b.jeu === 'casse') res = team.act(user, b);
+    else if (own(rooms, b.jeu)) res = rooms[b.jeu].act(user, b);
     else if (versusGames.has(b.jeu)) res = versusGames.act(user, b.jeu, b);
     else if (b.action === 'jouer') res = play(user, b.jeu, b);
     else res = move(user, b.jeu, b);
@@ -264,7 +275,25 @@ function createCasino({ person = () => ({}), players = () => [], discord = {}, l
     };
   }
 
-  return { act, state, stream, lobby };
+  // Tableau des parties et compteurs « en jeu » (Discord et site confondus), sur l'accueil et sous chaque jeu.
+  function salle(user) {
+    const hidden = usermem.loadOptoutFresh();
+    const all = economy.recentGames();
+    const line = (r) => ({ ...r, ...face(r.id), ...(r.id === user.id ? { name: user.name } : {}) });
+    const cards = poker.current(); const wheelRound = roulette.current(); const crew = casse.current();
+    return {
+      feed: all.filter((r) => r.id === user.id || !hidden.has(r.id)).slice(0, FEED).map(line),
+      mine: all.filter((r) => r.id === user.id).slice(0, FEED).map(line),
+      bank: economy.bank(),
+      live: {
+        ...Object.fromEntries(Object.entries({ blackjack, mines, pont, pfc, echecs, puissance4 }).map(([k, m]) => [k, m.live()])),
+        crash: round && !done(round) ? round.players.size : 0, roulette: wheelRound ? wheelRound.players.size : 0,
+        poker: cards ? poker.seated(cards).length : 0, casse: crew ? crew.players.size : 0,
+      },
+    };
+  }
+
+  return { act, state, stream, lobby, salle, wallet };
 }
 
 const RULES = {
@@ -273,6 +302,8 @@ const RULES = {
   pont: { mults: Array.from({ length: pont.STEPS }, (_, i) => pont.multiplier(i + 1)) },
   duel: duels.RULES,
   casse: heist.RULES,
+  roulette: wheel.RULES,
+  poker: cards.RULES,
 };
 
-module.exports = { createCasino, GAMES, DUELS: duels.GAMES, RULES };
+module.exports = { createCasino, GAMES, RULES };

@@ -60,6 +60,8 @@ const reflexe = require('./reflexe');
 const quiadit = require('./quiadit');
 const braquage = require('./braquage');
 const casse = require('./casse');
+const rouletteGame = require('./roulette');
+const pokerGame = require('./poker');
 const elo = require('./elo');
 const jeuxChat = require('./jeux_chat');
 const rappelMod = require('./rappel');
@@ -991,7 +993,7 @@ async function registerSlashCommands(c) {
         rafaleMod.commandPayload(), rafaleMod.massacreCommandPayload(), modelSwitchMod.commandPayload(),
         modelProvenanceMod.commandPayload(), silenceMod.commandPayload(),
         protegeMod.commandPayload(), mesDonnees.commandPayload(), duel.commandPayload(), economy.commandPayload(), economy.payPayload(), braquage.commandPayload(), casse.commandPayload(), blackjack.commandPayload(),
-        mines.commandPayload(), pont.commandPayload(), crashGame.commandPayload(), reflexe.commandPayload(), quiadit.commandPayload(), elo.commandPayload(),
+        mines.commandPayload(), pont.commandPayload(), crashGame.commandPayload(), rouletteGame.commandPayload(), pokerGame.commandPayload(), reflexe.commandPayload(), quiadit.commandPayload(), elo.commandPayload(),
       ],
       log,
     });

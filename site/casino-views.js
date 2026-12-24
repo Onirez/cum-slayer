@@ -1,0 +1,207 @@
+'use strict';
+
+/**
+ * Pages du casino (gabarits) : l'accueil et les dix jeux, dans l'ossature de site/shell.js. La page donne la structure et l'état de
+ * départ ; site/public/*.js dessine les parties et parle à /casino/api (site/casino.js).
+ */
+
+const { GAMES, COINS, esc, fr, icon, avatar, amount, layout } = require('./shell');
+
+// Règle du jeu, et pour les jeux à Elo la partie trop courte pour compter.
+const TEXTS = {
+  blackjack: ['Approche-toi de 21 sans dépasser, et bats le croupier. Il tire jusqu’à 16 et sur 17 souple, puis s’arrête. Un blackjack paie 3 pour 2, une égalité rend la mise. On peut doubler sur deux cartes et séparer deux cartes de même valeur, une fois.'],
+  roulette: ['Une seule table pour tout le monde. Choisis la valeur de ton jeton et pose-le sur les cases qui te plaisent : la bille part trente secondes après la première mise, ou dès que tous les joueurs l’ont lancée.'],
+  mines: ['Vingt cases, et des mines cachées dedans. Chaque case sûre fait monter le gain, une mine fait tout perdre. Encaisse quand tu veux. Plus il y a de mines, plus ça monte vite.'],
+  pont: ['Dix rangées de deux vitres : une tient, l’autre casse. Chaque rangée traversée double le gain. Encaisse avant la chute, ou va au bout pour ×993,28.'],
+  crash: ['Une seule manche pour tout le monde, ici et sur Discord. Après dix secondes d’embarquement, le multiplicateur double toutes les sept secondes, jusqu’au crash. Encaisse avant, à la main ou avec l’encaissement auto.'],
+  poker: ['Texas Hold’em sans limite, de deux à six membres, une seule table. Deux cartes chacun, cinq au milieu, la meilleure main de cinq cartes gagne. On suit, on relance, on bluffe ou on se couche.'],
+  casse: ['Deux à quatre complices, chacun son rôle et sa mise, une seule équipe à la fois. Trois étapes : choisir une entrée, ouvrir le coffre, semer la police. Puis chacun choisit en secret de partager, de surveiller ou de trahir.'],
+  pfc: ['Choisis ton coup : l’autre ne le voit qu’à la fin de la manche. Le premier à deux manches gagne, une égalité se rejoue. Une minute et demie par manche, sinon elle est perdue pour qui n’a pas joué.'],
+  echecs: ['Glisse une pièce ou touche-la, puis touche sa case d’arrivée. Toutes les règles y sont : roque, prise en passant, promotion, pat et nulles. Dix minutes par coup, sinon la partie est perdue.', 'moins de deux coups chacun'],
+  puissance4: ['Touche une colonne pour y lâcher ton jeton. Le premier qui en aligne quatre, en ligne, en colonne ou en diagonale, a gagné. Entre membres, chaque jeton aligné en plus rapporte +5 Elo et +50 💧CUM. Trois minutes par coup, sinon la partie est perdue.', 'moins de trois coups chacun'],
+};
+const HOUSE = ['blackjack', 'roulette', 'mines', 'pont', 'crash']; // contre la banque ; les autres se jouent entre membres
+const SHARED = ['poker', 'casse', 'pfc', 'echecs', 'puissance4'];
+const DUELS = ['pfc', 'echecs', 'puissance4'];
+
+// ---------- affiches ----------
+const playing = (n) => (n ? `${fr(n)} en jeu` : '');
+function poster(k, live = {}) {
+  const [name, hook] = GAMES[k];
+  const kind = `${HOUSE.includes(k) ? 'maison' : 'potes'}${DUELS.includes(k) ? ' duel' : ''}`;
+  return `<li data-kind="${kind}" data-name="${esc(name)}"><a class="cs-poster cs-poster-${k}" href="/casino?jeu=${k}">
+      <img src="/static/casino-${k}.webp" alt="" width="800" height="1000">
+      <span class="cs-poster-text"><b>${name.replaceAll('-', ' ')}</b></span>
+    </a><p class="cs-under"><span>${hook}</span><span class="cs-live" data-live="${k}"${live[k] ? '' : ' hidden'}>${playing(live[k])}</span></p></li>`;
+}
+function row(title, glyph, keys, live) {
+  return `<section class="cs-row-games"><div class="cs-title"><h2>${icon(glyph)} ${title}</h2></div><ul class="cs-posters">${keys.map((k) => poster(k, live)).join('')}</ul></section>`;
+}
+// Rangée qui défile, pour le bas des jeux et le QG.
+function shelf(title, glyph, keys, live) {
+  return `<section class="shelf" data-shelf><div class="cs-title"><h2>${icon(glyph)} <a href="/casino">${title}</a></h2><div class="shelf-nav" hidden><button type="button" data-back aria-label="Reculer">${icon('left')}</button><button type="button" data-on aria-label="Avancer">${icon('next')}</button></div></div><ul class="cs-posters">${keys.map((k) => poster(k, live)).join('')}</ul></section>`;
+}
+
+// ---------- tableau des parties et classements ----------
+const HOUR = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', timeStyle: 'short' });
+const times = (m) => `×${m.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const who = (r) => `<a class="who-cell" href="/membres/${esc(r.id)}">${avatar(r)}<span>${esc(r.name || 'Quelqu’un')}</span></a>`;
+const gameCell = (k) => `<a class="game-cell" href="/casino?jeu=${k}">${icon(k)}<span>${GAMES[k][0]}</span></a>`;
+// Lignes de « Dernières parties » et « Mes parties » : la page les redemande toutes les quelques secondes (action « salle »).
+function feedRows(list, empty) {
+  return list.map((r) => {
+    const net = r.payout - r.bet;
+    return `<tr data-at="${r.at}-${esc(r.id)}"><td>${gameCell(r.game)}</td><td>${who(r)}</td><td class="opt">${HOUR.format(r.at)}</td><td class="opt num">${amount(r.bet)}</td><td class="opt num">${times(r.payout / r.bet)}</td><td class="num ${net > 0 ? 'up' : ''}">${amount(Math.abs(net), net > 0 ? '+' : net < 0 ? '−' : '')}</td></tr>`;
+  }).join('') || `<tr><td colspan="6" class="none">${empty}</td></tr>`;
+}
+const casinoFeed = ({ feed, mine }) => ({ feed: feedRows(feed, 'Personne n’a joué pour l’instant. À toi l’honneur.'), mine: feedRows(mine, 'Tu n’as rien joué récemment.') });
+function boardTable({ list, mine }, user, sign = '') {
+  const line = (r) => `<tr${r.id === user.id ? ' class="you"' : ''}><td class="rk"><span class="place">${r.place}</span></td><td>${who({ ...r, name: r.name || (r.id === user.id ? user.name : null) })}</td>${r.k ? `<td class="opt">${gameCell(r.k)}</td>` : ''}<td class="num${sign ? ' up' : ''}">${amount(r.v, sign)}</td></tr>`;
+  return `<table class="tab-list"><tbody>${list.length ? list.map(line).join('') + (mine ? line(mine) : '') : '<tr><td class="none">Personne pour l’instant.</td></tr>'}</tbody></table>`;
+}
+function bets({ user, salle, boards = null }) {
+  const rows = casinoFeed(salle);
+  const feed = (key) => `<table class="tab-list bets"><thead><tr><th>Jeu</th><th>Joueur</th><th class="opt">Heure</th><th class="opt num">Mise</th><th class="opt num">Multi</th><th class="num">Résultat</th></tr></thead><tbody data-feed="${key}">${rows[key]}</tbody></table>`;
+  const tabs = [['Dernières parties', feed('feed')], ['Mes parties', feed('mine')],
+    ...(boards ? [['Les plus riches', boardTable(boards.rich, user)], ['Meilleurs bilans', boardTable(boards.net, user, '+')], ['Plus gros gains', boardTable(boards.best, user, '+')]] : [])];
+  return `<section class="cs-bets" data-tabs>
+  <div class="tabs" role="tablist" aria-label="Parties et classements">${tabs.map(([name], i) => `<button type="button" role="tab" class="tab${i ? '' : ' on'}" id="onglet-${i}" aria-controls="volet-${i}" aria-selected="${!i}"${i ? ' tabindex="-1"' : ''}>${name}</button>`).join('')}</div>
+  ${tabs.map(([, html], i) => `<div role="tabpanel" id="volet-${i}" aria-labelledby="onglet-${i}"${i ? ' hidden' : ''}>${html}</div>`).join('')}
+</section>`;
+}
+
+// ---------- accueil ----------
+function promos(me, salle) {
+  const pips = Array.from({ length: 5 }, (_, i) => `<i${i < Math.min(5, me.streak) ? ' class="on"' : ''}></i>`).join('');
+  const daily = `<div class="promo promo-daily" data-daily><div><span class="promo-tag">Quotidien</span><h2>${me.daily ? 'Ta paie t’attend' : me.streak > 1 ? `${me.streak} jours de suite` : 'À demain'}</h2>
+      <p>${me.daily ? `+${fr(me.daily)} 💧CUM à prendre.` : 'Déjà pris aujourd’hui.'} Chaque jour de suite rapporte plus.</p><span class="pips" role="img" aria-label="Série : ${fr(me.streak)} jours">${pips}</span>
+      ${me.daily ? '<button type="button" class="btn go" data-claim></button>' : ''}</div><img src="/static/deco-quotidien.webp" alt=""></div>`;
+  const bank = `<a class="promo promo-bank" href="/casino?jeu=casse"><div><span class="promo-tag">La banque</span><h2><span data-bank-total>${fr(me.bank)}</span> 💧</h2>
+      <p>Dans le coffre, là, tout de suite. À deux, ça se vide.</p><span class="btn dark">Monter un casse</span></div><img src="/static/deco-banque.webp" alt=""></a>`;
+  // La table la plus vivante parmi celles que tout le monde partage.
+  const [k, n] = ['crash', 'poker', 'roulette', 'casse'].map((g) => [g, salle.live[g] || 0]).sort((a, b) => b[1] - a[1])[0];
+  const tables = `<a class="promo promo-tables" href="/casino?jeu=${n ? k : 'roulette'}"><div><span class="promo-tag">${n ? 'En direct' : 'Tables communes'}</span><h2>${n ? `${GAMES[k][0]} : ${fr(n)} en jeu` : 'Tous à la même table'}</h2>
+      <p>${n ? 'Il reste de la place. Viens te faire plumer.' : 'Roulette, crash, poker et casse se jouent d’ici et de Discord.'}</p><span class="btn dark">${n ? 'Rejoindre' : 'Ouvrir une table'}</span></div><img src="/static/deco-tables.webp" alt=""></a>`;
+  return `<div class="promos">${daily}${bank}${tables}</div>`;
+}
+function casinoHome({ user, demo, me, boards, salle }) {
+  const chips = [['tous', 'Tous les jeux', 'grid'], ['maison', 'Contre la banque', 'bank'], ['potes', 'Entre potes', 'people'], ['duel', 'Duels à l’Elo', 'duel']];
+  const body = `
+<section class="casino cs-home">
+  <h1 class="sr-only">Casino</h1>
+  ${promos(me, salle)}
+  <div class="cs-find"><label class="field">${icon('search')}<input type="search" data-filter autocomplete="off" placeholder="Chercher un jeu" aria-label="Chercher un jeu"></label>
+    <div class="chips" role="group" aria-label="Filtrer les jeux">${chips.map(([v, label, glyph], i) => `<button type="button" class="chip${i ? '' : ' on'}" data-kind-filter="${v}" aria-pressed="${!i}">${icon(glyph)} ${label}</button>`).join('')}</div></div>
+  ${row('Contre la banque', 'bank', HOUSE, salle.live)}
+  ${row('Entre potes', 'people', SHARED, salle.live)}
+  <p class="cs-none" data-none hidden>Aucun jeu ne porte ce nom.</p>
+  ${bets({ user, salle, boards })}
+</section>`;
+  return layout({ title: 'Casino', active: '/casino', user, demo, body });
+}
+
+// ---------- jeux ----------
+function betField(max, value = max ? 100 : 0, label = 'Mise') {
+  return `<label class="cs-bet"><span>${label}</span>
+        <span class="cs-field"><input name="mise" inputmode="text" maxlength="12" value="${value}" aria-describedby="cs-say"><img src="/static/cum.png" alt="" width="20" height="20">${max ? '<button type="button" class="cs-mini" data-half aria-label="Diviser la mise par deux">½</button><button type="button" class="cs-mini" data-double aria-label="Doubler la mise">2×</button><button type="button" class="cs-mini" data-max>Max</button>' : ''}</span></label>`;
+}
+const chipRow = (list, label, text) => `<div class="cs-chips" role="group" aria-label="${label}">${list.map((n) => `<button type="button" class="cs-chip" data-mise="${n}">${text(n)}</button>`).join('')}</div>`;
+const SAY = '<p class="cs-say" id="cs-say" role="status" data-say></p>';
+
+/** Le cadre commun : panneau de mise à gauche, scène à droite, barre dessous, puis règles, parties et autres jeux. */
+function gamePage({ user, demo, jeu, kind = '', attrs = '', state, panel, back, rule, salle }) {
+  const [name, hook] = GAMES[jeu];
+  const others = [...(HOUSE.includes(jeu) ? HOUSE : SHARED), ...(HOUSE.includes(jeu) ? SHARED : HOUSE)].filter((k) => k !== jeu);
+  const body = `
+<section class="casino cs-${jeu}${kind ? ' cs-duel' : ''}" data-jeu="${jeu}"${attrs} data-user="${esc(user.id)}" data-avatar="${esc(user.avatar || '')}" data-state="${esc(JSON.stringify(state))}">
+  <div class="cs-frame">
+    <div class="cs-table">
+      <form class="cs-panel" data-panel autocomplete="off">${panel}</form>
+      <div class="cs-stage" data-stage><noscript>Le casino a besoin de JavaScript.</noscript></div>
+    </div>
+    <div class="cs-bar"><div><button type="button" class="cs-tool" data-theatre aria-pressed="false" aria-label="Mode théâtre" title="Mode théâtre">${icon('theatre')}</button><a class="cs-tool" href="#regles" aria-label="Règles du jeu" title="Règles du jeu">${icon('info')}</a></div><b aria-hidden="true">cûm slayer</b><span>${back}</span></div>
+  </div>
+  <div class="cs-about" id="regles" tabindex="-1">
+    <i class="cs-thumb cs-poster-${jeu}" style="background-image:url(/static/casino-${jeu}.webp)" aria-hidden="true"></i>
+    <div><h1>${name}</h1><p class="lead">${hook}</p><dl class="cs-stats" data-stats></dl></div>
+    <p class="cs-rules">${rule} ${COINS}</p>
+  </div>
+  ${bets({ user, salle })}
+</section>
+${shelf('Autres jeux', 'casino', others, salle.live)}`;
+  return layout({ title: `Casino · ${name}`, active: '/casino', jeu, user, demo, body });
+}
+
+// Échecs, puissance 4, pierre-feuille-ciseaux : choix de l'adversaire, puis la partie. site/public/duels.js dessine le plateau.
+function duelPage({ user, demo, jeu, state, rules, salle }) {
+  const [rule, short] = TEXTS[jeu];
+  const { minStake, maxStake, fee } = rules.duel;
+  const seg = (field, legend, options, on) => `<fieldset class="cs-seg"><legend>${legend}</legend><div>${options.map(([v, label]) => `<label><input type="radio" name="${field}" value="${v}"${v === on ? ' checked' : ''}><span>${label}</span></label>`).join('')}</div></fieldset>`;
+  const colors = jeu === 'echecs' ? [['w', 'Blancs'], ['b', 'Noirs'], ['r', 'Hasard']] : [['w', 'Moi'], ['b', 'L’IA'], ['r', 'Hasard']];
+  const panel = `
+      <div class="cs-result" data-result hidden></div>
+      <div class="cs-setup" data-setup>
+        ${jeu === 'pfc' ? '<input type="hidden" name="contre" value="membre">' : `${seg('contre', 'Adversaire', [['ia', 'L’IA'], ['membre', 'Un membre']], 'ia')}
+        <div class="cs-setup" data-ia>${seg('niveau', 'Niveau', [['facile', 'Facile'], ['moyen', 'Moyen'], ['difficile', 'Difficile']], 'moyen')}${seg('couleur', jeu === 'echecs' ? 'Je joue les' : 'Qui commence', colors, 'w')}</div>`}
+        <div class="cs-setup" data-membre${jeu === 'pfc' ? '' : ' hidden'}><button type="button" class="cs-foe" data-foe></button>
+          ${betField(0)}
+          ${chipRow([0, 100, 500, 1000], 'Mises rapides', (n) => (n ? fr(n) : 'Sans'))}</div>
+      </div>
+      <button class="cs-go" data-go disabled>Jouer</button>
+      <div class="cs-moves" data-moves hidden></div>
+      ${SAY}
+      <div class="cs-sheet" data-sheet hidden></div>`;
+  return gamePage({ user, demo, jeu, kind: 'duel', attrs: ` data-duel data-rules="${esc(JSON.stringify(rules.duel))}"`, state, panel, salle, back: `Banque : ${fee} % de la mise`,
+    rule: `${rule} ${jeu === 'pfc' ? 'La' : 'Contre un membre, la'} partie compte pour l’Elo, comme avec /duel${short ? ` (sauf une partie de ${short})` : ''}, et le défi s’affiche aussi sur Discord : chacun joue d’où il veut. Mise facultative de ${minStake} à ${fr(maxStake)} chacun : le gagnant empoche tout, moins ${fee} % pour la banque, et une nulle rend les mises.` });
+}
+
+// Casse, roulette et poker : une seule table, commune à Discord et au site. site/public/<jeu>.js dessine la partie.
+const ROOMS = {
+  casse: (r) => ({
+    go: 'Monter le casse', max: r.maxStake, bet: r.minStake, chips: [r.minStake, 1000, 2500, r.maxStake], back: `De ${r.minTeam} à ${r.roles.length} complices`,
+    more: `Réussi : chacun reprend sa mise et sa part du butin, selon ce qu’il a misé. Raté : mises perdues et ${r.jail} h de prison (ni casino, ni braquage). Surveiller coûte ${r.watchFee} % de ta part, mais un traître est pris à coup sûr ; un traître pris perd tout et fait ${r.traitorJail} h de prison. Mise de ${fr(r.minStake)} à ${fr(r.maxStake)}. L’équipe s’affiche`,
+  }),
+  roulette: (r) => ({
+    go: 'Lancer la bille', max: r.maxBet, bet: 100, chips: [0, 50, 100, 500, 1000, 5000], label: 'Valeur du jeton', back: 'Rend 97,3 % des mises',
+    more: `Un numéro paie 36 fois la mise, une douzaine ou une colonne 3 fois, le reste 2 fois. Le zéro fait perdre tout ce qui n’est pas le zéro : elle rend 97,3 % des mises en moyenne. ${fr(r.maxBet)} au plus par tour, 0 pour jouer pour le fun. La table s’affiche`,
+  }),
+  poker: (r) => ({
+    go: 'Ouvrir une table', max: r.maxCave, bet: r.cave, chips: [500, 1000, 2500, 5000], label: 'Cave, la même pour tous', back: `Banque : ${r.fee} % du pot`,
+    more: `Cave de ${r.minCave} à ${fr(r.maxCave)}, blindes de 1 % et 2 % de la cave. ${r.turn / 1000} secondes par tour ; deux tours sans réponse et tu quittes la table. Tu pars quand tu veux, avec ton tapis. La banque prend ${r.fee} % du pot, sauf si la main s’arrête avant les trois premières cartes. La table s’affiche`,
+  }),
+};
+function roomPage({ user, demo, jeu, state, rules, salle }) {
+  const { go, max, bet, chips, label = 'Mise', back, more } = ROOMS[jeu](rules[jeu]);
+  const panel = `
+      <div class="cs-setup" data-setup>
+        ${betField(max, bet, label)}
+        ${chipRow(chips, label === 'Mise' ? 'Mises rapides' : label, (n) => (!n ? 'Fun' : jeu === 'roulette' && n >= 1000 ? `${n / 1000}k` : fr(n)))}
+      </div>
+      <button class="cs-go" data-go disabled>${go}</button>
+      <div class="cs-moves" data-moves hidden></div>
+      ${SAY}`;
+  return gamePage({ user, demo, jeu, attrs: ` data-room data-rules="${esc(JSON.stringify(rules[jeu]))}"`, state, panel, back, salle, rule: `${TEXTS[jeu][0]} ${more} aussi sur Discord : chacun joue d’où il veut, comme avec /${jeu}.` });
+}
+
+// Blackjack, mines, pont et crash : contre la banque.
+const RETURNS = { blackjack: '99,7 %', mines: '97 %', pont: '97 %', crash: '97 %' };
+function casino(page) {
+  const { jeu, rules } = page;
+  if (Object.hasOwn(ROOMS, jeu)) return roomPage(page);
+  if (DUELS.includes(jeu)) return duelPage(page);
+  const option = jeu === 'mines' ? `<label class="cs-option"><span>Mines <output data-mines-out>${rules.mines.start}</output></span>
+      <input type="range" name="mines" min="${rules.mines.min}" max="${rules.mines.max}" value="${rules.mines.start}"></label>`
+    : jeu === 'crash' ? `<label class="cs-option cs-auto"><span>Encaissement auto <small>facultatif</small></span>
+      <span class="cs-field"><input name="auto" inputmode="decimal" autocomplete="off" maxlength="6" placeholder="à la main"><b aria-hidden="true">×</b></span></label>` : '';
+  const panel = `
+      ${betField(rules.maxBet)}
+      ${chipRow([100, 500, 1000, 5000], 'Mises rapides', fr)}
+      ${option}
+      <button class="cs-go" data-go disabled>Jouer</button>
+      <div class="cs-moves" data-moves hidden></div>
+      ${SAY}`;
+  return gamePage({ ...page, attrs: ` data-rules="${esc(JSON.stringify(rules))}"`, panel, back: `Rend ${RETURNS[jeu]} des mises`,
+    rule: `${TEXTS[jeu][0]} ${jeu === 'blackjack' ? 'Bien joué, il rend' : 'Il rend'} ${RETURNS[jeu]} des mises en moyenne. Mise de 0 à ${fr(rules.maxBet)}, 0 pour jouer pour le fun. Même solde, même banque et mêmes règles que sur Discord.` });
+}
+
+module.exports = { casino, casinoHome, casinoFeed, shelf };

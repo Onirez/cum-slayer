@@ -20,7 +20,7 @@ const { createAuth } = require('./auth');
 const { MEDIA_ORIGINS } = require('./context-media');
 const { createData } = require('./data');
 const V = require('./views');
-const { createCasino, GAMES, DUELS, RULES } = require('./casino');
+const { createCasino, GAMES, RULES } = require('./casino');
 const HOF = require('../src/halloffame');
 
 // Demo-only placeholder avatar (no real Discord pictures in the mockup).
@@ -41,19 +41,21 @@ const STATIC = {
   '/static/casino.js': [path.join(__dirname, 'public', 'casino.js'), 'text/javascript; charset=utf-8'],
   '/static/duels.js': [path.join(__dirname, 'public', 'duels.js'), 'text/javascript; charset=utf-8'],
   '/static/casse.js': [path.join(__dirname, 'public', 'casse.js'), 'text/javascript; charset=utf-8'],
-  ...Object.fromEntries(['echecs', 'mains', 'casse', 'coffre'].map((n) => [`/static/${n}.webp`, [path.join(__dirname, 'public', `${n}.webp`), 'image/webp']])),
+  '/static/roulette.js': [path.join(__dirname, 'public', 'roulette.js'), 'text/javascript; charset=utf-8'],
+  '/static/poker.js': [path.join(__dirname, 'public', 'poker.js'), 'text/javascript; charset=utf-8'],
+  '/static/icones.svg': [path.join(__dirname, 'public', 'icones.svg'), 'image/svg+xml'],
+  '/static/logo.svg': [path.join(__dirname, 'public', 'logo.svg'), 'image/svg+xml'],
+  '/static/pinceau.svg': [path.join(__dirname, 'public', 'pinceau.svg'), 'image/svg+xml'],
+  ...Object.fromEntries(['echecs', 'mains', 'casse', 'coffre', 'cuvette', 'plateau', 'jetons', ...['salut', 'quotidien', 'banque', 'tables', 'podium', 'foule', 'gloire'].map((n) => `deco-${n}`)].map((n) => [`/static/${n}.webp`, [path.join(__dirname, 'public', `${n}.webp`), 'image/webp']])),
   '/static/cum.png': [path.join(ROOT, 'assets', 'cards', 'cum.png'), 'image/png'],
   '/static/goutte.png': [path.join(ROOT, 'assets', 'cards', 'goutte.png'), 'image/png'],
   '/static/site.js': [path.join(__dirname, 'public', 'site.js'), 'text/javascript; charset=utf-8'],
   '/static/avatar.jpg': [path.join(ROOT, 'assets', 'avatar.jpg'), 'image/jpeg'],
   '/static/banner.png': [path.join(ROOT, 'assets', 'banner_v2.png'), 'image/png'],
-  '/static/royaume-hero.webp': [path.join(__dirname, 'public', 'royaume-hero.webp'), 'image/webp'],
   ...Object.fromEntries(GAMES.map((g) => [`/static/casino-${g}.webp`, [path.join(__dirname, 'public', `casino-${g}.webp`), 'image/webp']])),
   '/static/fonts/barlowcondensed-bold.woff2': [path.join(__dirname, 'public', 'fonts', 'barlowcondensed-bold.woff2'), 'font/woff2'],
   '/static/fonts/inter-variable.woff2': [path.join(__dirname, 'public', 'fonts', 'inter-variable.woff2'), 'font/woff2'],
-  '/static/fonts/PermanentMarker-Regular.ttf': [path.join(__dirname, 'public', 'fonts', 'PermanentMarker-Regular.ttf'), 'font/ttf'],
-  '/static/fonts/ComicNeue-Regular.ttf': [path.join(__dirname, 'public', 'fonts', 'ComicNeue-Regular.ttf'), 'font/ttf'],
-  '/static/fonts/ComicNeue-Bold.ttf': [path.join(__dirname, 'public', 'fonts', 'ComicNeue-Bold.ttf'), 'font/ttf'],
+  '/static/fonts/marker.woff2': [path.join(__dirname, 'public', 'fonts', 'marker.woff2'), 'font/woff2'],
 };
 const PAGES = /^\/(?:|login|logout|moi|casino(?:\/(?:api|flux))?|classement|membres(?:\/\d{5,30})?|fiches(?:\/\d{5,30})?|hall-of-fame(?:\/\d{5,30})?|guide|admin(?:\/logs(?:\/feed)?)?|auth\/(?:login|callback|demo))$/;
 const RETURN_PAGES = /^\/(?:|moi|casino|classement|membres(?:\/\d{5,30})?|fiches(?:\/\d{5,30})?|hall-of-fame(?:\/\d{5,30})?|guide|admin(?:\/logs)?)$/;
@@ -179,7 +181,8 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
     const sessionUser = auth.current(req);
     if (!sessionUser) return redirect(res, loginUrl(destination)), true;
     // Admin pages: creator only, checked here (never just hidden in the nav).
-    const user = { ...sessionUser, casino: Boolean(casino), admin: admins.has(String(sessionUser.id)) && !auth.demo };
+    const user = { ...sessionUser, casino: Boolean(casino), admin: admins.has(String(sessionUser.id)) && !auth.demo,
+      rail: (/(?:^|;\s*)cs_rail=(mini|full)(?:;|$)/.exec(req.headers.cookie || '') || [])[1] };
     const demo = auth.demo;
     let canRead;
     try {
@@ -198,6 +201,11 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
     if (casinoApi) {
       let body = null;
       try { body = JSON.parse(await readBody(req)); } catch { /* demande illisible */ }
+      if (body?.action === 'salle') { // tableau des parties et compteurs, relus par la page
+        const salle = casino.salle(user);
+        sendJson(res, 200, { ok: true, live: salle.live, bank: salle.bank, ...V.casinoFeed(salle) });
+        return true;
+      }
       const result = casino.act(user, body);
       sendJson(res, result ? 200 : 400, result || { ok: false, error: 'Demande illisible.' });
       return true;
@@ -207,17 +215,18 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
       return true;
     }
 
+    if (casino) user.wallet = casino.wallet(user.id); // l'en-tête de toutes les pages
     const mentionFor = data.mentionLookup();
     const readPin = (channelId) => canRead(channelId) && (demo || isPinnedChannel?.(auth.guildId, channelId));
     if (p === '/') {
       const [clash] = data.hallOfFame(canRead, 1);
       const pin = clash ? null : data.pinnedJokes(readPin)[0];
       send(res, 200, V.home({ user, demo, status: data.status(), ov: data.overview(canRead), clash, pin,
-        lb: data.leaderboard('7j', canRead), mentionFor }));
+        lb: data.leaderboard('7j', canRead), mentionFor, salle: casino ? casino.salle(user) : null }));
     } else if (p === '/casino') {
       const jeu = url.searchParams.get('jeu');
-      send(res, 200, GAMES.includes(jeu) ? V.casino({ user, demo, jeu, duel: DUELS.includes(jeu), state: casino.state(user, jeu, { fresh: true }), rules: RULES })
-        : V.casinoHome({ user, demo, ...casino.lobby(user) }));
+      send(res, 200, GAMES.includes(jeu) ? V.casino({ user, demo, jeu, state: casino.state(user, jeu, { fresh: true }), rules: RULES, salle: casino.salle(user) })
+        : V.casinoHome({ user, demo, ...casino.lobby(user), salle: casino.salle(user) }));
     } else if (p === '/classement') {
       const period = ['7j', '30j', 'tout'].includes(url.searchParams.get('periode')) ? url.searchParams.get('periode') : '7j';
       send(res, 200, V.ranking({ user, demo, period, lb: data.leaderboard(period, canRead), ov: data.overview(canRead) }));
