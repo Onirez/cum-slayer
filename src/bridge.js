@@ -1250,7 +1250,7 @@ async function postCasino(m, last = null) {
   if (last && channel.lastMessageId === last.id) return last.edit(body).catch(() => channel.send(body));
   return channel.send(body);
 }
-// Rapport de la banque cûm slayer à minuit (heure de Paris) : le bilan de la veille, une fois.
+// Rapport de la banque du Royaume à minuit (heure de Paris) : le bilan de la veille, une fois.
 async function sendBankReport() {
   if (!client.isReady()) return;
   const report = economy.takeBankReport();
@@ -1263,12 +1263,13 @@ async function sendBankReport() {
   }
 }
 setInterval(() => { sendBankReport().catch((err) => log(`bank report warn: ${err.message}`)); }, 60_000).unref();
-// Gros gain sur le site (src/economy.js) : annoncé sans ping.
+// Gros gain sur le site et jackpot tombé (src/economy.js) : annoncés sans ping.
 economy.onBigWin((w) => {
   postCasino(economy.bigWinMessage(w))
     .then(() => log(`site big win user=${w.id} game=${w.game} bet=${w.bet} net=${w.net} mult=${w.mult ?? 'none'}`))
     .catch((err) => log(`site big win warn: send failed: ${err.message}`));
 });
+economy.onJackpot((w) => { postCasino(economy.jackpotNewsMessage(w)).catch((err) => log(`jackpot warn: send failed: ${err.message}`)); });
 
 async function fireFollow(message) {
   try {

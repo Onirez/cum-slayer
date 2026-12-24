@@ -7,6 +7,7 @@ const path = require('path');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mines-'));
 process.env.ECONOMY_FILE = path.join(tmp, 'economy.json');
 const eco = require('../src/economy');
+let cash = eco.useLocal({ bank: 1_000_000 });
 const BANK = 1e9; // banque bien remplie : les gains sont payés en entier (plafond de la banque testé à part)
 const mines = require('../src/mines');
 
@@ -14,7 +15,7 @@ let fail = 0;
 const ok = (c, m) => { if (c) console.log(`PASS ${m}`); else { fail++; console.log(`FAIL ${m}`); } };
 const U = '111111111111111111'; const V = '222222222222222222';
 const NOW = Date.parse('2026-12-22T12:00:00Z');
-const reset = () => { mines.resetForTests(); fs.rmSync(process.env.ECONOMY_FILE, { force: true }); eco.setBankForTests(BANK); };
+const reset = () => { mines.resetForTests(); fs.rmSync(process.env.ECONOMY_FILE, { force: true }); cash = eco.useLocal({ bank: BANK }); };
 // Mines aux cases 0, 1, 2 par défaut.
 const play = (bet = 100, at = [0, 1, 2], uid = U) => mines.start({ userId: uid, channelId: '5', bet, mines: at.length, now: NOW, minesAt: at });
 
@@ -27,15 +28,15 @@ ok(up, 'le gain monte à chaque case sûre');
 // Mises et nombre de mines
 reset();
 ok(play(-5).reason === 'bet' && play(20_000).reason === 'bet', 'mise hors limites refusée');
-// Mise de 0 : une partie pour le fun, même sans $CUM.
-eco.debit(U, 1000);
+// Mise de 0 : une partie pour le fun, même sans ROY.
+cash.credit(U, -1000);
 const z0 = play(0).game;
-ok(z0 && eco.balance(U) === 0 && Object.keys(eco.load().pending).length === 0, 'mise de 0 : partie possible sans $CUM, rien de bloqué');
+ok(z0 && eco.balance(U) === 0 && Object.keys(eco.load().pending).length === 0, 'mise de 0 : partie possible sans ROY, rien de bloqué');
 mines.reveal(z0.id, U, 5); mines.cashOut(z0.id, U);
 ok(z0.state === 'done' && z0.result.payout === 0 && eco.balance(U) === 0 && !eco.casinoOf(U).mines && /mise de 0/.test(JSON.stringify(mines.gameMessage(z0).embeds)), 'mise de 0 : encaissé sans rien toucher, hors bilan casino');
 reset();
 ok(mines.start({ userId: U, channelId: '5', bet: 100, mines: 0 }).reason === 'mines' && mines.start({ userId: U, channelId: '5', bet: 100, mines: 16 }).reason === 'mines', 'nombre de mines hors limites refusé');
-eco.debit(U, 950);
+cash.credit(U, -950);
 ok(play(100).reason === 'funds', 'solde insuffisant refusé');
 reset();
 const r0 = mines.start({ userId: U, channelId: '5', bet: 100, now: NOW });
@@ -72,7 +73,7 @@ ok(g.state === 'done' && g.result.outcome === 'clear' && g.result.payout === 194
 
 // Plafond
 reset();
-eco.credit(U, 20_000);
+cash.credit(U, 20_000);
 g = mines.start({ userId: U, channelId: '5', bet: 10_000, mines: 15, now: NOW, minesAt: [...Array(15).keys()] }).game;
 mines.reveal(g.id, U, 15); mines.reveal(g.id, U, 16);
 ok(g.state === 'playing', 'sous le plafond : on continue');
@@ -104,7 +105,7 @@ ok(mines.parseBet('2k') === 2000 && mines.parseBet('max', 50_000) === mines.MAX_
 
 // Redémarrage : la mise en cours est rendue.
 const before = eco.balance(U);
-ok(eco.refundPending() === 1 && eco.balance(U) === before + 50, 'mise en cours remboursée au démarrage');
+ok(eco.open() === 1 && eco.balance(U) === before + 50, 'mise en cours remboursée au démarrage');
 
 // Messages : 4 rangées de 5 cases + 1 rangée de boutons, identifiants uniques.
 reset();
@@ -136,19 +137,19 @@ mines.sweep(NOW + mines.ACTION_MS + 1);
 const cs = eco.casinoOf(U).mines;
 ok(cs.games === 2 && cs.bet === 200 && cs.net === mines.multiplier(1, 1) * 100 - 200 && cs.mult === mines.multiplier(1, 1), 'bilan casino : parties jouées, bilan, meilleur multiplicateur (remboursement exclu)');
 
-// Banque cûm slayer : une mine lui donne la mise ; à court, le gain est plafonné à ce qu'elle a et la partie le dit.
-reset(); eco.setBankForTests(10);
+// Banque du Royaume : une mine lui donne la mise ; un gain ne dépasse pas un quart de ce qu'elle a, et la partie le dit.
+reset(); cash.setBank(10);
 ok(play(100).reason === 'bank' && eco.balance(U) === 1000, 'banque qui ne peut même pas payer la première case : partie refusée');
-eco.setBankForTests(30);
+cash.setBank(120);
 g = play(100).game;
 ok(g.cap === 130 && /130 .*ce que la banque peut payer/.test(JSON.stringify(mines.gameMessage(g).embeds)), 'plafond de la partie : ce que la banque peut payer, affiché');
 mines.reveal(g.id, U, 5);
-ok(g.state === 'playing' && mines.cashOut(g.id, U).ok === true && g.result.payout === 114 && eco.bank() === 16, 'gain sous le plafond : payé par la banque');
-eco.setBankForTests(30);
+ok(g.state === 'playing' && mines.cashOut(g.id, U).ok === true && g.result.payout === 114 && eco.bank() === 106, 'gain sous le plafond : payé par la banque');
+cash.setBank(120);
 g = play(100).game;
 mines.reveal(g.id, U, 5); mines.reveal(g.id, U, 6);
-ok(g.state === 'done' && g.result.outcome === 'cap' && g.result.payout === 130 && !g.result.due && eco.bank() === 0, 'plafond de la banque atteint : encaissé d\'office');
-g = (eco.setBankForTests(1000), play(100)).game;
+ok(g.state === 'done' && g.result.outcome === 'cap' && g.result.payout === 130 && !g.result.due && eco.bank() === 90, 'plafond de la banque atteint : encaissé d\'office');
+g = (cash.setBank(1000), play(100)).game;
 mines.reveal(g.id, U, 0);
 ok(g.result.outcome === 'boom' && eco.bank() === 1100, 'mine : la mise va à la banque');
 

@@ -14,6 +14,7 @@ const SECRET_PATTERNS = [
   [/https?:\/\/[^\s"']*\/api\/(?:v\d+\/)?webhooks\/[^\s"']+/gi, '[webhook]'],
   [/[A-Za-z0-9_-]{23,28}\.[A-Za-z0-9_-]{6,7}\.[A-Za-z0-9_-]{27,}/g, '[token]'],
   [/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [masqué]'],
+  [/\broy_[\w-]{16,}/g, '[clé ROY]'],
   [/\b((?:api[_-]?)?key|token|secret|password|passwd|authorization)(["']?\s*[=:]\s*["']?)[^\s"',;&]+/gi, '$1$2[masqué]'],
 ];
 

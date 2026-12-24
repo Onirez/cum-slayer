@@ -1,5 +1,5 @@
 'use strict';
-// /casse mise role : casse de la banque cûm slayer en équipe de 2 à 4 (demandé par le créateur le 23 déc. 2026), une seule
+// /casse mise role : casse de la banque du Royaume en équipe de 2 à 4 (demandé par le créateur le 23 déc. 2026), une seule
 // équipe à la fois. Chacun prend un rôle avec sa mise, puis trois étapes dans un seul message :
 //   1. repérage : l'équipe vote pour une entrée, deux sur cinq sont gardées (le cerveau en repère une) ;
 //   2. coffre, chacun son tour : un code à trouver avec des indices (le hacker donne un essai de plus), ou un point faible à
@@ -168,8 +168,8 @@ function refusal(userId, now) {
 }
 function enter(g, userId, role, stake) {
   if (!Number.isInteger(stake) || stake < MIN_STAKE || stake > MAX_STAKE) return { ok: false, reason: 'stake' };
-  const held = economy.hold(userId, holdKey(g, userId), stake);
-  if (!held.ok) return { ok: false, reason: 'funds', balance: held.balance };
+  const held = economy.hold(userId, holdKey(g, userId), stake, COMMAND_NAME);
+  if (!held.ok) return { ok: false, reason: 'funds', balance: held.balance, need: stake };
   g.players.set(userId, { id: userId, role, stake });
   g.dirty = true;
   return { ok: true, game: g };
@@ -202,7 +202,7 @@ function join(id, userId, role, stake, now = Date.now()) {
   const res = pickRole(id, userId, role, now);
   return res.ok && res.ask ? enter(g, userId, role, stake) : res;
 }
-function refund(g, p) { economy.credit(p.id, p.stake); economy.release(holdKey(g, p.id)); }
+const refund = (g, p) => economy.refund(holdKey(g, p.id));
 function cancel(g, why, now) {
   for (const p of team(g)) refund(g, p);
   finish(g, { outcome: 'cancel', why }, now);
@@ -382,7 +382,7 @@ function play(id, userId, action, arg = null, now = Date.now()) {
 // ---------- fin ----------
 function finish(g, result, now) { g.state = 'done'; g.endedAt = now; g.result = result; g.dirty = true; g.log.push(`done outcome=${result.outcome}${result.why ? ` why=${result.why}` : ''}`); }
 function lose(g, at, now) {
-  for (const p of team(g)) { economy.settle(p.id, holdKey(g, p.id), 0); economy.jail(p.id, now + JAIL_MS); }
+  for (const p of team(g)) { economy.settle(p.id, holdKey(g, p.id), 0, COMMAND_NAME); economy.jail(p.id, now + JAIL_MS); }
   economy.noteTeamHeist(g.hostId, g.players.size, false, g.pot, now);
   braquage.teamEnd(team(g).map((p) => ({ id: p.id })), false, now);
   finish(g, { outcome: 'fail', at, rows: team(g).map((p) => ({ id: p.id, net: -p.stake })), jail: now + JAIL_MS }, now);
@@ -410,7 +410,7 @@ function win(g, now) {
   });
   // Ceux qui rendent de l'argent à la banque d'abord : elle a de quoi payer les autres.
   const rows = [...due].sort((a, b) => (a.amount - a.p.stake) - (b.amount - b.p.stake))
-    .map(({ p, amount }) => ({ id: p.id, choice: choice(p), net: economy.settle(p.id, holdKey(g, p.id), amount).payout - p.stake }));
+    .map(({ p, amount }) => ({ id: p.id, choice: choice(p), net: economy.settle(p.id, holdKey(g, p.id), amount, COMMAND_NAME).payout - p.stake }));
   for (const p of caught) economy.jail(p.id, now + TRAITOR_JAIL_MS);
   const gained = rows.reduce((t, r) => t + r.net, 0);
   const robbed = gained > 0; // tous traîtres : la banque a gardé le butin et les mises
@@ -554,7 +554,7 @@ function doneMessage(g) {
   if (r.outcome === 'cancel') return embed(0x4f545c, '🏦 Casse annulé', [{ host: `<@${g.hostId}> a annulé le casse.`, alone: 'Personne n\'a rejoint l\'équipe à temps.', bank: 'Il ne reste presque rien dans le coffre.' }[r.why], 'Mises rendues.'], []);
   const list = r.rows.map((x) => `${ROLES[g.players.get(x.id).role].icon} <@${x.id}>${x.choice ? ` ${CHOICES[x.choice]}` : ''} · **${signed(x.net)}**`);
   if (r.outcome === 'fail') {
-    return embed(0xed4245, '🚔 Casse raté', [...history(g), '', `*${pick(PHRASES.fail)}*`, '', ...list, '', `Prison pour toute l'équipe, sortie ${until(r.jail)} : ni casino, ni braquage.\n-# Un pote peut payer la caution : \`/cum caution\``], []);
+    return embed(0xed4245, '🚔 Casse raté', [...history(g), '', `*${pick(PHRASES.fail)}*`, '', ...list, '', `Prison pour toute l'équipe, sortie ${until(r.jail)} : ni casino, ni braquage.\n-# Un pote peut payer la caution : \`/roy caution\``], []);
   }
   const who = r.traitors.map((id) => `<@${id}>`).join(' et ');
   const out = `Sortie de prison ${until(r.jail)}.`;
@@ -569,12 +569,12 @@ function doneMessage(g) {
   return embed(0x57f287, `🏦 Casse réussi · ${economy.coin()} ${fmt(r.loot)}`, [
     ...history(g), '', plot, '', ...list, '',
     `${who && !r.stolen ? '' : 'Mises rendues. '}La banque est à l'abri ${braquage.BANK_SHIELD_MS / 3_600_000} h et son alarme monte d'un cran.`,
-    ...r.unlocked.map((u) => `🏷️ <@${u.id}> débloque le titre **${u.label}**, à porter avec \`/cum titre\`.`),
+    ...r.unlocked.map((u) => `🏷️ <@${u.id}> débloque le titre **${u.label}**, à porter avec \`/roy titre\`.`),
   ], []);
 }
 // Où joue l'équipe en cours : son salon, ou le site si le casse n'a pas pu être publié (site/casse.js).
 const place = (g) => (g.channelId === WEB ? 'sur le site' : `dans <#${g.channelId}>`);
-// Prochain casse possible : dans /cum solde sur le bot, avec l'alarme (demandé par le créateur le 23 déc. 2026).
+// Prochain casse possible : dans /roy solde sur le bot, avec l'alarme (demandé par le créateur le 23 déc. 2026).
 function openText(now = Date.now()) {
   const g = current();
   const shield = braquage.status(braquage.BANK, now).shielded_until;

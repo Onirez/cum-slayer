@@ -10,6 +10,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-casino-'));
 process.env.ECONOMY_FILE = path.join(tmp, 'economy.json');
 process.env.USERMEM_DIR = path.join(tmp, 'users');
 const eco = require('../src/economy');
+let cash = null; // caisse en mémoire (src/economy.js, useLocal)
 const mines = require('../src/mines');
 const pont = require('../src/pont');
 const blackjack = require('../src/blackjack');
@@ -22,7 +23,7 @@ const ok = (c, m) => { if (c) console.log(`PASS ${m}`); else { fail++; console.l
 const A = { id: '100000000000000001', name: 'Alice' }; const B = { id: '100000000000000002', name: 'Bob' };
 const HIDDEN = '100000000000000003'; // membre en opt-out
 const BANK = 1e7;
-const reset = () => { for (const t of [mines, pont, blackjack, crash]) t.resetForTests(); fs.rmSync(process.env.ECONOMY_FILE, { force: true }); eco.setBankForTests(BANK); };
+const reset = () => { for (const t of [mines, pont, blackjack, crash]) t.resetForTests(); fs.rmSync(process.env.ECONOMY_FILE, { force: true }); cash = eco.useLocal({ bank: BANK }); };
 reset();
 const lines = [];
 const person = (id) => (id === HIDDEN ? null : { name: id === A.id ? 'Alice du serveur' : null, avatar: null });
@@ -30,81 +31,94 @@ let casino = createCasino({ person, log: (l) => lines.push(l) });
 const act = (user, jeu, action, extra = {}) => casino.act(user, { jeu, action, ...extra });
 const text = (r) => JSON.stringify(r);
 
+(async () => {
 // ---------- mines ----------
-let r = act(A, 'mines', 'jouer', { mise: '1k', mines: 3 });
+let r = await act(A, 'mines', 'jouer', { mise: '1k', mines: 3 });
 let g = mines.of(A.id);
 ok(r.ok && r.game.state === 'playing' && r.game.bet === 1000 && r.me.balance === 0 && g.channelId === 'web', 'mines : « 1k » misés, débités du même solde que Discord');
 ok(!('board' in r.game) && !('hit' in r.game), 'mines : la grille n\'est pas envoyée pendant la partie');
 const safe = [...Array(20).keys()].filter((n) => !g.board.has(n));
-ok(act(B, 'mines', 'case', { id: g.id, n: safe[0] }).ok === false && g.picks.length === 0, 'mines : la partie d\'un autre est refusée');
-r = act(A, 'mines', 'case', { id: g.id, n: safe[0] });
+ok((await act(B, 'mines', 'case', { id: g.id, n: safe[0] })).ok === false && g.picks.length === 0, 'mines : la partie d\'un autre est refusée');
+r = await act(A, 'mines', 'case', { id: g.id, n: safe[0] });
 ok(r.ok && r.game.picks.length === 1 && r.game.cash === 1140 && r.game.next === mines.multiplier(3, 2) && !('board' in r.game), 'mines : case sûre, gain et case suivante');
-ok(!act(A, 'mines', 'case', { id: g.id, n: 99 }).ok && !act(A, 'mines', 'case', { id: g.id, n: '1' }).ok && !act(A, 'mines', 'constructor', { id: g.id }).ok, 'mines : case ou action inconnue refusée');
-r = act(A, 'mines', 'jouer', { mise: '0', mines: 3 });
+ok(!(await act(A, 'mines', 'case', { id: g.id, n: 99 })).ok && !(await act(A, 'mines', 'case', { id: g.id, n: '1' })).ok && !(await act(A, 'mines', 'constructor', { id: g.id })).ok, 'mines : case ou action inconnue refusée');
+r = await act(A, 'mines', 'jouer', { mise: '0', mines: 3 });
 ok(!r.ok && r.game.id === g.id, 'mines : une seule partie à la fois');
-r = act(A, 'mines', 'encaisser', { id: g.id });
+r = await act(A, 'mines', 'encaisser', { id: g.id });
 ok(r.ok && r.game.state === 'done' && r.game.result.net === 140 && r.me.balance === 1140 && r.game.board.length === 3 && r.game.result.phrase, 'mines : encaissé, grille montrée à la fin');
 ok(r.me.stats.games === 1 && r.me.stats.net === 140 && eco.bank() === BANK - 140, 'mines : bilan et banque communs');
-ok(act(A, 'mines', 'etat').game.result.phrase === r.game.result.phrase, 'phrase de fin tirée une seule fois');
+ok((await act(A, 'mines', 'etat')).game.result.phrase === r.game.result.phrase, 'phrase de fin tirée une seule fois');
 ok(casino.state(A, 'mines', { fresh: true }).game === null, 'page rouverte : une partie finie ne ressort pas');
-act(A, 'mines', 'jouer', { mise: '0', mines: 15 });
+await act(A, 'mines', 'jouer', { mise: '0', mines: 15 });
 g = mines.of(A.id);
-r = act(A, 'mines', 'case', { id: g.id, n: [...g.board][0] });
+r = await act(A, 'mines', 'case', { id: g.id, n: [...g.board][0] });
 ok(r.game.state === 'done' && r.game.result.outcome === 'boom' && r.game.hit === [...g.board][0] && r.me.stats.games === 1, 'mines : partie pour le fun, hors bilan');
 
 // ---------- refus ----------
-ok(/reste 1\s140/.test(act(A, 'mines', 'jouer', { mise: '5000', mines: 3 }).error), 'mise au-dessus du solde refusée, solde rappelé');
-ok(/Mise entre/.test(act(A, 'pont', 'jouer', { mise: 'abc' }).error) && !act(A, 'pont', 'jouer', { mise: '-5' }).ok && !act(A, 'pont', 'jouer', {}).ok && !act(A, 'pont', 'jouer', { mise: '20000' }).ok, 'mise illisible ou hors limites refusée');
-ok(casino.act(A, null) === null && casino.act(A, { jeu: 'loto', action: 'etat' }) === null && casino.act(A, { jeu: 'toString', action: 'etat' }) === null && casino.act(A, { jeu: 'mines' }) === null, 'demande sans sens : rien');
-ok(!act(A, 'mines', 'jouer', { mise: '10', mines: 40 }).ok, 'nombre de mines hors limites refusé');
+ok(/reste 1\s140/.test((await act(A, 'mines', 'jouer', { mise: '5000', mines: 3 })).error), 'mise au-dessus du solde refusée, solde rappelé');
+ok(/Mise entre/.test((await act(A, 'pont', 'jouer', { mise: 'abc' })).error) && !(await act(A, 'pont', 'jouer', { mise: '-5' })).ok && !(await act(A, 'pont', 'jouer', {})).ok && !(await act(A, 'pont', 'jouer', { mise: '20000' })).ok, 'mise illisible ou hors limites refusée');
+ok((await casino.act(A, null)) === null && (await casino.act(A, { jeu: 'loto', action: 'etat' })) === null && (await casino.act(A, { jeu: 'toString', action: 'etat' })) === null && (await casino.act(A, { jeu: 'mines' })) === null, 'demande sans sens : rien');
+ok(!(await act(A, 'mines', 'jouer', { mise: '10', mines: 40 })).ok, 'nombre de mines hors limites refusé');
 eco.jail(A.id, Date.now() + 3_600_000);
-ok(/prison/.test(act(A, 'pont', 'jouer', { mise: '10' }).error) && act(A, 'pont', 'etat').me.jail > Date.now(), 'prison : pas de mise');
+ok(/prison/.test((await act(A, 'pont', 'jouer', { mise: '10' })).error) && (await act(A, 'pont', 'etat')).me.jail > Date.now(), 'prison : pas de mise');
+reset();
+
+// ---------- jackpots ----------
+const fill = (fed, wins = []) => fs.writeFileSync(process.env.ECONOMY_FILE, JSON.stringify({ ...eco.load(), jackpots: fed, jackpotWins: wins }));
+fill({ petit: 179_950, mega: 900_000 });
+r = await act(A, 'mines', 'jouer', { mise: '100', mines: 3 });
+ok(r.me.jackpots.petit === 999 && r.me.jackpots.mega === 5500 && !text(r.game).includes('jackpot'), 'jackpots : montants à jour, rien d\'annoncé pendant la partie');
+g = mines.of(A.id);
+r = await act(A, 'mines', 'case', { id: g.id, n: [...g.board][0] });
+ok(r.game.result.net === -100 && text(r.game.result.jackpots) === '[{"name":"Petit jackpot","amount":1000}]' && r.me.balance === 1900 && r.me.jackpots.petit === 100, 'jackpots : gagné avec une partie perdue, solde et compteur à jour');
+cash.setBank(0);
+ok(text(casino.state(A, 'mines').me.jackpots) === '{}' && text(casino.salle(A).jackpots) === '{}', 'jackpots : aucun montant quand la banque est vide');
 reset();
 
 // ---------- parties lancées sur Discord ----------
 const dg = pont.start({ userId: A.id, channelId: 'c1', bet: 100 }).game;
-r = act(A, 'pont', 'etat');
+r = await act(A, 'pont', 'etat');
 ok(r.elsewhere === true && r.game === null, 'partie en cours sur Discord : signalée, pas montrée');
-ok(/Discord/.test(act(A, 'pont', 'jouer', { mise: '10' }).error) && !act(A, 'pont', 'pas', { id: dg.id, cote: 'L' }).ok && dg.steps.length === 0, 'partie de Discord injouable depuis le site');
+ok(/Discord/.test((await act(A, 'pont', 'jouer', { mise: '10' })).error) && !(await act(A, 'pont', 'pas', { id: dg.id, cote: 'L' })).ok && dg.steps.length === 0, 'partie de Discord injouable depuis le site');
 reset();
 
 // ---------- pont ----------
-r = act(A, 'pont', 'jouer', { mise: '100' });
+r = await act(A, 'pont', 'jouer', { mise: '100' });
 g = pont.of(A.id);
 ok(r.ok && !('solid' in r.game) && !text(r).includes('solid'), 'pont : la vitre qui tient n\'est pas envoyée');
-r = act(A, 'pont', 'pas', { id: g.id, cote: 'LR'[g.solid[0]] });
+r = await act(A, 'pont', 'pas', { id: g.id, cote: 'LR'[g.solid[0]] });
 ok(r.game.steps.length === 1 && r.game.cash === 194, 'pont : première rangée à ×1,94');
-ok(!act(A, 'pont', 'pas', { id: g.id, cote: 'X' }).ok, 'pont : côté inconnu refusé');
-r = act(A, 'pont', 'pas', { id: g.id, cote: 'RL'[g.solid[1]] });
+ok(!(await act(A, 'pont', 'pas', { id: g.id, cote: 'X' })).ok, 'pont : côté inconnu refusé');
+r = await act(A, 'pont', 'pas', { id: g.id, cote: 'RL'[g.solid[1]] });
 ok(r.game.state === 'done' && r.game.result.outcome === 'fall' && r.game.fell === 1 - g.solid[1] && r.game.solid.length === 10, 'pont : chute, pont dévoilé');
 
 // ---------- blackjack ----------
 reset();
-for (let i = 0; i < 50; i++) { r = act(B, 'blackjack', 'jouer', { mise: '0' }); if (r.game.state === 'playing') break; }
+for (let i = 0; i < 50; i++) { r = await act(B, 'blackjack', 'jouer', { mise: '0' }); if (r.game.state === 'playing') break; }
 g = blackjack.of(B.id);
 ok(r.game.dealer.cards.length === 1 && r.game.dealer.hidden === 1 && !text(r.game).includes(JSON.stringify(g.dealer[1])), 'blackjack : la carte cachée du croupier n\'est pas envoyée');
-r = act(B, 'blackjack', 'rester', { id: g.id });
-ok(r.ok && r.game.state === 'dealer' && r.game.dealer.hidden === 1 && !act(B, 'blackjack', 'tirer', { id: g.id }).ok, 'blackjack : on reste, le croupier joue');
+r = await act(B, 'blackjack', 'rester', { id: g.id });
+ok(r.ok && r.game.state === 'dealer' && r.game.dealer.hidden === 1 && !(await act(B, 'blackjack', 'tirer', { id: g.id })).ok, 'blackjack : on reste, le croupier joue');
 for (let t = Date.now(); g.state === 'dealer'; t += 1000) blackjack.sweep(t + 1000);
-r = act(B, 'blackjack', 'etat');
+r = await act(B, 'blackjack', 'etat');
 ok(r.game.state === 'done' && r.game.dealer.hidden === 0 && r.game.dealer.total >= 17 && r.game.hands[0].outcome, 'blackjack : la page retrouve la fin de partie');
 
 // ---------- quotidien, prêt ----------
 reset();
-r = act(A, 'mines', 'etat');
+r = await act(A, 'mines', 'etat');
 ok(r.me.daily === eco.DAILY && r.me.loan === 0, 'quotidien proposé');
-r = act(A, 'mines', 'quotidien');
-ok(r.ok && r.me.balance === 1500 && r.me.daily === 0 && /Quotidien pris/.test(r.note) && !act(A, 'mines', 'quotidien').ok, 'quotidien pris une seule fois');
-ok(!act(A, 'mines', 'pret').ok, 'prêt refusé à qui n\'est pas à sec');
-eco.debit(A.id, 1450);
-ok(act(A, 'mines', 'etat').me.loan === 300, 'prêt proposé quand on est à sec');
-r = act(A, 'mines', 'pret');
+r = await act(A, 'mines', 'quotidien');
+ok(r.ok && r.me.balance === 1500 && r.me.daily === null && /Quotidien pris/.test(r.note) && !(await act(A, 'mines', 'quotidien')).ok, 'quotidien pris une seule fois');
+ok(!(await act(A, 'mines', 'pret')).ok, 'prêt refusé à qui n\'est pas à sec');
+cash.credit(A.id, -1450);
+ok((await act(A, 'mines', 'etat')).me.loan === 300, 'prêt proposé quand on est à sec');
+r = await act(A, 'mines', 'pret');
 ok(r.ok && r.me.balance === 350 && r.me.loan === 0, 'prêt de la banque');
 
 // ---------- trop de clics ----------
 let refused = 0;
-for (let i = 0; i < 60; i++) if (/Doucement/.test(act(A, 'mines', 'case', { id: 'x', n: 1 }).error)) refused++;
-ok(refused > 0 && refused < 60 && act(A, 'mines', 'etat').ok, 'clics en rafale freinés');
+for (let i = 0; i < 60; i++) if (/Doucement/.test((await act(A, 'mines', 'case', { id: 'x', n: 1 })).error)) refused++;
+ok(refused > 0 && refused < 60 && (await act(A, 'mines', 'etat')).ok, 'clics en rafale freinés');
 
 // ---------- crash ----------
 reset();
@@ -147,11 +161,11 @@ ok(crash.cash(f.round.id, 'x').reason === 'not_player' && crash.cashWeb(f.round.
 // Manche commune avec Discord : même objet, passagers des deux côtés, membres en opt-out sans nom.
 crash.resetForTests();
 const shared = crash.open({ channelId: 'c1', userId: HIDDEN, bet: 0 }).game;
-r = act(A, 'crash', 'jouer', { mise: '50' });
+r = await act(A, 'crash', 'jouer', { mise: '50' });
 ok(r.ok && !r.elsewhere && r.game.id === shared.id && r.game.players.length === 2 && r.game.players[0].name === undefined && r.game.players[1].name === 'Alice du serveur' && crash.of(A.id) === shared, 'crash : la manche lancée sur Discord se rejoint depuis le site');
 crash.resetForTests();
 crash.open({ channelId: 'c1', userId: B.id, bet: 0 }); crash.open({ channelId: 'c2', userId: A.id, bet: 0 });
-ok(act(A, 'crash', 'etat').elsewhere === true && act(B, 'crash', 'etat').elsewhere === false, 'crash : dans une autre manche sur Discord, signalé');
+ok((await act(A, 'crash', 'etat')).elsewhere === true && (await act(B, 'crash', 'etat')).elsewhere === false, 'crash : dans une autre manche sur Discord, signalé');
 crash.resetForTests();
 // Rendu : même un robot qui annonce le maximum au bon moment ne gagne rien sur la durée.
 const N = 400_000;
@@ -168,7 +182,6 @@ ok(worst < 0.995, `crash : rendu au plus ${(100 * worst).toFixed(1)} % quelle qu
 crash.resetForTests();
 
 // ---------- HTTP ----------
-(async () => {
   reset();
   let member = true;
   const site = createSite({ dataDir: tmp, casino: true, env: { SITE_DEMO: '1' }, demoMembers: [A, B], viewerAccess: async () => (member ? () => true : null) });
@@ -190,8 +203,8 @@ crash.resetForTests();
   const post = (body, headers = {}) => fetch(`${base}/casino/api`, { method: 'POST', redirect: 'manual', headers: { cookie, 'Content-Type': 'application/json', Origin: base, ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) });
   let html = await page('/casino?jeu=pont');
   ok(html.includes('data-jeu="pont"') && html.includes('href="/casino" aria-current="page"') && !/<script(?![^>]*src=)/.test(html), 'page du pont, onglet du menu, aucun script en ligne');
-  eco.credit('100000000000000011', 40_000); eco.recordCasino('100000000000000011', 'crash', 100, 7950, 79.5);
-  eco.credit(HIDDEN, 90_000); eco.recordCasino(HIDDEN, 'mines', 100, 90_100, 900);
+  cash.credit('100000000000000011', 40_000); eco.recordCasino('100000000000000011', 'crash', 100, 7950, 79.5);
+  cash.credit(HIDDEN, 90_000); eco.recordCasino(HIDDEN, 'mines', 100, 90_100, 900);
   fs.mkdirSync(process.env.USERMEM_DIR, { recursive: true });
   fs.writeFileSync(path.join(process.env.USERMEM_DIR, '_optout.json'), JSON.stringify({ ids: [HIDDEN] }));
   html = await page('/casino');
@@ -199,6 +212,23 @@ crash.resetForTests();
   const art = await Promise.all([...html.matchAll(/src="(\/static\/casino-[a-z0-9]+\.webp)"/g)].map((m) => fetch(base + m[1])));
   ok(art.length === 10 && art.every((r) => r.status === 200 && r.headers.get('content-type') === 'image/webp'), 'accueil : une illustration servie par jeu');
   ok(/Les plus riches/.test(html) && html.includes(`href="/membres/${HIDDEN}"`) === false && html.includes('href="/membres/100000000000000011"') && html.includes('7 850'.replace(' ', '\u202f')), 'accueil : classements, sans les membres en opt-out');
+  // Jackpots : le bandeau de l'accueil, les compteurs des trois jeux concernés.
+  const digits = (h, key) => [...new RegExp(`data-jackpot="${key}".*?</p>`, 's').exec(h)[0].matchAll(/<i>(\d)<\/i>/g)].map((m) => m[1]).join('');
+  fill({ petit: 90_000, mega: 900_000 }, [{ id: HIDDEN, key: 'petit', amount: 612, game: 'pont', at: Date.now() - 3 * 3_600_000 }]);
+  html = await page('/casino');
+  ok(digits(html, 'mega') === '5500' && digits(html, 'petit') === '550' && html.includes('quelqu’un, <b>+612</b> au pont, il y a 3 h') && !html.includes(HIDDEN) && html.split('class="cs-tag"').length === 4 && (await fetch(`${base}/static/deco-jackpot.webp`)).status === 200, 'accueil : montants des jackpots, dernier gagnant sans nommer un membre en opt-out');
+  fill({}, [{ id: '100000000000000011', key: 'mega', amount: 4200, game: 'roulette', at: Date.now() }]);
+  ok(/<a href="\/membres\/100000000000000011">.*<b>\+4\u202f200<\/b> à la roulette, à l’instant/.test(await page('/casino')), 'accueil : dernier gagnant');
+  const inGame = await Promise.all(['mines', 'pont', 'roulette', 'blackjack', 'crash', 'poker'].map((k) => page(`/casino?jeu=${k}`)));
+  ok(inGame.map((h) => h.includes('data-jackpot="mega"') && h.includes('plus les jackpots')).join() === 'true,true,true,false,false,false', 'jackpots : compteurs sur les trois jeux concernés seulement');
+  cash.setBank(0);
+  ok(/class="jk" data-jackpots[^>]* hidden/.test(await page('/casino')), 'accueil : bandeau caché quand la banque est vide');
+  cash.setBank(BANK);
+  eco.recordCasino(A.id, 'pont', 100, 0, 0); fill({ petit: 179_999 }); eco.recordCasino(A.id, 'pont', 100, 0, 0);
+  cash.credit(A.id, -1000);
+  const seen = await (await post({ jeu: 'blackjack', action: 'salle' })).json();
+  ok(seen.jackpots.petit === 100 && seen.mine.split('<b class="jk-word">Jackpot</b>').length === 2, 'parties récentes : « Jackpot » à la place du multiplicateur, compteurs relus par la page');
+  html = await page('/casino');
   // La salle : parties récentes et compteurs, relus par la page.
   eco.recordCasino(HIDDEN, 'mines', 100, 250, 2.5);
   eco.recordCasino('100000000000000011', 'pont', 40, 0, 0);
@@ -206,6 +236,8 @@ crash.resetForTests();
   ok(room.ok && room.feed.startsWith('<tr') && room.feed.includes('/membres/100000000000000011') && !room.feed.includes(HIDDEN) && !room.mine.includes('/membres/100000000000000011') && room.bank === eco.bank() && room.live.mines === 0, 'parties récentes : tout le monde sauf les membres en opt-out, et les siennes à part');
   ok(html.includes('data-purse=') && html.includes('data-finder') && !html.includes('data-rail="mini"') && (await (await fetch(`${base}/casino`, { headers: { cookie: `${cookie}; cs_rail=mini` } })).text()).includes('<body class="app" data-rail="mini">') && (await (await fetch(`${base}/casino`, { headers: { cookie: `${cookie}; cs_rail="><b>` } })).text()).includes('<body class="app">'), 'ossature : portefeuille, recherche, menu réduit retenu');
   ok((await Promise.all(['icones.svg', 'logo.svg', 'pinceau.svg', 'fonts/marker.woff2', 'deco-tables.webp'].map((f) => fetch(`${base}/static/${f}`)))).every((x) => x.status === 200), 'icônes, logo, police et décors servis');
+  const shut = require('../site/shell').layout({ title: 'x', body: '', user: { ...A, casino: true, wallet: { balance: 0, bank: null, streak: 0, daily: null, closed: 'Pas de compte\u00a0: va sur https://exemple.fr, puis réessaie.' } } });
+  ok(!/data-balance>0</.test(shut) && shut.includes('data-balance>—<') && shut.includes('<a href="https://exemple.fr">exemple.<wbr>fr</a>, puis'), 'sans compte ROY : pas de « 0 », la raison et un lien');
   html = await page('/casino?jeu=echecs');
   ok(html.includes('data-duel') && html.includes('name="niveau"') && !/<script(?![^>]*src=)/.test(html) && (await fetch(`${base}/static/duels.js`)).status === 200 && (await fetch(`${base}/static/echecs.webp`)).status === 200, 'page des échecs : réglages, script et pièces servis');
   html = await page('/casino?jeu=pfc');

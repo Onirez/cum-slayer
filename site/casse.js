@@ -98,23 +98,23 @@ function createCasse({ face, post = () => {}, sync = () => {}, log = () => {} })
     const no = g && g.state !== 'done' && g.players.has(user.id) ? null : casse.refusal(user.id, now);
     const s = braquage.stats()[user.id];
     return {
-      now, game: g ? viewOf(g, user.id) : null, alarm: braquage.alarm(now), no: no ? refused(no).error : null,
+      now, game: g ? viewOf(g, user.id) : null, alarm: braquage.alarm(now), no: no ? refused(no).error : economy.closedFor(user.id),
       record: s ? { heists: s.heists || 0, betrayals: s.betrayals || 0, loot: s.loot || 0 } : null,
     };
   }
 
-  function join(user, b) {
+  async function join(user, b) {
     const stake = economy.parseBet(b.mise, economy.balance(user.id), casse.MAX_STAKE) ?? -1;
     const role = own(casse.ROLES, b.role) ? b.role : 'cerveau';
     const cur = casse.current();
     if (cur && cur.state !== 'lobby') return { ok: false, reason: 'running' };
     if (cur) {
-      const res = casse.join(cur.id, user.id, role, stake);
+      const res = await economy.charge(user.id, 'casse', () => casse.join(cur.id, user.id, role, stake));
       if (res.ok) log(`site casse join user=${user.id} role=${role} stake=${stake} id=${cur.id}`);
       return res;
     }
     if (!slash.checkCooldown(casse.COMMAND_NAME, user.id, casse.COOLDOWN_MS).ok) return { ok: false, reason: 'wait' };
-    const res = casse.open({ channelId: WEB, userId: user.id, stake, role });
+    const res = await economy.charge(user.id, 'casse', () => casse.open({ channelId: WEB, userId: user.id, stake, role }));
     if (!res.ok) return res;
     slash.markCooldown(casse.COMMAND_NAME, user.id);
     log(`site /casse user=${user.id} stake=${stake} role=${role} safe=${res.game.kind} id=${res.game.id}`);
@@ -126,8 +126,8 @@ function createCasse({ face, post = () => {}, sync = () => {}, log = () => {} })
     porte: (b) => ['door', int(b.n)], reaction: (b) => ['event', int(b.n)], chiffre: (b) => ['digit', int(b.n)], effacer: () => ['del'],
     percer: (b) => ['drill', int(b.n)], route: (b) => ['road', own(casse.ROADS, b.route) ? b.route : ''], choix: (b) => [own(casse.CHOICES, b.choix) ? b.choix : ''],
   };
-  function act(user, b) {
-    if (b.action === 'jouer') { const res = join(user, b); if (res.ok) sync('casse', res.game); return refused(res); }
+  async function act(user, b) {
+    if (b.action === 'jouer') { const res = await join(user, b); if (res.ok) sync('casse', res.game); return refused(res); }
     const id = String(b.id);
     let res;
     if (b.action === 'role') res = own(casse.ROLES, b.role) ? casse.pickRole(id, user.id, b.role) : { ok: false, reason: 'cant' };

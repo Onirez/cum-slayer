@@ -1,6 +1,6 @@
 'use strict';
 // Qui a dit ça ? : choix des citations (opt-out, protégés, messages courts, liens, mentions, récents, sensibles, salons privés
-// exclus), manches, bonne et mauvaise réponse, l'auteur ne répond pas, délais, points et jetons, partie solo, rejouer.
+// exclus), manches, bonne et mauvaise réponse, l'auteur ne répond pas, délais, points et ROY, partie solo, rejouer.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -13,6 +13,7 @@ process.env.PARTY_SCORES_FILE = path.join(tmp, 'party.json');
 const usermem = require('../src/usermem');
 const protege = require('../src/protege');
 const eco = require('../src/economy');
+let cash = eco.useLocal({ bank: 1_000_000 });
 const quiadit = require('../src/quiadit');
 
 let fail = 0;
@@ -96,8 +97,8 @@ const r2 = g.rounds[2];
 quiadit.answer(g.id, [A, B, C, D].find((u) => u !== r2.authorId), 2, r2.choices.findIndex((c) => c.id === r2.authorId), t2 + 1000);
 quiadit.sweep(t2 + 1000 + quiadit.REVEAL_MS);
 ok(g.state === 'done' && g.result.counted && g.result.players >= 2, 'fin de partie après la dernière manche');
-const total = [...g.result.awards.values()].reduce((s, a) => s + a.jetons, 0);
-ok(total === 2 * quiadit.WIN_JETONS && g.result.ranking.reduce((s, p) => s + p.points, 0) === 2, '20 jetons et 1 point par manche gagnée');
+const total = [...g.result.awards.values()].reduce((s, a) => s + a.roy, 0);
+ok(total === 2 * quiadit.WIN_ROY && g.result.ranking.reduce((s, p) => s + p.points, 0) === 2, '20 ROY et 1 point par manche gagnée');
 m = quiadit.resultMessage(g);
 ok(/résultats/.test(m.embeds[0].title) && /🏅 Classement : /.test(m.embeds[0].description) && m.components[0].components[0].custom_id === `qd:again:${g.id}` && m.allowed_mentions.parse.length === 0, 'résultats, classement, rejouer, aucun ping');
 
@@ -112,7 +113,7 @@ for (let i = 0; i < s.rounds.length; i++) {
   if (solo !== null) quiadit.answer(s.id, B, i, solo, NOW + DAY);
   quiadit.sweep(s.deadline); quiadit.sweep(s.deadline);
 }
-ok(s.state === 'done' && !s.result.counted && eco.balance(B) === balance && /Partie solo/.test(quiadit.resultMessage(s).embeds[0].description), 'partie solo : ni point ni jetons');
+ok(s.state === 'done' && !s.result.counted && eco.balance(B) === balance && /Partie solo/.test(quiadit.resultMessage(s).embeds[0].description), 'partie solo : ni point ni ROY');
 ok(quiadit.commandPayload().name === 'qui-a-dit' && quiadit.commandPayload().options[0].max_value === quiadit.MAX_ROUNDS, 'commande /qui-a-dit');
 
 fs.rmSync(tmp, { recursive: true, force: true });

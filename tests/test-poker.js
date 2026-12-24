@@ -1,6 +1,6 @@
 'use strict';
 // Poker : force des mains, blindes et tour de parole, relances, pots séparés, commission, tapis rendus, départs, délais, secret des
-// cartes ; puis des milliers de mains au hasard pour vérifier qu'aucun $CUM ne se crée ni ne se perd.
+// cartes ; puis des milliers de mains au hasard pour vérifier qu'aucun ROY ne se crée ni ne se perd.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -8,6 +8,7 @@ const path = require('path');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'poker-'));
 process.env.ECONOMY_FILE = path.join(tmp, 'economy.json');
 const eco = require('../src/economy');
+let cash = eco.useLocal({ bank: 1_000_000 });
 const poker = require('../src/poker');
 
 let fail = 0;
@@ -35,9 +36,8 @@ const stack = (text) => () => [...cards(text)].reverse();
 function table(deck, { cave = 1000, users = [A, B], bank = 5000, money = {} } = {}) {
   fs.rmSync(process.env.ECONOMY_FILE, { force: true });
   poker.resetForTests(deck);
-  eco.setBankForTests(bank);
+  cash = eco.useLocal({ bank, players: Object.fromEntries(users.map((u) => [u, money[u] ?? cave])) });
   clock = NOW;
-  for (const u of users) { const want = money[u] ?? cave; const have = eco.balance(u); if (want > have) eco.credit(u, want - have); else if (want < have) eco.debit(u, have - want); }
   for (const u of users) { const r = poker.sit({ channelId: '5', userId: u, cave: u === users[0] ? cave : null, now: clock }); if (!r.ok) throw new Error(r.reason); g = r.game; }
   return g;
 }
@@ -49,7 +49,7 @@ const act = (u, action, to) => poker.act(g.id, u, action, to, clock);
 // ---------- s'asseoir ----------
 fs.rmSync(process.env.ECONOMY_FILE, { force: true });
 poker.resetForTests();
-ok(poker.sit({ channelId: '5', userId: A, cave: 50 }).reason === 'cave' && poker.sit({ channelId: '5', userId: A, cave: 20_000 }).reason === 'cave' && poker.sit({ channelId: '5', userId: A, cave: 5000 }).reason === 'funds' && poker.current() === null, 'cave refusée hors limites ou sans assez de $CUM');
+ok(poker.sit({ channelId: '5', userId: A, cave: 50 }).reason === 'cave' && poker.sit({ channelId: '5', userId: A, cave: 20_000 }).reason === 'cave' && poker.sit({ channelId: '5', userId: A, cave: 5000 }).reason === 'funds' && poker.current() === null, 'cave refusée hors limites ou sans assez de ROY');
 eco.jail(A, Date.now() + 1e6);
 ok(poker.sit({ channelId: '5', userId: A }).reason === 'jail', 'refusé en prison');
 table(stack('Ap Ac Kp Kc 2p 7c 9k Jt 3p'));
@@ -143,7 +143,7 @@ ok(stackOf(B) === 0 && g.state === 'wait' && /à sec/.test(T(poker.gameMessage(g
 // Redémarrage en pleine main : tapis du début de la main rendus.
 next(); act(turn(), 'call');
 const held = Object.values(eco.load().pending).reduce((t, p) => t + p.amount, 0);
-eco.refundPending();
+eco.open();
 ok(held === 2900 && eco.balance(A) + eco.balance(B) === 3400, 'redémarrage : chacun récupère son tapis');
 
 // Fenêtre de relance.
@@ -157,10 +157,9 @@ let seed = 7;
 const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
 const ALL = ['5', '6', '7', '8', '9', '0'].map((n) => `9${n.repeat(17)}`);
 fs.rmSync(process.env.ECONOMY_FILE, { force: true });
-poker.resetForTests(); eco.setBankForTests(1000);
-for (const u of ALL) eco.credit(u, 200_000);
+poker.resetForTests(); cash = eco.useLocal({ bank: 1000, start: 201_000 });
 const onTable = (d) => Object.values(d.pending).reduce((t, p) => t + p.amount, 0);
-const wealth = (d = eco.load()) => d.bank + ALL.reduce((t, u) => t + (d.players[u] ? d.players[u].balance : eco.START), 0) + onTable(d);
+const wealth = (d = eco.load()) => eco.bank() + ALL.reduce((t, u) => t + eco.balance(u, d), 0) + onTable(d);
 const start = wealth();
 let hands = 0; let bad = null; let maxPots = 0; clock = NOW;
 for (let step = 0; step < 3000 && !bad; step++) {

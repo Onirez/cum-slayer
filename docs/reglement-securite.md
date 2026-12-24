@@ -40,5 +40,6 @@ Les secrets vivent uniquement dans l’environnement (ou les secrets Fly) :
 - `DISCORD_BOT_TOKEN`
 - `ROUTINE_WEBHOOK_URL` / `ROUTINE_WEBHOOK_KEY`
 - `ACT_SHARED_SECRET`
+- `ROY_API_KEY`
 
 Ils ne doivent jamais être journalisés, écrits dans `data/`, commités, ou renvoyés dans une réponse HTTP. Le pont journalise des noms de variables et des statuts, jamais des valeurs.

@@ -71,7 +71,7 @@ const exposure = (list) => Math.max(...WHEEL.map((n) => dueFor(list, n))) - tota
 function roomFor(key, g = current()) {
   const list = g ? entries(g) : [];
   const worst = Math.max(...WHEEL.filter(SPOTS[key].has).map((n) => dueFor(list, n)));
-  return Math.max(0, Math.floor((economy.bank() + total(list) - worst) / (SPOTS[key].mult - 1)));
+  return Math.max(0, Math.floor((economy.maxWin() + total(list) - worst) / (SPOTS[key].mult - 1)));
 }
 
 // Miser : bets = [[case, montant], …], tout ou rien. Rejoint la table, ou en ouvre une dans ce salon (created).
@@ -88,9 +88,9 @@ function place({ channelId, userId, bets, web = false, now = Date.now() }) {
   if (new Set([...(mine ? mine.bets.keys() : []), ...bets.map(([key]) => key)]).size > MAX_SPOTS) return { ok: false, reason: 'spots' };
   const before = cur ? entries(cur) : [];
   const risk = exposure([...before, ...bets]);
-  if (stake > 0 && risk > economy.bank() && risk > exposure(before)) return { ok: false, reason: 'bank', room: bets.length === 1 ? roomFor(bets[0][0], cur) : null };
+  if (stake > 0 && risk > economy.maxWin() && risk > exposure(before)) return { ok: false, reason: 'bank', room: bets.length === 1 ? roomFor(bets[0][0], cur) : null };
   const g = cur || { id: newId(), channelId, state: 'bets', deadline: now + BET_MS, players: new Map(), n: null, message: null, dirty: false, result: null };
-  const held = mine && mine.stake ? economy.addToHold(userId, holdKey(g, userId), stake) : economy.hold(userId, holdKey(g, userId), stake);
+  const held = economy.hold(userId, holdKey(g, userId), stake, COMMAND_NAME);
   if (!held.ok) return { ok: false, reason: 'funds', balance: held.balance, need: stake };
   if (!cur) rounds.set(g.id, g);
   const p = mine || { id: userId, web, bets: new Map(), stake: 0, ready: false, payout: 0 };
@@ -112,8 +112,8 @@ function mineIn(id, userId) {
 function clear(id, userId, now = Date.now()) {
   const m = mineIn(id, userId);
   if (!m.ok) return m;
-  const { game: g, player: p } = m;
-  if (p.stake) { economy.credit(userId, p.stake); economy.release(holdKey(g, userId)); }
+  const { game: g } = m;
+  economy.refund(holdKey(g, userId));
   g.players.delete(userId); g.dirty = true;
   if (!g.players.size) { g.state = 'done'; g.endedAt = now; g.result = { cancelled: true, by: userId }; } else if (players(g).every((q) => q.ready)) spin(g, now);
   return { ok: true, game: g };
@@ -141,10 +141,10 @@ function spin(g, now) {
 function settle(g, now) {
   for (const p of players(g)) {
     const due = dueFor([...p.bets], g.n);
-    const res = economy.settle(p.id, holdKey(g, p.id), due);
+    const res = economy.settle(p.id, holdKey(g, p.id), due, COMMAND_NAME);
     p.payout = p.stake ? res.payout : 0;
     if (res.capped) p.due = due;
-    economy.recordCasino(p.id, COMMAND_NAME, p.stake, p.payout, p.stake ? Math.floor((p.payout / p.stake) * 100) / 100 : null, !g.message);
+    p.jackpots = economy.recordCasino(p.id, COMMAND_NAME, p.stake, p.payout, p.stake ? Math.floor((p.payout / p.stake) * 100) / 100 : null, !g.message);
   }
   g.state = 'done'; g.endedAt = now; g.dirty = true;
   g.result = { n: g.n, color: colorOf(g.n) };
@@ -273,12 +273,13 @@ function board(g) {
 const FOOTER = `Numéro ×36 · douzaine et colonne ×3 · le reste ×2 · ${MIN_BET} à ${fmt(MAX_BET)} ${economy.UNIT}`;
 function gameMessage(g, now = Date.now(), rand = Math.random) {
   const art = wheelOf(g, now);
+  const jackpots = economy.jackpotLine(Math.max(0, ...players(g).map((p) => p.stake)));
   const embed = (color, title, lines, footer = FOOTER) => ({ content: art || '', embeds: [{ color, title, description: lines.filter(Boolean).join('\n\n'), ...(footer ? { footer: { text: footer } } : {}) }], components: board(g), allowed_mentions: NO_PING });
   if (g.state === 'bets') {
     return embed(0x1f7a4d, '🎡 Roulette · faites vos jeux', [
       `La bille part <t:${Math.ceil(g.deadline / 1000)}:R>, ou dès que tous les joueurs ont cliqué « Lancer ».`,
       listed(players(g).map((p) => `${p.ready ? '✅' : chip(p.stake)} <@${p.id}>${siteTag(p)} · ${betsText(p)}`)),
-      pastText(),
+      pastText(), jackpots,
     ]);
   }
   if (g.state === 'spin') {
@@ -288,9 +289,10 @@ function gameMessage(g, now = Date.now(), rand = Math.random) {
   const rows = players(g).map((p) => `${p.payout > p.stake ? '🏆' : p.stake && p.payout === p.stake ? '🤝' : p.stake ? '💀' : '🎈'} <@${p.id}>${siteTag(p)} **${p.stake ? signed(p.payout - p.stake) : 'pour le fun'}** · ${betsText(p, g.n)}`);
   const capped = players(g).filter((p) => p.due);
   return embed(COLOR[g.result.color], `🎡 ${g.n} ${g.result.color}`, [
+    ...players(g).map((p) => economy.jackpotWonLine(p.jackpots, p.id)),
     art ? null : `## ${puck(g.n)}`, listed(rows), `*${phrase(g, rand)}*`,
     capped.length ? `🏦 La banque n'avait pas assez : gain plafonné pour ${capped.map((p) => `<@${p.id}>`).join(', ')}.` : null,
-    pastText(),
+    pastText(), jackpots,
   ]);
 }
 

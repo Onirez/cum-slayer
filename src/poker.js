@@ -97,7 +97,7 @@ function sit({ channelId, userId, cave = null, now = Date.now() }) {
   const seat = mine ? mine.seat : cur ? cur.seats.indexOf(null) : 0;
   if (seat < 0) return { ok: false, reason: 'full', game: cur };
   const g = cur || { id: newId(), channelId, cave: cave ?? DEFAULT_CAVE, ...blindsFor(cave ?? DEFAULT_CAVE), state: 'wait', seats: Array(SEATS).fill(null), button: -1, hands: 0, board: [], deadline: now + WAIT_MS, last: null, lastAction: null, log: [], message: null, dirty: false };
-  const held = economy.hold(userId, holdKey(g, userId), g.cave);
+  const held = economy.hold(userId, holdKey(g, userId), g.cave, COMMAND_NAME);
   if (!held.ok) return { ok: false, reason: 'funds', balance: held.balance, need: g.cave };
   if (!cur) tables.set(g.id, g);
   if (mine) mine.stack = g.cave;
@@ -122,8 +122,7 @@ function quit(id, userId, now = Date.now()) {
   return { ok: true, game: g };
 }
 function stand(g, p) {
-  if (p.stack > 0) economy.credit(p.id, p.stack);
-  economy.release(holdKey(g, p.id));
+  economy.refund(holdKey(g, p.id)); // la mise bloquée est son tapis (settleTable)
   g.seats[p.seat] = null;
   note(g, `<@${p.id}> se lève${p.stack ? ` avec ${economy.fmt(p.stack)}` : ''}.`);
   g.log.push(`quit user=${p.id} stack=${p.stack}`);

@@ -4,9 +4,11 @@
  * Casino du site : blackjack, mines, pont et crash joués dans le navigateur (échecs, puissance 4 et pierre-feuille-ciseaux :
  * site/duels.js ; casse : site/casse.js ; roulette : site/roulette.js ; poker : site/poker.js).
  *
- * Mêmes moteurs que sur Discord (src/), donc mêmes règles, mêmes $CUM, même banque et mêmes bilans : ce module ne fait que
+ * Mêmes moteurs que sur Discord (src/), donc mêmes règles, mêmes ROY, même banque et mêmes bilans : ce module ne fait que
  * traduire. Le site tourne dans le pont, les parties en mémoire et la minuterie (src/slash_games.js) sont donc communes, et on
  * n'a qu'une partie par jeu à la fois, Discord et site confondus. Au crash, la manche est la même que sur Discord.
+ *
+ * Une mise est prélevée par l'API des ROY avant la partie (charge, src/economy.js) : ces actions-là attendent sa réponse.
  *
  * La page n'envoie que des intentions (« cette case », « j'encaisse »). Elle ne reçoit jamais ce que le joueur ne doit pas
  * savoir : les mines, la vitre qui tient, la carte cachée du croupier, le point de crash.
@@ -52,8 +54,8 @@ const WHY = {
   bet: `Mise entre ${blackjack.MIN_BET} et ${economy.fmt(blackjack.MAX_BET)}.`,
   mines: `Entre ${mines.MIN_MINES} et ${mines.MAX_MINES} mines.`,
   auto: `Encaissement auto entre ×1,01 et ×${crash.MAX_MULT}, ou vide.`,
-  jail: 'Tu es en prison après un casse raté : joue pour le fun avec une mise de 0, ou demande à un pote de payer ta caution (/cum caution sur Discord).',
-  bank: 'La banque n\'a pas de quoi payer cette mise : mise moins, ou joue pour le fun avec 0.',
+  jail: 'Tu es en prison après un casse raté : joue pour le fun avec une mise de 0, ou demande à un pote de payer ta caution (/roy caution sur Discord).',
+  bank: 'La banque ne paie pas plus d\'un quart de ce qu\'elle a sur une partie : mise moins, ou joue pour le fun avec 0.',
   busy: 'Tu as déjà une partie de ce jeu en cours dans un salon de Discord : finis-la là-bas.',
   joined: 'Tu es déjà à bord.',
   flying: 'La manche est en vol : attends la prochaine.',
@@ -68,7 +70,7 @@ const WHY = {
   fast: 'Doucement, tu cliques trop vite.',
   ...duels.WHY,
 };
-const why = (res) => (res.error ? res.error : res.reason === 'funds' ? `Pas assez de 💧CUM : il te reste ${economy.fmt(res.balance)}.` : WHY[res.reason] || WHY.cant);
+const why = (res) => res.error || economy.moneyWhy(res) || (res.reason === 'funds' ? `Pas assez de ROY : il te reste ${economy.fmt(res.balance)}.` : WHY[res.reason] || WHY.cant);
 
 // Phrase de fin tirée une fois par partie : la page relit l'état plusieurs fois.
 const said = (jeu, g) => { if (!g.said) g.said = ENGINES[jeu].phrase(g); return g.said; };
@@ -98,12 +100,14 @@ const VIEWS = {
     };
   },
 };
+// Jackpots tombés avec une partie, pour la page ; rien le plus souvent.
+const wonView = (won) => (won?.length ? { jackpots: won.map(({ name, amount }) => ({ name, amount })) } : {});
 function viewOf(jeu, g) {
   if (!g) return null;
   const r = g.result;
   return {
     id: g.id, state: g.state, bet: g.bet ?? g.baseBet, ...VIEWS[jeu](g),
-    ...(done(g) ? { result: { outcome: r.outcome, net: r.net, mult: r.mult ?? null, timeout: r.timeout, due: r.due, payout: r.payout, phrase: said(jeu, g) } } : {}),
+    ...(done(g) ? { result: { outcome: r.outcome, net: r.net, mult: r.mult ?? null, timeout: r.timeout, due: r.due, payout: r.payout, phrase: said(jeu, g), ...wonView(r.jackpots) } } : {}),
   };
 }
 
@@ -175,14 +179,14 @@ function createCasino({ person = () => ({}), players = () => [], discord = {}, l
   }
 
   // ---------- parties et porte-monnaie ----------
+  const pots = () => Object.fromEntries(economy.jackpotsNow().map((j) => [j.key, j.amount])); // { mega, petit } ; vide : pas de jackpot
   function wallet(id, jeu, now = Date.now()) {
     const s = economy.summary(id, now);
     const c = economy.casinoOf(id)[jeu];
+    const closed = economy.closedFor(id); // pas de quoi miser pour l'instant (pas de compte ROY…) : la page dit pourquoi
     return {
-      balance: s.balance, bank: economy.bank(), streak: s.streak,
-      daily: s.daily_available ? economy.DAILY + Math.min(economy.STREAK_MAX, economy.STREAK_STEP * s.streak) - (s.loan || 0) : 0,
-      dailyAt: economy.nextDailyAt(now), loan: economy.loanButtons(id, null, now).length ? economy.LOAN : 0, loanDue: economy.LOAN_DUE,
-      jail: economy.jailedUntil(id, now) || null,
+      balance: s.balance, bank: economy.bank() || (closed ? null : 0), streak: s.streak, closed, daily: closed ? null : economy.dailyOffer(id, now), dailyAt: economy.nextDailyAt(now), loan: economy.loanButtons(id, null, now).length ? economy.LOAN : 0, loanDue: economy.LOAN_DUE,
+      jail: economy.jailedUntil(id, now) || null, jackpots: pots(),
       stats: c ? { games: c.games, net: c.net, best: c.best, mult: c.mult || null } : null,
     };
   }
@@ -197,11 +201,11 @@ function createCasino({ person = () => ({}), players = () => [], discord = {}, l
     return { me: wallet(user.id, jeu), elsewhere, now: Date.now(), game: g && !(fresh && done(g)) ? viewOf(jeu, g) : null };
   }
 
-  function play(user, jeu, b) {
+  async function play(user, jeu, b) {
     const bet = economy.parseBet(b.mise, economy.balance(user.id), blackjack.MAX_BET) ?? -1;
     const base = { userId: user.id, channelId: WEB, bet };
-    const res = jeu === 'crash' ? crash.open({ ...base, auto: crash.parseAuto(b.auto) })
-      : ENGINES[jeu].start(jeu === 'mines' ? { ...base, mines: int(b.mines) } : base);
+    const res = await economy.charge(user.id, jeu, () => (jeu === 'crash' ? crash.open({ ...base, auto: crash.parseAuto(b.auto) })
+      : ENGINES[jeu].start(jeu === 'mines' ? { ...base, mines: int(b.mines) } : base)));
     if (res.ok) {
       if (jeu !== 'crash') seats.set(`${jeu}:${user.id}`, res.game);
       else if (res.created) discord.post?.('crash', res.game); // publiée dans le salon du casino : on y monte aussi à bord
@@ -209,22 +213,25 @@ function createCasino({ person = () => ({}), players = () => [], discord = {}, l
     }
     return res;
   }
-  function move(user, jeu, b) {
+  async function move(user, jeu, b) {
     if (!own(MOVES[jeu], b.action)) return { ok: false, reason: 'cant' };
     const g = ENGINES[jeu].get(String(b.id));
     // Le moteur vérifie que c'est bien sa partie ; une partie lancée sur Discord se joue sur Discord (sauf la manche de crash).
     if (!g || (jeu !== 'crash' && g.channelId !== WEB)) return { ok: false, reason: 'gone' };
-    const res = MOVES[jeu][b.action](g.id, user.id, b);
+    const run = () => MOVES[jeu][b.action](g.id, user.id, b);
+    const res = ['doubler', 'separer'].includes(b.action) ? await economy.charge(user.id, jeu, run) : run(); // ces deux-là remisent
     if (res.ok && jeu !== 'crash' && done(g)) log(`site ${jeu} done id=${g.id} outcome=${g.result.outcome} net=${g.result.net}`);
     return res;
   }
-  function claim(user) {
+  async function claim(user) {
+    await economy.fresh(user.id);
     const res = economy.claimDaily(user.id);
-    if (!res.ok) return { ok: false, reason: 'taken' };
+    if (!res.ok) return { ok: false, reason: res.reason || 'taken' };
     log(`site quotidien user=${user.id} amount=${res.amount} repaid=${res.repaid}`);
     return { ok: true, note: `Quotidien pris : +${economy.fmt(res.amount)}${res.repaid ? `, dont ${economy.fmt(res.repaid)} repris par la banque pour ton prêt` : ''}. Série de ${economy.plural(res.streak, 'jour')}.` };
   }
-  function borrow(user) {
+  async function borrow(user) {
+    await economy.fresh(user.id);
     const res = economy.borrow(user.id);
     if (!res.ok) return res;
     log(`site pret user=${user.id}`);
@@ -239,22 +246,22 @@ function createCasino({ person = () => ({}), players = () => [], discord = {}, l
   }
 
   /** Une demande de la page ({ jeu, action, … }). Renvoie null si elle n'a pas de sens. */
-  function act(user, b) {
+  async function act(user, b) {
     if (!b || typeof b !== 'object' || !GAMES.includes(b.jeu) || typeof b.action !== 'string') return null;
     sessions.set(user.id, { name: user.name, avatar: user.avatar || null });
     let res;
     if (b.action === 'etat') res = { ok: true };
     else if (!(b.jeu === 'crash' && b.action === 'encaisser') && tooFast(user.id)) res = { ok: false, reason: 'fast' };
-    else if (b.action === 'quotidien') res = claim(user);
-    else if (b.action === 'pret') res = borrow(user);
-    else if (own(rooms, b.jeu)) res = rooms[b.jeu].act(user, b);
-    else if (versusGames.has(b.jeu)) res = versusGames.act(user, b.jeu, b);
-    else if (b.action === 'jouer') res = play(user, b.jeu, b);
-    else res = move(user, b.jeu, b);
+    else if (b.action === 'quotidien') res = await claim(user);
+    else if (b.action === 'pret') res = await borrow(user);
+    else if (own(rooms, b.jeu)) res = await rooms[b.jeu].act(user, b);
+    else if (versusGames.has(b.jeu)) res = await versusGames.act(user, b.jeu, b);
+    else if (b.action === 'jouer') res = await play(user, b.jeu, b);
+    else res = await move(user, b.jeu, b);
     return { ok: res.ok, ...(res.ok ? {} : { error: why(res) }), ...(res.note ? { note: res.note } : {}), ...res.extra, ...state(user, b.jeu) };
   }
 
-  // Accueil : porte-monnaie et classements (les mêmes que /cum classement et /cum casino), sans les membres en opt-out.
+  // Accueil : porte-monnaie et classements (les mêmes que /roy classement et /roy casino), sans les membres en opt-out.
   // Chaque ligne : { id, name, avatar, v: valeur, k: jeu } ; mine : sa propre ligne, avec sa place, s'il n'est pas dans le haut.
   function lobby(user) {
     const boards = economy.casinoBoards();
@@ -265,8 +272,10 @@ function createCasino({ person = () => ({}), players = () => [], discord = {}, l
       const me = rows.findIndex((r) => r.id === user.id);
       return { list: rows.slice(0, BOARD).map(line), mine: me >= BOARD ? line(rows[me], me) : null };
     };
+    const w = economy.jackpotWins()[0];
     return {
       me: wallet(user.id, GAMES[0]),
+      last: w ? { ...w, ...face(w.id), ...(w.id === user.id ? { name: user.name } : hidden.has(w.id) ? { id: null } : {}) } : null,
       boards: {
         rich: table(economy.ladder(), (r) => r.balance),
         net: table(boards.net, (r) => r.net),
@@ -284,7 +293,7 @@ function createCasino({ person = () => ({}), players = () => [], discord = {}, l
     return {
       feed: all.filter((r) => r.id === user.id || !hidden.has(r.id)).slice(0, FEED).map(line),
       mine: all.filter((r) => r.id === user.id).slice(0, FEED).map(line),
-      bank: economy.bank(),
+      bank: economy.bank(), jackpots: pots(),
       live: {
         ...Object.fromEntries(Object.entries({ blackjack, mines, pont, pfc, echecs, puissance4 }).map(([k, m]) => [k, m.live()])),
         crash: round && !done(round) ? round.players.size : 0, roulette: wheelRound ? wheelRound.players.size : 0,
@@ -293,7 +302,7 @@ function createCasino({ person = () => ({}), players = () => [], discord = {}, l
     };
   }
 
-  return { act, state, stream, lobby, salle, wallet };
+  return { act, state, stream, lobby, salle, wallet, fresh: economy.fresh };
 }
 
 const RULES = {

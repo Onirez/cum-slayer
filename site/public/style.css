@@ -551,6 +551,7 @@ html:has(:is(.context-media-viewer, .finder)[open]) { overflow: hidden; }
 .promo h2 { margin: 2px 0 0; font: 400 1.42rem/1.1 var(--marker); font-variant-numeric: tabular-nums; }
 .promo p { margin: 0; color: #d8e0f0; font-size: .85rem; line-height: 1.4; }
 .promo .btn { margin-top: auto; }
+.promo-shut > div { width: 56%; }
 .promo-bank { background-position: 62% 78%; }
 .promo-tables { background-position: 30% 50%; }
 .pips { display: flex; gap: 5px; }
@@ -595,6 +596,64 @@ html:has(:is(.context-media-viewer, .finder)[open]) { overflow: hidden; }
 .shelf-nav button:last-child { border-radius: 0 99px 99px 0; }
 .shelf-nav button:not(:disabled):hover { background: var(--hover); }
 .shelf-nav button:disabled { opacity: .45; cursor: default; }
+
+/* Jackpots : le fronton de la machine à sous, ses ampoules et ses compteurs à volets. */
+.jk { container-type: inline-size; --rim: 15px; --bulb: radial-gradient(circle, #fff8dc 0 2.3px, #ffd84d 3px, #ffd84d33 4px, transparent 6px); position: relative; padding: var(--rim); border-radius: 16px; background: linear-gradient(#f64f95, #c42b70); }
+.jk::before, .jk::after { content: ""; position: absolute; inset: 0 var(--rim); background: var(--bulb) 0 0 / 52px var(--rim), var(--bulb) 0 100% / 52px var(--rim); background-repeat: round no-repeat; pointer-events: none; }
+.jk::after { inset-inline: calc(var(--rim) + 26px) calc(var(--rim) - 26px); }
+.jk[hidden] { display: none; }
+.jk-in { position: relative; z-index: 1; display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: end; gap: 16px 32px; min-height: 172px; padding: 18px 236px 18px 22px; border-radius: 8px; background: linear-gradient(#0a101d, #141e36); }
+.jk-pot { justify-self: start; }
+.jk-pot h2 { margin: 0 0 8px; font: 400 1.16rem/1 var(--marker); color: #ffd1e2; }
+.jk-num { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 3.4rem; line-height: 1; }
+.jk-petit .jk-num { font-size: 2.5rem; }
+.jk-num > span { display: flex; gap: .05em; }
+.jk-num > span > span { width: .07em; }
+.jk-num i { display: grid; place-items: center; width: .64em; height: 1.14em; border-radius: .1em; background: linear-gradient(#2c3d63, #223050 49%, #0c1322 49% 51%, #1a2542 51%, #253458); box-shadow: 0 .04em 0 #04070d; color: var(--gold); font: 700 1em/1 var(--display); font-variant-numeric: tabular-nums; }
+.jk-num img { width: .56em; height: .56em; }
+.jk-bar { position: relative; margin: 11px 0 0; padding-top: 11px; color: var(--muted); font-size: .76rem; font-variant-numeric: tabular-nums; }
+.jk-bar::before, .jk-bar i { content: ""; position: absolute; inset: 0 0 auto; height: 6px; border-radius: 3px; background: var(--control); }
+.jk-bar i { width: max(6px, var(--p)); background: linear-gradient(90deg, var(--hot), var(--gold)); transition: width .6s var(--ease); }
+.jk-how { align-self: center; }
+.jk-how p { margin: 0; font-size: .88rem; line-height: 1.45; text-wrap: balance; }
+.jk-games { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.jk-games .btn { gap: 7px; min-height: 36px; padding: 0 12px; font-size: .84rem; }
+.jk-games .icon { width: 17px; height: 17px; color: var(--pink); }
+.jk-how .jk-last { color: var(--muted); font-size: .8rem; }
+.jk-last :is(a, b) { color: var(--text); font-weight: 600; }
+.jk-art { position: absolute; z-index: 1; right: 22px; bottom: var(--rim); width: auto; height: calc(100% - var(--rim) + 14px); }
+.jk-word { color: var(--gold); font-weight: 700; }
+.cs-tag { position: absolute; top: 4cqi; left: 4cqi; padding: .25em .65em; border-radius: 5px; background: var(--gold); color: var(--ink); font-size: clamp(.62rem, 6cqi, .76rem); font-weight: 700; }
+.jk-side { --rim: 11px; margin-top: auto; border-radius: 12px; }
+.jk-side .jk-pot { justify-self: stretch; }
+.jk-side .jk-in { grid-template-columns: 1fr; gap: 14px; min-height: 0; padding: 14px; }
+.jk-side h2 { font-size: .98rem; }
+.jk-side .jk-num { font-size: 2.35rem; }
+.jk-side .jk-petit .jk-num { font-size: 1.75rem; }
+@container (max-width: 920px) {
+  .jk:not(.jk-side) .jk-in { grid-template-columns: auto minmax(0, 1fr); padding-right: 224px; }
+  .jk-how { grid-column: 1 / -1; }
+  .jk-art { height: auto; width: 200px; }
+}
+@container (max-width: 560px) {
+  .jk:not(.jk-side) .jk-in { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 13px 18px; padding: 15px 14px 13px; }
+  .jk:not(.jk-side) .jk-num { gap: 7px; font-size: 2.55rem; }
+  .jk:not(.jk-side) .jk-petit .jk-num { font-size: 2rem; }
+  .jk-mega { grid-column: 1 / -1; }
+  .jk-how { display: contents; }
+  .jk-how p { font-size: .84rem; line-height: 1.4; }
+  .jk-games { display: none; } /* les affiches, juste dessous, portent l'étiquette */
+  .jk-last { grid-column: 1 / -1; }
+  .jk-art { right: 8px; top: 6px; bottom: auto; width: 138px; }
+}
+/* Gagné : devant la table. */
+.jk-win { container-type: size; position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; overflow: hidden; padding: 16px; border: 0; background: radial-gradient(ellipse at 50% 42%, #ff5c93e6, #7a1c4df2 46%, #0b1120f7 82%); color: var(--text); text-align: center; cursor: pointer; }
+.jk-win > :not(.jk-coin) { position: relative; z-index: 1; }
+.jk-win .jk-star { width: auto; height: min(46%, 270px); min-height: 0; }
+.jk-win b { font: 400 2rem/1.05 var(--marker); }
+.jk-win .jk-num { font-size: 4.6rem; }
+.jk-win small { font-size: .88rem; }
+.jk-coin { position: absolute; top: -60px; left: var(--x); width: var(--s); height: auto; }
 
 /* Parties récentes et classements. */
 .cs-bets { min-width: 0; }
@@ -1360,6 +1419,12 @@ html:has(:is(.context-media-viewer, .finder)[open]) { overflow: hidden; }
   .ca-event .ca-i, .ca-hero.end > :first-child, .ca-plates .hit .ca-i { animation: cs-pop .4s var(--ease) both; }
   .p4-d.drop { animation: p4-drop calc(.24s + var(--r) * .05s) backwards; }
   .p4-d.win::after { animation: cs-pop .4s .35s var(--ease) backwards; }
+  .jk::before { animation: jk-bulbs 1.6s steps(1) infinite; }
+  .jk::after { animation: jk-bulbs 1.6s -.8s steps(1) infinite; }
+  .jk-num .flip { animation: jk-flip .34s ease-out both; }
+  .jk-win { animation: route-show .2s ease-out; }
+  .jk-win > :is(.jk-star, .jk-num) { animation: cs-pop .5s var(--ease) both; }
+  .jk-coin { animation: jk-rain var(--t) var(--w) linear infinite; }
   .cs-tile:is([data-kind="safe"], [data-kind="boom"]) :is(img, svg) { animation: cs-pop .34s var(--ease) both; }
   .cs-tile[data-kind="boom"], .cs-flight.boom { animation: cs-shake .38s linear; }
   .cs-pane[data-kind="here"] .cs-token { animation: cs-land .32s var(--ease) both; }
@@ -1368,6 +1433,9 @@ html:has(:is(.context-media-viewer, .finder)[open]) { overflow: hidden; }
   .cs-card.flip { animation: cs-flip .36s ease-out both; }
   .cs-hud:is([data-kind="win"], [data-kind="lose"], [data-kind="even"]) .cs-big { animation: cs-pop .4s var(--ease) both; }
 }
+@keyframes jk-bulbs { 50% { opacity: .38; } }
+@keyframes jk-flip { from { rotate: x -90deg; } }
+@keyframes jk-rain { to { translate: 0 calc(100cqh + 130px); rotate: 300deg; } }
 @keyframes cs-pop { from { scale: .3; opacity: 0; } 60% { scale: 1.14; } to { scale: 1; opacity: 1; } }
 @keyframes ro-drop { from { translate: -50% -110%; scale: 1.4; opacity: 0; } }
 @keyframes pf-shake { 50% { translate: 0 -34px; rotate: -7deg; } }
@@ -1504,6 +1572,12 @@ html:has(:is(.context-media-viewer, .finder)[open]) { overflow: hidden; }
   .cs-tool[data-theatre] { display: none; }
   .cs-bar { grid-template-columns: auto auto 1fr; }
   .cs-about { grid-template-columns: 76px minmax(0, 1fr); gap: 14px; padding: 14px; }
+  .jk { --rim: 12px; }
+  .jk-side { margin-top: 0; }
+  .jk-side .jk-in { grid-template-columns: 1.25fr 1fr; gap: 16px; padding: 12px; }
+  .jk-side .jk-num { gap: 6px; font-size: 1.95rem; }
+  .jk-win b { font-size: 1.6rem; }
+  .jk-win .jk-num { font-size: 3.4rem; }
   .cs-go, .cs-moves { position: sticky; bottom: calc(68px + env(safe-area-inset-bottom)); z-index: 3; }
   .cs-go { box-shadow: 0 0 0 6px var(--card); }
   .cs-go:disabled { position: static; } /* rien à presser : il ne cache pas le plateau */

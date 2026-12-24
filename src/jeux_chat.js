@@ -1,5 +1,5 @@
 'use strict';
-// Jeux par la conversation (demandé par le créateur le 22 déc. 2026) : quand un message parle de jeux ou de $CUM, le payload
+// Jeux par la conversation (demandé par le créateur le 22 déc. 2026) : quand un message parle de jeux ou de ROY, le payload
 // de la routine reçoit un champ `games` (règles, stats réelles de l'auteur et des membres mentionnés, classements), et la
 // routine peut lancer un jeu en ajoutant `"game": { "name": …, …options }` à son act.sh. Le pont (slash_games.js chatGame)
 // lance alors la commande comme si l'auteur du message déclencheur l'avait tapée, avec les mêmes contrôles et refus.
@@ -21,6 +21,7 @@ const reflexe = require('./reflexe');
 const quiadit = require('./quiadit');
 const braquage = require('./braquage');
 const casse = require('./casse');
+const jackpots = require('./jackpots');
 const stakes = require('./duel_stakes');
 const elo = require('./elo');
 
@@ -28,41 +29,42 @@ const fmt = economy.fmt;
 const plain = (s) => String(s ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 const stamp = (ms) => (ms ? `<t:${Math.floor(ms / 1000)}:R>` : null);
 
-// Le message parle de jeux, de $CUM ou de classements (texte sans accents). « cum » seul est le nom du bot : il ne compte
-// que précédé de « $ » ou d'un mot comme « mes », « de », « combien ».
-const TOPIC_RE = /\$\s?cum|\b(?:mes|tes|ses|nos|vos|leurs?|de|des|du|en|combien)\s+(?:de\s+)?cums?\b|\b(?:jeux?|jou(?:e|er|es|ons|ez)|partie|parties|games?|blackjack|black jack|bj|mines?|pont|vitres?|crash|fusee|roulette|poker|hold ?em|reflexe|qui[ -]a[ -]dit|duels?|pfc|pierre[ -]feuille|echecs?|puissance ?4|p4|braqu\w*|(?:un|le|du|des) casses?|coffre|prison|solde|thunes?|classements?|elo|rangs?|stats?|statistiques?|scores?|mise[rs]?|pari\w*|casino|quotidien|daily|saisons?|palmares|jetons?|riches?)\b/;
+// Le message parle de jeux, de ROY ou de classements (texte sans accents). « cum », l'ancienne monnaie, est aussi le nom du bot :
+// il ne compte que précédé de « $ » ou d'un mot comme « mes », « de », « combien ».
+const TOPIC_RE = /\broys?\b|\$\s?cum|\b(?:mes|tes|ses|nos|vos|leurs?|de|des|du|en|combien)\s+(?:de\s+)?cums?\b|\b(?:jeux?|jou(?:e|er|es|ons|ez)|partie|parties|games?|blackjack|black jack|bj|mines?|pont|vitres?|crash|fusee|roulette|poker|hold ?em|reflexe|qui[ -]a[ -]dit|duels?|pfc|pierre[ -]feuille|echecs?|puissance ?4|p4|braqu\w*|(?:un|le|du|des) casses?|coffre|prison|solde|thunes?|classements?|elo|jackpots?|cagnottes?|rangs?|stats?|statistiques?|scores?|mise[rs]?|pari\w*|casino|quotidien|daily|saisons?|palmares|jetons?|riches?)\b/;
 const wantsGames = (text) => TOPIC_RE.test(plain(text));
 
 // ---------- règles (chiffres tirés des modules) ----------
 const range = (g) => `${g.MIN_BET} à ${fmt(g.MAX_BET)} ${economy.UNIT}, 0 = pour le fun`;
 const RULES = {
   ...(config.siteOn() ? { site: `Casino aussi sur le site, ${config.siteBaseUrl()}/casino (connexion avec Discord, même solde) : blackjack, roulette, mines, pont, crash, poker, casse, pierre-feuille-ciseaux, échecs et puissance 4. Les jeux à plusieurs sont les mêmes parties des deux côtés : lancés sur le site, ils s'affichent dans le salon du casino. Braquage, dons et boutique : seulement sur Discord.` } : {}),
-  cum: `${economy.UNIT} (ex-$CUM, voir monnaie) : monnaie de jeu du serveur, sans aucune valeur réelle. Départ ${fmt(economy.START)}, /cum quotidien donne ${economy.DAILY} par jour (minuit, heure de Paris), ${economy.TALK} par message en parlant (une fois par minute, ${economy.TALK_DAILY_CAP} par jour). /cum solde (avec le bilan casino), /cum classement, /pay ou /cum donner (don à un membre), /cum braqueurs et /cum casino jeu (classements), /cum stats membre (par jeu de casino : parties gagnées, gains, pertes, part des mises rendue ; sans membre, tout le serveur), /cum boutique et /cum titre choix (titres à acheter, affichés à côté du nom ; ${economy.TITLES.map((t) => `${t.label} ${fmt(t.price)}`).join(', ')}, et ${economy.CUSTOM_TITLE.label} ${fmt(economy.CUSTOM_TITLE.price)} avec son propre texte, option texte, ${economy.CUSTOM_MAX} caractères, unique, changeable gratuitement ; ~950 par jour avec le quotidien et les messages ; l'argent va à la banque). Série de quotidiens : +${economy.STREAK_STEP} par jour de suite, jusqu'à +${economy.STREAK_MAX} en plus ; un jour raté et la série repart à zéro, sauf avec un joker de série (/cum joker, ${fmt(economy.JOKER_PRICE)}, un à la fois, sauve un seul jour raté). Caution (/cum caution membre) : ${economy.BAIL} par heure de prison restante, payés à la banque par un autre membre libre. Titres à débloquer avec /casse, jamais vendus : ${economy.EARNED.map((t) => `${t.label} (${t.need} ${t.unit})`).join(', ')}. Prêt de la banque (/cum pret) : avec moins de ${economy.LOAN_UNDER} et le quotidien du jour déjà pris, elle prête ${economy.LOAN} et reprend ${economy.LOAN_DUE} sur le quotidien suivant, un seul à la fois, +${economy.LOAN_LATE} par jour de retard (${economy.LOAN_MAX_DUE} au plus). Boutons « Prendre mon quotidien » et « Emprunter » sous /cum solde. Mises de duel : la banque garde ${Math.round(economy.DUEL_FEE * 100)} % du pot gagné. Personne ne crée ni ne retire de ${economy.UNIT} par commande (plus de /cum ajouter). Banque cûm slayer (solde dans banque) : elle encaisse les mises perdues au casino et paie les gains ; une partie qu'elle ne pourrait pas payer est refusée, et le gain s'arrête à ce qu'elle peut payer (encaissé d'office aux mines, au pont et au crash). /cum solde sur le bot affiche la banque et son relevé du jour ; chaque nuit à minuit, rapport de la veille dans le salon du casino. Les classements ne montrent que les membres encore sur le serveur. Les mises sont débitées au départ et rendues si le bot redémarre en pleine partie.`,
+  roy: `ROY : la monnaie du Royaume, commune à tous ses jeux (${config.royApiUrl()}), sans aucune valeur réelle ; elle remplace les $CUM depuis décembre 2026. Personne n'en crée : tout vient de la banque du Royaume ou d'un autre membre. Pour miser et recevoir, il faut un compte ROY : se connecter une fois avec Discord sur ce site. Récompenses payées par la banque, réduites quand elle a moins de ${fmt(economy.RICH_BANK)} : /roy quotidien donne ${economy.DAILY} par jour (minuit, heure de Paris), ${economy.TALK} par message en parlant (une fois par minute, ${economy.TALK_DAILY_CAP} par jour). /roy solde (avec le bilan casino), /roy classement, /pay ou /roy donner (don à un membre), /roy braqueurs et /roy casino jeu (classements), /roy stats membre (par jeu de casino : parties gagnées, gains, pertes, part des mises rendue ; sans membre, tout le serveur), /roy boutique et /roy titre choix (titres à acheter, affichés à côté du nom ; ${economy.TITLES.map((t) => `${t.label} ${fmt(t.price)}`).join(', ')}, et ${economy.CUSTOM_TITLE.label} ${fmt(economy.CUSTOM_TITLE.price)} avec son propre texte, option texte, ${economy.CUSTOM_MAX} caractères, unique, changeable gratuitement ; ~950 par jour avec le quotidien et les messages ; l'argent va à la banque). Série de quotidiens : +${economy.STREAK_STEP} par jour de suite, jusqu'à +${economy.STREAK_MAX} en plus ; un jour raté et la série repart à zéro, sauf avec un joker de série (/roy joker, ${fmt(economy.JOKER_PRICE)}, un à la fois, sauve un seul jour raté). Caution (/roy caution membre) : ${economy.BAIL} par heure de prison restante, payés à la banque par un autre membre libre. Titres à débloquer avec /casse, jamais vendus : ${economy.EARNED.map((t) => `${t.label} (${t.need} ${t.unit})`).join(', ')}. Prêt de la banque (/roy pret) : avec moins de ${economy.LOAN_UNDER} et le quotidien du jour déjà pris, elle prête ${economy.LOAN} et reprend ${economy.LOAN_DUE} sur le quotidien suivant, un seul à la fois, +${economy.LOAN_LATE} par jour de retard (${economy.LOAN_MAX_DUE} au plus). Boutons « Prendre mon quotidien » et « Emprunter » sous /roy solde. Mises de duel : la banque garde ${Math.round(economy.DUEL_FEE * 100)} % du pot gagné. Banque du Royaume (solde dans banque) : elle encaisse les mises perdues au casino et paie les gains, au plus ${Math.round(economy.WIN_SHARE * 100)} % de ce qu'elle a par partie : au-delà, la mise est refusée, ou le gain s'arrête là (encaissé d'office aux mines, au pont et au crash). /roy solde sur le bot affiche la banque et son relevé du jour ; chaque nuit à minuit, rapport de la veille dans le salon du casino. Les classements ne montrent que les membres encore sur le serveur. Les mises sont débitées au départ et rendues si le bot redémarre en pleine partie.`,
   blackjack: `/blackjack mise (${range(blackjack)}) : contre le croupier, boutons Tirer, Rester, Doubler, Séparer (une paire, une fois). Puis le croupier joue carte par carte : il tire à 16 et sur 17 souple (un as compté 11), reste sur les autres 17. Blackjack payé 3:2, victoire 1:1, égalité = mise rendue, pas d'assurance. Vrai sabot de 52 cartes partagé (remélangé sous 20 cartes). 2 min par tour.`,
   mines: `/mines mise mines (${range(mines)}, ${mines.MIN_MINES} à ${mines.MAX_MINES} mines, ${mines.DEFAULT_MINES} par défaut) : grille de ${mines.CELLS} cases ; chaque case sûre fait monter le gain (×0,97 · C(20, k) / C(20 − mines, k)), on encaisse quand on veut, une mine fait tout perdre. Gain plafonné à ${fmt(mines.MAX_PAYOUT)}. 2 min par coup.`,
   pont: `/pont mise (${range(pont)}) : pont de verre de ${pont.STEPS} rangées de deux vitres, une tient et une casse. Gauche ou Droite à chaque rangée ; le gain monte (×${String(pont.multiplier(1)).replace('.', ',')}, ×${String(pont.multiplier(2)).replace('.', ',')}… ×${String(pont.multiplier(pont.STEPS)).replace('.', ',')} au bout) ; on encaisse quand on veut, une vitre qui casse fait tout perdre. Gain plafonné à ${fmt(pont.MAX_PAYOUT)}. 2 min par pas.`,
   crash: `/crash mise auto (${range(crash)}) : une manche collective par salon, ${crash.BOARD_MS / 1000} s d'embarquement (${crash.MAX_PLAYERS} joueurs max, les autres montent avec le bouton Miser), puis le multiplicateur double toutes les 7 s jusqu'au crash (P(≥ x) ≈ 0,97 / x, plafond ×${crash.MAX_MULT}). On encaisse avec le bouton avant le crash, au multiplicateur affiché ; auto = encaissement automatique à ×${String(crash.MIN_AUTO).replace('.', ',')}–×${crash.MAX_MULT}.`,
   roulette: `/roulette mise pari numero (${range(roulette)}) : une seule table pour tous, ${roulette.BET_MS / 1000} s pour miser (moins si tous cliquent « Lancer »). Numéro 0 à 36 ×36, douzaine ou colonne ×3, rouge, noir, pair, impair, 1 à 18, 19 à 36 ×2 ; le zéro fait perdre le reste (97,3 % rendus). Plusieurs mises par tour, boutons du message.`,
   poker: `/poker cave (${poker.MIN_CAVE} à ${fmt(poker.MAX_CAVE)}, ${fmt(poker.DEFAULT_CAVE)} par défaut, la même pour tous) : Texas Hold'em sans limite, 2 à ${poker.SEATS} membres, une seule table. Blindes 1/100 et 2/100 de la cave, ${poker.TURN_MS / 1000} s par tour. On quitte quand on veut avec son tapis ; ${Math.round(poker.FEE * 100)} % du pot pour la banque dès le flop. Bouton « Mes cartes » : cartes en privé.`,
-  reflexe: `/reflexe : un bouton gris passe au vert entre ${reflexe.MIN_WAIT_MS / 1000} et ${reflexe.MAX_WAIT_MS / 1000} s (parfois après un faux signal bleu). Cliquer trop tôt élimine ; le premier clic sur le vert gagne (1 point, ${reflexe.WIN_JETONS} ${economy.UNIT}). Gains seulement à ${reflexe.MIN_PLAYERS} joueurs ou plus.`,
-  'qui-a-dit': `/qui-a-dit manches (1 à ${quiadit.MAX_ROUNDS}, ${quiadit.DEFAULT_ROUNDS} par défaut) : le bot cite un vrai message d'un membre, le salon devine l'auteur parmi 4 noms, ${quiadit.ROUND_MS / 1000} s par manche ; le premier qui trouve gagne la manche (1 point, ${quiadit.WIN_JETONS} ${economy.UNIT}). Une réponse par manche et par personne. Gains seulement à ${quiadit.MIN_PLAYERS} joueurs ou plus.`,
-  duel: `/duel membre jeu mise : défi à un membre. Pierre-feuille-ciseaux par défaut (premier à 2 manches), échecs ou puissance 4 (ces deux-là aussi contre l'IA du bot sans membre, niveau facile / moyen / difficile, non classé). Classé à l'Elo entre membres : départ à 0, rangs Bronze, Argent (100), Or (250), Platine (500), Diamant (800), Champion pour le top 3 ; ${duel.PAIR_RANKED_PER_DAY} parties classées par jour et par duo. Gains : victoire ${ranked.BASE.win}, nulle ${ranked.BASE.draw}, défaite ${ranked.BASE.loss} ${economy.UNIT} (${ranked.DAILY_CAP} par jour max), plus un bonus par palier atteint, une seule fois par jeu ; puissance 4 : +${puissance4.BONUS.elo} Elo et +${puissance4.BONUS.cum} ${economy.UNIT} par jeton aligné au-delà de 4. Mise facultative entre membres (option mise, ${stakes.MIN} à ${fmt(stakes.MAX)} ${economy.UNIT}) : même mise chacun, le pot au gagnant ; nulle, refus ou défi expiré : mises rendues.`,
-  braquage: `/braquage membre : ${Math.round(braquage.SUCCESS * 100)} % de réussite ; réussi, tu lui voles ${Math.round(braquage.SHARE * 100)} % de son solde (${fmt(braquage.MAX_STEAL)} max) et il est à l'abri 1 h ; raté, tu lui paies ${Math.round(braquage.SHARE * 100)} % du tien (${fmt(braquage.MAX_FINE)} max). Une tentative par heure, ${braquage.MIN_BALANCE} ${economy.UNIT} minimum des deux côtés. Braquer la banque cûm slayer : seulement en équipe, avec /casse (/braquage avec le bot comme membre ouvre aussi un casse, à la mise minimale). Alarme de la banque (alarme_banque) : +1 par casse réussi, ${braquage.ALARM_MAX} au plus, -1 toutes les ${braquage.ALARM_DECAY_MS / 3_600_000} h ; chaque niveau ajoute ${Math.round(braquage.ALARM_RISK * 100)} % de risque.`,
+  jackpot: `/roy jackpot (montants actuels dans jackpots) : ${jackpots.POTS.map((p) => `${p.name.toLowerCase()} de ${fmt(p.start)} à ${fmt(p.max)}`).join(', ')}, communs à Discord et au site. Chaque partie misée aux mines, au pont ou à la roulette peut en faire tomber un, gagnée ou perdue ; chance proportionnelle à la mise, qui monte avec le jackpot. ${jackpots.RATE * jackpots.POTS.length * 100} % des mises les fait monter, la banque les paie.`,
+  reflexe: `/reflexe : un bouton gris passe au vert entre ${reflexe.MIN_WAIT_MS / 1000} et ${reflexe.MAX_WAIT_MS / 1000} s (parfois après un faux signal bleu). Cliquer trop tôt élimine ; le premier clic sur le vert gagne (1 point, ${reflexe.WIN_ROY} ${economy.UNIT}). Gains seulement à ${reflexe.MIN_PLAYERS} joueurs ou plus.`,
+  'qui-a-dit': `/qui-a-dit manches (1 à ${quiadit.MAX_ROUNDS}, ${quiadit.DEFAULT_ROUNDS} par défaut) : le bot cite un vrai message d'un membre, le salon devine l'auteur parmi 4 noms, ${quiadit.ROUND_MS / 1000} s par manche ; le premier qui trouve gagne la manche (1 point, ${quiadit.WIN_ROY} ${economy.UNIT}). Une réponse par manche et par personne. Gains seulement à ${quiadit.MIN_PLAYERS} joueurs ou plus.`,
+  duel: `/duel membre jeu mise : défi à un membre. Pierre-feuille-ciseaux par défaut (premier à 2 manches), échecs ou puissance 4 (ces deux-là aussi contre l'IA du bot sans membre, niveau facile / moyen / difficile, non classé). Classé à l'Elo entre membres : départ à 0, rangs Bronze, Argent (100), Or (250), Platine (500), Diamant (800), Champion pour le top 3 ; ${duel.PAIR_RANKED_PER_DAY} parties classées par jour et par duo. Gains : victoire ${ranked.BASE.win}, nulle ${ranked.BASE.draw}, défaite ${ranked.BASE.loss} ${economy.UNIT} (${ranked.DAILY_CAP} par jour max), plus un bonus par palier atteint, une seule fois par jeu ; puissance 4 : +${puissance4.BONUS.elo} Elo et +${puissance4.BONUS.roy} ${economy.UNIT} par jeton aligné au-delà de 4. Mise facultative entre membres (option mise, ${stakes.MIN} à ${fmt(stakes.MAX)} ${economy.UNIT}) : même mise chacun, le pot au gagnant ; nulle, refus ou défi expiré : mises rendues.`,
+  braquage: `/braquage membre : ${Math.round(braquage.SUCCESS * 100)} % de réussite ; réussi, tu lui voles ${Math.round(braquage.SHARE * 100)} % de son solde (${fmt(braquage.MAX_STEAL)} max) et il est à l'abri 1 h ; raté, tu lui paies ${Math.round(braquage.SHARE * 100)} % du tien (${fmt(braquage.MAX_FINE)} max). Une tentative par heure, ${braquage.MIN_BALANCE} ${economy.UNIT} minimum des deux côtés. Braquer la banque du Royaume : seulement en équipe, avec /casse (/braquage avec le bot comme membre ouvre aussi un casse, à la mise minimale). Alarme de la banque (alarme_banque) : +1 par casse réussi, ${braquage.ALARM_MAX} au plus, -1 toutes les ${braquage.ALARM_DECAY_MS / 3_600_000} h ; chaque niveau ajoute ${Math.round(braquage.ALARM_RISK * 100)} % de risque.`,
   casse: `/casse mise role : casse de la banque en équipe de ${casse.MIN_TEAM} à ${Object.keys(casse.ROLES).length}, une équipe à la fois. Mise de ${fmt(casse.MIN_STAKE)} à ${fmt(casse.MAX_STAKE)} chacun. Rôles : ${Object.values(casse.ROLES).map((r) => `${r.name} (${r.bonus})`).join(', ')}. Un imprévu par casse (${Object.values(casse.EVENTS).map((e) => e.name.toLowerCase()).join(', ')}), voté entre deux réactions. Trois étapes : repérage (vote pour une entrée, ${casse.GUARDS} gardées sur ${casse.DOORS.length}), coffre (code de ${casse.CODE_LEN} chiffres différents avec indices, ou point faible à percer dans une grille, chacun son tour, ${casse.TRIES} essais ; un indice secret chacun, bouton « Mon indice », à mettre en commun), fuite (vote : ${Object.values(casse.ROADS).map((r) => `${r.name} ${Math.round(r.chance * 100)} % pour ${Math.round(r.keep * 100)} % du butin`).join(', ')}). Réussi : mise rendue et part du butin selon la mise (${Math.round(casse.LOOT_SHARE * 100)} % du coffre au plus) ; puis choix secrets : partager, surveiller (-${Math.round(casse.WATCH_FEE * 100)} % de sa part, traître pris à coup sûr) ou trahir (chance de tout prendre = sa part des mises, ${Math.round(casse.BETRAY_MAX * 100)} % au plus ; raté : mise et part perdues, ${casse.TRAITOR_JAIL_MS / 3_600_000} h de prison). Raté : mises à la banque et ${casse.JAIL_MS / 3_600_000} h de prison (ni casino sauf mise de 0, ni braquage). Une tentative par heure, partagée avec /braquage ; banque à l'abri ${braquage.BANK_SHIELD_MS / 3_600_000} h après un succès.`,
   elo: `/elo membre classement : l'Elo et le rang de quelqu'un sur chaque jeu classé, ou le top 10 d'un jeu ou du général. Il n'y a plus de saisons : l'Elo et les points de réflexe et qui-a-dit ne repartent jamais de zéro.`,
 };
 
 // ---------- commandes lançables (définitions des commandes slash) ----------
 const COMMANDS = Object.fromEntries([duel, economy, braquage, casse, blackjack, mines, pont, crash, roulette, poker, reflexe, quiadit, elo].map((m) => [m.COMMAND_NAME, m.commandPayload()]));
-// Pas de lancement en parlant pour ce qui engage des $CUM sans jouer (don, achat de titre ou de joker, prêt) : le modèle n'en décide jamais,
+// Pas de lancement en parlant pour ce qui engage des ROY sans jouer (don, achat de titre ou de joker, prêt) : le modèle n'en décide jamais,
 // l'auteur le tape lui-même.
-const CHAT_OFF = new Set(['cum donner', 'cum titre', 'cum joker', 'cum pret', 'cum caution']);
+const CHAT_OFF = new Set(['roy donner', 'roy titre', 'roy joker', 'roy pret', 'roy caution']);
 const chatSubs = (name, def) => (def.options || []).filter((o) => o.type === 1 && !CHAT_OFF.has(`${name} ${o.name}`));
-// Noms courants envoyés par la routine : un jeu de /duel, ou une sous-commande de /cum.
+// Noms courants envoyés par la routine : un jeu de /duel, une sous-commande de /roy, ou l'ancien /cum.
 const ALIASES = {
   pfc: ['duel', { jeu: 'pfc' }], 'pierre-feuille-ciseaux': ['duel', { jeu: 'pfc' }], echecs: ['duel', { jeu: 'echecs' }], puissance4: ['duel', { jeu: 'puissance4' }],
-  p4: ['duel', { jeu: 'puissance4' }], quiadit: ['qui-a-dit', {}], solde: ['cum', { sous_commande: 'solde' }], quotidien: ['cum', { sous_commande: 'quotidien' }],
-  donner: ['cum', { sous_commande: 'donner' }], pay: ['cum', { sous_commande: 'donner' }], classement: ['cum', { sous_commande: 'classement' }],
+  p4: ['duel', { jeu: 'puissance4' }], quiadit: ['qui-a-dit', {}], solde: ['roy', { sous_commande: 'solde' }], quotidien: ['roy', { sous_commande: 'quotidien' }],
+  donner: ['roy', { sous_commande: 'donner' }], pay: ['roy', { sous_commande: 'donner' }], classement: ['roy', { sous_commande: 'classement' }], jackpot: ['roy', { sous_commande: 'jackpot' }], cum: ['roy', {}],
 };
 const TYPE = { 3: 'texte', 4: 'entier', 6: 'id du membre', 10: 'nombre' };
 function optionText(o) {
@@ -73,7 +75,7 @@ function optionText(o) {
   parts.push(o.required ? 'obligatoire' : 'facultatif');
   return `${parts.join(', ')} · ${o.description}`;
 }
-// { blackjack: { mise: "entier, 10 à 10000, obligatoire · …" }, cum: { sous_commande: "solde | …", … }, … }
+// { blackjack: { mise: "entier, 10 à 10000, obligatoire · …" }, roy: { sous_commande: "solde | …", … }, … }
 const LAUNCH = Object.fromEntries(Object.entries(COMMANDS).map(([name, def]) => {
   if (!(def.options || []).some((o) => o.type === 1)) return [name, Object.fromEntries((def.options || []).map((o) => [o.name, optionText(o)]))];
   const subs = chatSubs(name, def);
@@ -83,9 +85,9 @@ const LAUNCH = Object.fromEntries(Object.entries(COMMANDS).map(([name, def]) => 
 }));
 
 const NOTE = [
-  'Jeux et monnaie du serveur : données réelles du pont, à jour. Question sur un jeu, ses règles, un solde, un Elo, un rang ou un classement : réponds avec ces données (rules, author, others, top), sans inventer de chiffre ; écris les noms en clair, ne ping personne. Les dates <t:…:R> s\'affichent telles quelles sur Discord. Écris la monnaie avec monnaie (l\'emoji de la goutte blanche suivi de CUM, ex. « 1 250 » puis monnaie), jamais « $CUM ».',
+  'Jeux et monnaie du serveur : données réelles du pont, à jour. Question sur un jeu, ses règles, un solde, un Elo, un rang ou un classement : réponds avec ces données (rules, author, others, top), sans inventer de chiffre ; écris les noms en clair, ne ping personne. Les dates <t:…:R> s\'affichent telles quelles sur Discord. La monnaie est le ROY (« 1 250 ROY ») : les $CUM n\'existent plus, n\'en parle pas comme d\'une monnaie.',
   'Lancer un jeu : seulement si l\'auteur le demande clairement pour lui-même (« lance-moi un blackjack à 500 », « je veux jouer au pont », « défie Untel aux échecs », « braque Untel », « mon solde »). Ajoute alors à ton act.sh le champ "game": {"name": <commande>, <option>: <valeur>…} (commandes et options dans launch ; membre = son id). Le pont lance la partie dans ce salon, au nom de l\'auteur, en réponse à son message, une seule par message, avec les mêmes refus que la commande. Mise non précisée : 100 (blackjack, mines, pont, crash, roulette) ou 300 (casse) ; un duel n\'a une mise que si l\'auteur en demande une.',
-  'Avec game, ta reply reste une courte phrase pour lancer la partie : n\'annonce jamais de résultat ni de chiffre de la partie (elle se joue avec les boutons). Sans demande claire, pas de game. On ne lance rien pour un autre membre ni pour un bot. Dons, achats et prêts (/pay, /cum donner, /cum titre, /cum joker, /cum pret) : jamais par game, dis à l\'auteur de taper la commande.',
+  'Avec game, ta reply reste une courte phrase pour lancer la partie : n\'annonce jamais de résultat ni de chiffre de la partie (elle se joue avec les boutons). Sans demande claire, pas de game. On ne lance rien pour un autre membre ni pour un bot. Dons, achats et prêts (/pay, /roy donner, /roy titre, /roy joker, /roy pret) : jamais par game, dis à l\'auteur de taper la commande.',
 ].join(' ');
 
 // ---------- stats ----------
@@ -107,7 +109,7 @@ function memberStats(id, nameOf, now, full) {
   const pos = rich.findIndex((p) => p.id === id) + 1;
   const out = {
     id, nom: nameOf(id) || 'membre',
-    cum: { solde: eco.balance, ...(pos ? { position: pos, sur: rich.length } : {}) },
+    roy: { solde: eco.balance, ...(eco.account ? {} : { compte: `pas encore de compte ROY : se connecter une fois avec Discord sur ${config.royApiUrl()}` }), ...(pos ? { position: pos, sur: rich.length } : {}) },
     elo: eloLines(id),
   };
   const party = Object.fromEntries([reflexe.GAME, quiadit.GAME].map((g) => [g, (partyScores.top(g, 1e6).find((r) => r.id === id) || {}).points || 0]).filter(([, v]) => v));
@@ -119,10 +121,10 @@ function memberStats(id, nameOf, now, full) {
     }]));
   }
   if (full) {
-    out.cum.quotidien = eco.daily_available ? 'disponible : /cum quotidien' : `déjà pris, prochain ${stamp(economy.nextDailyAt(now))}`;
-    if (eco.jail) out.cum.en_prison_jusqu_a = stamp(eco.jail);
-    if (eco.loan) out.cum.pret_a_rendre = `${eco.loan}, repris sur le prochain quotidien`;
-    out.cum.gagne_en_parlant_aujourd_hui = `${eco.talk_today}/${economy.TALK_DAILY_CAP}`;
+    out.roy.quotidien = eco.daily_available ? 'disponible : /roy quotidien' : `déjà pris, prochain ${stamp(economy.nextDailyAt(now))}`;
+    if (eco.jail) out.roy.en_prison_jusqu_a = stamp(eco.jail);
+    if (eco.loan) out.roy.pret_a_rendre = `${eco.loan}, repris sur le prochain quotidien`;
+    out.roy.gagne_en_parlant_aujourd_hui = `${eco.talk_today}/${economy.TALK_DAILY_CAP}`;
   }
   const br = braquage.status(id, now);
   if (br.next_try || br.shielded_until) out.braquage = { ...(br.next_try ? { prochaine_tentative: stamp(br.next_try) } : {}), ...(br.shielded_until ? { a_l_abri_jusqu_a: stamp(br.shielded_until) } : {}) };
@@ -131,7 +133,7 @@ function memberStats(id, nameOf, now, full) {
 function tops(nameOf) {
   const named = (rows, value) => rows.slice(0, 5).map((r, i) => ({ place: i + 1, nom: nameOf(r.id) || 'membre', ...value(r, i + 1) }));
   return {
-    cum: named(economy.ladder(), (r) => ({ solde: r.balance })),
+    roy: named(economy.ladder(), (r) => ({ solde: r.balance })),
     elo_general: named(duel.ladder(duel.load(games.GENERAL.file())), (r, pos) => ({ elo: r.elo, rang: duel.rankFor(r.elo, pos).name })),
     ...Object.fromEntries(games.GAMES.map((g) => [`elo_${g.key}`, named(duel.ladder(duel.load(g.file())), (r) => ({ elo: r.elo }))])),
     ...Object.fromEntries([reflexe.GAME, quiadit.GAME].map((g) => [`points_${g}`, named(partyScores.top(g), (r) => ({ points: r.points }))])),
@@ -145,8 +147,9 @@ function payloadFields({ text, authorId, otherIds = [], nameOf = () => null, now
   return {
     games: {
       note: NOTE,
-      monnaie: economy.unit(),
+      monnaie: economy.UNIT,
       banque: economy.bank(),
+      jackpots: Object.fromEntries(economy.jackpotsNow().map((j) => [j.key, j.amount])),
       alarme_banque: `${braquage.alarm(now)}/${braquage.ALARM_MAX}`,
       ...(braquage.status('bank', now).shielded_until ? { banque_a_l_abri_jusqu_a: stamp(braquage.status('bank', now).shielded_until) } : {}),
       author: memberStats(authorId, nameOf, now, true),

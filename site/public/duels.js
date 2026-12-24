@@ -2,7 +2,7 @@
 // Échecs, puissance 4 et pierre-feuille-ciseaux du casino : dessine le plateau et envoie les intentions du joueur à /casino/api. Le serveur
 // (site/duels.js) vérifie tout ; la page relit la partie à intervalle court, car l'autre peut jouer d'ici ou de Discord.
 (() => {
-  const { h, img, fmt, signed, store, ask, write, purse, fresh, face, readBet, calm, LOST } = window.casinoKit;
+  const { h, img, fmt, signed, store, ask, write, purse, broke, fresh, face, readBet, calm, LOST } = window.casinoKit;
   const FILES = 'abcdefgh';
   const PIECE = { k: 'roi', q: 'dame', r: 'tour', b: 'fou', n: 'cavalier', p: 'pion' };
   const SIDES = { echecs: ['Blancs', 'Noirs'], puissance4: ['Rouges', 'Jaunes'] };
@@ -476,7 +476,7 @@
       const rows = [];
       if (g.stake && r.outcome !== 'void') rows.push(line('Mise', r.net ? signed(r.net) : 'rendue', r.net));
       if (r.elo) rows.push(line(`Elo ${fmt(r.elo.now)} · ${r.elo.rank}`, signed(r.elo.d), r.elo.d));
-      if (r.cum) rows.push(line('Récompense', `+${fmt(r.cum)}`, 1));
+      if (r.roy) rows.push(line('Récompense', `+${fmt(r.roy)}`, 1));
       if (!fresh(result, g.id, r)) return;
       result.dataset.kind = r.outcome;
       result.replaceChildren(...[h('strong', {}, title), r.outcome === 'void' ? null : h('span', {}, `${r.why}.${r.note ? ` ${r.note}` : ''}`), rows.length ? h('ul', {}, ...rows) : null].filter(Boolean));
@@ -501,7 +501,7 @@
         const plies = g.log || [];
         const rows = [];
         for (let i = 0; i < plies.length; i += 2) rows.push(h('li', {}, h('span', {}, plies[i]), h('span', {}, plies[i + 1] || '')));
-        sheet.replaceChildren(...[g.stake ? h('p', {}, img('goutte.png'), `${fmt(g.stake)} chacun, ${fmt(Math.ceil(g.stake * 2 * (1 - rules.fee / 100)))} au gagnant`) : null, rows.length ? h('ol', {}, ...rows) : null].filter(Boolean));
+        sheet.replaceChildren(...[g.stake ? h('p', {}, img('roy.png'), `${fmt(g.stake)} chacun, ${fmt(Math.ceil(g.stake * 2 * (1 - rules.fee / 100)))} au gagnant`) : null, rows.length ? h('ol', {}, ...rows) : null].filter(Boolean));
         const list = sheet.querySelector('ol');
         if (list) list.scrollTop = list.scrollHeight;
       }
@@ -521,7 +521,7 @@
       if (wait > 0) setTimeout(panel, wait + 20);
       const main = vsAI ? { text: g && g.level ? 'Rejouer contre l’IA' : 'Jouer contre l’IA', run: () => act({ action: 'jouer', contre: 'ia', niveau: field('niveau').value, couleur: field('couleur').value }) }
         : !p ? { text: 'Choisir un adversaire', run: pick }
-          : { text: bad ? 'Mise invalide' : short ? 'Pas assez de 💧CUM' : `Défier ${p.name}${n ? ` · ${fmt(n)}` : ''}`, off: bad || short, run: () => act({ action: 'jouer', contre: p.id, mise: String(n) }) };
+          : { text: bad ? 'Mise invalide' : short ? broke(state.me) : `Défier ${p.name}${n ? ` · ${fmt(n)}` : ''}`, off: bad || short, run: () => act({ action: 'jouer', contre: p.id, mise: String(n) }) };
       go.textContent = main.text;
       go.disabled = busy || Boolean(main.off) || wait > 0;
       form.onsubmit = (e) => { e.preventDefault(); if (!go.disabled) main.run(); };

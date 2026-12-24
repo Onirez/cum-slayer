@@ -5,7 +5,8 @@
  * départ ; site/public/*.js dessine les parties et parle à /casino/api (site/casino.js).
  */
 
-const { GAMES, COINS, esc, fr, icon, avatar, amount, layout } = require('./shell');
+const jackpots = require('../src/jackpots');
+const { GAMES, COINS, esc, linked, fr, icon, avatar, amount, layout } = require('./shell');
 
 // Règle du jeu, et pour les jeux à Elo la partie trop courte pour compter.
 const TEXTS = {
@@ -18,11 +19,12 @@ const TEXTS = {
   casse: ['Deux à quatre complices, chacun son rôle et sa mise, une seule équipe à la fois. Trois étapes : choisir une entrée, ouvrir le coffre, semer la police. Puis chacun choisit en secret de partager, de surveiller ou de trahir.'],
   pfc: ['Choisis ton coup : l’autre ne le voit qu’à la fin de la manche. Le premier à deux manches gagne, une égalité se rejoue. Une minute et demie par manche, sinon elle est perdue pour qui n’a pas joué.'],
   echecs: ['Glisse une pièce ou touche-la, puis touche sa case d’arrivée. Toutes les règles y sont : roque, prise en passant, promotion, pat et nulles. Dix minutes par coup, sinon la partie est perdue.', 'moins de deux coups chacun'],
-  puissance4: ['Touche une colonne pour y lâcher ton jeton. Le premier qui en aligne quatre, en ligne, en colonne ou en diagonale, a gagné. Entre membres, chaque jeton aligné en plus rapporte +5 Elo et +50 💧CUM. Trois minutes par coup, sinon la partie est perdue.', 'moins de trois coups chacun'],
+  puissance4: ['Touche une colonne pour y lâcher ton jeton. Le premier qui en aligne quatre, en ligne, en colonne ou en diagonale, a gagné. Entre membres, chaque jeton aligné en plus rapporte +5 Elo et +50 ROY. Trois minutes par coup, sinon la partie est perdue.', 'moins de trois coups chacun'],
 };
 const HOUSE = ['blackjack', 'roulette', 'mines', 'pont', 'crash']; // contre la banque ; les autres se jouent entre membres
 const SHARED = ['poker', 'casse', 'pfc', 'echecs', 'puissance4'];
 const DUELS = ['pfc', 'echecs', 'puissance4'];
+const lucky = (k) => jackpots.GAMES.includes(k); // jeu où un jackpot peut tomber
 
 // ---------- affiches ----------
 const playing = (n) => (n ? `${fr(n)} en jeu` : '');
@@ -30,7 +32,7 @@ function poster(k, live = {}) {
   const [name, hook] = GAMES[k];
   const kind = `${HOUSE.includes(k) ? 'maison' : 'potes'}${DUELS.includes(k) ? ' duel' : ''}`;
   return `<li data-kind="${kind}" data-name="${esc(name)}"><a class="cs-poster cs-poster-${k}" href="/casino?jeu=${k}">
-      <img src="/static/casino-${k}.webp" alt="" width="800" height="1000">
+      <img src="/static/casino-${k}.webp" alt="" width="800" height="1000">${lucky(k) ? '<span class="cs-tag">Jackpot</span>' : ''}
       <span class="cs-poster-text"><b>${name.replaceAll('-', ' ')}</b></span>
     </a><p class="cs-under"><span>${hook}</span><span class="cs-live" data-live="${k}"${live[k] ? '' : ' hidden'}>${playing(live[k])}</span></p></li>`;
 }
@@ -51,7 +53,7 @@ const gameCell = (k) => `<a class="game-cell" href="/casino?jeu=${k}">${icon(k)}
 function feedRows(list, empty) {
   return list.map((r) => {
     const net = r.payout - r.bet;
-    return `<tr data-at="${r.at}-${esc(r.id)}"><td>${gameCell(r.game)}</td><td>${who(r)}</td><td class="opt">${HOUR.format(r.at)}</td><td class="opt num">${amount(r.bet)}</td><td class="opt num">${times(r.payout / r.bet)}</td><td class="num ${net > 0 ? 'up' : ''}">${amount(Math.abs(net), net > 0 ? '+' : net < 0 ? '−' : '')}</td></tr>`;
+    return `<tr data-at="${r.at}-${esc(r.id)}"><td>${gameCell(r.game)}</td><td>${who(r)}</td><td class="opt">${HOUR.format(r.at)}</td><td class="opt num">${amount(r.bet)}</td><td class="opt num">${r.jackpot ? '<b class="jk-word">Jackpot</b>' : times(r.payout / r.bet)}</td><td class="num ${net > 0 ? 'up' : ''}">${amount(Math.abs(net), net > 0 ? '+' : net < 0 ? '−' : '')}</td></tr>`;
   }).join('') || `<tr><td colspan="6" class="none">${empty}</td></tr>`;
 }
 const casinoFeed = ({ feed, mine }) => ({ feed: feedRows(feed, 'Personne n’a joué pour l’instant. À toi l’honneur.'), mine: feedRows(mine, 'Tu n’as rien joué récemment.') });
@@ -70,26 +72,53 @@ function bets({ user, salle, boards = null }) {
 </section>`;
 }
 
+// ---------- jackpots ----------
+// Les deux compteurs, sur l'accueil et sous la mise des jeux concernés. casino.js les tient à jour (pots). now : { mega, petit }, vide
+// quand la banque est fermée ou vide.
+function counters(now) {
+  return jackpots.POTS.map((p) => {
+    const n = now[p.key] ?? p.start;
+    return `<div class="jk-pot jk-${p.key}" data-jackpot="${p.key}" data-from="${p.start}" data-to="${p.max}"><h2>${p.name}</h2>
+        <p class="jk-num" role="img" aria-label="${fr(n)} ROY"><span>${[...fr(n)].map((c) => (c.trim() ? `<i>${c}</i>` : `<span>${c}</span>`)).join('')}</span><img src="/static/roy.png" alt=""></p>
+        <p class="jk-bar"><i style="--p:${((100 * (n - p.start)) / (p.max - p.start)).toFixed(1)}%"></i>Tombe avant ${fr(p.max)}</p></div>`;
+  }).join('');
+}
+const AT = { mines: 'aux mines', pont: 'au pont', roulette: 'à la roulette' };
+const ago = (at) => { const min = Math.floor((Date.now() - at) / 60_000); return min < 1 ? 'à l’instant' : min < 60 ? `il y a ${min} min` : min < 1440 ? `il y a ${Math.floor(min / 60)} h` : `il y a ${Math.floor(min / 1440)} j`; };
+// last : dernier gagnant { id, name, avatar, amount, game, at }, sans id ni nom s'il est en opt-out.
+function jackpotBand(now, last) {
+  return `<section class="jk" data-jackpots aria-label="Jackpots"${now.mega ? '' : ' hidden'}><div class="jk-in">
+    ${counters(now)}
+    <div class="jk-how"><p>Chaque partie misée aux mines, au pont ou à la roulette peut en faire tomber un, <b>même perdue</b>.</p>
+      <div class="jk-games">${jackpots.GAMES.map((k) => `<a class="btn dark" href="/casino?jeu=${k}">${icon(k)}${GAMES[k][0]}</a>`).join('')}</div>
+      <p class="jk-last">${last ? `Dernier gagnant : ${last.id ? `<a href="/membres/${esc(last.id)}">${esc(last.name || 'Quelqu’un')}</a>` : 'quelqu’un'}, <b>+${fr(last.amount)}</b> ${AT[last.game]}, ${ago(last.at)}.` : 'Personne n’en a encore fait tomber. À toi l’honneur.'}</p></div>
+  </div><img class="jk-art" src="/static/deco-jackpot.webp" alt="" width="640" height="673"></section>`;
+}
+
 // ---------- accueil ----------
 function promos(me, salle) {
   const pips = Array.from({ length: 5 }, (_, i) => `<i${i < Math.min(5, me.streak) ? ' class="on"' : ''}></i>`).join('');
-  const daily = `<div class="promo promo-daily" data-daily><div><span class="promo-tag">Quotidien</span><h2>${me.daily ? 'Ta paie t’attend' : me.streak > 1 ? `${me.streak} jours de suite` : 'À demain'}</h2>
-      <p>${me.daily ? `+${fr(me.daily)} 💧CUM à prendre.` : 'Déjà pris aujourd’hui.'} Chaque jour de suite rapporte plus.</p><span class="pips" role="img" aria-label="Série : ${fr(me.streak)} jours">${pips}</span>
-      ${me.daily ? '<button type="button" class="btn go" data-claim></button>' : ''}</div><img src="/static/deco-quotidien.webp" alt=""></div>`;
-  const bank = `<a class="promo promo-bank" href="/casino?jeu=casse"><div><span class="promo-tag">La banque</span><h2><span data-bank-total>${fr(me.bank)}</span> 💧</h2>
-      <p>Dans le coffre, là, tout de suite. À deux, ça se vide.</p><span class="btn dark">Monter un casse</span></div><img src="/static/deco-banque.webp" alt=""></a>`;
+  const ready = me.daily !== null;
+  // Sans compte ROY, ou avant l'ouverture : l'encart dit pourquoi on ne peut pas miser.
+  const daily = me.closed ? `<div class="promo promo-shut"><div><span class="promo-tag">Tes ROY</span><h2>Pas encore de mise</h2><p>${linked(me.closed)}</p></div><img src="/static/deco-quotidien.webp" alt=""></div>`
+    : `<div class="promo promo-daily" data-daily><div><span class="promo-tag">Quotidien</span><h2>${ready ? 'Ta paie t’attend' : me.streak > 1 ? `${me.streak} jours de suite` : 'À demain'}</h2>
+      <p>${ready ? `+${fr(me.daily)} ROY à prendre.` : 'Déjà pris aujourd’hui.'} Chaque jour de suite rapporte plus.</p><span class="pips" role="img" aria-label="Série : ${fr(me.streak)} jours">${pips}</span>
+      ${ready ? '<button type="button" class="btn go" data-claim></button>' : ''}</div><img src="/static/deco-quotidien.webp" alt=""></div>`;
+  const bank = `<a class="promo promo-bank" href="/casino?jeu=casse"><div><span class="promo-tag">La banque</span><h2>${me.bank === null ? 'Coffre fermé' : `<span data-bank-total>${fr(me.bank)}</span> ROY`}</h2>
+      <p>${me.bank === null ? 'Le temps de compter les ROY. Il rouvre bientôt.' : 'Dans le coffre du Royaume, là, tout de suite. À deux, ça s’ouvre.'}</p><span class="btn dark">Monter un casse</span></div><img src="/static/deco-banque.webp" alt=""></a>`;
   // La table la plus vivante parmi celles que tout le monde partage.
   const [k, n] = ['crash', 'poker', 'roulette', 'casse'].map((g) => [g, salle.live[g] || 0]).sort((a, b) => b[1] - a[1])[0];
   const tables = `<a class="promo promo-tables" href="/casino?jeu=${n ? k : 'roulette'}"><div><span class="promo-tag">${n ? 'En direct' : 'Tables communes'}</span><h2>${n ? `${GAMES[k][0]} : ${fr(n)} en jeu` : 'Tous à la même table'}</h2>
       <p>${n ? 'Il reste de la place. Viens te faire plumer.' : 'Roulette, crash, poker et casse se jouent d’ici et de Discord.'}</p><span class="btn dark">${n ? 'Rejoindre' : 'Ouvrir une table'}</span></div><img src="/static/deco-tables.webp" alt=""></a>`;
   return `<div class="promos">${daily}${bank}${tables}</div>`;
 }
-function casinoHome({ user, demo, me, boards, salle }) {
+function casinoHome({ user, demo, me, boards, last, salle }) {
   const chips = [['tous', 'Tous les jeux', 'grid'], ['maison', 'Contre la banque', 'bank'], ['potes', 'Entre potes', 'people'], ['duel', 'Duels à l’Elo', 'duel']];
   const body = `
 <section class="casino cs-home">
   <h1 class="sr-only">Casino</h1>
   ${promos(me, salle)}
+  ${jackpotBand(me.jackpots, last)}
   <div class="cs-find"><label class="field">${icon('search')}<input type="search" data-filter autocomplete="off" placeholder="Chercher un jeu" aria-label="Chercher un jeu"></label>
     <div class="chips" role="group" aria-label="Filtrer les jeux">${chips.map(([v, label, glyph], i) => `<button type="button" class="chip${i ? '' : ' on'}" data-kind-filter="${v}" aria-pressed="${!i}">${icon(glyph)} ${label}</button>`).join('')}</div></div>
   ${row('Contre la banque', 'bank', HOUSE, salle.live)}
@@ -103,7 +132,7 @@ function casinoHome({ user, demo, me, boards, salle }) {
 // ---------- jeux ----------
 function betField(max, value = max ? 100 : 0, label = 'Mise') {
   return `<label class="cs-bet"><span>${label}</span>
-        <span class="cs-field"><input name="mise" inputmode="text" maxlength="12" value="${value}" aria-describedby="cs-say"><img src="/static/cum.png" alt="" width="20" height="20">${max ? '<button type="button" class="cs-mini" data-half aria-label="Diviser la mise par deux">½</button><button type="button" class="cs-mini" data-double aria-label="Doubler la mise">2×</button><button type="button" class="cs-mini" data-max>Max</button>' : ''}</span></label>`;
+        <span class="cs-field"><input name="mise" inputmode="text" maxlength="12" value="${value}" aria-describedby="cs-say"><img src="/static/roy.png" alt="" width="20" height="20">${max ? '<button type="button" class="cs-mini" data-half aria-label="Diviser la mise par deux">½</button><button type="button" class="cs-mini" data-double aria-label="Doubler la mise">2×</button><button type="button" class="cs-mini" data-max>Max</button>' : ''}</span></label>`;
 }
 const chipRow = (list, label, text) => `<div class="cs-chips" role="group" aria-label="${label}">${list.map((n) => `<button type="button" class="cs-chip" data-mise="${n}">${text(n)}</button>`).join('')}</div>`;
 const SAY = '<p class="cs-say" id="cs-say" role="status" data-say></p>';
@@ -116,15 +145,16 @@ function gamePage({ user, demo, jeu, kind = '', attrs = '', state, panel, back, 
 <section class="casino cs-${jeu}${kind ? ' cs-duel' : ''}" data-jeu="${jeu}"${attrs} data-user="${esc(user.id)}" data-avatar="${esc(user.avatar || '')}" data-state="${esc(JSON.stringify(state))}">
   <div class="cs-frame">
     <div class="cs-table">
-      <form class="cs-panel" data-panel autocomplete="off">${panel}</form>
+      <form class="cs-panel" data-panel autocomplete="off">${panel}${lucky(jeu) ? `
+      <section class="jk jk-side" data-jackpots aria-label="Jackpots"${state.me.jackpots.mega ? '' : ' hidden'}><div class="jk-in">${counters(state.me.jackpots)}</div></section>` : ''}</form>
       <div class="cs-stage" data-stage><noscript>Le casino a besoin de JavaScript.</noscript></div>
     </div>
-    <div class="cs-bar"><div><button type="button" class="cs-tool" data-theatre aria-pressed="false" aria-label="Mode théâtre" title="Mode théâtre">${icon('theatre')}</button><a class="cs-tool" href="#regles" aria-label="Règles du jeu" title="Règles du jeu">${icon('info')}</a></div><b aria-hidden="true">cûm slayer</b><span>${back}</span></div>
+    <div class="cs-bar"><div><button type="button" class="cs-tool" data-theatre aria-pressed="false" aria-label="Mode théâtre" title="Mode théâtre">${icon('theatre')}</button><a class="cs-tool" href="#regles" aria-label="Règles du jeu" title="Règles du jeu">${icon('info')}</a></div><b aria-hidden="true">cûm slayer</b><span>${back}${lucky(jeu) ? ', plus les jackpots' : ''}</span></div>
   </div>
   <div class="cs-about" id="regles" tabindex="-1">
     <i class="cs-thumb cs-poster-${jeu}" style="background-image:url(/static/casino-${jeu}.webp)" aria-hidden="true"></i>
     <div><h1>${name}</h1><p class="lead">${hook}</p><dl class="cs-stats" data-stats></dl></div>
-    <p class="cs-rules">${rule} ${COINS}</p>
+    <p class="cs-rules">${rule}${lucky(jeu) ? ' Chaque partie misée peut aussi faire tomber un jackpot, gagnée ou perdue : plus tu mises, plus tu as de chances.' : ''} ${COINS}</p>
   </div>
   ${bets({ user, salle })}
 </section>
@@ -201,7 +231,7 @@ function casino(page) {
       <div class="cs-moves" data-moves hidden></div>
       ${SAY}`;
   return gamePage({ ...page, attrs: ` data-rules="${esc(JSON.stringify(rules))}"`, panel, back: `Rend ${RETURNS[jeu]} des mises`,
-    rule: `${TEXTS[jeu][0]} ${jeu === 'blackjack' ? 'Bien joué, il rend' : 'Il rend'} ${RETURNS[jeu]} des mises en moyenne. Mise de 0 à ${fr(rules.maxBet)}, 0 pour jouer pour le fun. Même solde, même banque et mêmes règles que sur Discord.` });
+    rule: `${TEXTS[jeu][0]} ${jeu === 'blackjack' ? 'Bien joué, il rend' : 'Il rend'} ${RETURNS[jeu]} des mises en moyenne. Mise de 0 à ${fr(rules.maxBet)}, 0 pour jouer pour le fun. Une partie ne peut pas gagner plus d’un quart de la banque. Même solde, même banque et mêmes règles que sur Discord.` });
 }
 
 module.exports = { casino, casinoHome, casinoFeed, shelf };

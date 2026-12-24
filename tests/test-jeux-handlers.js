@@ -1,5 +1,5 @@
 'use strict';
-// /mines, /crash, /roulette, /poker, /reflexe, /qui-a-dit, /cum et /braquage de bout en bout avec un faux client : lancement, boutons, fenêtre de mise, refus privés.
+// /mines, /crash, /roulette, /poker, /reflexe, /qui-a-dit, /roy et /braquage de bout en bout avec un faux client : lancement, boutons, fenêtre de mise, refus privés.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -12,7 +12,7 @@ process.env.ECONOMY_FILE = path.join(tmp, 'economy.json');
 process.env.USERMEM_DIR = path.join(tmp, 'users');
 const { createSlash } = require('../src/slash_handlers');
 const eco = require('../src/economy');
-eco.setBankForTests(1e9); // banque bien remplie : les parties ne sont pas refusées
+const cash = eco.useLocal({ bank: 1e9 }); // caisse en mémoire, banque bien remplie : les parties ne sont pas refusées
 const mines = require('../src/mines');
 const pont = require('../src/pont');
 const crash = require('../src/crash');
@@ -192,7 +192,7 @@ const duel = require('../src/duel');
   const rest = require('../src/blackjack').newDeck();
   const top = hand('A♠', 'A♥', '7♣', '2♦', 'K♠', 'Q♠', '3♦', '9♥', '4♣');
   poker.resetForTests(() => [...rest.filter((c) => !top.some((t) => t.r === c.r && t.s === c.s)), ...top.reverse()]);
-  for (const u of [A, B, C]) eco.credit(u, 1000);
+  for (const u of [A, B, C]) cash.credit(u, 1000);
   const p1 = msgObj('p1');
   const chips = () => eco.balance(A) + eco.balance(B);
   const chipsBefore = chips();
@@ -296,17 +296,17 @@ const duel = require('../src/duel');
   await wait();
   assert.ok(last().reply.flags === 64, 'duel : Rejouer une seule fois');
 
-  // /cum et /braquage
+  // /roy et /braquage
   const sub = (user, name, subName, target = null) => ({ ...cmd(user, name), options: { getSubcommand: () => subName, getUser: () => target, getMember: () => (target ? {} : null), getInteger: () => null, getString: () => null } });
-  client.emit('interactionCreate', sub(A, 'cum', 'solde'));
+  client.emit('interactionCreate', sub(A, 'roy', 'solde'));
   await wait();
-  assert.ok(/💧CUM/.test(last().reply.embeds[0].description) && !last().reply.flags, '/cum solde : public, avec la goutte');
-  client.emit('interactionCreate', sub(A, 'cum', 'solde', { id: '999', bot: true }));
+  assert.ok(/ ROY/.test(last().reply.embeds[0].description) && !last().reply.flags, '/roy solde : public');
+  client.emit('interactionCreate', sub(A, 'roy', 'solde', { id: '999', bot: true }));
   await wait();
-  assert.ok(!last().reply.flags && /Banque cûm slayer/.test(last().reply.embeds[0].title), '/cum solde sur le bot : la banque');
-  client.emit('interactionCreate', sub(A, 'cum', 'solde', { id: '999999999999999990', bot: true }));
+  assert.ok(!last().reply.flags && /Banque du Royaume/.test(last().reply.embeds[0].title), '/roy solde sur le bot : la banque');
+  client.emit('interactionCreate', sub(A, 'roy', 'solde', { id: '999999999999999990', bot: true }));
   await wait();
-  assert.ok(last().reply.flags === 64 && /bots/.test(last().reply.content), '/cum solde sur un autre bot : refus privé');
+  assert.ok(last().reply.flags === 64 && /bots/.test(last().reply.content), '/roy solde sur un autre bot : refus privé');
   client.emit('interactionCreate', sub(A, 'braquage', null, { id: '999999999999999990', bot: true }));
   await wait();
   assert.ok(last().reply.flags === 64 && /bots/.test(last().reply.content), '/braquage : les bots sont refusés en privé');
@@ -325,62 +325,62 @@ const duel = require('../src/duel');
   await wait();
   assert.ok(last().reply.flags === 64 && /Prochaine tentative/.test(last().reply.content), '/braquage : une tentative par heure');
 
-  // /cum donner
-  const give = (user, target, amount) => ({ ...cmd(user, 'cum'), options: { getSubcommand: () => 'donner', getUser: () => target, getMember: () => ({}), getInteger: () => amount, getString: () => null } });
+  // /roy donner
+  const give = (user, target, amount) => ({ ...cmd(user, 'roy'), options: { getSubcommand: () => 'donner', getUser: () => target, getMember: () => ({}), getInteger: () => amount, getString: () => null } });
   const [ga, gb] = [eco.balance(A), eco.balance(B)];
   client.emit('interactionCreate', give(A, { id: B, bot: false }, 50));
   await wait();
-  assert.ok(!last().reply.flags && /Don/.test(last().reply.embeds[0].title) && eco.balance(A) === ga - 50 && eco.balance(B) === gb + 50, '/cum donner : don public');
+  assert.ok(!last().reply.flags && /Don/.test(last().reply.embeds[0].title) && eco.balance(A) === ga - 50 && eco.balance(B) === gb + 50, '/roy donner : don public');
   client.emit('interactionCreate', give(A, { id: B, bot: false }, 10_000_000));
   await wait();
-  assert.ok(last().reply.flags === 64 && eco.balance(A) === ga - 50, '/cum donner : au-delà du solde, refus privé');
+  assert.ok(last().reply.flags === 64 && eco.balance(A) === ga - 50, '/roy donner : au-delà du solde, refus privé');
   client.emit('interactionCreate', { ...give(A, { id: B, bot: false }, 20), commandName: 'pay' });
   await wait();
-  assert.ok(!last().reply.flags && /Don/.test(last().reply.embeds[0].title) && last().reply.allowedMentions.users.join() === B && eco.balance(A) === ga - 70 && eco.balance(B) === gb + 70, '/pay : même don que /cum donner');
+  assert.ok(!last().reply.flags && /Don/.test(last().reply.embeds[0].title) && last().reply.allowedMentions.users.join() === B && eco.balance(A) === ga - 70 && eco.balance(B) === gb + 70, '/pay : même don que /roy donner');
   eco.transfer(B, A, 20);
 
-  // /cum titre, /cum boutique, /cum casino
-  const pick = (user, subName, str) => ({ ...cmd(user, 'cum'), options: { getSubcommand: () => subName, getUser: () => null, getMember: () => null, getInteger: () => null, getString: () => str } });
+  // /roy titre, /roy boutique, /roy casino
+  const pick = (user, subName, str) => ({ ...cmd(user, 'roy'), options: { getSubcommand: () => subName, getUser: () => null, getMember: () => null, getInteger: () => null, getString: () => str } });
   client.emit('interactionCreate', pick(A, 'titre', 'legende'));
   await wait();
-  assert.ok(last().reply.flags === 64 && /coûte/.test(last().reply.content), '/cum titre : trop cher, refus privé');
-  eco.credit(A, 1000);
+  assert.ok(last().reply.flags === 64 && /coûte/.test(last().reply.content), '/roy titre : trop cher, refus privé');
+  cash.credit(A, 1000);
   const [ta, tb] = [eco.balance(A), eco.bank()];
   client.emit('interactionCreate', pick(A, 'titre', 'fauche'));
   await wait();
-  assert.ok(!last().reply.flags && /Titre acheté/.test(last().reply.embeds[0].title) && eco.balance(A) === ta - 1000 && eco.bank() === tb + 1000, '/cum titre : acheté, public, l\'argent va à la banque');
-  const custom = (user, text) => ({ ...cmd(user, 'cum'), options: { getSubcommand: () => 'titre', getUser: () => null, getMember: () => null, getInteger: () => null, getString: (n) => (n === 'choix' ? 'perso' : text) } });
+  assert.ok(!last().reply.flags && /Titre acheté/.test(last().reply.embeds[0].title) && eco.balance(A) === ta - 1000 && eco.bank() === tb + 1000, '/roy titre : acheté, public, l\'argent va à la banque');
+  const custom = (user, text) => ({ ...cmd(user, 'roy'), options: { getSubcommand: () => 'titre', getUser: () => null, getMember: () => null, getInteger: () => null, getString: (n) => (n === 'choix' ? 'perso' : text) } });
   client.emit('interactionCreate', custom(A, null));
   await wait();
-  assert.ok(last().reply.flags === 64 && /option `texte`/.test(last().reply.content), '/cum titre perso sans texte : refus privé');
-  eco.credit(A, eco.CUSTOM_TITLE.price);
+  assert.ok(last().reply.flags === 64 && /option `texte`/.test(last().reply.content), '/roy titre perso sans texte : refus privé');
+  cash.credit(A, eco.CUSTOM_TITLE.price);
   client.emit('interactionCreate', custom(A, 'Chef des **cochons**'));
   await wait();
-  assert.ok(!last().reply.flags && /Chef des cochons/.test(last().reply.embeds[0].description) && eco.balance(A) === ta - 1000, '/cum titre perso : acheté, texte nettoyé');
+  assert.ok(!last().reply.flags && /Chef des cochons/.test(last().reply.embeds[0].description) && eco.balance(A) === ta - 1000, '/roy titre perso : acheté, texte nettoyé');
   client.emit('interactionCreate', pick(A, 'titre', 'fauche'));
   await wait();
   client.emit('interactionCreate', pick(A, 'boutique', null));
   await wait();
-  assert.ok(/Boutique/.test(last().reply.embeds[0].title) && /👑/.test(JSON.stringify(last().reply.embeds[0].fields)), '/cum boutique : titre porté marqué');
+  assert.ok(/Boutique/.test(last().reply.embeds[0].title) && /👑/.test(JSON.stringify(last().reply.embeds[0].fields)), '/roy boutique : titre porté marqué');
   client.emit('interactionCreate', pick(A, 'casino', null));
   await wait();
-  assert.ok(/Classement casino/.test(last().reply.embeds[0].title) && !last().reply.flags, '/cum casino : public');
+  assert.ok(/Classement casino/.test(last().reply.embeds[0].title) && !last().reply.flags, '/roy casino : public');
   client.emit('interactionCreate', pick(A, 'stats', null));
   await wait();
-  assert.ok(/Stats du casino · tout le serveur/.test(last().reply.embeds[0].title) && !last().reply.flags && last().reply.embeds[0].fields.some((x) => /Mines/.test(x.name)), '/cum stats : public, tout le serveur');
-  // /cum joker
-  eco.credit(A, 2000);
+  assert.ok(/Stats du casino · tout le serveur/.test(last().reply.embeds[0].title) && !last().reply.flags && last().reply.embeds[0].fields.some((x) => /Mines/.test(x.name)), '/roy stats : public, tout le serveur');
+  // /roy joker
+  cash.credit(A, 2000);
   const [ja, jb] = [eco.balance(A), eco.bank()];
   client.emit('interactionCreate', pick(A, 'joker', null));
   await wait();
-  assert.ok(!last().reply.flags && /Joker de série acheté/.test(last().reply.embeds[0].title) && eco.balance(A) === ja - 1500 && eco.bank() === jb + 1500, '/cum joker : acheté, public, l\'argent va à la banque');
+  assert.ok(!last().reply.flags && /Joker de série acheté/.test(last().reply.embeds[0].title) && eco.balance(A) === ja - 1500 && eco.bank() === jb + 1500, '/roy joker : acheté, public, l\'argent va à la banque');
   client.emit('interactionCreate', pick(A, 'joker', null));
   await wait();
-  assert.ok(last().reply.flags === 64 && /déjà un joker/.test(last().reply.content) && eco.balance(A) === ja - 1500, '/cum joker : un seul à la fois, refus privé');
+  assert.ok(last().reply.flags === 64 && /déjà un joker/.test(last().reply.content) && eco.balance(A) === ja - 1500, '/roy joker : un seul à la fois, refus privé');
 
   // Bouton « Prendre mon quotidien » : son solde se met à jour ; ailleurs, réponse publique ; déjà pris, refus privé.
   const [D1, D2] = ['131313131313131313', '141414141414141414'];
-  client.emit('interactionCreate', sub(D1, 'cum', 'solde'));
+  client.emit('interactionCreate', sub(D1, 'roy', 'solde'));
   await wait();
   const dailyId = last().reply.components[0].components[0].custom_id;
   client.emit('interactionCreate', button(D2, dailyId));
@@ -444,7 +444,7 @@ const duel = require('../src/duel');
 
   // /casse : équipe, fenêtre de mise, départ, vote, refus.
   const [K1, K2] = ['151515151515151515', '161616161616161616'];
-  eco.credit(K1, 1000); eco.credit(K2, 1000); eco.setBankForTests(50_000);
+  cash.credit(K1, 1000); cash.credit(K2, 1000); cash.setBank(50_000);
   const caseCmd = (user, stake) => ({ ...cmd(user, 'casse', { mise: stake }), options: { getInteger: () => stake, getString: () => 'cerveau', getUser: () => null } });
   client.emit('interactionCreate', caseCmd(K1, 500));
   await wait();
@@ -481,27 +481,27 @@ const duel = require('../src/duel');
   client.emit('interactionCreate', cmd(K1, 'mines', { mise: 100 }));
   await wait();
   assert.ok(last().reply.flags === 64 && /en prison/.test(last().reply.content), 'prison : casino refusé en privé');
-  // /cum caution : refus en privé, puis payée par quelqu'un de libre.
-  client.emit('interactionCreate', sub(K1, 'cum', 'caution', { id: K1 }));
+  // /roy caution : refus en privé, puis payée par quelqu'un de libre.
+  client.emit('interactionCreate', sub(K1, 'roy', 'caution', { id: K1 }));
   await wait();
-  assert.ok(last().reply.flags === 64 && /demande à un pote/.test(last().reply.content), '/cum caution : pas pour soi');
-  eco.credit(A, 1000);
-  client.emit('interactionCreate', sub(A, 'cum', 'caution', { id: K1 }));
+  assert.ok(last().reply.flags === 64 && /demande à un pote/.test(last().reply.content), '/roy caution : pas pour soi');
+  cash.credit(A, 1000);
+  client.emit('interactionCreate', sub(A, 'roy', 'caution', { id: K1 }));
   await wait();
-  assert.ok(!last().reply.flags && /Caution payée/.test(last().reply.embeds[0].title) && last().reply.allowedMentions.users.join() === K1 && !eco.jailedUntil(K1), '/cum caution : payée, public, sortie immédiate');
+  assert.ok(!last().reply.flags && /Caution payée/.test(last().reply.embeds[0].title) && last().reply.allowedMentions.users.join() === K1 && !eco.jailedUntil(K1), '/roy caution : payée, public, sortie immédiate');
   client.emit('interactionCreate', pick(A, 'titre', 'judas'));
   await wait();
-  assert.ok(last().reply.flags === 64 && /ne s'achète pas : il faut 3 trahisons/.test(last().reply.content), '/cum titre : titre à débloquer, refus privé');
+  assert.ok(last().reply.flags === 64 && /ne s'achète pas : il faut 3 trahisons/.test(last().reply.content), '/roy titre : titre à débloquer, refus privé');
   client.emit('interactionCreate', pick(K1, 'braqueurs', null));
   await wait();
-  assert.ok(!last().reply.flags && /braqueurs/.test(last().reply.embeds[0].title) && last().reply.allowedMentions.parse.length === 0, '/cum braqueurs : public, sans ping');
-  client.emit('interactionCreate', sub(A, 'cum', 'solde', { id: '999', bot: true }));
+  assert.ok(!last().reply.flags && /braqueurs/.test(last().reply.embeds[0].title) && last().reply.allowedMentions.parse.length === 0, '/roy braqueurs : public, sans ping');
+  client.emit('interactionCreate', sub(A, 'roy', 'solde', { id: '999', bot: true }));
   await wait();
-  assert.ok(/Alarme/.test(last().reply.embeds[0].description) && /\*\*Casse\*\* · possible maintenant/.test(last().reply.embeds[0].description), '/cum solde sur le bot : niveau d\'alarme et prochain casse');
+  assert.ok(/Alarme/.test(last().reply.embeds[0].description) && /\*\*Casse\*\* · possible maintenant/.test(last().reply.embeds[0].description), '/roy solde sur le bot : niveau d\'alarme et prochain casse');
 
   // /casse : indice secret en réponse privée, choix du partage sans rien dévoiler.
   const [S1, S2] = ['191919191919191919', '202020202020202020'];
-  eco.credit(S1, 1000); eco.credit(S2, 1000);
+  cash.credit(S1, 1000); cash.credit(S2, 1000);
   const hg = casse.open({ channelId: 'c8', userId: S1, stake: 500, role: 'cerveau' }).game;
   casse.join(hg.id, S2, 'hacker', 500); hg.message = message;
   casse.launch(hg.id, S1);
@@ -530,17 +530,17 @@ const duel = require('../src/duel');
   assert.ok(hg.state === 'done' && /quelqu'un surveillait/.test(last().update.embeds[0].description) && eco.jailedUntil(S2, Date.now()), '/casse : traître pris par celui qui surveillait');
   assert.ok(logs.some((l) => l.startsWith('casse share choices=') && l.includes(`caught=1`)), '/casse : partage noté au journal');
 
-  // /cum pret
+  // /roy pret
   client.emit('interactionCreate', pick(D1, 'pret', null));
   await wait();
-  assert.ok(last().reply.flags === 64 && /moins de 100/.test(last().reply.content) && eco.balance(D1) === 1500, '/cum pret : solde trop haut, refus privé');
-  eco.debit(D1, 1500);
+  assert.ok(last().reply.flags === 64 && /moins de 100/.test(last().reply.content) && eco.balance(D1) === 1500, '/roy pret : solde trop haut, refus privé');
+  cash.credit(D1, -1500);
   client.emit('interactionCreate', cmd(D1, 'mines', { mise: 100, mines: 1 }));
   await wait();
-  assert.ok(last().reply.flags === 64 && /\/cum pret/.test(last().reply.content), 'mise impossible à sec : le prêt est proposé');
+  assert.ok(last().reply.flags === 64 && /\/roy pret/.test(last().reply.content), 'mise impossible à sec : le prêt est proposé');
   // Boutons « Emprunter » : sous le refus, sous le solde et en fin de partie.
   const L = ['616161616161616161', '626262626262626262', '636363636363636363'];
-  for (const id of L) { eco.claimDaily(id); eco.debit(id, eco.balance(id) - 50); }
+  for (const id of L) { eco.claimDaily(id); cash.credit(id, 50 - eco.balance(id)); }
   client.emit('interactionCreate', cmd(L[0], 'mines', { mise: 100, mines: 1 }));
   await wait();
   assert.equal(last().reply.components[0].components[0].custom_id, 'cum:pret', 'refus de mise : bouton « Emprunter »');
@@ -568,10 +568,10 @@ const duel = require('../src/duel');
   const lb = eco.bank();
   client.emit('interactionCreate', pick(D1, 'pret', null));
   await wait();
-  assert.ok(!last().reply.flags && /Prêt de la banque/.test(last().reply.embeds[0].title) && eco.balance(D1) === 300 && eco.bank() === lb - 300, '/cum pret : accordé, public, payé par la banque');
+  assert.ok(!last().reply.flags && /Prêt de la banque/.test(last().reply.embeds[0].title) && eco.balance(D1) === 300 && eco.bank() === lb - 300, '/roy pret : accordé, public, payé par la banque');
   client.emit('interactionCreate', pick(D1, 'pret', null));
   await wait();
-  assert.ok(last().reply.flags === 64 && /déjà un prêt/.test(last().reply.content) && eco.balance(D1) === 300, '/cum pret : un seul à la fois, refus privé');
+  assert.ok(last().reply.flags === 64 && /déjà un prêt/.test(last().reply.content) && eco.balance(D1) === 300, '/roy pret : un seul à la fois, refus privé');
 
 
   // /duel avec mise : contre l'IA, refusée.
@@ -617,8 +617,8 @@ const duel = require('../src/duel');
   chat = await act('t6', { name: 'braquage', membre: '777777777777777777' });
   assert.ok(chat.reason === 'options' && /trouve pas/.test(sentChat[sentChat.length - 1].content), 'chat : membre introuvable refusé');
   const pBefore = eco.balance(P);
-  chat = await act('t7', { name: 'cum', sous_commande: 'donner', membre: Q, montant: 10 });
-  assert.ok(chat.reason === 'options' && /cum donner/.test(sentChat[sentChat.length - 1].content) && eco.balance(P) === pBefore, 'chat : /cum donner jamais lancé en parlant');
+  chat = await act('t7', { name: 'roy', sous_commande: 'donner', membre: Q, montant: 10 });
+  assert.ok(chat.reason === 'options' && /roy donner/.test(sentChat[sentChat.length - 1].content) && eco.balance(P) === pBefore, 'chat : /roy donner jamais lancé en parlant');
   assert.ok(logs.some((l) => l.startsWith('chat game /pont user=444444444444444444 channel=c9 message=t1')), 'chat : lancement journalisé');
 
   fs.rmSync(tmp, { recursive: true, force: true });

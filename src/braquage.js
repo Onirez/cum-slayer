@@ -1,9 +1,9 @@
 'use strict';
-// /braquage membre : tenter de voler des $CUM à un membre. 40 % de réussite : tu lui prends 10 % de son solde (2 000 au plus),
+// /braquage membre : tenter de voler des ROY à un membre. 40 % de réussite : tu lui prends 10 % de son solde (2 000 au plus),
 // et il est à l'abri des braquages pendant une heure. Raté : tu lui paies une amende de 10 % de ton solde (1 000 au plus).
 // Une tentative par heure et par braqueur. Refusés : soi-même, les bots et les soldes sous 100 (des deux côtés) ; les membres
 // protégés (/protection) peuvent être braqués (demandé par le créateur le 22 déc. 2026). Délais dans data/braquage.json.
-// Braquer la banque cûm slayer, c'est en équipe : /casse (src/casse.js), que /braquage sur le bot ouvre aussi (demandé par le
+// Braquer la banque du Royaume, c'est en équipe : /casse (src/casse.js), que /braquage sur le bot ouvre aussi (demandé par le
 // créateur le 23 déc. 2026, à la place du braquage en solo). Ici : son abri, son alarme et le classement des braqueurs.
 // Pas de modèle, pas de Discord ici : slash_games.js applique les messages.
 const path = require('path');
@@ -63,9 +63,10 @@ function teamEnd(rows, success, now = Date.now()) {
   return st.stats;
 }
 
-function rob({ thiefId, targetId, now = Date.now(), rand = Math.random }) {
+async function rob({ thiefId, targetId, now = Date.now(), rand = Math.random }) {
   if (thiefId === targetId) return { ok: false, reason: 'self' };
   if (economy.jailedUntil(thiefId, now)) return { ok: false, reason: 'jail' };
+  await economy.fresh(thiefId, targetId);
   const st = load();
   const next = (st.tries[thiefId] || 0) + COOLDOWN_MS;
   if (now < next) return { ok: false, reason: 'cooldown', until: next };
@@ -75,13 +76,18 @@ function rob({ thiefId, targetId, now = Date.now(), rand = Math.random }) {
   if (mine < MIN_BALANCE) return { ok: false, reason: 'poor' };
   if (theirs < MIN_BALANCE) return { ok: false, reason: 'broke' };
   const success = rand() < SUCCESS;
-  const amount = success
-    ? economy.transfer(targetId, thiefId, Math.min(MAX_STEAL, Math.floor(theirs * SHARE)))
-    : economy.transfer(thiefId, targetId, Math.min(MAX_FINE, Math.floor(mine * SHARE)));
-  st.tries[thiefId] = now;
-  if (success) st.shield[targetId] = now + SHIELD_MS;
-  note(st, thiefId, { loot: success ? amount : 0, win: success ? 1 : 0 });
-  save(st, now);
+  const amount = success ? Math.min(MAX_STEAL, Math.floor(theirs * SHARE)) : Math.min(MAX_FINE, Math.floor(mine * SHARE));
+  // Tentative notée avant le transfert : deux commandes à la suite ne font pas deux braquages.
+  st.tries[thiefId] = now; save(st, now);
+  const moved = success ? await economy.transfer(targetId, thiefId, amount, 'Braquage réussi') : await economy.transfer(thiefId, targetId, amount, 'Amende d\'un braquage raté');
+  const after = load();
+  if (!moved.ok) { // ROY dépensés entre-temps, ou refus de la banque : rien ne s'est passé, la tentative est rendue
+    delete after.tries[thiefId]; save(after, now);
+    return { ok: false, reason: moved.reason === 'funds' ? (success ? 'broke' : 'poor') : moved.reason };
+  }
+  if (success) after.shield[targetId] = now + SHIELD_MS;
+  note(after, thiefId, { loot: success ? amount : 0, win: success ? 1 : 0 });
+  save(after, now);
   return { ok: true, success, amount, thief: economy.balance(thiefId), target: economy.balance(targetId) };
 }
 
@@ -103,8 +109,8 @@ const PHRASES = {
 function resultMessage(thiefId, targetId, res, rand = Math.random) {
   const coin = economy.coin();
   const description = res.success
-    ? `<@${thiefId}> braque <@${targetId}> et repart avec ${coin} **${economy.fmt(res.amount)}** ${economy.unit()}.`
-    : `<@${thiefId}> s'est fait attraper par <@${targetId}> et lui paie une amende de ${coin} **${economy.fmt(res.amount)}** ${economy.unit()}.`;
+    ? `<@${thiefId}> braque <@${targetId}> et repart avec ${coin} **${economy.fmt(res.amount)}** ${economy.UNIT}.`
+    : `<@${thiefId}> s'est fait attraper par <@${targetId}> et lui paie une amende de ${coin} **${economy.fmt(res.amount)}** ${economy.UNIT}.`;
   return {
     content: `<@${targetId}>`,
     embeds: [{
@@ -118,13 +124,13 @@ function resultMessage(thiefId, targetId, res, rand = Math.random) {
   };
 }
 
-// Niveau d'alarme : dans /cum solde sur le bot et au départ d'un casse.
+// Niveau d'alarme : dans /roy solde sur le bot et au départ d'un casse.
 const alarmText = (level) => `🚨 **Alarme** · niveau ${level}/${ALARM_MAX}${level ? ` · ${Math.round(level * ALARM_RISK * 100)} % de risque en plus` : ', tout est calme'}`;
 
 // Statistiques par membre : { loot, wins, tries, betrayals, heists } (avancée des titres à débloquer).
 const stats = () => load().stats;
 
-// /cum braqueurs (demandé par le créateur le 23 déc. 2026) : top 10 au butin, membres encore sur le serveur.
+// /roy braqueurs (demandé par le créateur le 23 déc. 2026) : top 10 au butin, membres encore sur le serveur.
 function boardMessage() {
   const rows = Object.entries(load().stats).filter(([id]) => onServer.here(id)).map(([id, s]) => ({ id, ...s }))
     .sort((a, b) => b.loot - a.loot || b.wins - a.wins || a.tries - b.tries).slice(0, 10);

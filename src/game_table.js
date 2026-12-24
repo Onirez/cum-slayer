@@ -1,7 +1,7 @@
 'use strict';
 // Socle des jeux en mémoire (/duel, blackjack, échecs, puissance 4) : identifiants de partie et table des parties.
 // Pour les jeux à deux avec défi (échecs, puissance 4) : défi accepter / refuser, délais et messages de défi.
-// Chaque jeu garde ses règles et son affichage. Mise en $CUM facultative entre les deux joueurs (src/duel_stakes.js) : le jeu
+// Chaque jeu garde ses règles et son affichage. Mise en ROY facultative entre les deux joueurs (src/duel_stakes.js) : le jeu
 // règle la mise dans son finish (stakes.settle).
 const stakes = require('./duel_stakes');
 const economy = require('./economy');

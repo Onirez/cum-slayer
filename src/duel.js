@@ -1,7 +1,7 @@
 'use strict';
 // /duel : pierre-feuille-ciseaux entre deux membres, directement dans le salon (boutons secrets, jamais en DM),
 // classé à l'Elo. Une partie : premier à 2 manches. Les parties en cours vivent en mémoire ; les scores
-// sont dans data/duel.json. Mise en $CUM facultative entre les deux joueurs (src/duel_stakes.js). Pas de modèle, pas de
+// sont dans data/duel.json. Mise en ROY facultative entre les deux joueurs (src/duel_stakes.js). Pas de modèle, pas de
 // Discord ici : slash_handlers.js applique les messages.
 const path = require('path');
 const dataIo = require('./data_io');
@@ -120,14 +120,14 @@ function recordResult(winnerId, loserId, now = Date.now(), file = duelFile(), dr
   return { ranked: true, gain, loss: lossApplied, winner: w, loser: l, before, after, eloBefore };
 }
 
-// Lignes ajoutées par src/ranked.js : Elo général et $CUM gagnés (r.general, r.rewards), avec le nom de chaque joueur.
+// Lignes ajoutées par src/ranked.js : Elo général et ROY gagnés (r.general, r.rewards), avec le nom de chaque joueur.
 function bonusText(r, wId, lId, name = mention) {
   const out = [];
   const sign = (n) => (n > 0 ? `+${n}` : n < 0 ? `${n}` : '±0');
   if (r.general) out.push(`🌐 Elo général : ${name(wId)} **${sign(r.general.gain)}** · ${name(lId)} **${sign(-r.general.loss)}**`);
   if (r.rewards) {
-    out.push(`${economy.coin()} ${economy.unit()} : ${name(wId)} **+${r.rewards.w.amount}** · ${name(lId)} **+${r.rewards.l.amount}**`);
-    for (const [id, x] of [[wId, r.rewards.w], [lId, r.rewards.l]]) if (x.bonus) out.push(`🎉 ${name(id)} atteint ${x.rank} : **+${x.bonus}** ${economy.unit()} de bonus`);
+    out.push(`${economy.coin()} ${economy.UNIT} : ${name(wId)} **+${r.rewards.w.amount}** · ${name(lId)} **+${r.rewards.l.amount}**`);
+    for (const [id, x] of [[wId, r.rewards.w], [lId, r.rewards.l]]) if (x.bonus) out.push(`🎉 ${name(id)} atteint ${x.rank} : **+${x.bonus}** ${economy.UNIT} de bonus`);
   }
   return out.join('\n');
 }
@@ -153,7 +153,7 @@ const resetForTests = () => { table.reset(); finished.clear(); };
 function close(g, kind, winner = null) { games.delete(g.id); g.state = 'done'; g.result = { kind, winner }; }
 const ended = (g, now) => finished.set(g.id, { a: g.a, b: g.b, names: g.names, channelId: g.channelId, stake: g.stake ? g.stake.amount : 0, endedAt: now });
 
-// stake : mise de chaque joueur en $CUM (0 = sans mise), débitée tout de suite au défieur.
+// stake : mise de chaque joueur en ROY (0 = sans mise), débitée tout de suite au défieur.
 function challenge({ channelId, a, b, names = null, now = Date.now(), stake = 0 }) {
   if (a === b) return { ok: false, reason: 'self' };
   if (busy(a) || busy(b)) return { ok: false, reason: 'busy' };

@@ -1,5 +1,6 @@
 'use strict';
-// Économie : solde de départ, récompense quotidienne (jour de Paris), mises en cours remboursables, classement.
+// Économie en ROY, caisse en mémoire (useLocal) : mises en jeu, banque, récompenses payées par la banque, prêts, titres, classements. Les échanges avec
+// l'API des ROY sont dans tests/test-roy.js.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -7,24 +8,23 @@ const path = require('path');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'economy-'));
 process.env.ECONOMY_FILE = path.join(tmp, 'economy.json');
 const eco = require('../src/economy');
+const cash = eco.useLocal({ bank: 1_000_000, start: 1000 });
 
 let fail = 0;
 const ok = (c, m) => { if (c) console.log(`PASS ${m}`); else { fail++; console.log(`FAIL ${m}`); } };
+(async () => {
 const A = '111111111111111111'; const B = '222222222222222222';
 
-ok(eco.balance(A) === 1000 && eco.START === 1000, 'solde de départ : 1000');
-ok(eco.debit(A, 300).ok && eco.balance(A) === 700, 'débit');
-ok(!eco.debit(A, 5000).ok && eco.balance(A) === 700, 'débit refusé si solde insuffisant');
-ok(!eco.debit(A, -5).ok && !eco.debit(A, 1.5).ok && !eco.debit(A, 0).ok, 'montants invalides refusés');
-ok(eco.credit(A, 50) === 750, 'crédit');
-
-// Mise en cours
-ok(eco.hold(A, 'g1', 200).ok && eco.balance(A) === 550, 'mise débitée');
-ok(!eco.hold(A, 'g2', 9999).ok, 'mise trop grosse refusée');
-ok(eco.addToHold(A, 'g1', 200).ok && eco.balance(A) === 350 && eco.load().pending.g1.amount === 400, 'mise augmentée (doubler)');
-ok(eco.refundPending() === 1 && eco.balance(A) === 750 && Object.keys(eco.load().pending).length === 0, 'redémarrage : mise remboursée');
-eco.hold(A, 'g3', 100); eco.release('g3');
-ok(eco.balance(A) === 650 && Object.keys(eco.load().pending).length === 0, 'mise réglée : plus rien en cours');
+// Mise en jeu : prise au joueur, déjà à la banque, mais pas encore à elle.
+ok(eco.hold(A, 'g1', 200, 'mines').ok && eco.balance(A) === 800 && eco.bank() === 1_000_000, 'mise prélevée, pas encore gagnée par la banque');
+const refusedBet = eco.hold(A, 'g2', 9999, 'mines');
+ok(!refusedBet.ok && refusedBet.need === 9999 && refusedBet.balance === 800 && !eco.load().pending.g2, 'mise trop grosse refusée, avec ce qu\'il faut payer');
+ok(!eco.hold(A, 'g2', -5, 'mines').ok && !eco.hold(A, 'g2', 1.5, 'mines').ok && eco.hold(A, 'g2', 0, 'mines').ok && !eco.load().pending.g2, 'montant invalide refusé, partie à 0 sans mise bloquée');
+ok(eco.hold(A, 'g1', 200, 'mines').ok && eco.balance(A) === 600 && eco.load().pending.g1.amount === 400, 'mise augmentée (doubler)');
+ok(eco.open() === 1 && eco.balance(A) === 1000 && eco.bank() === 1_000_000 && Object.keys(eco.load().pending).length === 0, 'redémarrage : mise rendue');
+eco.hold(A, 'g3', 100, 'mines'); eco.refund('g3');
+ok(eco.balance(A) === 1000 && Object.keys(eco.load().pending).length === 0, 'mise rendue : plus rien en cours');
+cash.credit(A, -350);
 
 // Récompense du jour
 const D1 = Date.parse('2026-12-22T10:00:00Z');
@@ -37,7 +37,7 @@ ok(r.ok && r.streak === 2 && r.bonus === 50 && r.amount === 550, 'jour suivant �
 
 // Classement et messages
 const lad = eco.ladder();
-ok(lad[0].id === B && lad[0].balance === 2050 && lad[1].id === A, 'classement trié par solde');
+ok(lad[0].id === B && lad[0].balance === 2050 && lad[1].id === A && eco.bank() === 1_000_000 - 1050, 'classement trié par solde ; quotidiens payés par la banque');
 const T = (m) => `${m.content}\n${JSON.stringify(m.embeds)}`;
 ok(T(eco.leaderboardMessage()).includes(`<@${B}>`) && eco.leaderboardMessage().allowed_mentions.parse.length === 0, 'classement : sans ping');
 ok(T(eco.balanceMessage(A)).includes('650'), 'solde affiché');
@@ -46,10 +46,10 @@ ok(who.author.name === 'Alice' && who.author.icon_url === 'https://cdn.example/a
 ok(T(eco.dailyMessage({ ok: false, balance: 10 })).includes('demain'), 'déjà récupéré');
 const MIDNIGHT = Math.floor(Date.parse('2026-12-22T23:00:00Z') / 1000);
 ok(T(eco.dailyMessage({ ok: false, balance: 10 }, D1)).includes(`<t:${MIDNIGHT}:R>`), 'prochaine récompense : minuit heure de Paris, en compte à rebours');
-ok(T(eco.balanceMessage(B, null, Date.parse('2026-12-25T10:00:00Z'))).includes('prêt, `/cum quotidien`') && T(eco.balanceMessage(B, null, Date.parse('2026-12-22T23:45:00Z'))).includes('**Quotidien** · prochain <t:'), 'solde : récompense du jour disponible ou non');
-for (let i = 0; i < 9; i++) eco.credit(`9999999999999999${10 + i}`, 5000);
+ok(T(eco.balanceMessage(B, null, Date.parse('2026-12-25T10:00:00Z'))).includes('prêt, `/roy quotidien`') && T(eco.balanceMessage(B, null, Date.parse('2026-12-22T23:45:00Z'))).includes('**Quotidien** · prochain <t:'), 'solde : récompense du jour disponible ou non');
+for (let i = 0; i < 9; i++) cash.credit(`9999999999999999${10 + i}`, 5000);
 ok(T(eco.leaderboardMessage(undefined, A)).includes(`<@${A}> (toi)`) && !T(eco.leaderboardMessage(undefined, B)).includes('(toi)'), 'classement : ta place sous le top 10 si tu n\'y es pas');
-ok(eco.commandPayload().dm_permission === false && eco.commandPayload().options.map((o) => o.name).join() === 'solde,quotidien,classement,donner,casino,stats,braqueurs,boutique,joker,pret,caution,titre', 'commande de salon (plus de /cum ajouter ni de /cum retirer)');
+ok(eco.commandPayload().dm_permission === false && eco.commandPayload().options.map((o) => o.name).join() === 'solde,quotidien,classement,donner,casino,stats,jackpot,braqueurs,boutique,joker,pret,caution,titre', 'commande de salon (aucune pour créer ou retirer des ROY)');
 // Classements sans les membres partis (src/on_server.js).
 const onServer = require('../src/on_server');
 onServer.set((id) => id !== B);
@@ -71,84 +71,94 @@ const sol = T(eco.balanceMessage(CS));
 const solf = eco.balanceMessage(CS).embeds[0].fields;
 const cf = solf.find((f) => f.name === '🎰 Casino');
 const rows = solf.map((f) => f.value.split('\n').length);
-ok(/Casino/.test(sol) && !cf.inline && cf.value === `📈 Bilan **+520** 💧CUM · 3 parties\n${'━'.repeat(16)}\n\`+300\` ♠️ Blackjack · 1 partie\n\`+220\` 💣 Mines · 2 parties · ×4,2` && !/Crash/.test(sol), 'solde : casino compact, une ligne par jeu joué, bilans alignés');
+ok(/Casino/.test(sol) && !cf.inline && cf.value === `📈 Bilan **+520** ROY · 3 parties\n${'━'.repeat(16)}\n\`+300\` ♠️ Blackjack · 1 partie\n\`+220\` 💣 Mines · 2 parties · ×4,2` && !/Crash/.test(sol), 'solde : casino compact, une ligne par jeu joué, bilans alignés');
 const sd = eco.balanceMessage(CS).embeds[0].description.split('\n'); const nd = eco.balanceMessage('555555555555555555').embeds[0];
-ok(solf.length === 2 && !solf.some((f) => f.inline) && /^━+$/.test(solf[1].name) && rows[1] === 5 && solf[1].value.split('\n').every((l) => l.length <= 42) && /^## /.test(sd[1]) && /^━+$/.test(sd[2]) && /^🎁/.test(sd[3]) && /^🔥/.test(sd[4]) && /^💬/.test(sd[5]) && /^━+$/.test(sd[6]) && nd.fields.length === 1 && !/━$/.test(nd.description), 'solde : une ligne par info entre deux séparateurs, casino, commandes sous un séparateur (pas de double séparateur sans casino)');
+ok(solf.length === 2 && !solf.some((f) => f.inline) && /^━+$/.test(solf[1].name) && rows[1] === 6 && solf[1].value.split('\n').every((l) => l.length <= 42) && /^## /.test(sd[1]) && /^━+$/.test(sd[2]) && /^🎁/.test(sd[3]) && /^🔥/.test(sd[4]) && /^💬/.test(sd[5]) && /^━+$/.test(sd[6]) && nd.fields.length === 1 && !/━$/.test(nd.description), 'solde : une ligne par info entre deux séparateurs, casino, commandes sous un séparateur (pas de double séparateur sans casino)');
 const wide = eco.balanceMessage('555555555555555555');
 eco.recordCasino('565656565656565656', 'crash', 100, 43_660, 436.6); eco.recordCasino('565656565656565656', 'pont', 100, 0, 0);
 ok(/`\+43 560` 🚀 Crash/.test(eco.balanceMessage('565656565656565656').embeds[0].fields[0].value.replace(/\u202f/g, ' ')) && eco.balanceMessage('565656565656565656').embeds[0].fields[0].value.includes('`   -100` 🌉 Pont') && wide.embeds[0].title, 'solde : bilans alignés à droite sur le plus large ; titre seulement sans nom en haut');
 ok(!/Casino/.test(T(eco.balanceMessage('555555555555555555'))), 'solde : rien sans partie de casino');
-// /cum stats : un membre ou tout le serveur ; parties d'avant les compteurs signalées.
+// /roy stats : un membre ou tout le serveur ; parties d'avant les compteurs signalées.
 const stv = (m, name) => ((m.embeds[0].fields.find((f) => f.name.includes(name)) || {}).value || '').replace(/[\u202f\u00a0]/g, ' ');
 const stOne = eco.statsMessage(CS, { name: 'Carl', avatar: null });
 ok(stv(stOne, 'Mines') === '🎯 **50 %** de parties gagnées · 2 parties\n📈 +320 gagnés · 📉 -100 perdus\n📈 Bilan **+220** · **210 %** des mises rendues' && stOne.embeds[0].fields.length === 2 && stOne.embeds[0].author.name === 'Carl' && stOne.allowed_mentions.parse.length === 0, 'stats d\'un membre, par jeu joué');
-const before = eco.load(); before.players['575757575757575757'] = { balance: 0, daily: null, casino: { mines: { games: 8, bet: 800, net: -300, best: 50, mult: 2 }, crash: { games: 3, bet: 300, net: -300, best: 0, mult: 0 } } };
+const before = eco.load(); before.players['575757575757575757'] = { daily: null, casino: { mines: { games: 8, bet: 800, net: -300, best: 50, mult: 2 }, crash: { games: 3, bet: 300, net: -300, best: 0, mult: 0 } } };
 fs.writeFileSync(process.env.ECONOMY_FILE, JSON.stringify(before));
 const stAll = eco.statsMessage();
 ok(/^🎯 \*\*50 %\*\* de parties gagnées · 10 parties/.test(stv(stAll, 'Mines')) && /Bilan \*\*-80\*\* · \*\*92 %\*\*/.test(stv(stAll, 'Mines')) && /perdus\n-# ↑ sur les 2 dernières parties seulement\n/.test(stv(stAll, 'Mines')) && stAll.embeds[0].fields.length === 4 && /tout le serveur/.test(stAll.embeds[0].title), 'stats de tout le serveur, parties non comptées signalées');
 ok(stv(eco.statsMessage('575757575757575757'), 'Crash') === '🎯 3 parties\n📉 Bilan **-300** · **0 %** des mises rendues' && /Aucune partie/.test(eco.statsMessage('585858585858585858').embeds[0].description), 'stats sans compteur, ou sans partie');
 ok([['mines', require('../src/mines').multiplier(3, 1) * (17 / 20)], ['pont', require('../src/pont').multiplier(1) / 2]].every(([k, r]) => Math.abs(r * 100 - eco.RETURNS[k]) < 0.5), 'part des mises rendue annoncée : celle des gains des jeux');
 const pay = eco.payPayload();
-ok(pay.name === 'pay' && pay.dm_permission === false && pay.options.map((o) => `${o.name}${o.required}`).join() === 'membretrue,montanttrue', '/pay : mêmes options que /cum donner');
-// Banque cûm slayer : elle encaisse les mises perdues au casino et paie les gains, au plus ce qu'elle a.
+ok(pay.name === 'pay' && pay.dm_permission === false && pay.options.map((o) => `${o.name}${o.required}`).join() === 'membretrue,montanttrue', '/pay : mêmes options que /roy donner');
+// Banque du Royaume : elle encaisse les mises perdues au casino et paie les gains, au plus ce qu'elle a.
 const BK = '888888888888888888';
-eco.setBankForTests(1000);
-eco.hold(BK, 'k1', 300);
-let st = eco.settle(BK, 'k1', 0);
+cash.setBank(1000);
+eco.hold(BK, 'k1', 300, 'mines');
+let st = eco.settle(BK, 'k1', 0, 'mines');
 ok(st.payout === 0 && eco.bank() === 1300 && eco.balance(BK) === 700 && !eco.load().pending.k1, 'mise perdue : à la banque');
-eco.hold(BK, 'k2', 200);
-st = eco.settle(BK, 'k2', 500);
+eco.hold(BK, 'k2', 200, 'mines');
+st = eco.settle(BK, 'k2', 500, 'mines');
 ok(st.payout === 500 && !st.capped && eco.bank() === 1000 && eco.balance(BK) === 1000, 'gain payé par la banque, mise comprise');
-eco.hold(BK, 'k3', 100);
-st = eco.settle(BK, 'k3', 5000);
+eco.hold(BK, 'k3', 100, 'mines');
+st = eco.settle(BK, 'k3', 5000, 'mines');
 ok(st.payout === 1100 && st.capped && eco.bank() === 0 && eco.balance(BK) === 2000, 'banque à court : gain plafonné à ce qu\'elle a');
-eco.hold(BK, 'k4', 100);
-st = eco.settle(BK, 'k4', 100);
+eco.hold(BK, 'k4', 100, 'mines');
+st = eco.settle(BK, 'k4', 100, 'mines');
 ok(st.payout === 100 && !st.capped && eco.bank() === 0 && eco.balance(BK) === 2000, 'mise rendue, même banque vide');
-eco.setBankForTests(1000); eco.hold(BK, 'k5', 100); eco.settle(BK, 'k5', 0);
-st = eco.settle(BK, 'k5', 250);
+cash.setBank(1000); eco.hold(BK, 'k5', 100, 'mines'); eco.settle(BK, 'k5', 0, 'mines');
+st = eco.settle(BK, 'k5', 250, 'mines');
 ok(st.payout === 250 && eco.bank() === 850 && eco.balance(BK) === 2150, 'mise déjà à la banque (clic de justesse au crash) : pas comptée deux fois');
-ok(eco.settle(BK, 'k6', 0).payout === 0 && eco.bank() === 850, 'partie à 0 : rien ne bouge');
-ok(T(eco.leaderboardMessage()).includes('Banque cûm slayer') && T(eco.leaderboardMessage()).includes('850') && /850/.test(T(eco.bankMessage())), 'banque affichée sous le classement et sur /cum solde du bot');
+ok(eco.settle(BK, 'k6', 0, 'mines').payout === 0 && eco.bank() === 850, 'partie à 0 : rien ne bouge');
+ok(T(eco.leaderboardMessage()).includes('Banque du Royaume') && T(eco.leaderboardMessage()).includes('850') && /850/.test(T(eco.bankMessage())), 'banque affichée sous le classement et sur /roy solde du bot');
 ok(/n'avait pas assez/.test(eco.cappedLine(5000, 1100)) && eco.cappedLine(5000, 1100).includes(eco.money(1100, false)) && eco.cappedLine(5000, 1100).includes(eco.money(5000, false)), 'ligne de gain plafonné');
-const ECO = process.env.ECONOMY_FILE;
-process.env.ECONOMY_FILE = path.join(tmp, 'avant-banque.json');
-fs.writeFileSync(process.env.ECONOMY_FILE, JSON.stringify({ players: { [A]: { balance: 10, casino: { crash: { net: 500 }, pont: { net: -2000 } } }, [B]: { balance: 10, casino: { blackjack: { net: -300 } } } }, pending: {} }));
-ok(eco.bank() === 1800, 'banque de départ : ce que le casino avait déjà fait perdre aux joueurs');
-eco.credit(A, 0);
-ok(JSON.parse(fs.readFileSync(process.env.ECONOMY_FILE, 'utf8')).bank === 1800, 'banque de départ enregistrée');
-process.env.ECONOMY_FILE = ECO;
+cash.setBank(1000);
+ok(eco.maxWin() === 250 && eco.WIN_SHARE === 0.25, 'une partie gagne au plus un quart de la banque');
+cash.setBank(1_000_000);
 
-ok(eco.commandPayload().name === 'cum' && eco.UNIT === '💧CUM' && T(eco.balanceMessage(A)).includes('💧CUM') && !T(eco.balanceMessage(A)).includes('$CUM') && !T(eco.balanceMessage(A)).includes('jetons'), 'monnaie affichée avec la goutte, commande /cum');
-ok(eco.money(1250) === `**${(1250).toLocaleString('fr-FR')}** 💧CUM` && eco.coin() === '🪙', 'montant et pièce (repli 💧 et 🪙 sans emoji publié)');
-require('../src/app_emojis').set([{ id: '123456789012345678', name: 'goutte' }]);
-ok(eco.money(5, false) === '5 <:goutte:123456789012345678>CUM' && eco.commandPayload().description.includes('💧CUM'), 'goutte en emoji d\'application dans les messages, 💧 dans les descriptions');
+ok(eco.commandPayload().name === 'roy' && eco.UNIT === 'ROY' && T(eco.balanceMessage(A)).includes(' ROY') && !/CUM|jetons/.test(T(eco.balanceMessage(A)) + JSON.stringify(eco.commandPayload())), 'monnaie affichée en ROY, commande /roy, plus de $CUM');
+ok(eco.money(1250) === `**${(1250).toLocaleString('fr-FR')}** ROY` && eco.money(5, false) === '5 ROY' && eco.coin() === '🪙', 'montant et pièce (repli 🪙 sans emoji publié)');
+require('../src/app_emojis').set([{ id: '123456789012345678', name: 'roy' }]);
+ok(eco.coin() === '<:roy:123456789012345678>' && fs.existsSync(path.join(__dirname, '..', 'assets', 'cards', 'roy.png')), 'pièce en emoji d\'application');
 require('../src/app_emojis').set([]);
 
-// Gains en parlant : 10 $CUM, une fois par minute, 200 par jour (jour de Paris).
+// Gains en parlant : 10 ROY, une fois par minute, 200 par jour (jour de Paris).
 const TK = '333333333333333333';
 const T0 = Date.parse('2026-12-22T10:00:00Z');
 eco.resetTalkForTests();
-ok(eco.talk(TK, T0) === 10 && eco.balance(TK) === 1010, 'message : +10 $CUM');
+ok(eco.talk(TK, T0) === 10 && eco.balance(TK) === 1010, 'message : +10 ROY');
 ok(eco.talk(TK, T0 + 30_000) === 0 && eco.balance(TK) === 1010, 'moins d\'une minute après : rien');
 let got = 0;
 for (let i = 1; i <= 30; i++) got += eco.talk(TK, T0 + i * 60_000);
-ok(got === 190 && eco.balance(TK) === 1200, 'plafond de 200 $CUM par jour en parlant');
+ok(got === 190 && eco.balance(TK) === 1200, 'plafond de 200 ROY par jour en parlant');
 ok(T(eco.balanceMessage(TK, null, T0 + 3_600_000)).includes('**En parlant** · 200 / 200 aujourd'), 'solde : gains du jour en parlant affichés');
 ok(eco.talk(TK, Date.parse('2026-12-23T10:00:00Z')) === 10, 'le plafond repart le lendemain');
 
-// Transfert (braquage) : jamais plus que le solde de celui qui paie.
-const TA = '444444444444444444'; const TB = '555555555555555555';
-ok(eco.transfer(TA, TB, 300) === 300 && eco.balance(TA) === 700 && eco.balance(TB) === 1300, 'transfert');
-ok(eco.transfer(TA, TB, 5000) === 700 && eco.balance(TA) === 0 && eco.balance(TB) === 2000, 'transfert limité au solde');
+// Récompenses : payées par la banque, réduites en proportion quand elle est sous RICH_BANK, et comptées dans son relevé.
+{
+  const RW = '343434343434343434'; const t = Date.parse('2026-12-26T10:00:00Z');
+  cash.setBank(eco.RICH_BANK / 2);
+  ok(eco.dailyOffer(RW, t) === 250, 'banque à moitié : la page annonce un quotidien de moitié');
+  const half = eco.claimDaily(RW, t);
+  ok(half.amount === 250 && half.full === 500 && eco.bank() === eco.RICH_BANK / 2 - 250 && /la banque est basse/.test(T(eco.dailyMessage(half, t))) && eco.dailyOffer(RW, t) === null, 'quotidien de moitié, et le message dit pourquoi');
+  ok(eco.reward(RW, 100, 'Victoire') === 49 && eco.balance(RW) === 1299, 'autre récompense : réduite aussi');
+  cash.setBank(100);
+  ok(eco.reward(RW, 100, 'Victoire') === 0 && eco.balance(RW) === 1299, 'banque presque vide : plus de récompense');
+  cash.setBank(1_000_000);
+  ok(eco.reward(RW, 100, 'Victoire') === 100 && eco.load().bankDay.gifts > 0 && /Dont récompenses/.test(T(eco.bankMessage())), 'récompense pleine quand la banque va bien, comptée dans son relevé');
+}
 
-// Dons (/cum donner)
+// Transfert (braquage, don) : refusé au-delà du solde.
+const TA = '444444444444444444'; const TB = '555555555555555555';
+ok((await eco.transfer(TA, TB, 300, 'Braquage')).ok && eco.balance(TA) === 700 && eco.balance(TB) === 1300, 'transfert');
+ok((await eco.transfer(TA, TB, 5000, 'Braquage')).reason === 'funds' && eco.balance(TA) === 700 && eco.balance(TB) === 1300, 'transfert refusé au-delà du solde');
+
+// Dons (/roy donner)
 const GA = '666666666666666666'; const GB = '777777777777777777';
-ok(eco.give(GA, GA, 10).reason === 'self', 'don à soi-même refusé');
-ok(eco.give(GA, GB, 0).reason === 'amount' && eco.give(GA, GB, 1.5).reason === 'amount', 'montant invalide refusé');
-const tooMuch = eco.give(GA, GB, 5000);
+ok((await eco.give(GA, GA, 10)).reason === 'self', 'don à soi-même refusé');
+ok((await eco.give(GA, GB, 0)).reason === 'amount' && (await eco.give(GA, GB, 1.5)).reason === 'amount', 'montant invalide refusé');
+const tooMuch = await eco.give(GA, GB, 5000);
 ok(tooMuch.reason === 'funds' && tooMuch.balance === 1000 && eco.balance(GB) === 1000, 'don au-delà du solde refusé, rien ne bouge');
-const gift = eco.give(GA, GB, 250);
+const gift = await eco.give(GA, GB, 250);
 ok(gift.ok && gift.amount === 250 && gift.from === 750 && gift.to === 1250, 'don de 250');
 const gm = eco.giveMessage(GA, GB, gift);
 ok(gm.content === `<@${GB}>` && gm.allowed_mentions.users.join() === GB && gm.allowed_mentions.parse.length === 0 && /donne/.test(gm.embeds[0].description), 'message de don : seul celui qui reçoit est notifié');
@@ -166,12 +176,12 @@ ok(dst.ok && eco.claimDaily(SR, Date.parse('2027-03-29T09:00:00Z')).streak === 2
 
 // Joker de série : 1 500, un seul à la fois, sauve la série une fois quand on rate un seul jour ; l'argent va à la banque.
 const JK = '181818181818181818';
-eco.setBankForTests(0);
-ok(eco.buyJoker(JK).reason === 'funds' && eco.balance(JK) === 1000, 'joker trop cher : refusé, rien de débité');
-eco.credit(JK, 2000);
+ok(eco.buyJoker(JK).reason === 'funds' && eco.buyJoker(JK).need === 1500 && eco.balance(JK) === 1000, 'joker trop cher : refusé, rien de débité');
+cash.credit(JK, 2000);
 [0, 1, 2].forEach((n) => eco.claimDaily(JK, day(n)));
+const bj = eco.bank();
 const jb = eco.buyJoker(JK, day(2));
-ok(jb.ok && jb.streak === 3 && eco.balance(JK) === 1500 + 500 + 550 + 600 && eco.bank() === 1500 && eco.buyJoker(JK, day(2)).reason === 'owned', 'joker acheté : à la banque, un seul à la fois');
+ok(jb.ok && jb.streak === 3 && eco.balance(JK) === 1500 + 500 + 550 + 600 && eco.bank() === bj + 1500 && eco.buyJoker(JK, day(2)).reason === 'owned', 'joker acheté : à la banque, un seul à la fois');
 ok(eco.balanceMessage(JK, null, day(3)).embeds[0].description.includes('🃏 **Joker** · prêt') && T(eco.balanceMessage(JK, null, day(4))).includes('**Série** · 3 jours') && eco.shopMessage(JK).embeds[0].fields[3].value.startsWith('`  à toi` ✅ Prêt à servir'), 'joker affiché ; la série tient encore le lendemain du jour raté');
 const saved = eco.claimDaily(JK, day(4));
 ok(saved.joker && saved.streak === 4 && saved.amount === 650 && !eco.load().players[JK].joker && /Joker utilisé/.test(T(eco.dailyMessage(saved, day(4)))), 'un jour raté avec un joker : la série continue, le joker est utilisé');
@@ -182,32 +192,32 @@ ok(/Joker de série acheté/.test(T(eco.jokerMessage(JK, jb))) && eco.jokerMessa
 
 // Prêt de la banque : à sec et quotidien déjà pris ; 300 prêtés, 330 repris sur le quotidien suivant, un seul à la fois.
 const PR = '212121212121212121'; const DBL = '424242424242424242';
-const poor = (n) => eco.debit(PR, eco.balance(PR) - n);
-eco.setBankForTests(1000);
-ok(eco.borrow(PR, day(0)).reason === 'rich' && eco.load().bank === 1000, 'prêt : refusé avec 100 ou plus');
+const poor = (n) => cash.credit(PR, n - eco.balance(PR));
+cash.setBank(200_000);
+ok(eco.borrow(PR, day(0)).reason === 'rich' && eco.bank() === 200_000, 'prêt : refusé avec 100 ou plus');
 poor(40);
 ok(eco.borrow(PR, day(0)).reason === 'daily' && eco.balance(PR) === 40, 'prêt : le quotidien d\'abord');
 eco.claimDaily(PR, day(0)); poor(100);
 ok(eco.borrow(PR, day(0)).reason === 'rich', 'prêt : 100 pile, refusé');
 poor(40);
-eco.setBankForTests(299);
+cash.setBank(299);
 ok(eco.borrow(PR, day(0)).reason === 'bank' && eco.balance(PR) === 40 && eco.bank() === 299, 'prêt : banque à court, refusé, rien ne bouge');
-eco.setBankForTests(1000);
-ok(eco.balanceMessage(PR, null, day(0)).embeds[0].description.includes('🏦 **Prêt** · 300 possibles, `/cum pret`'), 'solde : prêt proposé à qui est à sec');
+cash.setBank(200_000);
+ok(eco.balanceMessage(PR, null, day(0)).embeds[0].description.includes('🏦 **Prêt** · 300 possibles, `/roy pret`'), 'solde : prêt proposé à qui est à sec');
 const lb = (m) => m.components.flatMap((r) => r.components.map((b) => b.custom_id)).join();
 ok(lb(eco.balanceMessage(PR, null, day(0))) === `cum:pret:solde:${PR}` && eco.LOAN_BUTTON_RE.exec(`cum:pret:jeu:${PR}`)[2] === PR && eco.LOAN_BUTTON_RE.test('cum:pret') && eco.loanRow(PR, null, day(0))[0].components[0].label === 'Emprunter 300', 'solde : bouton « Emprunter » à sec');
-ok(/La banque te prête 300/.test(eco.brokeText(PR, day(0))) && /`\/cum quotidien` t'en donne 500/.test(eco.brokeText(PR, day(1))) && !eco.loanButtons(PR, null, day(1)).length, 'fin de partie à sec : prêt, ou quotidien s\'il est prêt');
-eco.setBankForTests(299);
+ok(/La banque te prête 300/.test(eco.brokeText(PR, day(0))) && /`\/roy quotidien` t'en donne 500/.test(eco.brokeText(PR, day(1))) && !eco.loanButtons(PR, null, day(1)).length, 'fin de partie à sec : prêt, ou quotidien s\'il est prêt');
+cash.setBank(299);
 ok(!eco.loanButtons(PR, null, day(0)).length && /Prochain quotidien <t:\d+:R>/.test(eco.brokeText(PR, day(0))), 'banque à court : pas de bouton, heure du prochain quotidien');
-eco.setBankForTests(1000);
+cash.setBank(200_000);
 const loan = eco.borrow(PR, day(0));
-ok(loan.ok && loan.balance === 340 && eco.balance(PR) === 340 && eco.bank() === 700 && eco.summary(PR, day(0)).loan === 330, 'prêt : 300 versés par la banque');
+ok(loan.ok && loan.balance === 340 && eco.balance(PR) === 340 && eco.bank() === 199_700 && eco.summary(PR, day(0)).loan === 330, 'prêt : 300 versés par la banque');
 ok(eco.balanceMessage(PR, null, day(0)).embeds[0].description.includes('🏦 **Prêt** · 330 repris au quotidien') && eco.loanMessage(PR, loan, day(0)).allowed_mentions.parse.length === 0, 'prêt affiché dans le solde ; annonce sans ping');
 poor(0);
-ok(eco.borrow(PR, day(0)).reason === 'owed' && eco.bank() === 700, 'prêt : un seul à la fois');
+ok(eco.borrow(PR, day(0)).reason === 'owed' && eco.bank() === 199_700, 'prêt : un seul à la fois');
 ok(!eco.balanceMessage(PR, null, day(0)).components.length && /Prochain quotidien/.test(eco.brokeText(PR, day(0))) && eco.brokeText(DBL, day(0)) === '', 'prêt en cours : plus de bouton ; rien à dire à qui n\'est pas à sec');
 const repay = eco.claimDaily(PR, day(1));
-ok(repay.amount === 550 && repay.repaid === 330 && repay.balance === 220 && eco.balance(PR) === 220 && eco.bank() === 1030 && !eco.summary(PR, day(1)).loan, 'prêt repris sur le quotidien suivant, banque remboursée');
+ok(repay.amount === 550 && repay.repaid === 330 && repay.balance === 220 && eco.balance(PR) === 220 && eco.bank() === 199_700 - 220 && !eco.summary(PR, day(1)).loan, 'prêt repris sur le quotidien suivant, banque remboursée');
 ok(/Prêt remboursé : \*\*-330\*\*/.test(T(eco.dailyMessage(repay, day(1)))) && !eco.load().bankDay.net[PR], 'remboursement affiché ; un prêt n\'est ni un gain ni une perte au relevé');
 poor(0);
 ok(eco.borrow(PR, day(1)).ok && eco.balanceMessage(PR, null, day(2)).embeds[0].description.includes('330 repris') && eco.balanceMessage(PR, null, day(4)).embeds[0].description.includes('390 repris'), 'prêt : +30 par jour de retard, affiché dans le solde');
@@ -216,6 +226,11 @@ const lateR = eco.claimDaily(PR, day(4));
 ok(lateR.repaid === 390 && lateR.late === 60 && eco.balance(PR) === lateB + 500 - 390 && /dont 60 de retard/.test(T(eco.dailyMessage(lateR, day(4)))) && eco.claimDaily(PR, day(5)).repaid === 0, 'prêt repris avec la pénalité de retard, une seule fois');
 poor(0);
 ok(eco.borrow(PR, day(5)).ok && eco.claimDaily(PR, day(40)).repaid === eco.LOAN_MAX_DUE && eco.LOAN_MAX_DUE < eco.DAILY, 'pénalité plafonnée : le quotidien couvre toujours la dette');
+// Banque basse : le quotidien réduit ne couvre pas toute la dette, le reste attend le suivant.
+poor(0); eco.borrow(PR, day(40)); cash.setBank(eco.RICH_BANK / 2);
+const partB = eco.balance(PR); const part = eco.claimDaily(PR, day(41));
+ok(part.repaid === part.amount && part.amount < 330 && eco.balance(PR) === partB && eco.summary(PR, day(41)).loan === 330 - part.repaid && eco.bank() === eco.RICH_BANK / 2, 'prêt : remboursé en deux fois si le quotidien est réduit');
+cash.setBank(200_000);
 
 // Bouton du quotidien : sous le solde quand il est prêt, retiré une fois pris.
 const DB = '232323232323232323';
@@ -232,9 +247,9 @@ ok(bid(after) === null && after.embeds[0].description.includes('-# 🎁 +500 de 
   eco.jail(P2, t + 2 * H); eco.jail(P3, t + 30 * 60_000);
   ok(eco.bail(P2, P2, t).reason === 'self' && eco.bail(P3, P2, t).reason === 'jail' && eco.bail(P2, P1, t).reason === 'free', 'caution : ni pour soi, ni depuis sa cellule, ni pour quelqu\'un de libre');
   ok(/caution 300/.test(T(eco.balanceMessage(P2, null, t))) && /caution 150/.test(T(eco.balanceMessage(P3, null, t))), 'caution affichée dans le solde : 150 par heure entamée');
-  eco.debit(P1, 800);
+  cash.credit(P1, -800);
   ok(eco.bail(P1, P2, t).reason === 'funds' && eco.jailedUntil(P2, t), 'caution trop chère : refusée');
-  eco.credit(P1, 800);
+  cash.credit(P1, 800);
   const paid = eco.bail(P1, P2, t);
   ok(paid.ok && paid.price === 300 && eco.balance(P1) === 700 && eco.bank() === b0 + 300 && !eco.jailedUntil(P2, t), 'caution payée : à la banque, sortie immédiate');
   const bm = eco.bailMessage(P1, P2, paid);
@@ -243,7 +258,7 @@ ok(bid(after) === null && after.embeds[0].description.includes('-# 🎁 +500 de 
 
 // Boutique de titres : l'argent va à la banque, on porte un titre acheté, ou aucun.
 const TT = '131313131313131313';
-eco.setBankForTests(0);
+cash.setBank(0);
 ok(eco.chooseTitle(TT, 'baron').reason === 'funds' && eco.balance(TT) === 1000, 'titre trop cher : refusé, rien de débité');
 const bought = eco.chooseTitle(TT, 'fauche');
 ok(bought.ok && bought.action === 'buy' && eco.balance(TT) === 0 && eco.bank() === 1000, 'titre acheté : l\'argent va à la banque');
@@ -255,7 +270,7 @@ ok(eco.chooseTitle(TT, 'nimporte').reason === 'unknown' && eco.commandPayload().
 const CT = '191919191919191919';
 ok(eco.chooseTitle(CT, 'perso', 'Le roi des rats').reason === 'funds' && eco.chooseTitle(CT, 'perso').reason === 'needtext' && eco.balance(CT) === 1000, 'titre personnalisé : trop cher ou sans texte, rien de débité');
 ok(eco.CUSTOM_TITLE.price > Math.max(...eco.TITLES.map((t) => t.price)), 'le titre personnalisé est le plus cher');
-eco.credit(CT, 155_000);
+cash.credit(CT, 155_000);
 const bank0 = eco.bank();
 ok(eco.chooseTitle(CT, 'perso', '**x**').reason === 'text' && eco.balance(CT) === 156_000, 'titre personnalisé : texte trop court une fois nettoyé, refusé');
 const cbuy = eco.chooseTitle(CT, 'perso', '  Le **roi** <@123> des @everyone rats https://x.y discord.gg/abc ');
@@ -266,21 +281,22 @@ ok(ren.action === 'rename' && ren.title.label === 'Cochon 🐷 en chef' && eco.b
 eco.chooseTitle(CT, eco.NO_TITLE);
 ok(eco.chooseTitle(CT, 'perso').action === 'wear' && T(eco.balanceMessage(CT)).includes('Cochon 🐷 en chef') && [...eco.cleanTitle('🐷'.repeat(40))].length === eco.CUSTOM_MAX, 'on le remet sans texte ni paiement ; 30 caractères sans couper d\'emoji');
 const C2 = '202020202020202020';
-eco.credit(C2, 150_000);
+cash.credit(C2, 150_000);
 ok(eco.chooseTitle(C2, 'perso', 'COCHON 🐷 en chèf !').reason === 'taken' && eco.chooseTitle(C2, 'perso', 'roi du casino').reason === 'taken' && eco.balance(C2) === 151_000, 'titre personnalisé unique : déjà pris (même sans le porter) ou titre de la boutique, refusé sans débit');
 ok(eco.chooseTitle(CT, 'perso', 'COCHON 🐷 EN CHEF').ok && eco.chooseTitle(C2, 'perso', 'Cochon en chef').ok && eco.balance(C2) === 1000, 'son propre texte se reprend ; un texte différent passe');
 
 // Commission de la banque sur les mises de duel gagnées.
-eco.setBankForTests(0);
-const pot = eco.payPot(TT, 600);
-ok(pot.paid === 570 && pot.fee === 30 && eco.balance(TT) === 570 && eco.bank() === 30, 'mise de duel : 5 % pour la banque');
+cash.setBank(0);
+cash.credit(TT, 300); eco.hold(TT, 'd1', 300, 'duel'); eco.hold(CT, 'd2', 300, 'duel');
+const pot = eco.payPot(TT, ['d1', 'd2']);
+ok(pot.paid === 570 && pot.fee === 30 && eco.balance(TT) === 570 && eco.bank() === 30 && !eco.load().pending.d1, 'mise de duel : 5 % pour la banque');
 
 // Relevé du jour de la banque : encaissé, payé, plus gros perdant et gagnant, derniers braquages.
 const NOWB = Date.now();
 const L1 = '141414141414141414'; const W1 = '151515151515151515';
-eco.setBankForTests(10_000);
-eco.hold(L1, 'r1', 400); eco.settle(L1, 'r1', 0);
-eco.hold(W1, 'r2', 100); eco.settle(W1, 'r2', 300);
+cash.setBank(10_000);
+eco.hold(L1, 'r1', 400, 'mines'); eco.settle(L1, 'r1', 0, 'mines');
+eco.hold(W1, 'r2', 100, 'mines'); eco.settle(W1, 'r2', 300, 'mines');
 eco.noteTeamHeist(W1, 3, true, 50, NOWB); eco.noteTeamHeist(L1, 2, false, 20, NOWB);
 const bm = T(eco.bankMessage(NOWB));
 ok(/Plus gros perdant du jour : <@141414141414141414> \(-400\)/.test(bm) && /Plus gros gagnant du jour : <@\d+> \(\+[\d\s\u202f]+\)/.test(bm) && eco.load().bankDay.net[W1] === -200 && /🔫 <@151515151515151515> et 2 complices \*\*\+50\*\*/.test(bm) && /🚨 <@141414141414141414> et 1 complice \*\*-20\*\*/.test(bm), 'relevé de la banque : perdant, gagnant et braquages du jour');
@@ -289,7 +305,7 @@ ok(/encaissé \*\*\+/.test(bm) && /payé \*\*-/.test(bm) && eco.load().heists.le
 // Rapport de minuit : le bilan de la veille, une seule fois, rien si la veille n'a rien bougé.
 const TOMORROW = NOWB + 86_400_000;
 ok(eco.takeBankReport(NOWB) === null, 'rapport : rien tant que la journée n\'est pas finie');
-eco.payPot(L1, 200, TOMORROW);
+eco.hold(L1, 'r3', 200, 'duel'); eco.payPot(L1, ['r3'], TOMORROW);
 const rep = eco.takeBankReport(TOMORROW);
 const rt = T(rep);
 ok(rep && /Rapport de la banque/.test(rep.embeds[0].title) && /Plus gros perdant du jour : <@141414141414141414> \(-400\)/.test(rt) && /1 réussi, 1 raté/.test(rt) && /Dans le coffre/.test(rt) && bid(rep) === 'cum:quotidien' && rep.allowed_mentions.parse.length === 0, 'rapport de la veille : bilan, braquages, coffre, sans ping');
@@ -333,3 +349,4 @@ require('../src/app_emojis').set([]);
 fs.rmSync(tmp, { recursive: true, force: true });
 if (fail) { console.log(`${fail} échec(s)`); process.exit(1); }
 console.log('economy: ok');
+})().catch((err) => { console.error(err); process.exit(1); });

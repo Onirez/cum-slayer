@@ -17,7 +17,7 @@ const CHALLENGE_MS = 120_000;
 const MOVE_MS = 3 * 60_000;
 const COOLDOWN_MS = 15_000;
 const MIN_RANKED_MOVES = 6; // en dessous, l'abandon éclair ne compte pas (anti-triche)
-const BONUS = { elo: 5, cum: 50 }; // partie classée, pour chaque jeton aligné au-delà de 4 (7 au plus)
+const BONUS = { elo: 5, roy: 50 }; // partie classée, pour chaque jeton aligné au-delà de 4 (7 au plus)
 const { COLS, ROWS } = ai;
 
 // ---------- emojis ----------
@@ -64,7 +64,7 @@ function rate(g, winner) {
   if (g.moves.length < MIN_RANKED_MOVES) return { ranked: false, short: true };
   const draw = winner === null;
   const extra = extraOf(g);
-  return ranked.record('puissance4', draw ? g.p1 : playerOf(g, winner), draw ? g.p2 : playerOf(g, other(winner)), { draw, bonus: extra ? { elo: BONUS.elo * extra, cum: BONUS.cum * extra } : null });
+  return ranked.record('puissance4', draw ? g.p1 : playerOf(g, winner), draw ? g.p2 : playerOf(g, other(winner)), { draw, bonus: extra ? { elo: BONUS.elo * extra, roy: BONUS.roy * extra } : null });
 }
 function finish(g, kind, winner) {
   if (g.state === 'playing') g.rating = rate(g, winner);
@@ -215,7 +215,7 @@ function endMessage(g, head, rand) {
   else if (g.rating) {
     const draw = r.winner === null;
     lines.push(duel.ratingText(g.rating, draw ? g.p1 : playerOf(g, r.winner), draw ? g.p2 : playerOf(g, other(r.winner)), 'Partie trop courte (moins de 3 coups chacun)'));
-    if (g.rating.bonus) lines.push(`🎯 **${alignText(g)}** : bonus de **+${g.rating.bonus.elo} Elo**${g.rating.bonus.cum ? ` et **+${g.rating.bonus.cum}** ${economy.unit()}` : ''}, déjà compté`);
+    if (g.rating.bonus) lines.push(`🎯 **${alignText(g)}** : bonus de **+${g.rating.bonus.elo} Elo**${g.rating.bonus.roy ? ` et **+${g.rating.bonus.roy}** ${economy.UNIT}` : ''}, déjà compté`);
   }
   return {
     content: '',

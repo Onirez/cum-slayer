@@ -46,9 +46,9 @@ const STATIC = {
   '/static/icones.svg': [path.join(__dirname, 'public', 'icones.svg'), 'image/svg+xml'],
   '/static/logo.svg': [path.join(__dirname, 'public', 'logo.svg'), 'image/svg+xml'],
   '/static/pinceau.svg': [path.join(__dirname, 'public', 'pinceau.svg'), 'image/svg+xml'],
-  ...Object.fromEntries(['echecs', 'mains', 'casse', 'coffre', 'cuvette', 'plateau', 'jetons', ...['salut', 'quotidien', 'banque', 'tables', 'podium', 'foule', 'gloire'].map((n) => `deco-${n}`)].map((n) => [`/static/${n}.webp`, [path.join(__dirname, 'public', `${n}.webp`), 'image/webp']])),
+  ...Object.fromEntries(['echecs', 'mains', 'casse', 'coffre', 'cuvette', 'plateau', 'jetons', ...['salut', 'quotidien', 'banque', 'tables', 'podium', 'foule', 'gloire', 'jackpot'].map((n) => `deco-${n}`)].map((n) => [`/static/${n}.webp`, [path.join(__dirname, 'public', `${n}.webp`), 'image/webp']])),
   '/static/cum.png': [path.join(ROOT, 'assets', 'cards', 'cum.png'), 'image/png'],
-  '/static/goutte.png': [path.join(ROOT, 'assets', 'cards', 'goutte.png'), 'image/png'],
+  '/static/roy.png': [path.join(ROOT, 'assets', 'cards', 'roy.png'), 'image/png'],
   '/static/site.js': [path.join(__dirname, 'public', 'site.js'), 'text/javascript; charset=utf-8'],
   '/static/avatar.jpg': [path.join(ROOT, 'assets', 'avatar.jpg'), 'image/jpeg'],
   '/static/banner.png': [path.join(ROOT, 'assets', 'banner_v2.png'), 'image/png'],
@@ -177,7 +177,7 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
     if (!RETURN_PAGES.test(p) && !['/admin/logs/feed', '/casino/api', '/casino/flux'].includes(p)) { send(res, 404, 'not found'); return true; }
     // Lien venu du site Royaume Games : le casino, en passant par la connexion s'il le faut.
     if (p === '/' && casino && url.searchParams.get('redirect') === 'casino') return redirect(res, '/casino'), true;
-    // Une demande du casino engage des $CUM : elle doit venir d'une page du site (en plus du cookie SameSite).
+    // Une demande du casino engage des ROY : elle doit venir d'une page du site (en plus du cookie SameSite).
     if (casinoApi && (!/^application\/json\b/i.test(req.headers['content-type'] || '') || !sameOrigin(req))) { send(res, 403, 'forbidden'); return true; }
     const destination = returnTo(p + url.search);
     const sessionUser = auth.current(req);
@@ -205,10 +205,10 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
       try { body = JSON.parse(await readBody(req)); } catch { /* demande illisible */ }
       if (body?.action === 'salle') { // tableau des parties et compteurs, relus par la page
         const salle = casino.salle(user);
-        sendJson(res, 200, { ok: true, live: salle.live, bank: salle.bank, ...V.casinoFeed(salle) });
+        sendJson(res, 200, { ok: true, live: salle.live, bank: salle.bank, jackpots: salle.jackpots, ...V.casinoFeed(salle) });
         return true;
       }
-      const result = casino.act(user, body);
+      const result = await casino.act(user, body);
       sendJson(res, result ? 200 : 400, result || { ok: false, error: 'Demande illisible.' });
       return true;
     }
@@ -217,6 +217,7 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
       return true;
     }
 
+    if (casino && p === '/casino') await casino.fresh(user.id); // les autres jeux du Royaume changent aussi son solde
     if (casino) user.wallet = casino.wallet(user.id); // l'en-tête de toutes les pages
     const mentionFor = data.mentionLookup();
     const readPin = (channelId) => canRead(channelId) && (demo || isPinnedChannel?.(auth.guildId, channelId));
@@ -330,9 +331,9 @@ if (require.main === module) {
     dataDir = demo.dir;
     demoMembers = demo.members;
     process.env.USERMEM_DIR = path.join(dataDir, 'users');
-    // Casino de démo : soldes jetables, banque garnie, et la minuterie que le pont fournit d'habitude.
+    // Casino de démo : caisse en mémoire, sans l'API des ROY, et la minuterie que le pont fournit d'habitude.
     for (const name of ['ECONOMY', 'ECHECS', 'P4', 'DUEL', 'BRAQUAGE', 'ELO_GENERAL', 'REWARDS']) process.env[`${name}_FILE`] = path.join(dataDir, `${name.toLowerCase()}.json`);
-    require('../src/economy').setBankForTests(30_000);
+    require('../src/economy').useLocal({ bank: 135_000, players: demo.balances, luck: require('crypto').randomInt });
     const tables = GAMES.map((name) => require(`../src/${name === 'pfc' ? 'duel' : name}`));
     setInterval(() => { for (const t of tables) t.sweep(); }, 50);
   }

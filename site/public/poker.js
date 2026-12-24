@@ -2,7 +2,7 @@
 // Poker : la table, les cartes et les relances. Le serveur (site/poker.js) n'envoie que les cartes du joueur ; la page relit la table à
 // intervalle court, car les autres jouent d'ici ou de Discord.
 (() => {
-  const { h, fmt, signed, write, purse, fresh, face, card, follow, betBox, casinoStats } = window.casinoKit;
+  const { h, fmt, signed, write, purse, broke, fresh, face, card, follow, betBox, casinoStats } = window.casinoKit;
   const key = (c) => c.r + c.s;
 
   window.openPoker = (el) => {
@@ -177,7 +177,7 @@
         main = { text: !ok ? `Entre ${fmt(min)} et ${fmt(max)}` : to === max ? `Tapis · ${fmt(to)}` : `${m.toMatch ? 'Relancer à' : 'Miser'} ${fmt(to)}`, off: !ok, run: play('relancer', { montant: to }) };
       } else if (!g) {
         const n = cave();
-        main = { text: n === null ? `Cave entre ${fmt(rules.minCave)} et ${fmt(rules.maxCave)}` : n > room.state.me.balance ? 'Pas assez de 💧CUM' : `Ouvrir une table · ${fmt(n)}`, off: n === null || n > room.state.me.balance, run: () => act({ action: 'jouer', mise: String(n) }) };
+        main = { text: n === null ? `Cave entre ${fmt(rules.minCave)} et ${fmt(rules.maxCave)}` : n > room.state.me.balance ? broke(room.state.me) : `Ouvrir une table · ${fmt(n)}`, off: n === null || n > room.state.me.balance, run: () => act({ action: 'jouer', mise: String(n) }) };
       } else {
         const full = !me && !g.seats.includes(null);
         main = { text: full ? 'La table est complète' : g.cave > room.state.me.balance ? `Il te faut ${fmt(g.cave)}` : `${dry ? 'Reprendre une cave' : 'S’asseoir'} · ${fmt(g.cave)}`, off: full || g.cave > room.state.me.balance, run: () => act({ action: 'jouer' }) };
@@ -194,6 +194,7 @@
 
     draw();
     room.plan();
+    if (room.state.me.closed) write(say, room.state.me.closed, true);
     return { close() { room.close(); clearInterval(ticking); money.close(); } };
   };
 })();

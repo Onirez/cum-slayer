@@ -1,5 +1,5 @@
 'use strict';
-// /pont mise:<$CUM> : un pont de 10 rangées de deux vitres. Dans chaque rangée, une vitre tient et l'autre casse ; le joueur
+// /pont mise:<ROY> : un pont de 10 rangées de deux vitres. Dans chaque rangée, une vitre tient et l'autre casse ; le joueur
 // choisit gauche ou droite, rangée après rangée. Chaque vitre qui tient fait monter le gain ; on encaisse quand on veut, une
 // vitre qui casse fait tout perdre. Multiplicateur juste moins 3 % pour la maison : après k rangées, ×0,97 · 2^k. Gain plafonné
 // à MAX_PAYOUT (encaissé d'office), pont traversé = encaissé d'office. La mise est débitée au départ (economy.hold), remboursée
@@ -13,7 +13,7 @@ const COMMAND_NAME = 'pont';
 const BUTTON_RE = /^pt:(L|R|cash|again|other):([a-f0-9]{8})$/;
 const MODAL_RE = /^pt:mod:([a-f0-9]{8})$/;
 const STEPS = 10;
-const MIN_BET = 0; // 0 : partie pour le fun, sans $CUM en jeu (demandé par le créateur le 22 déc. 2026)
+const MIN_BET = 0; // 0 : partie pour le fun, sans ROY en jeu (demandé par le créateur le 22 déc. 2026)
 const MAX_BET = 10_000;
 const MAX_PAYOUT = 250_000;
 const HOUSE = 0.97;
@@ -44,11 +44,11 @@ function start({ userId, channelId, bet, now = Date.now(), solid = null }) {
   if (bet > 0 && economy.jailedUntil(userId, now)) return { ok: false, reason: 'jail' };
   if (busy(userId)) return { ok: false, reason: 'busy' };
   // Ce que la banque peut payer (mise comprise) ; si elle ne peut même pas payer la première vitre, on ne joue pas.
-  const cap = bet > 0 ? Math.min(MAX_PAYOUT, economy.bank() + bet) : MAX_PAYOUT;
+  const cap = bet > 0 ? Math.min(MAX_PAYOUT, economy.maxWin() + bet) : MAX_PAYOUT;
   if (bet > 0 && cap < Math.floor(bet * multiplier(1) + 1e-9)) return { ok: false, reason: 'bank' };
   const id = newId();
-  const held = economy.hold(userId, id, bet);
-  if (!held.ok) return { ok: false, reason: 'funds', balance: held.balance };
+  const held = economy.hold(userId, id, bet, COMMAND_NAME);
+  if (!held.ok) return { ok: false, reason: 'funds', balance: held.balance, need: bet };
   const g = { id, userId, channelId, bet, cap, solid: solid || Array.from({ length: STEPS }, () => crypto.randomInt(2)), steps: [], state: 'playing', deadline: now + ACTION_MS, message: null, result: null };
   games.set(id, g);
   return { ok: true, game: g };
@@ -59,12 +59,12 @@ function start({ userId, channelId, bet, now = Date.now(), solid = null }) {
 function settle(g, outcome, { fell = null, timeout = false } = {}) {
   const due = outcome === 'fall' ? 0 : outcome === 'refund' ? g.bet : cashValue(g);
   // La banque encaisse la mise et paie (au plus ce qu'elle a) ; mise rendue : rien ne change pour elle.
-  const { payout, balance, capped } = economy.settle(g.userId, g.id, due);
-  if (outcome !== 'refund') economy.recordCasino(g.userId, COMMAND_NAME, g.bet, payout, multiplier(g.steps.length), g.channelId === WEB);
+  const { payout, balance, capped } = economy.settle(g.userId, g.id, due, COMMAND_NAME);
+  const jackpots = outcome === 'refund' ? [] : economy.recordCasino(g.userId, COMMAND_NAME, g.bet, payout, multiplier(g.steps.length), g.channelId === WEB);
   games.delete(g.id);
   finished.set(g.id, { userId: g.userId, channelId: g.channelId, bet: g.bet, at: Date.now() });
   g.state = 'done';
-  g.result = { outcome, payout, net: payout - g.bet, balance, fell, timeout, mult: multiplier(g.steps.length), due: capped ? due : null };
+  g.result = { outcome, payout, net: payout - g.bet, balance: jackpots.length ? economy.balance(g.userId) : balance, fell, timeout, mult: multiplier(g.steps.length), due: capped ? due : null, jackpots };
   return g;
 }
 
@@ -164,7 +164,8 @@ function gameMessage(g, rand = Math.random) {
         steps ? `💰 Encaisser maintenant : **${fmt(now)}** (${x(multiplier(steps))})` : '💰 Choisis ta première vitre.',
         `➡️ Rangée ${steps + 1}/${STEPS} : **${fmt(next)}** (${x(multiplier(steps + 1))}) · une vitre sur deux casse`,
         `⏱️ Fin du tour <t:${Math.floor(g.deadline / 1000)}:R>`,
-      ].join('\n\n'),
+        economy.jackpotLine(g.bet),
+      ].filter(Boolean).join('\n\n'),
       footer: { text: `Gain plafonné à ${fmt(g.cap)} ${economy.UNIT}${g.cap < MAX_PAYOUT ? ' : ce que la banque peut payer' : ''}` },
     }],
     components: [{ type: 1, components: [
@@ -185,15 +186,16 @@ function resultMessage(g, rand = Math.random) {
   return {
     content: '',
     embeds: [{
-      color: COLOR[r.outcome],
+      color: r.jackpots.length ? COLOR.cross : COLOR[r.outcome],
       title: `${TITLE[r.outcome]} · ${signed(r.net)}`,
       description: [
+        economy.jackpotWonLine(r.jackpots),
         `Partie de <@${g.userId}> · ${steps} rangée${steps > 1 ? 's' : ''} traversée${steps > 1 ? 's' : ''}${r.outcome === 'fall' || r.outcome === 'refund' ? '' : ` (${x(r.mult)})`}`,
         bridge(g),
         `*${phrase(g, rand)}*`,
         `${economy.coin()} Mise **${fmt(g.bet)}** → **${signed(r.net)}** · Solde ${economy.money(r.balance)}${broke ? `\n${broke}` : ''}${r.due ? `\n${economy.cappedLine(r.due, r.payout)}` : ''}`,
-        `-# ${legend()}`,
-      ].join('\n\n'),
+        [`-# ${legend()}`, economy.jackpotLine(g.bet)].filter(Boolean).join('\n'),
+      ].filter(Boolean).join('\n\n'),
     }],
     components: [{ type: 1, components: [
       { type: 2, style: 3, label: `Rejouer (${fmt(g.bet)})`, emoji: { name: '🔁' }, custom_id: `pt:again:${g.id}`, disabled: r.balance < g.bet },

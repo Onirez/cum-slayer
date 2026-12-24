@@ -1,5 +1,5 @@
 'use strict';
-// /blackjack mise:<$CUM> : une partie contre le croupier (le bot), jouée dans le salon avec des boutons.
+// /blackjack mise:<ROY> : une partie contre le croupier (le bot), jouée dans le salon avec des boutons.
 // Règles : le croupier tire à 16 et sur 17 souple (un as compté 11), s'arrête sur les autres 17 (demandé par le créateur le
 // 23 déc. 2026 : en restant sur tous les 17, le jeu rendait plus que la mise à qui jouait parfaitement) ; blackjack payé 3:2 ; victoire 1:1 ; égalité = mise rendue ;
 // doubler avec les deux premières cartes d'une main (une seule carte puis on reste) ; séparer deux cartes de même valeur
@@ -18,7 +18,7 @@ const COMMAND_NAME = 'blackjack';
 const BUTTON_RE = /^bj:(hit|std|dbl|spl|again|other):([a-f0-9]{8})$/;
 const MODAL_RE = /^bj:mod:([a-f0-9]{8})$/;
 const FINISHED_MS = 30 * 60_000; // durée pendant laquelle « Rejouer » reste possible
-const MIN_BET = 0; // 0 : partie pour le fun, sans $CUM en jeu (demandé par le créateur le 22 déc. 2026)
+const MIN_BET = 0; // 0 : partie pour le fun, sans ROY en jeu (demandé par le créateur le 22 déc. 2026)
 const MAX_BET = 10_000;
 const ACTION_MS = 120_000;
 const COOLDOWN_MS = 5_000;
@@ -72,15 +72,15 @@ function start({ userId, channelId, bet, now = Date.now(), deck = null }) {
   if (bet > 0 && economy.jailedUntil(userId, now)) return { ok: false, reason: 'jail' };
   if (busy(userId)) return { ok: false, reason: 'busy' };
   // La banque doit pouvoir payer un blackjack (3:2) ; doubler ou séparer demandent ensuite qu'elle couvre toute la mise.
-  if (economy.bank() < Math.floor(bet * 1.5)) return { ok: false, reason: 'bank' };
+  if (economy.maxWin() < Math.floor(bet * 1.5)) return { ok: false, reason: 'bank' };
+  const id = newId();
+  const held = economy.hold(userId, id, bet, COMMAND_NAME);
+  if (!held.ok) return { ok: false, reason: 'funds', balance: held.balance, need: bet };
   let reshuffled = false;
   if (!deck) {
     if (shoe.length < RESHUFFLE_AT) { shoe.length = 0; shoe.push(...freshShoe()); reshuffled = true; }
     deck = shoe;
   }
-  const id = newId();
-  const held = economy.hold(userId, id, bet);
-  if (!held.ok) return { ok: false, reason: 'funds', balance: held.balance };
   const g = { id, userId, channelId, deck, baseBet: bet, hands: [{ cards: [draw(deck), draw(deck)], bet, doubled: false, locked: false }], active: 0, dealer: [draw(deck), draw(deck)], reshuffled, state: 'playing', deadline: now + ACTION_MS, message: null, result: null };
   games.set(id, g);
   if (isBlackjack(g.hands[0].cards) || isBlackjack(g.dealer)) settle(g);
@@ -130,7 +130,7 @@ function settle(g, timeout = false) {
   });
   const due = results.reduce((s, r) => s + r.payout, 0);
   // La banque encaisse la mise et paie (au plus ce qu'elle a).
-  const { payout, balance, capped } = economy.settle(g.userId, g.id, due);
+  const { payout, balance, capped } = economy.settle(g.userId, g.id, due, COMMAND_NAME);
   const net = payout - totalBet(g);
   economy.recordCasino(g.userId, COMMAND_NAME, totalBet(g), payout, null, g.channelId === WEB);
   games.delete(g.id);
@@ -162,14 +162,14 @@ function stand(id, userId, now = Date.now()) {
 }
 const canDouble = (g) => cur(g).cards.length === 2 && !cur(g).doubled && !cur(g).locked;
 // Doubler ou séparer : la banque doit pouvoir payer le gain de toute la mise, rallonge comprise.
-const bankCovers = (g) => economy.bank() >= totalBet(g) + cur(g).bet;
+const bankCovers = (g) => economy.maxWin() >= totalBet(g) + cur(g).bet;
 function double(id, userId, now = Date.now()) {
   const c = check(id, userId); if (!c.ok) return c;
   const g = c.game; const h = cur(g);
   if (!canDouble(g)) return { ok: false, reason: 'cant' };
   if (!bankCovers(g)) return { ok: false, reason: 'bank' };
-  const more = economy.addToHold(userId, g.id, h.bet);
-  if (!more.ok) return { ok: false, reason: 'funds', balance: more.balance };
+  const more = economy.hold(userId, g.id, h.bet, COMMAND_NAME);
+  if (!more.ok) return { ok: false, reason: 'funds', balance: more.balance, need: h.bet };
   h.bet *= 2; h.doubled = true;
   h.cards.push(draw(g.deck));
   advance(g, now);
@@ -183,8 +183,8 @@ function split(id, userId, now = Date.now()) {
   if (!canSplit(g)) return { ok: false, reason: 'cant' };
   if (!bankCovers(g)) return { ok: false, reason: 'bank' };
   const bet = g.hands[0].bet;
-  const more = economy.addToHold(userId, g.id, bet);
-  if (!more.ok) return { ok: false, reason: 'funds', balance: more.balance };
+  const more = economy.hold(userId, g.id, bet, COMMAND_NAME);
+  if (!more.ok) return { ok: false, reason: 'funds', balance: more.balance, need: bet };
   const [a, b] = g.hands[0].cards;
   const aces = a.r === 'A';
   g.hands = [

@@ -67,19 +67,19 @@ function createPoker({ face, post = () => {}, sync = () => {}, log = () => {} })
   }
 
   // S'asseoir, ou reprendre une cave : au montant de la table ouverte, sinon à celui qu'on choisit.
-  function sit(user, b) {
+  async function sit(user, b) {
     const cur = poker.current();
     if (!cur && !slash.checkCooldown(poker.COMMAND_NAME, user.id, poker.COOLDOWN_MS).ok) return { ok: false, reason: 'wait' };
     const cave = cur ? null : economy.parseBet(b.mise, economy.balance(user.id), poker.MAX_CAVE) ?? -1;
-    const res = poker.sit({ channelId: WEB, userId: user.id, cave });
+    const res = await economy.charge(user.id, 'poker', () => poker.sit({ channelId: WEB, userId: user.id, cave }));
     if (!res.ok) return res;
     log(`site /poker user=${user.id} cave=${res.game.cave} id=${res.game.id}${res.created ? ' new' : ''}`);
     if (res.created) { slash.markCooldown(poker.COMMAND_NAME, user.id); post('poker', res.game); }
     return res;
   }
-  function act(user, b) {
+  async function act(user, b) {
     const id = String(b.id);
-    const res = b.action === 'jouer' ? sit(user, b)
+    const res = b.action === 'jouer' ? await sit(user, b)
       : b.action === 'quitter' ? poker.quit(id, user.id)
         : own(ACTIONS, b.action) ? poker.act(id, user.id, ACTIONS[b.action], Number.isInteger(b.montant) ? b.montant : null) : { ok: false, reason: 'cant' };
     if (res.ok) sync('poker', res.game);

@@ -86,7 +86,7 @@ function home({ user, status, ov, clash, pin, lb, demo, mentionFor, salle = null
     <dl class="hello-facts">
       <div><dt>Rang de la semaine</dt><dd>${mine ? `#${fr(at + 1)}` : '—'}</dd></div>
       <div><dt>Tes messages</dt><dd>${fr(mine ? mine.count : 0)}</dd></div>
-      ${user.wallet ? `<div><dt>Ton solde</dt><dd>${amount(user.wallet.balance)}</dd></div>` : ''}
+      ${user.wallet ? `<div><dt>Ton solde</dt><dd>${amount(user.wallet.closed ? null : user.wallet.balance)}</dd></div>` : ''}
     </dl>
     <div class="hello-goal"><span>${!mine ? 'Parle un peu cette semaine, et tu montes au classement.' : above ? `Plus que <b>${fr(missing)}</b> message${missing > 1 ? 's' : ''} pour passer devant ${esc(above.name || above.id)}` : 'Personne devant toi. Va prendre l’air.'}</span>
       <span class="meter"><i style="width:${mine ? Math.max(4, Math.round((mine.count / Math.max(1, above ? above.count : mine.count)) * 100)) : 0}%"></i></span></div>
