@@ -42,6 +42,14 @@ ok(last.rewards.w.amount === 0 && eco.balance(W) === 1000 + 600 + 150, 'plafond 
 const nextDay = ranked.record('duel', W, id(40), { now: NOW + 24 * 3600 * 1000 });
 ok(nextDay.rewards.w.amount === 100, 'le plafond repart le lendemain');
 
+// ---- bonus de jeu (puissance 4 au-delà de quatre alignés) ----
+const X = id(90); const extra = { elo: 10, cum: 100 };
+const b1 = ranked.record('puissance4', X, id(91), { now: NOW, bonus: extra });
+ok(b1.gain === 34 && b1.general.gain === 34 && b1.rewards.w.amount === 200 && T(b1.bonus) === T(extra), 'bonus : ajouté à l\'Elo du jeu, au général et aux jetons');
+for (let i = 0; i < 3; i++) ranked.record('duel', X, id(92 + i), { now: NOW });
+const b2 = ranked.record('puissance4', X, id(96), { now: NOW, bonus: extra });
+ok(b2.rewards.w.amount === 100 && b2.bonus.cum === 0 && b2.bonus.elo === 10, 'bonus : les jetons restent sous le plafond du jour, et le résultat dit ce qui a été versé');
+
 // ---- bonus de palier, une seule fois par saison ----
 const P = id(50); const Q = id(51);
 duel.save({ players: { [P]: { elo: 90, wins: 5, losses: 0, draws: 0, games: 12, streak: 5 }, [Q]: { elo: 90, wins: 5, losses: 0, draws: 0, games: 12, streak: 5 } }, pairs: {} }, games.byKey('puissance4').file());

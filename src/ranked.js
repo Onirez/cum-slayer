@@ -30,9 +30,9 @@ function loadRewards(now, season) {
 // Jetons d'un joueur pour cette partie. kind : 'win' | 'draw' | 'loss' ; eloBefore / eloAfter : son Elo du jeu.
 // Le palier se lit sur l'Elo seul : un joueur qui entre dans le top 3 (rang Champion) touche quand même le bonus Diamant.
 const tierIndex = (elo) => duel.RANKS.findIndex((r) => elo >= r.min);
-function reward(doc, gameKey, id, kind, eloBefore, eloAfter) {
+function reward(doc, gameKey, id, kind, eloBefore, eloAfter, extra = 0) {
   const room = Math.max(0, DAILY_CAP - (doc.earned[id] || 0));
-  const amount = Math.min(BASE[kind], room);
+  const amount = Math.min(BASE[kind] + extra, room);
   doc.earned[id] = (doc.earned[id] || 0) + amount;
   let bonus = 0; let rank = null;
   const bonusKey = `${gameKey}:${id}`;
@@ -47,18 +47,20 @@ function reward(doc, gameKey, id, kind, eloBefore, eloAfter) {
 }
 
 // Enregistre une partie classée. Résultat de duel.recordResult enrichi de `general` (Elo général) et `rewards` (jetons).
-function record(gameKey, winnerId, loserId, { now = Date.now(), draw = false } = {}) {
+// bonus : { elo, cum } en plus pour le vainqueur ; `r.bonus` dit ce qui a vraiment été versé (les $CUM restent sous le plafond du jour).
+function record(gameKey, winnerId, loserId, { now = Date.now(), draw = false, bonus = null } = {}) {
   const game = games.byKey(gameKey);
   seasons.ensure(now);
-  const r = duel.recordResult(winnerId, loserId, now, game.file(), draw);
+  const r = duel.recordResult(winnerId, loserId, now, game.file(), draw, undefined, bonus?.elo);
   if (!r.ranked) return r;
-  const gen = duel.recordResult(winnerId, loserId, now, games.GENERAL.file(), draw, Infinity);
+  const gen = duel.recordResult(winnerId, loserId, now, games.GENERAL.file(), draw, Infinity, bonus?.elo);
   r.general = { gain: gen.gain, loss: gen.loss };
   const doc = loadRewards(now, seasons.seasonKey(now));
   r.rewards = {
-    w: reward(doc, gameKey, winnerId, draw ? 'draw' : 'win', r.eloBefore.w, r.winner.elo),
+    w: reward(doc, gameKey, winnerId, draw ? 'draw' : 'win', r.eloBefore.w, r.winner.elo, bonus?.cum),
     l: reward(doc, gameKey, loserId, draw ? 'draw' : 'loss', r.eloBefore.l, r.loser.elo),
   };
+  if (bonus) r.bonus = { elo: bonus.elo, cum: Math.max(0, r.rewards.w.amount - BASE.win) };
   dataIo.writeJsonAtomic(rewardsFile(), doc, { space: 1 });
   return r;
 }

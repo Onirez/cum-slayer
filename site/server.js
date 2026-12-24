@@ -40,7 +40,8 @@ const STATIC = {
   '/static/style.css': [path.join(__dirname, 'public', 'style.css'), 'text/css; charset=utf-8'],
   '/static/casino.js': [path.join(__dirname, 'public', 'casino.js'), 'text/javascript; charset=utf-8'],
   '/static/duels.js': [path.join(__dirname, 'public', 'duels.js'), 'text/javascript; charset=utf-8'],
-  '/static/echecs.webp': [path.join(__dirname, 'public', 'echecs.webp'), 'image/webp'],
+  '/static/casse.js': [path.join(__dirname, 'public', 'casse.js'), 'text/javascript; charset=utf-8'],
+  ...Object.fromEntries(['echecs', 'mains', 'casse', 'coffre'].map((n) => [`/static/${n}.webp`, [path.join(__dirname, 'public', `${n}.webp`), 'image/webp']])),
   '/static/cum.png': [path.join(ROOT, 'assets', 'cards', 'cum.png'), 'image/png'],
   '/static/goutte.png': [path.join(ROOT, 'assets', 'cards', 'goutte.png'), 'image/png'],
   '/static/site.js': [path.join(__dirname, 'public', 'site.js'), 'text/javascript; charset=utf-8'],
@@ -92,14 +93,14 @@ function loginUrl(destination, error) {
 
 function createSite({ dataDir, health = null, version = null, memberInfo = null, demoMembers = [], viewerAccess = null,
   historyForGuild = null, contextFor = null, isPinnedChannel = null, adminIds = [], readLogs = null, readNames = null, readStats = null, readHealth = null,
-  casino: casinoOn = false, versus = {}, log = () => {}, env = process.env } = {}) {
+  casino: casinoOn = false, discord = {}, log = () => {}, env = process.env } = {}) {
   const admins = new Set(adminIds.map(String));
   const auth = createAuth(env);
   const historyRanking = auth.configured && !auth.demo ? historyForGuild?.(auth.guildId) : null;
   const data = createData({ dataDir, health, version, memberInfo, historyRanking, demo: auth.demo });
 
   // Seulement dans le processus qui fait tourner les parties et leurs minuteries (le pont, ou la démo).
-  const casino = casinoOn ? createCasino({ person: data.person, players: data.players, versus, log }) : null;
+  const casino = casinoOn ? createCasino({ person: data.person, players: data.players, discord, log }) : null;
 
   function sendJson(res, code, value) {
     res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...SECURITY_HEADERS });
@@ -319,9 +320,9 @@ if (require.main === module) {
     demoMembers = demo.members;
     process.env.USERMEM_DIR = path.join(dataDir, 'users');
     // Casino de démo : soldes jetables, banque garnie, et la minuterie que le pont fournit d'habitude.
-    for (const name of ['ECONOMY', 'ECHECS', 'P4', 'DUEL', 'ELO_GENERAL', 'REWARDS', 'SEASONS']) process.env[`${name}_FILE`] = path.join(dataDir, `${name.toLowerCase()}.json`);
+    for (const name of ['ECONOMY', 'ECHECS', 'P4', 'DUEL', 'BRAQUAGE', 'ELO_GENERAL', 'REWARDS', 'SEASONS']) process.env[`${name}_FILE`] = path.join(dataDir, `${name.toLowerCase()}.json`);
     require('../src/economy').setBankForTests(30_000);
-    const tables = GAMES.map((name) => require(`../src/${name}`));
+    const tables = GAMES.map((name) => require(`../src/${name === 'pfc' ? 'duel' : name}`));
     setInterval(() => { for (const t of tables) t.sweep(); }, 50);
   }
   if (!dataDir) { console.error('Set SITE_DATA_DIR (or SITE_DEMO=1 for the mockup).'); process.exit(1); }

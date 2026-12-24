@@ -576,20 +576,38 @@ function createGames({ client, log, slashAllowed }) {
     }
   }
 
-  // ---- échecs et puissance 4 joués depuis le site (site/duels.js) : même partie, même message dans le salon ----
-  // post : le défi lancé sur le site s'affiche dans le salon du casino, où il notifie le défié comme /duel ; send l'y envoie.
-  // sync : un coup joué sur le site met à jour le message de la partie, s'il y en a un.
-  const VERSUS = { echecs, puissance4 };
-  function syncVersus(name, g) {
+  // ---- jeux à plusieurs joués depuis le site (site/) : même partie, même message dans le salon ----
+  // Tout jeu à plusieurs lancé sur le site est publié dans le salon du casino (demandé par le créateur le 24 déc. 2026) : défis (seul
+  // le défié est notifié, comme avec /duel), manches de crash et casses, avec leurs boutons. post : ce premier message, envoyé par
+  // send(corps, message à reprendre). sync : une action faite sur le site met à jour le message, s'il y en a un.
+  const pfcMessage = (g) => ({ pending: duel.challengeMessage, playing: duel.roundMessage }[g.state]?.(g) || g.end);
+  const RENDER = { echecs: echecs.gameMessage, puissance4: puissance4.gameMessage, pfc: pfcMessage, crash: crash.render, casse: casse.gameMessage };
+  function syncSite(name, g, res = {}) {
+    if (name === 'casse') casseLog(g);
+    if (name === 'pfc' && res.status && res.status !== 'waiting') g.end = duel.afterMove(res); // note de la manche, ou fin du duel
+    else if (name === 'pfc' && 'cancelled' in res) g.end = duel.declinedMessage(g, Math.random, res.cancelled);
     if (!g.message) return;
     if (name === 'echecs') echecsPush(g, () => g.message.edit(duelOpts(echecs.gameMessage(g))), 'site edit');
-    else pushLive(g, puissance4.gameMessage, name);
+    else pushLive(g, RENDER[name], name);
   }
-  async function postVersus(name, g, send) {
+  const memberName = (id) => { for (const guild of client.guilds?.cache?.values() || []) { const m = guild.members.cache.get(id); if (m) return nameOf(m.user, m); } return null; };
+  let siteCrash = null; // message de la dernière manche de crash lancée sur le site
+  async function postSite(name, g, send) {
     const { state } = g;
+    if (name === 'pfc') g.names = { [g.a]: memberName(g.a), [g.b]: memberName(g.b) };
     try {
-      g.message = await send(VERSUS[name].gameMessage(g));
-      if (g.state !== state) syncVersus(name, g); // accepté ou retiré sur le site pendant l'envoi
+      const body = RENDER[name](g);
+      const { view } = g;
+      // Crash : tant que personne n'a écrit après elle, la manche précédente laisse sa place, comme avec « Nouvelle manche ».
+      const m = await send(body, name === 'crash' ? siteCrash : null);
+      if (name === 'crash') {
+        siteCrash = crash.publish(g, m) ? m : null;
+        if (!siteCrash) { await m.delete().catch(() => {}); return; } // affichée entre-temps par quelqu'un avec /crash
+        g.shownAt = Date.now(); showed(view, m);
+      } else g.message = m;
+      if (name === 'casse') g.channelId = m.channelId;
+      log(`site ${name} posted id=${g.id} channel=${m.channelId}`);
+      if (g.state !== state) syncSite(name, g); // accepté, retiré ou décollé pendant l'envoi
     } catch (err) {
       log(`site ${name} post failed id=${g.id}: ${err.message}`);
     }
@@ -762,7 +780,7 @@ function createGames({ client, log, slashAllowed }) {
   // ---- /crash (src/crash.js) : une manche collective par salon ----
   const CRASH_WHY = {
     gone: 'Cette manche est terminée depuis trop longtemps : relance avec `/crash`.', bet: `Mise entre ${crash.MIN_BET} et ${economy.fmt(crash.MAX_BET)}.`,
-    joined: 'Tu es déjà à bord de cette manche.', bank: economy.BANK_SHORT, jail: economy.JAIL_TEXT, busy: 'Tu es déjà dans une manche de crash. Si tu l\'as rejointe sur le site, `/crash` l\'affiche ici.',
+    joined: 'Tu es déjà à bord de cette manche.', bank: economy.BANK_SHORT, jail: economy.JAIL_TEXT, busy: 'Tu es déjà dans une manche de crash, ici, dans un autre salon ou sur le site.',
     flying: 'Une manche est en vol dans ce salon : attends le crash pour monter à bord.', full: `La fusée est pleine (${crash.MAX_PLAYERS} joueurs).`,
     not_player: 'Tu n\'as pas misé sur cette manche.', boarding: 'On n\'a pas encore décollé !', crashed: '💥 Trop tard, ça a crashé.', already: 'Tu as déjà encaissé.',
     auto: `Encaissement auto entre ×${String(crash.MIN_AUTO).replace('.', ',')} et ×${crash.MAX_MULT} (ex. 2 ou 1,5), ou vide pour encaisser à la main.`,
@@ -887,7 +905,7 @@ function createGames({ client, log, slashAllowed }) {
   function casseWhy(res, stake = null) {
     const at = (t) => `<t:${Math.ceil(t / 1000)}:R>`;
     return {
-      running: () => `Un casse est déjà en cours dans <#${res.game.channelId}> : une seule équipe à la fois.`,
+      running: () => `Un casse est déjà en cours ${casse.place(res.game)} : une seule équipe à la fois.`,
       jail: () => `🚔 Tu es en prison : pas de casse avant ta sortie ${at(res.until)}.`,
       cooldown: () => `Tu sors d'un braquage. Prochaine tentative ${at(res.until)}.`,
       shield: () => `La banque vient de se faire braquer : la sécurité est renforcée, retente ${at(res.until)}.`,
@@ -1126,7 +1144,7 @@ function createGames({ client, log, slashAllowed }) {
     return { ok: true, name: spec.name };
   }
 
-  return { command, component, chatGame, versus: { post: postVersus, sync: syncVersus } };
+  return { command, component, chatGame, site: { post: postSite, sync: syncSite } };
 
 }
 

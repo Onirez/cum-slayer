@@ -10,7 +10,8 @@ En production, le site tourne dans le pont Discord. Le mode démo local utilise 
 | `/` | QG : statut (en ligne, version), compteurs, podium de la semaine, clash le plus voté |
 | `/casino` | Accueil du casino : solde, quotidien, prêt, une affiche par jeu (`site/public/casino-<jeu>.webp`) et les classements (plus riches, meilleurs bilans, plus gros gains) |
 | `/casino?jeu=blackjack\|mines\|pont\|crash` | Casino : les mêmes parties, soldes et banque que sur Discord (voir plus bas) |
-| `/casino?jeu=echecs\|puissance4` | Échecs et puissance 4, contre l'IA ou un membre, avec l'Elo et les mises de `/duel` |
+| `/casino?jeu=echecs\|puissance4\|pfc` | Échecs et puissance 4 (contre l'IA ou un membre) et pierre-feuille-ciseaux (contre un membre), avec l'Elo et les mises de `/duel` |
+| `/casino?jeu=casse` | Casse de la banque en équipe, la même que `/casse` |
 | `/classement?periode=7j\|30j\|tout` | Classement issu de l’historique Discord. Les graphiques d’activité restent basés sur les messages en mémoire. |
 | `/membres?q=&tri=activite\|messages\|clashs\|nom` | Trombinoscope avec recherche et tri. Un badge « Fiche » marque les membres qui ont une fiche rédigée. L’onglet `?type=bots` affiche les bots qui ont une activité ou des notes enregistrées. |
 | `/membres/<id>` | Fiche d’un membre ou d’un bot avec les notes partagées et les messages des salons accessibles au lecteur (`/fiches/*` redirige ici). Le classement ouvre aussi les fiches des bots. |
@@ -37,7 +38,7 @@ Suivi : cliquer un `message=ID` filtre tout son parcours (route, durée du webho
 - Les membres en opt-out (`users/_optout.json`) n'apparaissent nulle part.
 - Le site est en lecture seule sur les données du bot, sauf le casino, qui joue les parties du membre connecté.
 
-## Casino (`site/casino.js`, `site/duels.js`, `site/public/casino.js`, `site/public/duels.js`)
+## Casino (`site/casino.js`, `site/duels.js`, `site/casse.js`, et `casino.js`, `duels.js`, `casse.js` dans `site/public/`)
 
 Blackjack, mines, pont et crash dans le navigateur, avec les moteurs de `src/` : mêmes règles, mêmes 💧CUM, même banque, mêmes bilans, et une seule partie par jeu à la fois, Discord et site confondus. Le site tourne dans le pont, donc les parties en mémoire et leur minuterie sont communes. Quotidien et prêt de la banque sont aussi sur la page. Pierre-feuille-ciseaux, casse, `/braquage`, dons et boutique restent sur Discord.
 
@@ -46,7 +47,9 @@ Blackjack, mines, pont et crash dans le navigateur, avec les moteurs de `src/` :
 - Ce qui est caché (mines, vitre qui tient, carte du croupier, point de crash) n'est envoyé qu'à la fin de la partie.
 - Crash : on est payé au multiplicateur affiché au clic. Le crash est annoncé 0,2 s après son heure, et un clic encore en route est payé, au plus au point de crash. Rendu inférieur à 99,5 % même pour un robot (vérifié dans `tests/test-site-casino.js`).
 - Échecs et puissance 4 (`site/duels.js`) : une partie est le même objet que sur Discord, chacun la joue d'où il veut. Actions : `membres` (liste des adversaires), `jouer` (`contre` : `ia` ou un id, `niveau`, `couleur`, `mise`), `accepter`, `refuser`, `coup` (`de`, `vers`, `promotion`, ou `colonne`), `nulle`, `repondre`, `abandonner`. La page relit l'état toutes les secondes environ quand elle attend l'autre. Les coups possibles ne sont donnés qu'au joueur au trait. Pièces : `site/public/echecs.webp` (roi, dame, tour, fou, cavalier, pion ; blancs puis noirs).
-- Ce que le site affiche sur Discord, dans le salon du casino : un défi lancé ici (il notifie le défié, avec les boutons de `/duel`, puis le message suit la partie) et les gros gains (sans ping, seuils dans `src/economy.js`). `createSite({ versus: { post, sync } })` branche les défis ; sans lui (démo), rien n'est envoyé.
+- Pierre-feuille-ciseaux (`site/duels.js`, id `pfc`) : `coup` (`coup` : `p`, `f` ou `c`). Le coup de l'autre n'est envoyé qu'une fois la manche finie. Mains : `site/public/mains.webp`.
+- Casse (`site/casse.js`) : une seule équipe à la fois, Discord et site confondus. Actions : `jouer` (`mise`, `role` : ouvre l'équipe ou la rejoint), `role`, `quitter`, `lancer`, `porte`, `reaction`, `chiffre`, `percer` (`n`), `effacer`, `route` (`route`), `choix` (`choix`). La page ne reçoit ni les portes gardées, ni le code ou le point faible, ni l'indice des autres, ni les choix du partage avant la fin. Dessins : `casse.webp` (objets, 7 par ligne) et `coffre.webp`.
+- Ce que le site affiche sur Discord, dans le salon du casino : tout jeu à plusieurs lancé ici, avec ses boutons (défis, qui notifient le défié ; manches de crash et casses, sans ping), puis le message suit la partie ; et les gros gains (sans ping, seuils dans `src/economy.js`). Une manche de crash reprend le message de la précédente tant que personne n'a écrit après. `createSite({ discord: { post, sync } })` les branche ; sans lui (démo), rien n'est envoyé.
 - Le casino n'existe que dans le processus du pont (`casino: true`) ou en démo (soldes jetables). Lancé seul sur de vraies données, le site ne l'affiche pas.
 
 ## Classement historique
@@ -92,7 +95,8 @@ Monté dans le pont, on peut passer `memberInfo(id)` à `createSite()` pour lire
 ```bash
 SITE_DEMO=1 node site/server.js      # http://127.0.0.1:8090, données INVENTÉES
 node tests/test-site-casino.js       # casino
-node tests/test-site-duels.js        # échecs et puissance 4
+node tests/test-site-duels.js        # échecs, puissance 4, pierre-feuille-ciseaux
+node tests/test-site-casse.js        # casse, et jeux à plusieurs publiés sur Discord
 npm run test:site                    # confidentialité, OAuth simulé, scoring Hall of Fame
 ```
 `SITE_DEMO=1` génère un dossier temporaire de fausses données (`site/demo/`) et

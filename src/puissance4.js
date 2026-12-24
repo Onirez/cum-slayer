@@ -17,6 +17,7 @@ const CHALLENGE_MS = 120_000;
 const MOVE_MS = 3 * 60_000;
 const COOLDOWN_MS = 15_000;
 const MIN_RANKED_MOVES = 6; // en dessous, l'abandon éclair ne compte pas (anti-triche)
+const BONUS = { elo: 5, cum: 50 }; // partie classée, pour chaque jeton aligné au-delà de 4 (7 au plus)
 const { COLS, ROWS } = ai;
 
 // ---------- emojis ----------
@@ -55,12 +56,15 @@ const { challenge, accept, refuse, sweep } = table.duelFlow({
   seat: (g, flip) => { g.p1 = flip ? g.a : g.b; g.p2 = flip ? g.b : g.a; },
 });
 
+const extraOf = (g) => (g.win ? g.win.length - 4 : 0);
+const alignText = (g) => `${{ 4: 'Quatre', 5: 'Cinq', 6: 'Six', 7: 'Sept' }[g.win.length]} alignés`;
 // Classement Elo (même système que /duel, fichier à part) : parties entre deux membres seulement.
 function rate(g, winner) {
   if (g.level || !g.p1 || !g.p2) return null;
   if (g.moves.length < MIN_RANKED_MOVES) return { ranked: false, short: true };
   const draw = winner === null;
-  return ranked.record('puissance4', draw ? g.p1 : playerOf(g, winner), draw ? g.p2 : playerOf(g, other(winner)), { draw });
+  const extra = extraOf(g);
+  return ranked.record('puissance4', draw ? g.p1 : playerOf(g, winner), draw ? g.p2 : playerOf(g, other(winner)), { draw, bonus: extra ? { elo: BONUS.elo * extra, cum: BONUS.cum * extra } : null });
 }
 function finish(g, kind, winner) {
   if (g.state === 'playing') g.rating = rate(g, winner);
@@ -146,7 +150,7 @@ function buttons(g) {
 }
 
 const CHALLENGE_TITLE = '🔴 Défi de Puissance 4';
-const challengeMessage = (g) => table.challengeMessage(g, { prefix: 'p4', title: CHALLENGE_TITLE, game: 'au Puissance 4', text: 'Le premier à aligner 4 jetons gagne. Qui commence est tiré au sort.', site: 'puissance4' });
+const challengeMessage = (g) => table.challengeMessage(g, { prefix: 'p4', title: CHALLENGE_TITLE, game: 'au Puissance 4', text: 'Le premier à aligner 4 jetons gagne, et en aligner plus rapporte un bonus. Qui commence est tiré au sort.', site: 'puissance4' });
 
 const AI_WIN = ['Une IA de niveau {level} t\'a battu. Réfléchis à tes choix de vie.', 'Quatre jetons alignés, zéro cerveau de ton côté.'];
 const AI_LOSS = ['Tu as battu une IA de niveau {level}. Ne prends pas la grosse tête.', 'Bravo, tu as gagné contre un programme qui joue au hasard avec style.'];
@@ -186,7 +190,7 @@ function gameMessage(g, rand = Math.random) {
 function resultLine(g) {
   const r = g.result;
   const win = r.winner ? `${disc(r.winner)} **${colorName(r.winner)}** (${who(g, r.winner)})` : null;
-  if (r.kind === 'align') return `🏁 **Quatre alignés !** Victoire des ${win}`;
+  if (r.kind === 'align') return `🏁 **${alignText(g)} !** Victoire des ${win}`;
   if (r.kind === 'abandon') return `🏳️ ${who(g, other(r.winner))} abandonne. Victoire des ${win}`;
   if (r.kind === 'temps') return `⏱️ Temps écoulé pour ${who(g, other(r.winner))}. Victoire des ${win}`;
   return '🤝 **Match nul** (plateau plein)';
@@ -211,6 +215,7 @@ function endMessage(g, head, rand) {
   else if (g.rating) {
     const draw = r.winner === null;
     lines.push(duel.ratingText(g.rating, draw ? g.p1 : playerOf(g, r.winner), draw ? g.p2 : playerOf(g, other(r.winner)), 'Partie trop courte (moins de 3 coups chacun)'));
+    if (g.rating.bonus) lines.push(`🎯 **${alignText(g)}** : bonus de **+${g.rating.bonus.elo} Elo**${g.rating.bonus.cum ? ` et **+${g.rating.bonus.cum}** ${economy.unit()}` : ''}, déjà compté`);
   }
   return {
     content: '',
@@ -221,6 +226,6 @@ function endMessage(g, head, rand) {
 }
 
 module.exports = {
-  COMMAND_NAME, BUTTON_RE, COOLDOWN_MS, MOVE_MS, CHALLENGE_MS, EMOJI_KEYS, LEVELS: ai.LEVELS,
+  COMMAND_NAME, BUTTON_RE, COOLDOWN_MS, MOVE_MS, CHALLENGE_MS, EMOJI_KEYS, BONUS, LEVELS: ai.LEVELS, alignText,
   challenge, startAI, accept, refuse, get, busy, of, checkPlayer, play, resign, sweep, resetForTests, gameMessage, boardText,
 };

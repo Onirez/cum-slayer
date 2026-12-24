@@ -93,7 +93,8 @@ function position(doc, id) { return ladder(doc).findIndex((p) => p.id === id) + 
 
 // Applique le résultat d'un duel (ou d'une partie d'échecs : autre fichier, nulle possible). Au-delà de PAIR_RANKED_PER_DAY
 // parties par jour pour le même duo, elle ne compte plus. En cas de nulle, « winner » et « loser » ne sont que les deux joueurs.
-function recordResult(winnerId, loserId, now = Date.now(), file = duelFile(), draw = false, cap = PAIR_RANKED_PER_DAY) {
+// bonus : Elo en plus pour le vainqueur, sans rien retirer au perdant.
+function recordResult(winnerId, loserId, now = Date.now(), file = duelFile(), draw = false, cap = PAIR_RANKED_PER_DAY, bonus = 0) {
   const doc = load(file);
   const key = [winnerId, loserId].sort().join(':');
   const d = day(now);
@@ -106,7 +107,7 @@ function recordResult(winnerId, loserId, now = Date.now(), file = duelFile(), dr
   const l = doc.players[loserId] || fresh();
   const before = { w: rankFor(w.elo, position(doc, winnerId)), l: rankFor(l.elo, position(doc, loserId)) };
   const eloBefore = { w: w.elo, l: l.elo };
-  const gain = eloChange(w, l, draw ? 0.5 : 1);
+  const gain = eloChange(w, l, draw ? 0.5 : 1) + bonus;
   const loss = eloChange(l, w, draw ? 0.5 : 0);
   const lossApplied = l.elo - Math.max(0, l.elo + loss);
   w.elo = Math.max(0, w.elo + gain); w.games += 1;
@@ -144,9 +145,12 @@ function ratingText(r, wId, lId, shortReason = 'Partie trop courte') {
 // ---------- parties en cours (mémoire) ----------
 const table = createTable((g) => [g.a, g.b]); // id -> partie (src/game_table.js)
 const games = table.games;
-const { get, busy } = table;
+const { get, busy, of } = table;
 const finished = new Map(); // id -> duel joué jusqu'au bout (pour « Rejouer »)
 const resetForTests = () => { table.reset(); finished.clear(); };
+// Fin d'un duel : sorti de la table, mais l'objet garde son résultat (le site le montre, site/duels.js). kind : manches, temps
+// (forfait), nulles, vide (personne n'a joué), refus, annule, expire.
+function close(g, kind, winner = null) { games.delete(g.id); g.state = 'done'; g.result = { kind, winner }; }
 const ended = (g, now) => finished.set(g.id, { a: g.a, b: g.b, names: g.names, channelId: g.channelId, stake: g.stake ? g.stake.amount : 0, endedAt: now });
 
 // stake : mise de chaque joueur en $CUM (0 = sans mise), débitée tout de suite au défieur.
@@ -184,7 +188,7 @@ function refuse(id, userId) {
   const g = get(id);
   if (!g || g.state !== 'pending') return { ok: false, reason: 'gone' };
   if (userId !== g.b && userId !== g.a) return { ok: false, reason: 'not_target' };
-  games.delete(id);
+  close(g, userId === g.a ? 'annule' : 'refus');
   stakes.settle(g);
   return { ok: true, game: g, cancelled: userId === g.a };
 }
@@ -206,16 +210,17 @@ function move(id, userId, m, now = Date.now()) {
   if (roundWinner) g.score[roundWinner] += 1;
   const winner = [g.a, g.b].find((u) => g.score[u] >= WIN_ROUNDS) || null;
   if (winner) return { ok: true, status: 'done', game: g, roundWinner, winner, loser: winner === g.a ? g.b : g.a, ...finish(g, winner, now) };
-  if (g.rounds >= MAX_ROUNDS) { games.delete(g.id); ended(g, now); stakes.settle(g); return { ok: true, status: 'draw', game: g, roundWinner }; }
+  if (g.rounds >= MAX_ROUNDS) { close(g, 'nulles'); ended(g, now); stakes.settle(g); return { ok: true, status: 'draw', game: g, roundWinner }; }
   g.rounds += 1; g.deadline = now + ROUND_MS;
   return { ok: true, status: roundWinner ? 'round' : 'tie', game: g, roundWinner };
 }
-function finish(g, winner, now) {
-  games.delete(g.id);
+function finish(g, winner, now, kind = 'manches') {
+  close(g, kind, winner);
   ended(g, now);
   const loser = winner === g.a ? g.b : g.a;
   stakes.settle(g, winner);
-  return { result: require('./ranked').record('duel', winner, loser, { now }) }; // chargé ici : ranked.js s'appuie sur ce fichier
+  g.rating = require('./ranked').record('duel', winner, loser, { now }); // chargé ici : ranked.js s'appuie sur ce fichier
+  return { result: g.rating };
 }
 
 // Parties dont le délai est dépassé. Un seul coup joué = forfait de l'autre ; aucun = annulé ; défi sans réponse = expiré.
@@ -224,12 +229,12 @@ function sweep(now = Date.now()) {
   for (const [id, f] of finished) if (now - f.endedAt > REMATCH_MS) finished.delete(id);
   for (const g of [...games.values()]) {
     if (now < g.deadline) continue;
-    if (g.state === 'pending') { games.delete(g.id); stakes.settle(g); out.push({ game: g, kind: 'expired' }); continue; }
+    if (g.state === 'pending') { close(g, 'expire'); stakes.settle(g); out.push({ game: g, kind: 'expired' }); continue; }
     const played = [g.a, g.b].filter((u) => g.moves[u]);
     if (played.length === 1) {
       const winner = played[0];
-      out.push({ game: g, kind: 'forfeit', winner, loser: winner === g.a ? g.b : g.a, result: finish(g, winner, now).result });
-    } else { games.delete(g.id); stakes.settle(g); out.push({ game: g, kind: 'cancelled' }); }
+      out.push({ game: g, kind: 'forfeit', winner, loser: winner === g.a ? g.b : g.a, result: finish(g, winner, now, 'temps').result });
+    } else { close(g, 'vide'); stakes.settle(g); out.push({ game: g, kind: 'cancelled' }); }
   }
   return out;
 }
@@ -260,12 +265,12 @@ function rankBar(elo) {
 const blocks = (...parts) => parts.filter(Boolean).join('\n\n');
 const msg = (embed, components = [], allowed = NO_PING) => ({ content: '', embeds: [embed], components, allowed_mentions: allowed });
 
-const againButton = (g) => [{ type: 1, components: [{ type: 2, style: 1, label: 'Rejouer', emoji: { name: '🔁' }, custom_id: `duel:again:${g.id}` }] }];
+const againButton = (g) => [{ type: 1, components: [{ type: 2, style: 1, label: 'Rejouer', emoji: { name: '🔁' }, custom_id: `duel:again:${g.id}` }, ...economy.siteButtons('pfc')] }];
 
 function moveButtons(g, off = false) {
-  return [{ type: 1, components: Object.entries(MOVES).map(([k, v]) => ({
+  return [{ type: 1, components: [...Object.entries(MOVES).map(([k, v]) => ({
     type: 2, style: 2, label: v.label, emoji: buttonEmoji(v.key), custom_id: `duel:mv:${g.id}:${k}`, disabled: off,
-  })) }];
+  })), ...economy.siteButtons('pfc')] }];
 }
 
 // Défi : la mention du défié est dans le contenu (c'est elle qui le notifie), l'embed attend sa réponse.
@@ -284,6 +289,7 @@ function challengeMessage(g) {
     components: [{ type: 1, components: [
       { type: 2, style: 3, label: 'Accepter', emoji: buttonEmoji('duel_epees'), custom_id: `duel:acc:${g.id}` },
       { type: 2, style: 4, label: 'Refuser', emoji: { name: '🏳️' }, custom_id: `duel:ref:${g.id}` },
+      ...economy.siteButtons('pfc'),
     ] }],
     allowed_mentions: { users: [g.b] },
   };
@@ -396,6 +402,6 @@ function commandPayload() {
 module.exports = {
   COMMAND_NAME, BUTTON_RE, COOLDOWN_MS, ELO_START, K, K_PLACEMENT, PLACEMENT_GAMES, PAIR_RANKED_PER_DAY, MAX_ROUNDS, MOVES, RANKS,
   EMOJI_KEYS, setEmojis, emoji, expected, eloChange, rankFor, load, save, ladder, recordResult,
-  challenge, rematch, get, accept, refuse, move, sweep, busy, resetForTests,
+  WIN_ROUNDS, challenge, rematch, get, accept, refuse, move, sweep, busy, of, resetForTests,
   file: duelFile, ratingText, tag, rankBar, position, challengeMessage, roundMessage, afterMove, sweepMessage, declinedMessage, leaderboardMessage, commandPayload, moveButtons,
 };

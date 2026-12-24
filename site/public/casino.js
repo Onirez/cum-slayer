@@ -1,7 +1,7 @@
 'use strict';
 // Page Casino : dessine les parties et envoie les intentions du joueur à /casino/api. Aucune règle ici, le serveur décide de tout
-// et n'envoie jamais ce qui est caché. site.js appelle initializeCasino à chaque page affichée. Échecs et puissance 4 : duels.js,
-// qui reprend les outils communs (casinoKit).
+// et n'envoie jamais ce qui est caché. site.js appelle initializeCasino à chaque page affichée. Échecs, puissance 4 et pierre-feuille-ciseaux : duels.js,
+// et casse : casse.js, qui reprennent les outils communs (casinoKit).
 (() => {
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
   const fmt = (n) => Number(n).toLocaleString('fr-FR');
@@ -24,13 +24,28 @@
     return el;
   }
   const img = (src, cls) => h('img', { src: `/static/${src}`, alt: '', class: cls });
+  // Une partie à plusieurs est relue sans arrêt : on ne refait un bloc que s'il change, sinon un clic en cours serait perdu.
+  const shown = new WeakMap();
+  const fresh = (node, ...key) => { const k = JSON.stringify(key); if (shown.get(node) === k) return false; shown.set(node, k); return true; };
+  const face = (p, cls = '') => (p?.ai ? h('span', { class: `du-face ${cls}` }, img('avatar.jpg')) : p?.avatar ? h('span', { class: `du-face ${cls}` }, h('img', { src: p.avatar, alt: '' }))
+    : h('span', { class: `du-face ini ${cls}` }, p?.name ? Array.from(p.name)[0].toUpperCase() : '?'));
+  // Mise saisie : « 1 000 », « 2k », « max » ; null si elle est illisible.
+  function readBet(text, max) {
+    const t = text.toLowerCase().replace(/[\s\u00a0\u202f]/g, '');
+    if (/^(max|tout|tapis)$/.test(t)) return max;
+    const k = /^(\d{1,6}(?:[.,]\d{1,3})?)k$/.exec(t);
+    return k ? Math.round(Number(k[1].replace(',', '.')) * 1000) : /^\d{1,9}$/.test(t) ? Number(t) : null;
+  }
 
   let app = null;
   window.initializeCasino = (root) => {
     app?.close();
     app = null;
     const el = root.querySelector('.casino');
-    if (el) app = 'duel' in el.dataset ? window.openDuel(el) : el.dataset.jeu ? open(el) : home(el);
+    // Sur téléphone les onglets défilent : celui du jeu ouvert reste en vue.
+    const tab = el?.querySelector('.cs-tabs [aria-current]');
+    if (tab) tab.parentNode.scrollLeft = tab.offsetLeft - (tab.parentNode.clientWidth - tab.offsetWidth) / 2;
+    if (el) app = 'duel' in el.dataset ? window.openDuel(el) : 'casse' in el.dataset ? window.openCasse(el) : el.dataset.jeu ? open(el) : home(el);
   };
 
   async function ask(jeu, body) {
@@ -85,7 +100,7 @@
     };
   }
 
-  window.casinoKit = { h, img, fmt, signed, store, calm, ask, write, purse, jailed, LOST };
+  window.casinoKit = { h, img, fmt, signed, store, calm, ask, write, purse, jailed, fresh, face, readBet, LOST };
 
   // Accueil : seul le porte-monnaie est vivant. Quotidien et prêt ne dépendent d'aucun jeu, mais une demande en nomme toujours un.
   function home(el) {
@@ -177,14 +192,7 @@
 
     // ---------- mise et bouton principal ----------
     const bet = form.elements.namedItem('mise');
-    const parse = () => {
-      const t = bet.value.toLowerCase().replace(/[\s\u00a0\u202f]/g, '');
-      const max = Math.min(state.me.balance, rules.maxBet);
-      if (/^(max|tout|tapis)$/.test(t)) return max;
-      const k = /^(\d{1,6}(?:[.,]\d{1,3})?)k$/.exec(t);
-      if (k) return Math.round(Number(k[1].replace(',', '.')) * 1000);
-      return /^\d{1,9}$/.test(t) ? Number(t) : null;
-    };
+    const parse = () => readBet(bet.value, Math.min(state.me.balance, rules.maxBet));
     const setBet = (n) => { bet.value = String(Math.max(0, Math.min(rules.maxBet, Math.floor(n)))); store.set('mise', bet.value); tell(''); panel(); };
     const live = () => Boolean(state.game && state.game.state !== 'done');
 

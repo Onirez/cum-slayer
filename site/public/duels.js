@@ -1,16 +1,11 @@
 'use strict';
-// Échecs et puissance 4 du casino : dessine le plateau et envoie les intentions du joueur à /casino/api. Le serveur
+// Échecs, puissance 4 et pierre-feuille-ciseaux du casino : dessine le plateau et envoie les intentions du joueur à /casino/api. Le serveur
 // (site/duels.js) vérifie tout ; la page relit la partie à intervalle court, car l'autre peut jouer d'ici ou de Discord.
 (() => {
-  const { h, img, fmt, signed, store, ask, write, purse, LOST } = window.casinoKit;
+  const { h, img, fmt, signed, store, ask, write, purse, fresh, face, readBet, calm, LOST } = window.casinoKit;
   const FILES = 'abcdefgh';
   const PIECE = { k: 'roi', q: 'dame', r: 'tour', b: 'fou', n: 'cavalier', p: 'pion' };
   const SIDES = { echecs: ['Blancs', 'Noirs'], puissance4: ['Rouges', 'Jaunes'] };
-  // La page est relue sans arrêt : on ne refait un bloc que s'il change, sinon un clic en cours serait perdu.
-  const shown = new WeakMap();
-  const fresh = (node, ...key) => { const k = JSON.stringify(key); if (shown.get(node) === k) return false; shown.set(node, k); return true; };
-  const face = (p, cls = '') => (p?.ai ? h('span', { class: `du-face ${cls}` }, img('avatar.jpg')) : p?.avatar ? h('span', { class: `du-face ${cls}` }, h('img', { src: p.avatar, alt: '' }))
-    : h('span', { class: `du-face ini ${cls}` }, p?.name ? Array.from(p.name)[0].toUpperCase() : '?'));
 
   // ---------- plateau d'échecs ----------
   const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR';
@@ -221,7 +216,70 @@
     };
   }
 
-  const BOARDS = { echecs: chessBoard, puissance4: fourBoard };
+  // ---------- arène de pierre-feuille-ciseaux ----------
+  const SIGNS = { p: 'Pierre', f: 'Feuille', c: 'Ciseaux' };
+  const SHAKE_MS = 900; // les poings s'agitent, puis les coups se montrent
+  const SHOW_MS = 2600;
+  function signBoard(play) {
+    const hand = (row, k = 'p') => h('i', { class: `pf-hand ${row}`, 'data-k': k, 'aria-hidden': 'true' });
+    const mine = hand('own');
+    const his = hand('foe');
+    const note = h('p', { class: 'pf-note', role: 'status' });
+    const dots = [h('span', { class: 'pf-dots own' }), h('span', { class: 'pf-dots foe' })];
+    const past = h('ol', { class: 'pf-past', 'aria-label': 'Manches jouées' });
+    const picks = Object.entries(SIGNS).map(([k, name]) => h('button', { type: 'button', class: 'pf-pick', 'data-pick': k, on: () => { if (open) { chosen = k; open = false; paint(); play({ coup: k }); } } }, hand('up', k), h('b', {}, name)));
+    const arena = h('div', { class: 'pf-arena' }, dots[0], dots[1], mine, h('span', { class: 'pf-burst' }), his, note);
+    const el = h('div', { class: 'du-board pf' }, arena, h('div', { class: 'pf-picks', role: 'group', 'aria-label': 'Ton coup' }, ...picks), past);
+    let g = null;
+    let id = null;
+    let rounds = 0; // manches déjà montrées
+    let until = 0; // fin du dévoilement en cours
+    let timer = null;
+    let open = false;
+    let chosen = null; // coup cliqué, avant la réponse du serveur
+    function paint() {
+      const now = performance.now();
+      const live = g?.state === 'playing';
+      const last = g?.history?.[rounds - 1];
+      const showing = last && (now < until || !live);
+      const shaking = showing && now < until - SHOW_MS + SHAKE_MS;
+      open = live && !showing && !g.pick && !chosen;
+      const pick = g?.pick || chosen;
+      const mood = shaking ? 'shake' : showing ? (last.winner === null ? 'tie' : last.winner === g.me ? 'win' : 'lose') : live ? 'play' : 'idle';
+      arena.dataset.mood = mood;
+      mine.dataset.k = shaking ? 'p' : showing ? last.picks[g.me] : pick || 'p';
+      his.dataset.k = shaking || !showing ? 'p' : last.picks[1 - g.me];
+      mine.classList.toggle('set', Boolean(live && !showing && pick));
+      his.classList.toggle('set', Boolean(live && !showing && g.played[1 - g.me]));
+      note.textContent = shaking ? 'Pierre, feuille…' : showing ? { tie: 'Égalité, on rejoue', win: 'Manche pour toi', lose: 'Manche perdue' }[mood]
+        : live ? (pick ? (g.played[1 - g.me] ? '' : 'On attend l’autre') : `Manche ${g.round} : à toi`) : '';
+      const seen = shaking ? rounds - 1 : rounds;
+      dots.forEach((d, i) => {
+        const side = i ? 1 - (g?.me || 0) : g?.me || 0;
+        const won = (g?.history || []).slice(0, seen).filter((r) => r.winner === side).length;
+        if (fresh(d, won)) d.replaceChildren(...[0, 1].map((n) => h('i', { class: n < won ? 'on' : null })));
+      });
+      if (fresh(past, g?.id, seen)) past.replaceChildren(...(g?.history || []).slice(0, seen).map((r) => h('li', { class: r.winner === null ? null : r.winner === g.me ? 'win' : 'lose' }, hand('own', r.picks[g.me]), hand('foe', r.picks[1 - g.me]))));
+      for (const b of picks) { b.disabled = !open; b.classList.toggle('on', live && !showing && b.dataset.pick === pick); }
+      clearTimeout(timer);
+      if (showing && now < until) timer = setTimeout(paint, (shaking ? until - SHOW_MS + SHAKE_MS : until) - now + 5);
+    }
+    return {
+      el,
+      draw(next) {
+        const n = next?.history?.length || 0;
+        if (id !== (next?.id || null)) { id = next?.id || null; rounds = n; until = 0; chosen = null; } // partie ouverte en cours de route : rien à rejouer
+        g = next;
+        if (n > rounds) { rounds = n; chosen = null; until = performance.now() + (calm.matches ? SHOW_MS - SHAKE_MS : SHOW_MS); }
+        if (g?.pick) chosen = null;
+        paint();
+      },
+      failed() { chosen = null; paint(); },
+      close() { clearTimeout(timer); },
+    };
+  }
+
+  const BOARDS = { echecs: chessBoard, puissance4: fourBoard, pfc: signBoard };
 
   window.openDuel = (el) => {
     const $ = (s) => el.querySelector(s);
@@ -239,7 +297,7 @@
     let foe = null;
     try { foe = JSON.parse(store.get('adversaire')); } catch { /* rien d'enregistré */ }
 
-    const board = BOARDS[jeu]((body) => act({ action: 'coup', id: state.game.id, ...body }));
+    const board = BOARDS[jeu]((body) => act({ action: 'coup', id: state.game.id, ...body }).then((r) => { if (!r?.ok) board.failed?.(); }));
     const seat = () => {
       const node = { face: h('span'), name: h('b'), sub: h('small'), clock: h('time') };
       node.el = h('div', { class: 'du-seat' }, node.face, h('span', { class: 'du-who' }, node.name, node.sub), node.clock);
@@ -290,7 +348,7 @@
       const g = state.game;
       const live = g && g.state !== 'done';
       if (document.hidden && !live) return;
-      const ms = !live ? 5000 : g.state === 'challenge' ? 1500 : g.thinking ? 450 : g.turn === g.me ? 3000 : 1100;
+      const ms = !live ? 5000 : g.state === 'challenge' ? 1500 : g.thinking ? 450 : g.played ? (g.played[g.me] ? 700 : 1500) : g.turn === g.me ? 3000 : 1100;
       timer = setTimeout(look, document.hidden ? 5000 : ms);
     }
     const wake = () => { if (!document.hidden) look(); };
@@ -310,12 +368,7 @@
     const field = (n) => form.elements.namedItem(n);
     const contre = () => field('contre').value;
     const bet = field('mise');
-    const stake = () => {
-      const t = bet.value.toLowerCase().replace(/[\s\u00a0\u202f]/g, '');
-      if (/^(max|tout|tapis)$/.test(t)) return Math.min(state.me.balance, rules.maxStake);
-      const k = /^(\d{1,6}(?:[.,]\d{1,3})?)k$/.exec(t);
-      return k ? Math.round(Number(k[1].replace(',', '.')) * 1000) : /^\d{0,9}$/.test(t) ? Number(t) : null;
-    };
+    const stake = () => (bet.value.trim() ? readBet(bet.value, Math.min(state.me.balance, rules.maxStake)) : 0);
     function choose(p) {
       foe = { id: p.id, name: p.name, avatar: p.avatar };
       store.set('adversaire', JSON.stringify(foe));
@@ -323,7 +376,7 @@
     }
     for (const n of ['contre', 'niveau', 'couleur']) {
       const kept = store.get(`${jeu}:${n}`);
-      if (kept && [...field(n)].some((i) => i.value === kept)) field(n).value = kept;
+      if (kept && field(n) instanceof RadioNodeList && [...field(n)].some((i) => i.value === kept)) field(n).value = kept;
     }
     form.addEventListener('change', (e) => { if (e.target.type === 'radio') { store.set(`${jeu}:${e.target.name}`, e.target.value); draw(); } });
     bet.addEventListener('input', () => { write(say, ''); panel(); });
@@ -362,7 +415,7 @@
       const text = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
       if (g.state === 'challenge') { const t = veil.querySelector('time'); if (t) t.textContent = text; return; }
       seats.forEach((s, i) => {
-        const his = (i === 1) === (g.turn === g.me);
+        const his = g.played ? !g.played[i ? g.me : 1 - g.me] : (i === 1) === (g.turn === g.me);
         s.clock.textContent = his && !g.thinking ? text : '';
         s.clock.classList.toggle('late', his && left <= 30);
       });
@@ -374,10 +427,10 @@
       const g = state.game;
       const live = g && g.state !== 'done';
       const played = g && g.turn !== undefined; // un défi n'a pas encore de camps
-      const color = field('couleur').value;
+      const color = field('couleur')?.value;
       // Avant la partie, le plateau montre déjà les réglages choisis.
       const me = played ? g.me : contre() === 'ia' && color === 'b' ? 1 : 0;
-      const names = SIDES[jeu];
+      const names = SIDES[jeu] || ['', ''];
       const rival = g && (live || played) ? g.players[1 - g.me] : contre() === 'ia' ? { ai: true, name: 'L’IA', level: field('niveau').value } : foe;
       const myself = g ? g.players[g.me] : { name: 'Toi', avatar: el.dataset.avatar };
       const known = played || (contre() === 'ia' && color !== 'r' && !live);
@@ -392,6 +445,7 @@
         s.el.classList.toggle('turn', Boolean(live && played && g.turn === side));
         s.el.classList.toggle('win', Boolean(!live && g?.result && g.result.winner === side));
         if (live && played && g.turn === side) s.sub.textContent += i ? ' · à toi de jouer' : g.thinking ? ' · réfléchit…' : ' · joue';
+        if (jeu === 'pfc') s.sub.textContent = live && played ? (g.played[side] ? 'A joué' : i ? 'À toi de jouer' : 'Réfléchit…') : '';
       });
       board.draw(played ? g : null, me);
       veil.hidden = !(g?.state === 'challenge');
@@ -440,7 +494,7 @@
       result.hidden = !g || live;
       if (g && !live) outcome(g);
       const vsAI = contre() === 'ia';
-      $('[data-ia]').hidden = !vsAI;
+      if ($('[data-ia]')) $('[data-ia]').hidden = !vsAI;
       $('[data-membre]').hidden = vsAI;
       sheet.hidden = !(live && g.turn !== undefined && (g.stake || g.log?.length));
       if (!sheet.hidden && fresh(sheet, g.id, g.log?.length)) {
@@ -453,6 +507,7 @@
       }
       if (live) {
         const list = choices(g);
+        moves.hidden = !list.length;
         if (fresh(moves, g.id, busy, list)) moves.replaceChildren(...list.map((m) => h('button', { type: 'button', class: `cs-move ${m.kind || ''}`, disabled: busy || m.off, on: m.run }, m.text)));
         return;
       }
@@ -477,6 +532,7 @@
         return g.me === 0 ? [{ text: 'Retirer mon défi', kind: 'wide', run: run('refuser') }]
           : [{ text: g.stake ? `Accepter · ${fmt(g.stake)}` : 'Accepter', kind: 'pink', off: g.stake > state.me.balance, run: run('accepter') }, { text: 'Refuser', run: run('refuser') }];
       }
+      if (jeu === 'pfc') return []; // les coups sont sous les mains
       if (sure) return [{ text: 'Oui, j’abandonne', kind: 'red', run: run('abandonner') }, { text: 'Continuer', run: () => { sure = false; panel(); } }];
       const leave = { text: 'Abandonner', run: () => { sure = true; panel(); } };
       if (jeu !== 'echecs' || g.level) return [{ ...leave, kind: 'wide' }];
@@ -485,6 +541,6 @@
     }
 
     draw();
-    return { close() { closed = true; clearTimeout(timer); clearInterval(ticking); document.removeEventListener('visibilitychange', wake); money.close(); } };
+    return { close() { closed = true; clearTimeout(timer); clearInterval(ticking); document.removeEventListener('visibilitychange', wake); board.close?.(); money.close(); } };
   };
 })();

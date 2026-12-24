@@ -1,5 +1,5 @@
 'use strict';
-// Échecs et puissance 4 du site : mêmes parties que /duel (Elo, mises, délais), jouables depuis le site ou Discord, message Discord
+// Échecs, puissance 4 et pierre-feuille-ciseaux du site : mêmes parties que /duel (Elo, mises, délais), jouables depuis le site ou Discord, message Discord
 // tenu à jour, et rien qu'un joueur ne puisse faire à la place de l'autre.
 const fs = require('fs');
 const os = require('os');
@@ -9,6 +9,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-duels-'));
 for (const n of ['ECONOMY', 'ECHECS', 'P4', 'DUEL', 'ELO_GENERAL', 'REWARDS', 'SEASONS']) process.env[`${n}_FILE`] = path.join(tmp, `${n.toLowerCase()}.json`);
 process.env.USERMEM_DIR = path.join(tmp, 'users');
 const eco = require('../src/economy');
+const duel = require('../src/duel');
 const echecs = require('../src/echecs');
 const puissance4 = require('../src/puissance4');
 const slash = require('../src/slash');
@@ -23,14 +24,15 @@ const A = { id: '100000000000000001', name: 'Alice' }; const B = { id: '10000000
 const people = [A, B, C];
 const lines = [];
 const sent = []; // messages Discord : { body, edits }
-const { versus } = createGames({ client: { user: { id: '9' } }, log: (l) => lines.push(l), slashAllowed: () => true });
+const { site: discord } = createGames({ client: { user: { id: '9' } }, log: (l) => lines.push(l), slashAllowed: () => true });
 const send = async (body) => { const m = { id: String(sent.length + 1), body, edits: [], edit: async (x) => { m.edits.push(x); return m; } }; sent.push(m); return m; };
-const casino = createCasino({
+const open = () => createCasino({
   person: (id) => (usermem.loadOptoutFresh().has(id) ? null : { name: people.find((p) => p.id === id)?.name || null, avatar: null }),
-  players: () => people, versus: { post: (jeu, g) => versus.post(jeu, g, send), sync: versus.sync }, log: (l) => lines.push(l),
+  players: () => people, discord: { post: (jeu, g) => discord.post(jeu, g, send), sync: discord.sync }, log: (l) => lines.push(l),
 });
+let casino = open();
 const act = (user, jeu, action, extra = {}) => casino.act(user, { jeu, action, ...extra });
-const reset = () => { echecs.resetForTests(); puissance4.resetForTests(); slash.resetLimitsForTests(); sent.length = 0; for (const f of fs.readdirSync(tmp)) if (f.endsWith('.json')) fs.rmSync(path.join(tmp, f)); };
+const reset = () => { duel.resetForTests(); echecs.resetForTests(); puissance4.resetForTests(); slash.resetLimitsForTests(); sent.length = 0; for (const f of fs.readdirSync(tmp)) if (f.endsWith('.json')) fs.rmSync(path.join(tmp, f)); };
 
 (async () => {
   // ---------- défi avec mise ----------
@@ -102,6 +104,58 @@ const reset = () => { echecs.resetForTests(); puissance4.resetForTests(); slash.
   await wait(5);
   ok(r.game.state === 'done' && r.game.win.length === 4 && r.game.win.includes(21) && r.game.result.why === 'Quatre alignés' && r.game.moves.length === 7 && r.game.result.elo.d > 0, 'puissance 4 : quatre alignés, Elo');
   ok(/Quatre alignés/.test(JSON.stringify(sent.at(-1).edits.at(-1))), 'puissance 4 : fin affichée sur Discord');
+  slash.resetLimitsForTests();
+  r = act(A, 'puissance4', 'jouer', { contre: B.id });
+  await wait(5);
+  act(B, 'puissance4', 'accepter', { id: r.game.id });
+  const p6 = puissance4.get(r.game.id);
+  const [R6, J6] = p6.p1 === A.id ? [A, B] : [B, A];
+  [0, 0, 1, 1, 3, 3, 4, 4, 5, 5].forEach((colonne, i) => act(i % 2 ? J6 : R6, 'puissance4', 'coup', { id: p6.id, colonne }));
+  const w6 = act(R6, 'puissance4', 'coup', { id: p6.id, colonne: 2 }).game;
+  const l6 = act(J6, 'puissance4', 'etat').game;
+  ok(w6.win.length === 6 && w6.result.why === 'Six alignés' && w6.result.note === 'Bonus : +10 Elo et +100 💧CUM.' && w6.result.cum === 200 && l6.result.why === 'Six alignés' && !l6.result.note, 'puissance 4 : six alignés, bonus annoncé au vainqueur');
+
+  // ---------- pierre-feuille-ciseaux ----------
+  reset();
+  casino = open(); // compteur de clics remis à zéro
+  const names = { [A.id]: 'Alice', [B.id]: 'Bob' };
+  ok(!act(A, 'pfc', 'jouer', { contre: 'ia' }).ok && sent.length === 0, 'pierre-feuille-ciseaux : pas contre l\'IA');
+  r = act(A, 'pfc', 'jouer', { contre: B.id, mise: '100' });
+  await wait(5);
+  let d = r.game.id;
+  ok(r.ok && r.game.state === 'challenge' && r.me.balance === 900 && sent[0].body.allowed_mentions.users.join() === B.id && sent[0].body.components[0].components[0].custom_id === `duel:acc:${d}` && /20 secondes/.test(act(A, 'pfc', 'jouer', { contre: C.id }).error), 'pfc : défi avec mise, affiché sur Discord');
+  ok(!act(B, 'pfc', 'coup', { id: d, coup: 'p' }).ok && act(B, 'pfc', 'accepter', { id: d }).game.round === 1, 'pfc : accepté par le défié');
+  r = act(A, 'pfc', 'coup', { id: d, coup: 'p' });
+  const hisView = act(B, 'pfc', 'etat');
+  ok(r.game.pick === 'p' && r.game.played.join() === 'true,false' && hisView.game.pick === null && hisView.game.played.join() === 'true,false' && !JSON.stringify(hisView.game).includes('"p"'), 'pfc : le coup de l\'autre reste caché');
+  ok(/déjà joué/.test(act(A, 'pfc', 'coup', { id: d, coup: 'f' }).error) && /pas permis/.test(act(B, 'pfc', 'coup', { id: d, coup: 'toString' }).error) && !act(C, 'pfc', 'coup', { id: d, coup: 'p' }).ok && !act(A, 'pfc', 'abandonner', { id: d }).ok, 'pfc : deuxième coup, coup inconnu, tiers et abandon refusés');
+  r = act(B, 'pfc', 'coup', { id: d, coup: 'c' });
+  await wait(5);
+  ok(r.game.score.join() === '1,0' && r.game.round === 2 && r.game.history[0].picks.join() === 'p,c' && r.game.history[0].winner === 0 && r.game.played.join() === 'false,false', 'pfc : manche dévoilée, la suivante commence');
+  ok(/Manche 2/.test(sent[0].edits.at(-1).embeds[0].title) && /Dernière manche/.test(sent[0].edits.at(-1).embeds[0].description), 'pfc : le message Discord suit');
+  duel.move(d, B.id, 'f'); // joué depuis Discord
+  r = act(A, 'pfc', 'coup', { id: d, coup: 'c' });
+  await wait(5);
+  ok(r.game.state === 'done' && r.game.result.outcome === 'win' && r.game.result.why === '2 manches à 0' && r.game.result.net === 90 && r.game.result.elo.d > 0 && r.game.result.cum === 100 && r.rank.wins === 1, 'pfc : gagné, mise, Elo et récompense');
+  ok(act(B, 'pfc', 'etat').game.result.outcome === 'lose' && /remporte le duel/.test(sent[0].edits.at(-1).embeds[0].title) && sent[0].edits.at(-1).components[0].components[0].custom_id === `duel:again:${d}`, 'pfc : fin affichée des deux côtés');
+  ok(casino.state(A, 'pfc', { fresh: true }).game === null && act(A, 'pfc', 'etat').game === null, 'pfc : page rouverte, le vieux résultat ne revient pas');
+  slash.resetLimitsForTests();
+  d = act(A, 'pfc', 'jouer', { contre: B.id, mise: '100' }).game.id;
+  await wait(5);
+  r = act(A, 'pfc', 'refuser', { id: d });
+  await wait(5);
+  ok(r.game.result.outcome === 'void' && /Défi retiré/.test(r.game.result.why) && /mise est rendue/.test(r.game.result.why) && sent[1].edits.at(-1).embeds[0].title === '✖️ Défi retiré', 'pfc : défi retiré, mise rendue');
+  slash.resetLimitsForTests();
+  d = act(A, 'pfc', 'jouer', { contre: B.id }).game.id;
+  act(B, 'pfc', 'accepter', { id: d });
+  duel.sweep(Date.now() + 200_000);
+  ok(act(A, 'pfc', 'etat').game.result.why === 'Personne n’a joué, duel annulé.', 'pfc : personne n\'a joué');
+  slash.resetLimitsForTests();
+  d = act(A, 'pfc', 'jouer', { contre: B.id }).game.id;
+  act(B, 'pfc', 'accepter', { id: d });
+  act(B, 'pfc', 'coup', { id: d, coup: 'p' });
+  duel.sweep(Date.now() + 200_000);
+  ok(act(B, 'pfc', 'etat').game.result.why === `Temps écoulé pour ${names[A.id]}` && act(A, 'pfc', 'etat').game.result.outcome === 'lose', 'pfc : forfait de qui n\'a pas joué');
 
   // ---------- contre l'IA ----------
   reset();
@@ -125,6 +179,6 @@ const reset = () => { echecs.resetForTests(); puissance4.resetForTests(); slash.
   ok(r.game.state === 'challenge' && !JSON.stringify(r).includes('Chloé'), 'membre en opt-out : jamais nommé sur le site');
 
   fs.rmSync(tmp, { recursive: true, force: true });
-  console.log(fail ? `${fail} échec(s)` : 'ok échecs et puissance 4 du site');
+  console.log(fail ? `${fail} échec(s)` : 'ok échecs, puissance 4 et pierre-feuille-ciseaux du site');
   process.exit(fail ? 1 : 0);
 })().catch((err) => { console.error(err); process.exit(1); });
