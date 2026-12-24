@@ -7,6 +7,7 @@ const path = require('path');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'blackjack-'));
 process.env.ECONOMY_FILE = path.join(tmp, 'economy.json');
 const eco = require('../src/economy');
+let cash = eco.useLocal({ bank: 1_000_000 });
 const BANK = 1e9; // banque bien remplie : les gains sont payés en entier (plafond de la banque testé à part)
 const bj = require('../src/blackjack');
 
@@ -17,7 +18,7 @@ const NOW = Date.parse('2026-12-22T12:00:00Z');
 const card = (s) => ({ r: s.slice(0, -1), s: s.slice(-1) });
 // Paquet truqué : on donne les cartes dans l'ordre de distribution (joueur, joueur, croupier, croupier, puis les tirages).
 const rig = (...cs) => cs.map(card).reverse();
-const reset = (balance = 1000) => { bj.resetForTests(); fs.rmSync(process.env.ECONOMY_FILE, { force: true }); eco.setBankForTests(BANK); if (balance !== 1000) { eco.credit(U, 0); eco.debit(U, 1000 - balance); } };
+const reset = (balance = 1000) => { bj.resetForTests(); fs.rmSync(process.env.ECONOMY_FILE, { force: true }); cash = eco.useLocal({ bank: BANK }); if (balance !== 1000) { cash.credit(U, 0); cash.credit(U, -(1000 - balance)); } };
 const play = (bet, cards, uid = U) => bj.start({ userId: uid, channelId: '5', bet, now: NOW, deck: rig(...cards) });
 // Le croupier joue à son rythme (sweep, une carte par seconde) : fin() le fait jouer jusqu'au bout.
 const T = (m) => `${m.content}\n${JSON.stringify(m.embeds)}`;
@@ -38,10 +39,10 @@ ok(bj.newDeck(() => 0).length === 52, 'mélange avec tirage injectable');
 // Mises
 reset();
 ok(play(-5, ['10♠', '9♥', '10♦', '7♣']).reason === 'bet' && play(20000, ['10♠', '9♥', '10♦', '7♣']).reason === 'bet', 'mise hors limites refusée');
-// Mise de 0 : une partie pour le fun, même sans $CUM.
+// Mise de 0 : une partie pour le fun, même sans ROY.
 reset(0);
 const z0 = play(0, ['10♠', '9♥', '10♦', '7♣']);
-ok(z0.ok && eco.balance(U) === 0 && Object.keys(eco.load().pending).length === 0, 'mise de 0 : partie possible sans $CUM, rien de bloqué');
+ok(z0.ok && eco.balance(U) === 0 && Object.keys(eco.load().pending).length === 0, 'mise de 0 : partie possible sans ROY, rien de bloqué');
 stand(z0.game.id, U);
 ok(z0.game.result.outcome === 'win' && z0.game.result.payout === 0 && eco.balance(U) === 0 && !eco.casinoOf(U).blackjack && /mise de 0/.test(T(bj.gameMessage(z0.game))), 'mise de 0 : gagnée sans rien toucher, hors bilan casino');
 reset(0);
@@ -66,20 +67,20 @@ ok(stand(g.id, U).reason === 'gone', 'partie finie : plus d\'action');
 reset();
 g = play(100, ['A♠', 'K♥', '9♦', '7♣']).game;
 ok(g.state === 'done' && g.result.outcome === 'blackjack' && g.result.net === 150 && eco.balance(U) === 1150, 'blackjack payé 3:2');
-// Banque cûm slayer : elle doit pouvoir payer un blackjack (3:2) pour qu'on joue, et toute la mise pour doubler ou séparer.
-reset(); eco.setBankForTests(149);
+// Banque du Royaume : un quart de ce qu'elle a doit couvrir un blackjack (3:2) pour qu'on joue, et toute la mise pour doubler ou séparer.
+reset(); cash.setBank(599);
 ok(play(100, ['A♠', 'K♥', '9♦', '7♣']).reason === 'bank' && eco.balance(U) === 1000, 'banque trop pauvre pour payer un blackjack : partie refusée, rien de débité');
-eco.setBankForTests(150);
+cash.setBank(600);
 g = play(100, ['A♠', 'K♥', '9♦', '7♣']).game;
-ok(g.result.outcome === 'blackjack' && g.result.payout === 250 && eco.bank() === 0 && eco.balance(U) === 1150, 'blackjack payé par la banque');
-eco.setBankForTests(150);
+ok(g.result.outcome === 'blackjack' && g.result.payout === 250 && eco.bank() === 450 && eco.balance(U) === 1150, 'blackjack payé par la banque');
+cash.setBank(600);
 g = play(100, ['6♠', '5♥', 'K♦', '7♣', '10♠']).game;
 ok(bj.double(g.id, U, NOW).reason === 'bank' && /"disabled":true/.test(JSON.stringify(bj.gameMessage(g).components[0].components[2])), 'doubler refusé si la banque ne couvre pas toute la mise');
 fin(bj.stand(g.id, U, NOW));
-ok(g.result.outcome === 'lose' && eco.bank() === 250, 'main perdue : la mise va à la banque');
+ok(g.result.outcome === 'lose' && eco.bank() === 700, 'main perdue : la mise va à la banque');
 // Filet de sécurité : la banque vidée pendant la partie (autres joueurs), le gain est plafonné et la partie le dit.
 g = play(100, ['10♠', '9♥', 'K♦', '7♣']).game;
-eco.setBankForTests(0);
+cash.setBank(0);
 fin(bj.stand(g.id, U, NOW));
 ok(g.result.outcome === 'win' && g.result.payout === 100 && g.result.due === 200 && /n'avait pas assez/.test(T(bj.gameMessage(g))), 'banque vidée en cours de partie : gain plafonné, affiché');
 reset();
@@ -228,7 +229,7 @@ ok(timed.length === 1 && timed[0].result.timeout && timed[0].result.hands.length
 reset();
 r = play(100, ['8♠', '8♥', '10♦', '7♣', '10♣', '9♠']);
 split(r.game.id, U);
-ok(eco.refundPending() === 1 && eco.balance(U) === 1000, 'redémarrage après séparation : les deux mises sont rendues');
+ok(eco.open() === 1 && eco.balance(U) === 1000, 'redémarrage après séparation : les deux mises sont rendues');
 
 // Délai : on reste
 reset();
@@ -241,7 +242,7 @@ ok(done.length === 1 && done[0].result.timeout && done[0].result.outcome === 'wi
 reset();
 play(300, ['10♠', '9♥', '10♦', '7♣']);
 ok(eco.balance(U) === 700, 'mise en jeu');
-ok(eco.refundPending() === 1 && eco.balance(U) === 1000, 'redémarrage en pleine partie : mise rendue');
+ok(eco.open() === 1 && eco.balance(U) === 1000, 'redémarrage en pleine partie : mise rendue');
 
 // Messages
 reset();
@@ -263,7 +264,7 @@ ok(bj.replay(g.id, '999999999999999999').reason === 'not_player' && bj.betModal(
 ok(bj.replay('deadbeef', U).reason === 'gone', 'rejouer : partie inconnue');
 const modal = bj.betModal(g.id, U);
 ok(bj.MODAL_RE.test(modal.custom_id) && modal.components[0].components[0].type === 4 && modal.components[0].components[0].value === '100', 'fenêtre de saisie préremplie avec la dernière mise');
-ok(bj.parseBet('1 000') === 1000 && bj.parseBet('250 jetons') === 250 && bj.parseBet('abc') === null && bj.parseBet('-5') === null && bj.parseBet('') === null, 'saisie de la mise tolérante');
+ok(bj.parseBet('1 000') === 1000 && bj.parseBet('250 ROY') === 250 && bj.parseBet('abc') === null && bj.parseBet('-5') === null && bj.parseBet('') === null, 'saisie de la mise tolérante');
 ok(bj.parseBet('2k') === 2000 && bj.parseBet('1,5k') === 1500 && bj.parseBet('2.5 k') === 2500 && bj.parseBet('max', 3456) === 3456 && bj.parseBet('Tapis', 50_000) === bj.MAX_BET && bj.parseBet('tout', 0) === 0, 'mise : « 2k », « 1,5k », « max » / « tapis » (solde plafonné)');
 ok(bj.replay(g.id, U, -1).reason === 'bet' && bj.get(g.id) === null, 'rejouer : mise invalide refusée, rejouable ensuite');
 const again = bj.replay(g.id, U, 50);

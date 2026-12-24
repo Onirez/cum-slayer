@@ -118,7 +118,11 @@ function build(dir = path.join(os.tmpdir(), 'cum-slayer-site-demo')) {
     7: { balance: 15_000, ...casino('pont', 12, 6_000, 6_000, 31.04) }, 8: { balance: 7_760, ...casino('crash', 30, 820, 2_100, 6.2) },
     9: { balance: 5_020, ...casino('mines', 19, -430, 900, 4.1) }, 10: { balance: 3_300, ...casino('blackjack', 52, 310, 1_500) },
   };
-  fs.writeFileSync(path.join(dir, 'economy.json'), JSON.stringify({ players: Object.fromEntries(Object.entries(players).map(([n, p]) => [String(100000000000000000n + BigInt(n)), p])) }));
+  const each = (pick) => Object.fromEntries(Object.entries(players).map(([n, p]) => [String(100000000000000000n + BigInt(n)), pick(p)]));
+  fs.writeFileSync(path.join(dir, 'economy.json'), JSON.stringify({
+    players: each((p) => ({ casino: p.casino })), jackpots: { mega: 1_122_000, petit: 91_400 }, // 6 610 et 557
+    jackpotWins: [{ id: '100000000000000004', key: 'petit', amount: 684, game: 'mines', at: now - 5 * 3_600_000 }],
+  }));
   // Member directory cache (what the bridge's SITE_MEMBERS_EXPORT would write). No real avatars: demo placeholders.
   fs.mkdirSync(path.join(dir, 'site'), { recursive: true });
   const dirMembers = {};
@@ -127,7 +131,7 @@ function build(dir = path.join(os.tmpdir(), 'cum-slayer-site-demo')) {
   dirMembers[NOTES_BOT_ID] = { name: 'Exemple_Calendrier', bot: true, demo: true };
   fs.writeFileSync(path.join(dir, 'site', 'members.json'), JSON.stringify({ updatedAt: new Date(now).toISOString(), members: dirMembers }));
   buildHallOfFame(path.join(dir, 'halloffame.json'), rand, now);
-  return { dir, members: MEMBERS.filter(([id]) => id !== '100000000000000007').map(([id, name]) => ({ id, name })) };
+  return { dir, balances: each((p) => p.balance), members: MEMBERS.filter(([id]) => id !== '100000000000000007').map(([id, name]) => ({ id, name })) };
 }
 
 // Fake clashes fed through the REAL scoring module (src/halloffame.js), exactly

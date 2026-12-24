@@ -6,7 +6,7 @@
 // Citations possibles : membres encore sur le serveur, humains, ni en opt-out ni protégés (/protection) ; messages d'au moins
 // 4 mots et 20 lettres, vieux d'au moins un jour, sans lien, mention (y compris « @nom », la forme gardée en mémoire), pièce jointe, bloc de code ni donnée sensible, venant d'un
 // salon que @everyone peut lire (le pont fournit canQuote : pas de NSFW, pas de fil privé). Les autres noms proposés viennent
-// des mêmes membres. 1 point et 20 $CUM par manche gagnée (src/party_scores.js), s'il y a eu au moins 2 joueurs.
+// des mêmes membres. 1 point et 20 ROY par manche gagnée (src/party_scores.js), s'il y a eu au moins 2 joueurs.
 // Pas de modèle, pas de Discord ici : slash_games.js applique les messages.
 const dataIo = require('./data_io');
 const usermem = require('./usermem');
@@ -25,7 +25,7 @@ const REVEAL_MS = 4_000;
 const CHOICES = 4;
 const MIN_AGE_MS = 24 * 3600 * 1000;
 const MAX_QUOTE = 280;
-const WIN_JETONS = 20;
+const WIN_ROY = 20;
 const MIN_PLAYERS = 2;
 const FINISHED_MS = 30 * 60_000;
 const COOLDOWN_MS = 10_000;
@@ -119,7 +119,7 @@ function finish(g, now) {
   byChannel.delete(g.channelId);
   const ranking = [...g.scores].map(([id, points]) => ({ id, points })).sort((a, b) => b.points - a.points || a.id.localeCompare(b.id));
   const counted = g.players.size >= MIN_PLAYERS && ranking.length > 0;
-  const awards = counted ? partyScores.award(GAME, ranking.map((r) => ({ id: r.id, points: r.points, jetons: r.points * WIN_JETONS })), now) : [];
+  const awards = counted ? partyScores.award(GAME, ranking.map((r) => ({ id: r.id, points: r.points, roy: r.points * WIN_ROY })), now) : [];
   g.result = { ranking, players: g.players.size, counted, awards: new Map(awards.map((a) => [a.id, a])) };
   return g;
 }
@@ -186,16 +186,16 @@ function resultMessage(g) {
   const r = g.result;
   const rows = r.ranking.slice(0, 10).map((p, i) => {
     const a = r.awards.get(p.id);
-    return `${MEDALS[i] || `${i + 1}.`} <@${p.id}> · **${p.points}** manche${p.points > 1 ? 's' : ''}${a ? (a.jetons ? ` · +${a.jetons} ${economy.unit()}` : ` · plafond de ${economy.unit()} du jour atteint`) : ''}`;
+    return `${MEDALS[i] || `${i + 1}.`} <@${p.id}> · **${p.points}** manche${p.points > 1 ? 's' : ''}${a ? (a.roy ? ` · +${a.roy} ${economy.UNIT}` : ` · ${economy.noReward(p.id)}`) : ''}`;
   });
-  const solo = !r.counted && r.ranking.length ? `Partie solo : pas de point ni de ${economy.unit()} (${MIN_PLAYERS} joueurs minimum).` : null;
+  const solo = !r.counted && r.ranking.length ? `Partie solo : pas de point ni de ${economy.UNIT} (${MIN_PLAYERS} joueurs minimum).` : null;
   return {
     content: '',
     embeds: [{
       color: 0xfee75c,
       title: '🕵️ Qui a dit ça ? · résultats',
       description: [rows.join('\n') || 'Personne n\'a trouvé une seule citation. Vous ne vous connaissez pas du tout.', solo, partyScores.boardLine(GAME)].filter(Boolean).join('\n\n'),
-      footer: { text: `${g.rounds.length} manche${g.rounds.length > 1 ? 's' : ''} · ${WIN_JETONS} ${economy.UNIT} par manche gagnée` },
+      footer: { text: `${g.rounds.length} manche${g.rounds.length > 1 ? 's' : ''} · ${WIN_ROY} ${economy.UNIT} par manche gagnée` },
     }],
     components: [{ type: 1, components: [{ type: 2, style: 1, label: 'Rejouer', emoji: { name: '🔁' }, custom_id: `qd:again:${g.id}` }] }],
     allowed_mentions: NO_PING,
@@ -212,6 +212,6 @@ function commandPayload() {
 }
 
 module.exports = {
-  COMMAND_NAME, GAME, BUTTON_RE, DEFAULT_ROUNDS, MAX_ROUNDS, ROUND_MS, REVEAL_MS, MIN_AGE_MS, WIN_JETONS, MIN_PLAYERS, COOLDOWN_MS,
+  COMMAND_NAME, GAME, BUTTON_RE, DEFAULT_ROUNDS, MAX_ROUNDS, ROUND_MS, REVEAL_MS, MIN_AGE_MS, WIN_ROY, MIN_PLAYERS, COOLDOWN_MS,
   eligible, quotable, start, again, answer, sweep, get, resetForTests, gameMessage, resultMessage, commandPayload,
 };

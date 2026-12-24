@@ -22,12 +22,14 @@ function esc(v) {
   return String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 function fr(n) { return n == null ? '—' : Number(n).toLocaleString('fr-FR'); }
+// Texte où l'adresse d'un site devient un lien.
+const linked = (text) => esc(text).replace(/https:\/\/[^\s,&]+/g, (u) => `<a href="${u}">${u.slice(8).replace(/\./g, '.<wbr>')}</a>`);
 function initial(name) { return esc(Array.from(String(name || '?').replace(/^Exemple_/, ''))[0]?.toUpperCase() || '?'); }
 function icon(name) { return `<svg class="icon" aria-hidden="true"><use href="/static/icones.svg?v=${ASSET_V}#${name}"/></svg>`; }
 function avatar(m) { return m.avatar ? `<img class="av" src="${esc(m.avatar)}" alt="" width="68" height="68" loading="lazy">` : `<span class="av" aria-hidden="true">${initial(m.name)}</span>`; }
 function arrowLink(href, label) { return `<a class="more" href="${href}">${label} ${icon('next')}</a>`; }
-// Montant en $CUM, suivi de la pièce.
-function amount(n, sign = '') { return `<span class="amount">${sign}${fr(n)}<img src="/static/cum.png" alt=" 💧CUM" width="18" height="18"></span>`; }
+// Montant en ROY, suivi de la pièce.
+function amount(n, sign = '') { return `<span class="amount">${sign}${fr(n)}<img src="/static/roy.png" alt=" ROY" width="18" height="18"></span>`; }
 
 // Jeux du casino, dans l'ordre du menu : nom, accroche, nom court (menu, barre étroite).
 const GAMES = {
@@ -47,7 +49,7 @@ const PAGES = [
   ['/hall-of-fame', 'Hall of Fame', 'trophy'], ['/guide', 'Mode d\'emploi', 'guide'],
 ];
 const LOGS = ['/admin/logs', 'Logs', 'log'];
-const COINS = 'Les 💧CUM n’ont aucune valeur réelle.';
+const COINS = 'Les ROY n’ont aucune valeur réelle.';
 const DEMO_NOTICE = '<span class="demo" title="Données fictives">Mode démo</span>';
 
 function head(title) {
@@ -63,10 +65,12 @@ function logo(href = '/') {
 
 // Portefeuille : le solde et le bouton de l'en-tête, le détail dans un panneau. site/public/casino.js le tient à jour.
 function purse(me) {
+  const sum = fr(me.closed ? null : me.balance); // solde inconnu : pas 0
   return `<details class="drop purse" data-purse="${esc(JSON.stringify(me))}">
-    <summary aria-label="Portefeuille"><span class="purse-sum"><b data-balance>${fr(me.balance)}</b><img src="/static/cum.png" alt="💧CUM" width="22" height="22"></span><span class="purse-go${me.daily ? ' gift' : ''}" data-purse-go>${icon(me.daily ? 'gift' : 'wallet')}<span>${me.daily ? 'Quotidien' : 'Portefeuille'}</span></span></summary>
+    <summary aria-label="Portefeuille"><span class="purse-sum"><b data-balance>${sum}</b><img src="/static/roy.png" alt="ROY" width="22" height="22"></span><span class="purse-go${me.daily === null ? '' : ' gift'}" data-purse-go>${icon(me.daily === null ? 'wallet' : 'gift')}<span>${me.daily === null ? 'Portefeuille' : 'Quotidien'}</span></span></summary>
     <div class="drop-panel purse-panel">
-      <div class="purse-top"><img src="/static/cum.png" alt="" width="54" height="54"><div><span class="small">Ton solde</span><b class="purse-total" data-balance>${fr(me.balance)}</b></div></div>
+      <div class="purse-top"><img src="/static/roy.png" alt="" width="54" height="54"><div><span class="small">Ton solde</span><b class="purse-total" data-balance>${sum}</b></div></div>
+      ${me.closed ? `<p class="purse-say bad">${linked(me.closed)}</p>` : ''}
       <button type="button" class="btn go" data-claim hidden></button>
       <button type="button" class="btn dark" data-loan hidden></button>
       <p class="purse-say" role="status" data-purse-say></p>
@@ -76,7 +80,7 @@ function purse(me) {
         <div><dt>${icon('bank')} Banque</dt><dd data-bank></dd></div>
         <div data-jail hidden><dt>${icon('lock')} Prison</dt><dd></dd></div>
       </dl>
-      <p class="small">Le même solde que sur Discord : dons, titres et braquages se font là-bas, avec /cum et /braquage.</p>
+      <p class="small">Le même solde que sur Discord et dans tous les jeux du Royaume. Dons, titres et braquages : sur Discord, avec /roy et /braquage.</p>
     </div>
   </details>`;
 }
@@ -115,7 +119,7 @@ function layout({ title, active = '', jeu = null, user = null, demo = false, bod
   ];
   const foot = `<footer class="foot">
   <div class="foot-cols">${cols.map(([name, links]) => `<div><h2>${name}</h2><ul>${links.map(([href, label]) => `<li><a href="${href}">${label}</a></li>`).join('')}</ul></div>`).join('')}
-    <div><h2>Sur Discord</h2><ul>${[...(casino ? ['/cum solde', '/cum boutique', '/braquage', '/casse', '/duel'] : []), '/elo', '/stats'].map((c) => `<li><code>${c}</code></li>`).join('')}</ul></div></div>
+    <div><h2>Sur Discord</h2><ul>${[...(casino ? ['/roy solde', '/roy boutique', '/braquage', '/casse', '/duel'] : []), '/elo', '/stats'].map((c) => `<li><code>${c}</code></li>`).join('')}</ul></div></div>
   <div class="foot-end">${logo()}<p>${casino ? `${COINS} Ici, on ne gagne que le droit de la ramener.` : 'Le site du Royaume.'}</p></div>
 </footer>`;
   return `${head(title)}
@@ -140,4 +144,4 @@ function banner({ title, lead, art, extra = '' }) {
   return `<header class="banner"><div><h1>${title}</h1><p class="lead">${lead}</p>${extra}</div>${art ? `<img class="banner-art" src="/static/deco-${art}.webp" alt="">` : ''}</header>`;
 }
 
-module.exports = { GAMES, COINS, DEMO_NOTICE, esc, fr, initial, icon, avatar, arrowLink, amount, head, logo, layout, banner };
+module.exports = { GAMES, COINS, DEMO_NOTICE, esc, linked, fr, initial, icon, avatar, arrowLink, amount, head, logo, layout, banner };

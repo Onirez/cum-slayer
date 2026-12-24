@@ -31,6 +31,8 @@ Depuis la racine du dépôt, avec les secrets déjà exportés (jamais passés e
 
 Au premier `--prepare`, un `ACT_SHARED_SECRET` est généré dans `deploy/fly/.act_secret` (mode 600, **gitignoré**). Il faut le recopier dans l’environnement de la routine, pas dans git.
 
+`ROY_API_KEY` (API des ROY, voir [configuration.md](configuration.md)) s’ajoute à part, sans jamais l’écrire dans la commande : `fly secrets import -a cum-slayer-bridge < fichier`, avec une ligne `ROY_API_KEY=…` dans un fichier hors du dépôt, à supprimer ensuite.
+
 Santé :
 
 ```bash

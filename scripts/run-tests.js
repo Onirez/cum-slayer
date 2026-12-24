@@ -8,7 +8,8 @@ const chain = require('../package.json').scripts['test:chain'].split(' && ');
 const failed = [];
 for (const cmd of chain) {
   const started = Date.now();
-  const r = spawnSync(cmd, { cwd: root, shell: true, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  // Jamais la vraie caisse des ROY, même si sa clé est dans l'environnement.
+  const r = spawnSync(cmd, { cwd: root, shell: true, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: { ...process.env, ROY_API_KEY: '' } });
   const secs = ((Date.now() - started) / 1000).toFixed(1);
   if (r.status === 0) {
     console.log(`ok    ${cmd} (${secs} s)`);

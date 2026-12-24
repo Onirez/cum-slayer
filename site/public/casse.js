@@ -2,7 +2,7 @@
 // Casse de la banque : dessine l'équipe et chaque étape, et envoie les intentions du joueur à /casino/api. Le serveur
 // (site/casse.js) vérifie tout ; la page relit le casse à intervalle court, car les autres jouent d'ici ou de Discord.
 (() => {
-  const { h, fmt, signed, store, write, purse, fresh, face, follow, betBox } = window.casinoKit;
+  const { h, fmt, signed, store, write, purse, broke, fresh, face, follow, betBox } = window.casinoKit;
   // Planche d'objets /static/casse.webp, 7 par ligne.
   const OBJECTS = ['cerveau', 'hacker', 'bras', 'chauffeur', 'porte', 'aeration', 'egouts', 'parking', 'toit', 'foncer', 'ruelles', 'lacher', 'partager', 'surveiller',
     'trahir', 'chien', 'courant', 'badge', 'garde', 'reserve', 'helico', 'chaud', 'froid', 'alarme', 'sac'];
@@ -77,7 +77,7 @@
       }), 'four');
     }
     const STAGES = {
-      none: () => [h('div', { class: 'ca-hero' }, vault(false), h('div', {}, head('La banque cûm slayer', 'Monte une équipe de deux à quatre. Choisis ton rôle, les autres te rejoignent d’ici ou de Discord.'),
+      none: () => [h('div', { class: 'ca-hero' }, vault(false), h('div', {}, head('La banque du Royaume', 'Monte une équipe de deux à quatre. Choisis ton rôle, les autres te rejoignent d’ici ou de Discord.'),
         h('dl', { class: 'ca-facts' }, h('div', {}, h('dt', {}, 'Dans le coffre'), h('dd', {}, fmt(state.me.bank))), h('div', {}, h('dt', {}, 'Alarme'), h('dd', {}, `${state.alarm}/5`))))), roles(null)],
       lobby: (g) => {
         const alone = g.team.length < rules.minTeam;
@@ -180,7 +180,7 @@
       const full = lobby && g.team.length >= rules.roles.length;
       const wait = rest - performance.now();
       if (wait > 0) setTimeout(panel, wait + 20);
-      const off = live && !lobby ? 'Une équipe est dans la banque' : full ? 'L’équipe est au complet' : n === null ? 'Mise invalide' : n > state.me.balance ? 'Pas assez de 💧CUM' : null;
+      const off = live && !lobby ? 'Une équipe est dans la banque' : full ? 'L’équipe est au complet' : n === null ? 'Mise invalide' : n > state.me.balance ? broke(state.me) : null;
       go.textContent = off || `${lobby ? 'Rejoindre' : 'Monter le casse'} · ${fmt(n)}`;
       go.disabled = room.busy || Boolean(off || state.no) || wait > 0;
       const no = (!inside && state.no) || '';

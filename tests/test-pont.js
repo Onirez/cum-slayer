@@ -8,6 +8,7 @@ const path = require('path');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pont-'));
 process.env.ECONOMY_FILE = path.join(tmp, 'economy.json');
 const eco = require('../src/economy');
+let cash = eco.useLocal({ bank: 1_000_000 });
 const BANK = 1e9; // banque bien remplie : les gains sont payés en entier (plafond de la banque testé à part)
 const pont = require('../src/pont');
 
@@ -15,7 +16,7 @@ let fail = 0;
 const ok = (c, m) => { if (c) console.log(`PASS ${m}`); else { fail++; console.log(`FAIL ${m}`); } };
 const U = '111111111111111111'; const V = '222222222222222222';
 const NOW = Date.parse('2026-12-22T12:00:00Z');
-const reset = () => { pont.resetForTests(); fs.rmSync(process.env.ECONOMY_FILE, { force: true }); eco.setBankForTests(BANK); };
+const reset = () => { pont.resetForTests(); fs.rmSync(process.env.ECONOMY_FILE, { force: true }); cash = eco.useLocal({ bank: BANK }); };
 // Vitres qui tiennent : à gauche partout par défaut.
 const LEFT = Array(pont.STEPS).fill(0);
 const play = (bet = 100, solid = LEFT, uid = U) => pont.start({ userId: uid, channelId: '5', bet, now: NOW, solid });
@@ -27,14 +28,14 @@ ok(pont.multiplier(0) === 0.97 && pont.multiplier(1) === 1.94 && pont.multiplier
 // Mises
 reset();
 ok(play(-5).reason === 'bet' && play(20_000).reason === 'bet', 'mise hors limites refusée');
-// Mise de 0 : une partie pour le fun, même sans $CUM.
-eco.debit(U, 1000);
+// Mise de 0 : une partie pour le fun, même sans ROY.
+cash.credit(U, -1000);
 const z0 = play(0).game;
-ok(z0 && eco.balance(U) === 0 && Object.keys(eco.load().pending).length === 0, 'mise de 0 : partie possible sans $CUM, rien de bloqué');
+ok(z0 && eco.balance(U) === 0 && Object.keys(eco.load().pending).length === 0, 'mise de 0 : partie possible sans ROY, rien de bloqué');
 pont.step(z0.id, U, 'L'); pont.cashOut(z0.id, U);
 ok(z0.state === 'done' && z0.result.payout === 0 && eco.balance(U) === 0 && !eco.casinoOf(U).pont && /mise de 0/.test(T(pont.gameMessage(z0))), 'mise de 0 : encaissé sans rien toucher, hors bilan casino');
 reset();
-eco.debit(U, 950);
+cash.credit(U, -950);
 ok(play(100).reason === 'funds', 'solde insuffisant refusé');
 reset();
 const r0 = pont.start({ userId: U, channelId: '5', bet: 100, now: NOW });
@@ -69,7 +70,7 @@ ok(g.state === 'done' && g.result.outcome === 'cross' && g.result.payout === 993
 
 // Plafond
 reset();
-eco.credit(U, 20_000);
+cash.credit(U, 20_000);
 g = play(10_000).game;
 for (let i = 0; i < 4; i++) pont.step(g.id, U, 'L');
 ok(g.state === 'playing', 'sous le plafond : on continue');
@@ -98,7 +99,7 @@ const re2 = pont.replay(fin.id, U, 50);
 ok(re2.ok && re2.game.bet === 50, 'autre mise');
 ok(pont.parseBet('2k') === 2000 && pont.parseBet('max', 50_000) === pont.MAX_BET, 'saisie de la mise');
 const before = eco.balance(U);
-ok(eco.refundPending() === 1 && eco.balance(U) === before + 50, 'mise en cours remboursée au démarrage');
+ok(eco.open() === 1 && eco.balance(U) === before + 50, 'mise en cours remboursée au démarrage');
 
 // Messages
 reset();

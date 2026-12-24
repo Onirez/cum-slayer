@@ -7,6 +7,7 @@ const path = require('path');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crash-'));
 process.env.ECONOMY_FILE = path.join(tmp, 'economy.json');
 const eco = require('../src/economy');
+let cash = eco.useLocal({ bank: 1_000_000 });
 const BANK = 1e9; // banque bien remplie : les gains sont payés en entier (plafond de la banque testé à part)
 const crash = require('../src/crash');
 
@@ -14,7 +15,7 @@ let fail = 0;
 const ok = (c, m) => { if (c) console.log(`PASS ${m}`); else { fail++; console.log(`FAIL ${m}`); } };
 const A = '111111111111111111'; const B = '222222222222222222'; const C = '333333333333333333';
 const NOW = Date.parse('2026-12-22T12:00:00Z');
-const reset = () => { crash.resetForTests(); fs.rmSync(process.env.ECONOMY_FILE, { force: true }); eco.setBankForTests(BANK); };
+const reset = () => { crash.resetForTests(); fs.rmSync(process.env.ECONOMY_FILE, { force: true }); cash = eco.useLocal({ bank: BANK }); };
 const open = (userId, bet, extra = {}) => crash.open({ channelId: 'c1', userId, bet, now: NOW, ...extra });
 const LAUNCH = NOW + crash.BOARD_MS;
 // Image du vol (ou du crash) affichée chez Discord à l'heure at : les clics la comptent SEEN_MS plus tard.
@@ -39,7 +40,7 @@ ok(open(A, 100).reason === 'joined', 'déjà à bord');
 ok(crash.open({ channelId: 'c2', userId: A, bet: 100, now: NOW }).reason === 'busy', 'une manche à la fois, même dans un autre salon');
 r = open(B, 200);
 ok(r.ok && !r.created && r.game === g && g.players.size === 2 && g.dirty, 'un autre joueur monte dans la même manche');
-eco.debit(C, 950);
+cash.credit(C, -950);
 ok(open(C, 100).reason === 'funds', 'solde insuffisant refusé');
 ok(crash.cash(g.id, A, NOW + 1000).reason === 'boarding', 'encaisser avant le décollage : impossible');
 ok(crash.sweep(NOW + 1000).some((x) => x === g) && g.state === 'boarding', 'embarquement : message mis à jour (nouveau passager)');
@@ -161,7 +162,7 @@ ok(crash.commandPayload().options[1].name === 'auto' && crash.commandPayload().o
 // Redémarrage : mises en cours rendues
 reset();
 open(A, 100); open(B, 300);
-ok(eco.refundPending() === 2 && eco.balance(A) === 1000 && eco.balance(B) === 1000, 'mises en cours remboursées au démarrage');
+ok(eco.open() === 2 && eco.balance(A) === 1000 && eco.balance(B) === 1000, 'mises en cours remboursées au démarrage');
 
 // Messages
 reset();
@@ -247,20 +248,20 @@ ok(crash.cash(sh.id, A, sh.crashAt + 50, sh.crashAt + 20).ok && sh.state === 'fl
 r = crash.cash(sh.id, B, sh.crashAt + 60, sh.crashAt + 30);
 ok(r.ok, 'monté à bord sur le site, encaissé avec le bouton de Discord');
 
-// Mise de 0 : une manche pour le fun, même sans $CUM.
+// Mise de 0 : une manche pour le fun, même sans ROY.
 reset();
-eco.debit(C, 1000);
+cash.credit(C, -1000);
 const z0 = open(C, 0, { crash: 3 }).game;
-ok(z0 && eco.balance(C) === 0 && Object.keys(eco.load().pending).length === 0, 'mise de 0 : manche possible sans $CUM, rien de bloqué');
+ok(z0 && eco.balance(C) === 0 && Object.keys(eco.load().pending).length === 0, 'mise de 0 : manche possible sans ROY, rien de bloqué');
 crash.sweep(LAUNCH);
 see(z0, LAUNCH + 7000);
 r = crash.cash(z0.id, C, LAUNCH + 7000 + crash.SEEN_MS);
 crash.sweep(LAUNCH + 60_000);
 ok(r.ok && r.player.cashed === 2 && r.player.payout === 0 && eco.balance(C) === 0 && !eco.casinoOf(C).crash, 'mise de 0 : encaissé sans rien toucher, hors bilan casino');
 
-// Banque cûm slayer : les mises perdues au crash lui reviennent, elle paie les gains, au plus ce qu'elle a ; un clic de
+// Banque du Royaume : les mises perdues au crash lui reviennent, elle paie les gains, au plus ce qu'elle a ; un clic de
 // justesse (mise déjà à la banque) n'est pas compté deux fois.
-reset(); eco.setBankForTests(1000);
+reset(); cash.setBank(1000);
 const bk = open(A, 100, { crash: 2 }).game;
 open(B, 100);
 crash.sweep(LAUNCH);
@@ -270,22 +271,22 @@ ok(bk.state === 'done' && eco.bank() === 1200, 'mises perdues au crash : à la b
 r = crash.cash(bk.id, B, bk.crashAt + 300, bk.crashAt + 100);
 ok(r.ok && r.late && r.player.payout === 190 && eco.bank() === 1010 && eco.balance(B) === 1090 && eco.balance(A) === 900, 'clic de justesse : payé par la banque, mise pas comptée deux fois');
 // Ce que la banque peut payer : affiché à bord, encaissé d'office à ce multiplicateur ; banque vide : on ne monte pas.
-reset(); eco.setBankForTests(0);
+reset(); cash.setBank(0);
 ok(open(A, 100).reason === 'bank' && eco.balance(A) === 1000, 'banque vide : embarquement refusé');
-eco.setBankForTests(50);
+cash.setBank(200); // un quart au plus : 50 de gain
 const cp = open(A, 100, { crash: 10 }).game;
 ok(cp.players.get(A).limit === 1.5 && /🏦 max ×1,50/.test(JSON.stringify(crash.gameMessage(cp, NOW).embeds)), 'à bord : maximum que la banque peut payer affiché');
 crash.sweep(LAUNCH);
 ok(crash.nextEvent() === LAUNCH + crash.msFor(1.5), 'prochain événement : l\'encaissement d\'office au maximum de la banque');
 crash.sweep(LAUNCH + crash.msFor(1.5));
 const cpa = cp.players.get(A);
-ok(cpa.cashed === 1.5 && cpa.payout === 150 && !cpa.due && eco.bank() === 0 && eco.balance(A) === 1050 && cp.state === 'done', 'encaissé d\'office à ×1,50, payé en entier');
+ok(cpa.cashed === 1.5 && cpa.payout === 150 && !cpa.due && eco.bank() === 150 && eco.balance(A) === 1050 && cp.state === 'done', 'encaissé d\'office à ×1,50, payé en entier');
 ok(/Encaissé d'office au maximum que la banque pouvait payer/.test(JSON.stringify(crash.gameMessage(cp).embeds)), 'fin de manche : encaissement d\'office par la banque affiché');
 // Filet de sécurité : la banque vidée pendant le vol (autres joueurs), le gain est plafonné et la manche le dit.
-reset(); eco.setBankForTests(1000);
+reset(); cash.setBank(1000);
 const cq = open(A, 100, { crash: 10 }).game;
 crash.sweep(LAUNCH);
-eco.setBankForTests(0);
+cash.setBank(0);
 see(cq, LAUNCH + crash.msFor(2));
 r = crash.cash(cq.id, A, LAUNCH + crash.msFor(2) + crash.SEEN_MS);
 ok(r.ok && r.player.payout === 100 && r.player.due === 200 && /n'avait pas assez/.test(JSON.stringify(crash.gameMessage(cq).embeds)), 'banque vidée pendant le vol : gain plafonné, affiché');

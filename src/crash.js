@@ -1,5 +1,5 @@
 'use strict';
-// /crash mise:<$CUM> : une manche collective par salon. 10 s d'embarquement (les autres montent avec /crash ou le bouton
+// /crash mise:<ROY> : une manche collective par salon. 10 s d'embarquement (les autres montent avec /crash ou le bouton
 // « Miser »), puis le multiplicateur décolle (×2 en 7 s, ×10 en 23 s) jusqu'à un point de crash tiré au départ.
 // On encaisse ce qui est affiché : chaque image envoyée est notée (render) avec l'heure de Discord où elle s'est affichée, et un
 // clic est payé au multiplicateur de la dernière image affichée à son heure (horodatage de Discord lui aussi). Tant que le crash
@@ -18,7 +18,7 @@ const economy = require('./economy');
 const COMMAND_NAME = 'crash';
 const BUTTON_RE = /^cr:(bet|cash):([a-f0-9]{8})$/;
 const MODAL_RE = /^cr:mod:([a-f0-9]{8})$/;
-const MIN_BET = 0; // 0 : manche pour le fun, sans $CUM en jeu (demandé par le créateur le 22 déc. 2026)
+const MIN_BET = 0; // 0 : manche pour le fun, sans ROY en jeu (demandé par le créateur le 22 déc. 2026)
 const MAX_BET = 10_000;
 const BOARD_MS = 10_000; // embarquement
 const DOUBLE_MS = 7_000; // le multiplicateur double toutes les 7 s
@@ -121,11 +121,11 @@ function open({ channelId, userId, bet, auto = null, now = Date.now(), crash = n
   if (cur && cur.state === 'flying') return { ok: false, reason: 'flying', game: cur };
   if (cur && cur.players.size >= MAX_PLAYERS) return { ok: false, reason: 'full', game: cur };
   // Ce que la banque peut payer à ce joueur (mise comprise), en multiplicateur : il encaisse d'office s'il l'atteint.
-  const limit = bet > 0 ? Math.floor(((economy.bank() + bet) / bet) * 100 + 1e-9) / 100 : MAX_MULT;
+  const limit = bet > 0 ? Math.floor(((economy.maxWin() + bet) / bet) * 100 + 1e-9) / 100 : MAX_MULT;
   if (limit < MIN_AUTO) return { ok: false, reason: 'bank' };
   const g = cur || { id: newId(), channelId, web: !site, state: 'boarding', launchAt: now + BOARD_MS, crash: crash ?? crashPoint(), flyAt: null, crashAt: null, players: new Map(), message: null, dirty: false, shownAt: 0, views: [], view: null, over: null, closed: false, result: null };
-  const held = economy.hold(userId, holdKey(g, userId), bet);
-  if (!held.ok) return { ok: false, reason: 'funds', balance: held.balance };
+  const held = economy.hold(userId, holdKey(g, userId), bet, COMMAND_NAME);
+  if (!held.ok) return { ok: false, reason: 'funds', balance: held.balance, need: bet };
   if (!cur) { rounds.set(g.id, g); byChannel.set(channelId, g.id); } else if (!fromSite && webOnly(g)) attach(g, channelId);
   g.players.set(userId, { id: userId, web: fromSite, bet, auto, limit: limit < MAX_MULT ? limit : null, cashed: null, payout: 0 });
   lastBet.set(userId, bet);
@@ -145,7 +145,7 @@ function join(id, userId, bet, auto = null, now = Date.now()) {
 function pay(g, p, mult) {
   p.cashed = mult;
   const due = Math.floor(p.bet * mult + 1e-9);
-  const res = economy.settle(p.id, holdKey(g, p.id), due);
+  const res = economy.settle(p.id, holdKey(g, p.id), due, COMMAND_NAME);
   p.payout = res.payout;
   if (res.capped) p.due = due;
   changed(g);
@@ -175,7 +175,7 @@ function settle(g, now = Date.now()) {
   if (g.flyAt !== null) autoCash(g, Infinity);
   for (const p of g.players.values()) {
     if (p.cashed === null && g.crash >= MAX_MULT) pay(g, p, MAX_MULT);
-    if (p.cashed === null) economy.settle(p.id, holdKey(g, p.id), 0); // mise perdue : à la banque (un clic de justesse reste payé)
+    if (p.cashed === null) economy.settle(p.id, holdKey(g, p.id), 0, COMMAND_NAME); // mise perdue : à la banque (un clic de justesse reste payé)
   }
   g.state = 'done'; g.endedAt = now;
   g.closed = webOnly(g) || allCashed(g); // jouée seulement sur le site, ou plus personne en vol : aucun clic à attendre

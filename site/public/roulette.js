@@ -2,7 +2,7 @@
 // Roulette : la roue, le tapis et les jetons. Chaque jeton posé part tout de suite à /casino/api ; le serveur (site/roulette.js) tire
 // le numéro quand la bille part, et la page relit la table à intervalle court, car les autres misent d'ici ou de Discord.
 (() => {
-  const { h, img, fmt, signed, calm, write, purse, jailed, fresh, face, follow, betBox, casinoStats } = window.casinoKit;
+  const { h, img, fmt, signed, calm, write, purse, jailed, fresh, face, follow, betBox, casinoStats, party, wonNames, wonSum } = window.casinoKit;
   const ROW = ['manque', 'pair', 'rouge', 'noir', 'impair', 'passe'];
   const TURN = 20; // vitesse du plateau, en degrés par seconde
   const TRACK = 0.77; // rayon de la piste, puis des cases, en part du rayon de la roue
@@ -74,13 +74,14 @@
       if (a && a.state !== 'done' && !b) write(say, mineIn(a) ? 'Le bot a redémarré : tour annulé, ta mise est rendue.' : '', true);
       if (b?.state === 'spin' && a?.state !== 'spin' && innerWidth <= 720) scrollTo({ top: 0, behavior: calm.matches ? 'auto' : 'smooth' });
       if (mineIn(b)) again = mineIn(b).bets;
+      if (b?.state === 'done' && a?.state !== 'done') party($('[data-stage]'), mineIn(b)?.jackpots);
     }
     function lay(key) {
       const g = room.state.game;
       if (g?.state === 'spin') return;
       const n = chip();
       if (n === null) { write(say, `Valeur du jeton entre 0 et ${fmt(rules.maxBet)}.`, true); return; }
-      if (n > room.state.me.balance - total(queue) - total(sent)) { write(say, 'Pas assez de 💧CUM pour ce jeton.', true); return; }
+      if (n > room.state.me.balance - total(queue) - total(sent)) { write(say, 'Pas assez de ROY pour ce jeton.', true); return; }
       queue.push([key, n]);
       draw();
       send();
@@ -145,7 +146,8 @@
       crew.hidden = !g || g.cancelled;
       if (!crew.hidden && fresh(crew, g.state, g.players)) {
         crew.replaceChildren(...g.players.map((p) => h('li', { class: over && p.stake ? (p.payout > p.stake ? 'out' : p.payout < p.stake ? 'dead' : null) : p.ready ? 'out' : null }, face(p),
-          h('span', {}, p.id === user ? 'Toi' : p.name || 'Quelqu’un'), h('strong', {}, !p.stake ? 'pour le fun' : over ? signed(p.payout - p.stake) : fmt(p.stake)))));
+          h('span', {}, p.id === user ? 'Toi' : p.name || 'Quelqu’un'), h('strong', {}, !p.stake ? 'pour le fun' : over ? signed(p.payout - p.stake) : fmt(p.stake)),
+          p.jackpots ? h('b', { class: 'jk-word' }, `${wonNames(p.jackpots)} +${fmt(wonSum(p.jackpots))}`) : null)));
       }
       chips(g, me);
       if (calm.matches) frame();

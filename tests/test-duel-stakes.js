@@ -9,6 +9,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'duel-stakes-'));
 process.env.DATA_DIR = tmp;
 process.env.ECONOMY_FILE = path.join(tmp, 'economy.json');
 const eco = require('../src/economy');
+let cash = eco.useLocal({ bank: 1_000_000 });
 const duel = require('../src/duel');
 const echecs = require('../src/echecs');
 const p4 = require('../src/puissance4');
@@ -20,13 +21,13 @@ const T = (m) => `${m.content}\n${JSON.stringify(m.embeds)}`;
 const A = '111111111111111111'; const B = '222222222222222222'; const C = '333333333333333333';
 const NOW = Date.parse('2026-12-22T12:00:00Z');
 const bal = () => [eco.balance(A), eco.balance(B)];
-const reset = () => { fs.rmSync(process.env.ECONOMY_FILE, { force: true }); duel.resetForTests(); echecs.resetForTests(); p4.resetForTests(); };
+const reset = () => { fs.rmSync(process.env.ECONOMY_FILE, { force: true }); cash = eco.useLocal({ bank: 1_000_000 }); duel.resetForTests(); echecs.resetForTests(); p4.resetForTests(); };
 
 // ---- pierre-feuille-ciseaux ----
 reset();
 ok(duel.challenge({ channelId: '5', a: A, b: B, now: NOW, stake: 5 }).reason === 'stake' && duel.challenge({ channelId: '5', a: A, b: B, now: NOW, stake: 20_000 }).reason === 'stake', 'mise hors limites refusée');
 const poor = duel.challenge({ channelId: '5', a: A, b: B, now: NOW, stake: 5000 });
-ok(poor.reason === 'funds' && poor.need === 5000 && poor.balance === 1000 && !duel.busy(A), 'défieur sans assez de $CUM : refusé, rien n\'est ouvert');
+ok(poor.reason === 'funds' && poor.need === 5000 && poor.balance === 1000 && !duel.busy(A), 'défieur sans assez de ROY : refusé, rien n\'est ouvert');
 let c = duel.challenge({ channelId: '5', a: A, b: B, now: NOW, stake: 300 });
 ok(c.ok && eco.balance(A) === 700 && eco.balance(B) === 1000, 'défi : la mise du défieur est débitée');
 ok(/Mise/.test(T(duel.challengeMessage(c.game))) && /570/.test(T(duel.challengeMessage(c.game))) && /5 % pour la banque/.test(T(duel.challengeMessage(c.game))), 'défi : mise et pot affichés (moins 5 % pour la banque)');
@@ -43,9 +44,9 @@ ok(duel.refuse(again.game.id, A).ok && /Mise rendue/.test(T(duel.declinedMessage
 
 reset();
 c = duel.challenge({ channelId: '5', a: A, b: B, now: NOW, stake: 400 });
-eco.debit(B, 800); // B n'a plus que 200
+cash.credit(B, -800); // B n'a plus que 200
 const nope = duel.accept(c.game.id, B, NOW);
-ok(nope.reason === 'funds' && nope.need === 400 && duel.get(c.game.id).state === 'pending', 'défié sans assez de $CUM : refus, le défi reste ouvert');
+ok(nope.reason === 'funds' && nope.need === 400 && duel.get(c.game.id).state === 'pending', 'défié sans assez de ROY : refus, le défi reste ouvert');
 duel.sweep(NOW + 10 * 60_000);
 ok(eco.balance(A) === 1000 && !duel.get(c.game.id), 'défi expiré : mise rendue');
 
@@ -58,7 +59,7 @@ ok(res.status === 'draw' && eco.balance(A) === 1000 && eco.balance(B) === 1000 &
 reset();
 c = duel.challenge({ channelId: '5', a: A, b: B, now: NOW, stake: 250 });
 duel.accept(c.game.id, B, NOW);
-ok(eco.refundPending() === 2 && eco.balance(A) === 1000 && eco.balance(B) === 1000, 'redémarrage en plein duel : les deux mises rendues');
+ok(eco.open() === 2 && eco.balance(A) === 1000 && eco.balance(B) === 1000, 'redémarrage en plein duel : les deux mises rendues');
 duel.resetForTests();
 
 reset();
@@ -98,7 +99,7 @@ const [a0] = bal();
 p4.sweep(NOW + 60 * 60_000);
 ok(eco.balance(A) === a0 + 100 && /Mise rendue/.test(T(p4.gameMessage(c.game))), 'puissance 4 : défi expiré, mise rendue');
 
-ok(stakes.MIN === 10 && stakes.MAX === 10_000, 'mise de 10 à 10 000 $CUM');
+ok(stakes.MIN === 10 && stakes.MAX === 10_000, 'mise de 10 à 10 000 ROY');
 
 fs.rmSync(tmp, { recursive: true, force: true });
 if (fail) { console.log(`${fail} échec(s)`); process.exit(1); }

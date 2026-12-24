@@ -48,7 +48,7 @@ Suivi : cliquer un `message=ID` filtre tout son parcours (route, durée du webho
 
 ## Casino (`site/casino.js`, `site/duels.js`, `site/casse.js`, `site/roulette.js`, `site/poker.js`, et `casino.js`, `duels.js`, `casse.js`, `roulette.js`, `poker.js` dans `site/public/`)
 
-Blackjack, mines, pont et crash dans le navigateur, avec les moteurs de `src/` : mêmes règles, mêmes 💧CUM, même banque, mêmes bilans, et une seule partie par jeu à la fois, Discord et site confondus. Le site tourne dans le pont, donc les parties en mémoire et leur minuterie sont communes. Quotidien et prêt de la banque sont dans le portefeuille de l'en-tête, sur toutes les pages. `/braquage`, dons et boutique restent sur Discord.
+Blackjack, mines, pont et crash dans le navigateur, avec les moteurs de `src/` : mêmes règles, mêmes ROY, même banque, mêmes bilans, et une seule partie par jeu à la fois, Discord et site confondus. Les mises sont prélevées et les gains versés par l'API des ROY (`src/roy.js`, `src/economy.js`) ; sans `ROY_API_KEY`, seules les parties à 0 sont possibles et la page dit pourquoi. Le site tourne dans le pont, donc les parties en mémoire et leur minuterie sont communes. Quotidien et prêt de la banque sont dans le portefeuille de l'en-tête, sur toutes les pages. `/braquage`, dons et boutique restent sur Discord.
 
 - `POST /casino/api` : `{ jeu, action, … }` en JSON, depuis une page du site seulement (`Origin` vérifié), par un membre connecté. Actions : `etat`, `jouer`, `quotidien`, `pret`, `salle` (dernières parties, les siennes, nombre de joueurs par jeu, banque ; relue toutes les 6 s), et celles du jeu (`case`, `pas`, `tirer`, `rester`, `doubler`, `separer`, `encaisser`). La réponse contient le nouvel état. Une partie de blackjack, de mines ou de pont lancée sur Discord ne se joue pas depuis le site.
 - `GET /casino/flux` : flux SSE du crash (une manche commune à Discord et au site, `src/crash.js`). Une page ouverte sur le crash compte son membre comme présent (`crash.viewing`) : il ne peut plus encaisser sur Discord après avoir vu le crash ici. La page anime le multiplicateur elle-même à partir de l'heure de décollage.
@@ -62,7 +62,7 @@ Blackjack, mines, pont et crash dans le navigateur, avec les moteurs de `src/` :
 - Poker (`site/poker.js`) : une seule table, entre membres. Actions : `jouer` (`mise` : la cave, seulement pour ouvrir la table), `quitter`, `coucher`, `suivre` (ou parole), `relancer` (`montant` : mise totale du tour), `tapis`. La page ne reçoit que les cartes de son joueur, et celles des autres à l'abattage.
 - Le casse, la roulette et le poker partagent la même mécanique de page (`follow` dans `casino.js`) : l'état est relu à intervalle court, plus vite quand on joue.
 - Ce que le site affiche sur Discord, dans le salon du casino : tout jeu à plusieurs lancé ici, avec ses boutons (défis, qui notifient le défié ; manches de crash, casses, roulette et poker, sans ping), puis le message suit la partie ; et les gros gains (sans ping, seuils dans `src/economy.js`). Une manche de crash reprend le message de la précédente tant que personne n'a écrit après. `createSite({ discord: { post, sync } })` les branche ; sans lui (démo), rien n'est envoyé.
-- Le casino n'existe que dans le processus du pont (`casino: true`) ou en démo (soldes jetables). Lancé seul sur de vraies données, le site ne l'affiche pas.
+- Le casino n'existe que dans le processus du pont (`casino: true`) ou en démo (caisse en mémoire, sans l'API). Lancé seul sur de vraies données, le site ne l'affiche pas.
 
 ## Classement historique
 

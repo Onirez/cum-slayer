@@ -1,5 +1,5 @@
 'use strict';
-// /mines mise:<$CUM> mines:<1-15> : une grille de 20 cases (4 rangées de 5 boutons, la 5e rangée sert à encaisser) avec des
+// /mines mise:<ROY> mines:<1-15> : une grille de 20 cases (4 rangées de 5 boutons, la 5e rangée sert à encaisser) avec des
 // mines cachées. Chaque case sûre fait monter le gain ; on encaisse quand on veut, une mine fait tout perdre.
 // Multiplicateur juste moins 3 % pour la maison : après k cases sûres, ×0,97 · C(20, k) / C(20 − mines, k). Gain plafonné à
 // MAX_PAYOUT (encaissé d'office). La mise est débitée au départ (economy.hold), remboursée si le pont redémarre.
@@ -17,7 +17,7 @@ const CELLS = COLS * ROWS;
 const MIN_MINES = 1;
 const MAX_MINES = 15;
 const DEFAULT_MINES = 3;
-const MIN_BET = 0; // 0 : partie pour le fun, sans $CUM en jeu (demandé par le créateur le 22 déc. 2026)
+const MIN_BET = 0; // 0 : partie pour le fun, sans ROY en jeu (demandé par le créateur le 22 déc. 2026)
 const MAX_BET = 10_000;
 const MAX_PAYOUT = 250_000;
 const HOUSE = 0.97;
@@ -53,11 +53,11 @@ function start({ userId, channelId, bet, mines = DEFAULT_MINES, now = Date.now()
   if (bet > 0 && economy.jailedUntil(userId, now)) return { ok: false, reason: 'jail' };
   if (busy(userId)) return { ok: false, reason: 'busy' };
   // Ce que la banque peut payer (mise comprise) ; si elle ne peut même pas payer la première case, on ne joue pas.
-  const cap = bet > 0 ? Math.min(MAX_PAYOUT, economy.bank() + bet) : MAX_PAYOUT;
+  const cap = bet > 0 ? Math.min(MAX_PAYOUT, economy.maxWin() + bet) : MAX_PAYOUT;
   if (bet > 0 && cap < Math.floor(bet * multiplier(mines, 1) + 1e-9)) return { ok: false, reason: 'bank' };
   const id = newId();
-  const held = economy.hold(userId, id, bet);
-  if (!held.ok) return { ok: false, reason: 'funds', balance: held.balance };
+  const held = economy.hold(userId, id, bet, COMMAND_NAME);
+  if (!held.ok) return { ok: false, reason: 'funds', balance: held.balance, need: bet };
   const g = { id, userId, channelId, bet, mines, cap, board: minesAt ? new Set(minesAt) : layout(mines), picks: [], state: 'playing', deadline: now + ACTION_MS, message: null, result: null };
   games.set(id, g);
   return { ok: true, game: g };
@@ -68,12 +68,12 @@ function start({ userId, channelId, bet, mines = DEFAULT_MINES, now = Date.now()
 function settle(g, outcome, { hit = null, timeout = false } = {}) {
   const due = outcome === 'boom' ? 0 : outcome === 'refund' ? g.bet : cashValue(g);
   // La banque encaisse la mise et paie (au plus ce qu'elle a) ; mise rendue : rien ne change pour elle.
-  const { payout, balance, capped } = economy.settle(g.userId, g.id, due);
-  if (outcome !== 'refund') economy.recordCasino(g.userId, COMMAND_NAME, g.bet, payout, multiplier(g.mines, g.picks.length), g.channelId === WEB);
+  const { payout, balance, capped } = economy.settle(g.userId, g.id, due, COMMAND_NAME);
+  const jackpots = outcome === 'refund' ? [] : economy.recordCasino(g.userId, COMMAND_NAME, g.bet, payout, multiplier(g.mines, g.picks.length), g.channelId === WEB);
   games.delete(g.id);
   finished.set(g.id, { userId: g.userId, channelId: g.channelId, bet: g.bet, mines: g.mines, at: Date.now() });
   g.state = 'done';
-  g.result = { outcome, payout, net: payout - g.bet, balance, hit, timeout, mult: multiplier(g.mines, g.picks.length), due: capped ? due : null };
+  g.result = { outcome, payout, net: payout - g.bet, balance: jackpots.length ? economy.balance(g.userId) : balance, hit, timeout, mult: multiplier(g.mines, g.picks.length), due: capped ? due : null, jackpots };
   return g;
 }
 
@@ -161,7 +161,8 @@ function gameMessage(g, rand = Math.random) {
         picks ? `💰 Encaisser maintenant : **${fmt(now)}** (${x(multiplier(g.mines, picks))})` : '💰 Choisis une première case.',
         `➡️ Case suivante : **${fmt(next)}** (${x(multiplier(g.mines, picks + 1))}) · risque ${Math.round((g.mines / (CELLS - picks)) * 100)} %`,
         `⏱️ Fin du tour <t:${Math.floor(g.deadline / 1000)}:R>`,
-      ].join('\n'),
+        economy.jackpotLine(g.bet),
+      ].filter(Boolean).join('\n'),
       footer: { text: `Gain plafonné à ${fmt(g.cap)} ${economy.UNIT}${g.cap < MAX_PAYOUT ? ' : ce que la banque peut payer' : ''}` },
     }],
     components: [...grid(g, false), { type: 1, components: [
@@ -179,13 +180,15 @@ function resultMessage(g, rand = Math.random) {
   return {
     content: '',
     embeds: [{
-      color: COLOR[r.outcome],
+      color: r.jackpots.length ? COLOR.clear : COLOR[r.outcome],
       title: `${TITLE[r.outcome]} · ${signed(r.net)}`,
       description: [
+        economy.jackpotWonLine(r.jackpots),
         `Partie de <@${g.userId}> · ${g.mines} mine${g.mines > 1 ? 's' : ''} · 💎 ${g.picks.length} case${g.picks.length > 1 ? 's' : ''} sûre${g.picks.length > 1 ? 's' : ''}${r.outcome === 'boom' || r.outcome === 'refund' ? '' : ` (${x(r.mult)})`}`,
         `*${phrase(g, rand)}*`,
         `${economy.coin()} Mise **${fmt(g.bet)}** → **${signed(r.net)}** · Solde ${economy.money(r.balance)}${broke ? `\n${broke}` : ''}${r.due ? `\n${economy.cappedLine(r.due, r.payout)}` : ''}`,
-      ].join('\n\n'),
+        economy.jackpotLine(g.bet),
+      ].filter(Boolean).join('\n\n'),
     }],
     components: [...grid(g, true), { type: 1, components: [
       { type: 2, style: 3, label: `Rejouer (${fmt(g.bet)})`, emoji: { name: '🔁' }, custom_id: `mn:again:${g.id}`, disabled: r.balance < g.bet },

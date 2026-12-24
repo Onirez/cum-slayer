@@ -43,7 +43,7 @@ ok(cmd.name === 'elo' && cmd.dm_permission === false && cmd.options[0].name === 
 // Membres partis (src/on_server.js) : hors du classement et sans place, leurs scores restent dans le fichier.
 const onServer = require('../src/on_server');
 const partyScores = require('../src/party_scores');
-partyScores.award('reflexe', [{ id: A, points: 3, jetons: 0 }, { id: B, points: 1, jetons: 0 }]);
+partyScores.award('reflexe', [{ id: A, points: 3, roy: 0 }, { id: B, points: 1, roy: 0 }]);
 onServer.set((id) => id !== A);
 const board = T(elo.leaderboardMessage('duel'));
 ok(!board.includes(A) && board.includes(B) && !duel.ladder(duel.load(process.env.DUEL_FILE)).some((p) => p.id === A) && duel.load(process.env.DUEL_FILE).players[A], 'membre parti : hors du classement, scores gardés');

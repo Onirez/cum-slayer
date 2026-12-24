@@ -8,6 +8,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'p4-'));
 process.env.DATA_DIR = path.dirname(path.join(tmp, 'p4.json'));
 process.env.P4_FILE = path.join(tmp, 'p4.json');
 const p4 = require('../src/puissance4');
+require('../src/economy').useLocal({ bank: 1_000_000 });
 const ai = require('../src/puissance4_ai');
 const am = require('../src/app_emojis');
 const duel = require('../src/duel');
@@ -56,16 +57,16 @@ const d2 = duo('555555555555555551', '555555555555555552');
 seq(d2, ['555555555555555551', '555555555555555552'], [3, 2, 2, 1, 1, 0, 1, 0, 0, 6, 0]);
 ok(d2.result && d2.result.kind === 'align' && d2.result.winner === 1, 'quatre alignés en diagonale descendante');
 
-// ---- plus de quatre alignés : bonus d'Elo et de $CUM pour le vainqueur ----
+// ---- plus de quatre alignés : bonus d'Elo et de ROY pour le vainqueur ----
 const long = [[5, [0, 0, 1, 1, 3, 3, 4, 4, 2], 'Cinq'], [6, [0, 0, 1, 1, 3, 3, 4, 4, 5, 5, 2], 'Six'], [7, [0, 0, 1, 1, 2, 2, 4, 4, 5, 5, 6, 6, 3], 'Sept']];
 for (const [n, cols, word] of long) {
   const [W, L] = [`12121212121212121${n}`, `13131313131313131${n}`];
   const x = duo(W, L);
   seq(x, [W, L], cols);
-  const e = 5 * (n - 4); const cum = 50 * (n - 4); const t = T(p4.gameMessage(x));
+  const e = 5 * (n - 4); const roy = 50 * (n - 4); const t = T(p4.gameMessage(x));
   ok(x.win.length === n && x.rating.gain === 24 + e && x.rating.general.gain === 24 + e && x.rating.winner.elo === 24 + e && x.rating.loss === 0, `${n} alignés : +${e} Elo de bonus, dans le jeu et le général`);
-  ok(x.rating.rewards.w.amount === 100 + cum && x.rating.rewards.l.amount === 20 && x.rating.bonus.cum === cum, `${n} alignés : +${cum} $CUM de bonus, rien de plus pour le perdant`);
-  ok(t.includes(`${word} alignés !`) && t.includes(`bonus de **+${e} Elo** et **+${cum}**`) && !t.includes('Quatre'), `${n} alignés : le message le dit`);
+  ok(x.rating.rewards.w.amount === 100 + roy && x.rating.rewards.l.amount === 20 && x.rating.bonus.roy === roy, `${n} alignés : +${roy} ROY de bonus, rien de plus pour le perdant`);
+  ok(t.includes(`${word} alignés !`) && t.includes(`bonus de **+${e} Elo** et **+${roy}**`) && !t.includes('Quatre'), `${n} alignés : le message le dit`);
 }
 ok(!g.rating.bonus && !T(p4.gameMessage(g)).includes('bonus') && g.rating.gain === 24, 'quatre alignés : pas de bonus');
 

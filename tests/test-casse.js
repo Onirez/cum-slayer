@@ -9,6 +9,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'casse-'));
 process.env.ECONOMY_FILE = path.join(tmp, 'economy.json');
 process.env.BRAQUAGE_FILE = path.join(tmp, 'braquage.json');
 const eco = require('../src/economy');
+let cash = eco.useLocal({ bank: 1_000_000 });
 const braquage = require('../src/braquage');
 const casse = require('../src/casse');
 
@@ -24,10 +25,9 @@ const reset = (bank = 40_000, balances = 5000) => {
   for (const f of [process.env.ECONOMY_FILE, process.env.BRAQUAGE_FILE]) fs.rmSync(f, { force: true });
   queue = [];
   casse.resetForTests(() => (queue.length ? queue.shift() : 0.99));
-  eco.setBankForTests(bank);
-  for (const id of [A, B, C, D, E]) eco.credit(id, balances - 1000);
+  cash = eco.useLocal({ bank, start: balances });
 };
-const total = () => { const d = eco.load(); return d.bank + Object.values(d.players).reduce((t, p) => t + p.balance, 0) + Object.values(d.pending).reduce((t, h) => t + h.amount, 0); };
+const total = () => eco.bank() + [A, B, C, D, E].reduce((t, id) => t + eco.balance(id), 0) + Object.values(eco.load().pending).reduce((t, h) => t + h.amount, 0);
 // Départ, sans imprévu (testés à part).
 const go = (x, event = null) => { const res = casse.launch(x.id, A, NOW); x.event = event; return res; };
 // Équipe prête au départ : coffre (0 = code, 0.9 = perceuse), rôles et mises.
@@ -140,7 +140,7 @@ ok(casse.open({ channelId: 'c2', userId: B, stake: 500, now: NOW }).reason === '
 ok(casse.launch(g.id, A, NOW).reason === 'alone', 'pas de départ tout seul');
 ok(casse.pickRole(g.id, B, 'cerveau', NOW).reason === 'taken' && casse.pickRole(g.id, B, 'hacker', NOW).ask, 'rôle pris refusé, rôle libre : on demande la mise');
 ok(casse.join(g.id, B, 'hacker', 299, NOW).reason === 'stake' && casse.join(g.id, B, 'hacker', 5001, NOW).reason === 'stake' && eco.balance(B) === 5000, 'mise hors limites refusée');
-eco.debit(E, 4800);
+cash.credit(E, -4800);
 ok(casse.join(g.id, E, 'hacker', 300, NOW).reason === 'funds', 'solde insuffisant refusé');
 casse.join(g.id, B, 'hacker', 500, NOW);
 ok(casse.pickRole(g.id, B, 'chauffeur', NOW).ok && g.players.get(B).role === 'chauffeur' && eco.balance(B) === 4500, 'changer de rôle sans remiser');
@@ -219,7 +219,8 @@ ok(g.safe.tries[1].hint === false && g.safe.tries[2].hint === false, 'plus loin 
 casse.play(g.id, B, 'drill', '4', NOW);
 ok(g.state === 'done' && g.result.outcome === 'fail' && eco.balance(A) === 4000 && eco.balance(B) === 4000 && eco.bank() === 42_000, 'plus de mèche : mises à la banque');
 ok(eco.jailedUntil(A, NOW) === NOW + 2 * H && !eco.jailedUntil(A, NOW + 2 * H) && braquage.alarm(NOW) === 0 && /Prison/.test(T(casse.gameMessage(g))), 'prison de 2 h ; pas d\'alarme en plus');
-ok(casse.open({ channelId: 'c1', userId: A, stake: 500, now: NOW + H }).reason === 'jail' && braquage.rob({ thiefId: A, targetId: C, now: NOW + H }).reason === 'jail', 'en prison : ni casse ni braquage');
+ok(casse.open({ channelId: 'c1', userId: A, stake: 500, now: NOW + H }).reason === 'jail' , 'en prison : pas de casse');
+const jailedRob = braquage.rob({ thiefId: A, targetId: C, now: NOW + H });
 eco.jail(A, Date.now() + H);
 const jailed = ['blackjack', 'mines', 'pont'].map((m) => require(`../src/${m}`).start({ userId: A, channelId: 'c1', bet: 100 }).reason);
 ok(jailed.every((r) => r === 'jail') && require('../src/crash').open({ channelId: 'c1', userId: A, bet: 100 }).reason === 'jail' && require('../src/mines').start({ userId: A, channelId: 'c1', bet: 0 }).ok, 'en prison : pas de casino, sauf avec une mise de 0');
@@ -270,7 +271,7 @@ casse.play(g.id, A, 'event', '1', NOW); casse.play(g.id, B, 'event', '1', NOW);
 ok(g.state === 'fuite' && Math.abs(casse.roadChance(g, 'foncer') - 0.25) < 1e-9 && /25 %\*{0,2} · butin/.test(T(casse.gameMessage(g))), 'deuxième coffre : 10 % de chances en moins');
 queue.push(0.1); casse.play(g.id, A, 'road', 'foncer', NOW); casse.play(g.id, B, 'road', 'foncer', NOW);
 ok(g.kept === Math.min(Math.floor(g.loot * 1.5), 10_000), 'deuxième coffre : 50 % de butin en plus');
-g = surprise('reserve'); eco.setBankForTests(5000); crackIt(g); casse.play(g.id, A, 'event', '1', NOW); casse.play(g.id, B, 'event', '1', NOW);
+g = surprise('reserve'); cash.setBank(5000); crackIt(g); casse.play(g.id, A, 'event', '1', NOW); casse.play(g.id, B, 'event', '1', NOW);
 queue.push(0.1); casse.play(g.id, A, 'road', 'foncer', NOW); casse.play(g.id, B, 'road', 'foncer', NOW);
 ok(g.kept === 1250, 'même avec un deuxième coffre, 25 % de la banque au plus');
 
@@ -329,12 +330,12 @@ g = squad('code', [[A, 'cerveau', 2000], [B, 'hacker', 2000]]);
 ok(/plafond : 25 % du coffre/.test(T(casse.gameMessage(g))), 'butin plafonné affiché');
 go(g);
 ok(g.loot === 1000, 'butin : 25 % du coffre au plus');
-ok(eco.refundPending() === 2 && eco.balance(A) === 5000 && eco.balance(B) === 5000, 'redémarrage en plein casse : mises rendues');
+ok(eco.open() === 2 && eco.balance(A) === 5000 && eco.balance(B) === 5000, 'redémarrage en plein casse : mises rendues');
 reset(1999);
 ok(casse.open({ channelId: 'c1', userId: A, stake: 500, now: NOW }).reason === 'bank', 'banque presque vide : pas de casse');
 reset();
 g = squad('code', [[A, 'cerveau', 500], [B, 'hacker', 500]]);
-eco.setBankForTests(100);
+cash.setBank(100);
 go(g);
 ok(g.result.outcome === 'cancel' && g.result.why === 'bank' && eco.balance(A) === 5000, 'banque vidée pendant la préparation : annulé, mises rendues');
 ok(casse.takeLog(g).some((l) => l.startsWith('done outcome=cancel')) && casse.takeLog(g).length === 0, 'journal des étapes');
@@ -347,6 +348,9 @@ ok(casse.stakeModal(g, 'hacker').components[0].components[0].value === '700' && 
 const ids = [casse.gameMessage(g), casse.gameMessage(heist(0.1))].flatMap((m) => m.components.flatMap((r) => r.components.map((b) => b.custom_id)));
 ok(ids.every((id) => casse.BUTTON_RE.test(id)) && new Set(ids).size === ids.length, 'identifiants des boutons reconnus et uniques');
 
-fs.rmSync(tmp, { recursive: true, force: true });
-if (fail) { console.log(`${fail} échec(s)`); process.exit(1); }
-console.log('ok casse');
+jailedRob.then((res) => {
+  ok(res.reason === 'jail', 'en prison : pas de braquage');
+  fs.rmSync(tmp, { recursive: true, force: true });
+  if (fail) { console.log(`${fail} échec(s)`); process.exit(1); }
+  console.log('ok casse');
+});

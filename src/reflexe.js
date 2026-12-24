@@ -2,7 +2,7 @@
 // /reflexe : un bouton gris « Attends… » ; entre 3 et 10 s plus tard il passe au vert, et le premier qui clique gagne. Cliquer
 // avant (le bouton gris, ou le faux signal bleu qui apparaît parfois) élimine de la manche : c'est le bouton cliqué qui compte,
 // pas l'heure d'arrivée du clic. Les clics des 1,5 s qui suivent le premier sont classés aussi (temps latence de Discord comprise).
-// Ouvert à tout le salon, une manche à la fois par salon. Le gagnant marque 1 point et 30 $CUM (src/party_scores.js),
+// Ouvert à tout le salon, une manche à la fois par salon. Le gagnant marque 1 point et 30 ROY (src/party_scores.js),
 // seulement s'il y avait au moins 2 joueurs. Pas de modèle, pas de Discord ici : slash_games.js applique les messages.
 const { newId } = require('./game_table');
 const partyScores = require('./party_scores');
@@ -16,7 +16,7 @@ const MAX_WAIT_MS = 10_000;
 const FAKE_RATE = 0.35;
 const WINDOW_MS = 1_500; // clics classés après le premier
 const NO_CLICK_MS = 8_000; // personne n'a cliqué : fin
-const WIN_JETONS = 30;
+const WIN_ROY = 30;
 const MIN_PLAYERS = 2;
 const FINISHED_MS = 30 * 60_000;
 const COOLDOWN_MS = 5_000;
@@ -63,7 +63,7 @@ function finish(g, now) {
   byChannel.delete(g.channelId);
   const players = new Set([...g.clicks.map((c) => c.id), ...g.out]).size;
   const winner = g.clicks[0] || null;
-  const award = winner && players >= MIN_PLAYERS ? partyScores.award(GAME, [{ id: winner.id, points: 1, jetons: WIN_JETONS }], now)[0] : null;
+  const award = winner && players >= MIN_PLAYERS ? partyScores.award(GAME, [{ id: winner.id, points: 1, roy: WIN_ROY }], now)[0] : null;
   g.result = { winner, players, award };
   return g;
 }
@@ -114,8 +114,8 @@ function resultMessage(g, rand = Math.random) {
   const podium = g.clicks.slice(0, 5).map((c, i) => `${MEDALS[i] || `${i + 1}.`} <@${c.id}> · ${secs(c.ms)}`).join('\n');
   const out = g.out.size ? `💀 Trop tôt : ${[...g.out].map((id) => `<@${id}>`).join(', ')}` : null;
   const prize = !r.winner ? null
-    : r.award ? `🏅 <@${r.winner.id}> : +1 point${r.award.jetons ? ` · +${r.award.jetons} ${economy.unit()}` : ` (plafond de ${economy.unit()} du jour atteint)`} · ${r.award.points} point${r.award.points > 1 ? 's' : ''} en tout`
-      : `Partie solo : pas de point ni de ${economy.unit()} (${MIN_PLAYERS} joueurs minimum).`;
+    : r.award ? `🏅 <@${r.winner.id}> : +1 point${r.award.roy ? ` · +${r.award.roy} ${economy.UNIT}` : ` (${economy.noReward(r.winner.id)})`} · ${r.award.points} point${r.award.points > 1 ? 's' : ''} en tout`
+      : `Partie solo : pas de point ni de ${economy.UNIT} (${MIN_PLAYERS} joueurs minimum).`;
   return {
     content: '',
     embeds: [{
@@ -134,6 +134,6 @@ function commandPayload() {
 }
 
 module.exports = {
-  COMMAND_NAME, GAME, BUTTON_RE, MIN_WAIT_MS, MAX_WAIT_MS, WINDOW_MS, NO_CLICK_MS, WIN_JETONS, MIN_PLAYERS, COOLDOWN_MS,
+  COMMAND_NAME, GAME, BUTTON_RE, MIN_WAIT_MS, MAX_WAIT_MS, WINDOW_MS, NO_CLICK_MS, WIN_ROY, MIN_PLAYERS, COOLDOWN_MS,
   secs, start, again, click, sweep, get, resetForTests, gameMessage, resultMessage, commandPayload,
 };

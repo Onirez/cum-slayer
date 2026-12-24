@@ -61,7 +61,47 @@
     }
   }
   const LOST = 'Connexion perdue, réessaie.';
-  const jailed = (me) => (me.jail && me.jail > Date.now() ? `En prison jusqu’à ${new Date(me.jail).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })} après un casse raté : seulement pour le fun, avec une mise de 0.` : '');
+  // Pourquoi on ne peut pas miser : pas de compte ROY (closed), ou prison.
+  const jailed = (me) => me.closed || (me.jail && me.jail > Date.now() ? `En prison jusqu’à ${new Date(me.jail).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })} après un casse raté : seulement pour le fun, avec une mise de 0.` : '');
+
+  const broke = (me) => (me.closed ? 'Mises fermées' : 'Pas assez de ROY'); // libellé du bouton quand la mise dépasse le solde
+
+  // ---------- jackpots ----------
+  // Compteurs de l'accueil et des jeux concernés (écrits par site/casino-views.js) : seuls les chiffres qui changent basculent.
+  const digit = (c, cls) => h(c.trim() ? 'i' : 'span', { class: cls }, c); // espace des milliers : pas de volet
+  const flaps = (n, was) => { const chars = [...fmt(n)]; return chars.map((c, i) => { const old = was[i + was.length - chars.length]; return old?.textContent === c ? old : digit(c, 'flip'); }); };
+  function pots(now) {
+    for (const el of document.querySelectorAll('[data-jackpot]')) {
+      const n = now[el.dataset.jackpot];
+      el.closest('[data-jackpots]').hidden = n === undefined; // banque fermée ou vide
+      if (n === undefined || !fresh(el, n)) continue;
+      const { from, to } = el.dataset;
+      const num = el.querySelector('.jk-num');
+      num.setAttribute('aria-label', `${fmt(n)} ROY`);
+      num.firstChild.replaceChildren(...flaps(n, [...num.firstChild.children]));
+      el.querySelector('.jk-bar i').style.setProperty('--p', `${(100 * (n - from)) / (to - from)}%`);
+    }
+  }
+  const wonNames = (won) => won.map((j) => j.name).join(' et ');
+  const wonSum = (won) => won.reduce((t, j) => t + j.amount, 0);
+  // Jackpot gagné : pluie de pièces devant la table, le temps que la partie finisse de s'afficher, puis jusqu'au clic ou quelques secondes.
+  function party(stage, won) {
+    if (!won?.length) return;
+    const digits = h('span');
+    const box = h('button', { type: 'button', class: 'jk-win', 'aria-label': `${wonNames(won)}, plus ${fmt(wonSum(won))} ROY. Fermer.`, on: () => box.remove() },
+      ...Array.from({ length: 26 }, (_, i) => { const c = img('roy.png', 'jk-coin'); c.style.cssText = `--x:${(i * 37) % 100}%;--s:${22 + ((i * 13) % 5) * 7}px;--t:${2 + ((i * 7) % 9) / 6}s;--w:${-((i * 11) % 26) / 9}s`; return c; }),
+      img('deco-jackpot.webp', 'jk-star'), h('b', {}, wonNames(won)), h('span', { class: 'jk-num' }, digits, img('roy.png')), h('small', {}, 'En plus de ta partie, payé par la banque.'));
+    const to = wonSum(won);
+    setTimeout(() => {
+      if (!stage.isConnected) return;
+      stage.append(box);
+      box.focus({ preventScroll: true });
+      const start = performance.now();
+      const step = (t) => { const k = calm.matches ? 1 : Math.min(1, Math.max(0, (t - start) / 1100)); digits.replaceChildren(...[...fmt(Math.round(to * (1 - (1 - k) ** 3)))].map((c) => digit(c))); if (k < 1 && box.isConnected) requestAnimationFrame(step); };
+      step(start);
+      setTimeout(() => box.remove(), 9000);
+    }, calm.matches ? 0 : 700);
+  }
 
   // ---------- portefeuille de l'en-tête, sur toutes les pages ----------
   // Solde animé, quotidien, prêt, série, banque et prison. Le jeu ouvert peut traiter lui-même les demandes (purse) : il voit alors
@@ -90,21 +130,23 @@
         try { const r = await ask('blackjack', body); if (r) { self.draw(r.me); write(say, r.error || r.note || '', !r.ok); } } catch { write(say, LOST, true); } finally { busy = false; }
       },
       draw(me) {
-        roll(me.balance);
-        put('[data-bank]', fmt(me.bank));
+        if (me.closed) put('[data-balance]', '—'); else roll(me.balance);
+        put('[data-bank]', me.bank === null ? '—' : fmt(me.bank));
         put('[data-streak]', `${fmt(me.streak)} jour${me.streak > 1 ? 's' : ''}`);
-        put('[data-next]', me.daily ? 'à prendre' : inTime(me.dailyAt));
-        for (const b of all('[data-claim]')) { b.hidden = !me.daily; b.textContent = `Prendre +${fmt(me.daily)}`; }
+        const ready = me.daily !== null; // 0 : il ne ferait que rembourser le prêt
+        put('[data-next]', ready ? 'à prendre' : me.closed ? '—' : inTime(me.dailyAt));
+        for (const b of all('[data-claim]')) { b.hidden = !ready; b.textContent = me.daily ? `Prendre +${fmt(me.daily)}` : 'Rembourser ton prêt'; }
+        pots(me.jackpots);
         for (const b of all('[data-loan]')) { b.hidden = !me.loan; b.textContent = `Emprunter ${fmt(me.loan)}`; b.title = `La banque reprendra ${fmt(me.loanDue)} sur ton prochain quotidien`; }
         const jail = el.querySelector('[data-jail]');
         jail.hidden = !(me.jail > Date.now());
         jail.querySelector('dd').textContent = jail.hidden ? '' : `jusqu’à ${hour(me.jail)}`;
-        go.classList.toggle('gift', Boolean(me.daily));
-        go.querySelector('span').textContent = me.daily ? 'Quotidien' : 'Portefeuille';
-        icon(me.daily ? 'gift' : 'wallet');
+        go.classList.toggle('gift', ready);
+        go.querySelector('span').textContent = ready ? 'Quotidien' : 'Portefeuille';
+        icon(ready ? 'gift' : 'wallet');
         // Accueil du casino : l'encart du quotidien une fois pris.
         const promo = document.querySelector('[data-daily]');
-        if (promo && !me.daily) {
+        if (promo && !ready) {
           promo.querySelector('h2').textContent = me.streak > 1 ? `${fmt(me.streak)} jours de suite` : 'À demain';
           promo.querySelector('p').textContent = 'Déjà pris aujourd’hui. Chaque jour de suite rapporte plus.';
           promo.querySelectorAll('.pips i').forEach((pip, i) => pip.classList.toggle('on', i < me.streak));
@@ -219,7 +261,7 @@
     return () => { const { min, max, balance } = limits(); const n = readBet(bet.value, Math.min(balance, max)); return n === null || n < min || n > max ? null : n; };
   }
 
-  window.casinoKit = { h, img, fmt, signed, store, calm, ask, write, purse, jailed, fresh, face, readBet, card, follow, betBox, casinoStats, LOST };
+  window.casinoKit = { h, img, fmt, signed, store, calm, ask, write, purse, jailed, broke, fresh, face, readBet, card, follow, betBox, casinoStats, party, wonNames, wonSum, LOST };
 
   // ---------- la salle : parties récentes et compteurs « en jeu », relus tant que la page est regardée ----------
   const room = (() => {
@@ -243,6 +285,7 @@
       }
       for (const n of counts) { const c = r.live[n.dataset.live]; n.hidden = !c; n.textContent = c ? `${fmt(c)} en jeu` : ''; }
       for (const n of document.querySelectorAll('[data-bank-total]')) n.textContent = fmt(r.bank);
+      pots(r.jackpots);
     }
     return { start(root) { clearTimeout(timer); feeds = [...root.querySelectorAll('[data-feed]')]; counts = [...root.querySelectorAll('[data-live]')]; if (feeds.length || counts.length) timer = setTimeout(look, 3000); } };
   })();
@@ -337,7 +380,7 @@
       state = { ...state, ...next };
       if (before && before.state !== 'done' && !state.game) tell('Le bot a redémarré : partie annulée, ta mise est rendue.', true);
       else tell(error || note || '', !ok);
-      if (state.game?.state === 'done' && before?.state !== 'done') ctx.rest(700);
+      if (state.game?.state === 'done' && before?.state !== 'done') { ctx.rest(700); party(ctx.stage, state.game.result.jackpots); }
       draw();
     }
     const tell = (text, bad) => write(say, text, bad);
@@ -376,7 +419,7 @@
         const again = state.game?.state === 'done' && jeu !== 'crash' ? 'Rejouer' : jeu === 'crash' ? 'Embarquer' : 'Jouer';
         const short = n !== null && n > state.me.balance;
         main = {
-          text: n === null || n > rules.maxBet ? 'Mise invalide' : short ? 'Pas assez de 💧CUM' : n === 0 ? `${again} pour le fun` : `${again} · ${fmt(n)}`,
+          text: n === null || n > rules.maxBet ? 'Mise invalide' : short ? broke(state.me) : n === 0 ? `${again} pour le fun` : `${again} · ${fmt(n)}`,
           run: start, off: n === null || n > rules.maxBet || short || rest > 0,
         };
       }
@@ -441,7 +484,7 @@
       result(g, title) {
         const r = g.result;
         const named = g.bet && !r.phrase.startsWith(title); // « Crac. Crac. Mauvaise vitre. »
-        this.set(g.bet ? signed(r.net) : title, `${named ? `${title}. ` : ''}${r.phrase}${r.due ? ` La banque n’avait que ${fmt(r.payout)} sur ${fmt(r.due)}.` : ''}`, LOSE.has(r.outcome) ? 'lose' : r.net > 0 || !g.bet ? 'win' : 'even');
+        this.set(g.bet ? signed(r.net) : title, `${named ? `${title}. ` : ''}${r.phrase}${r.due ? ` La banque n’avait que ${fmt(r.payout)} sur ${fmt(r.due)}.` : ''}${r.jackpots ? ` ${wonNames(r.jackpots)} : +${fmt(wonSum(r.jackpots))}.` : ''}`, LOSE.has(r.outcome) ? 'lose' : r.net > 0 || !g.bet ? 'win' : 'even');
       },
     };
   }
@@ -479,7 +522,7 @@
           if (tile.dataset.kind !== kind || last !== g?.id) {
             tile.dataset.kind = kind;
             tile.replaceChildren();
-            if (open || kind === 'rest') tile.append(img('goutte.png'));
+            if (open || kind === 'rest') tile.append(img('roy.png'));
             else if (mine) tile.innerHTML = BOMB;
           }
           tile.classList.remove('wait');
@@ -640,7 +683,7 @@
     ctx.stage.replaceChildren(sky, list);
     const pen = canvas.getContext('2d');
     const coin = img('cum.png');
-    const drop = img('goutte.png');
+    const drop = img('roy.png');
     const stars = Array.from({ length: 46 }, (_, i) => [((i * 73) % 97) / 97, ((i * 41) % 89) / 89, 0.5 + (i % 3) * 0.45]);
     let skew = ctx.now() - performance.now(); // heure du serveur moins la nôtre : la plus grande mesure est la moins retardée par le réseau
     let source = null;

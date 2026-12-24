@@ -74,6 +74,9 @@ const config = {
   FALLBACK_CHANNEL_ID: firstEnv(['FALLBACK_CHANNEL_ID', 'ROAST_CHANNEL_ID'], '1571542249051783228'),
   // Salon du casino (🎰┃casino-cum, dans AGENTS) : rapport de la banque à minuit.
   CASINO_CHANNEL_ID: env('CASINO_CHANNEL_ID', '1584972239554478100'),
+  // API des ROY, la monnaie du Royaume (src/roy.js). Sans clé, pas de mises ni de récompenses.
+  royApiUrl: () => (process.env.ROY_API_URL || 'https://royaume-games.camilledugas.me').replace(/\/+$/, ''),
+  royApiKey: () => (process.env.ROY_API_KEY || '').trim(),
   // Site web (site/) : adresse publique, et s'il est servi par le pont (sinon aucun lien vers lui dans les messages).
   siteBaseUrl: () => String(process.env.SITE_BASE_URL || 'https://cum-slayer-bridge.fly.dev').replace(/\/$/, ''),
   siteOn: () => ['1', 'on', 'true'].includes(String(process.env.SITE || 'off').trim().toLowerCase()),
