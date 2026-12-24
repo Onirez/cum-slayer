@@ -21,6 +21,7 @@ function freeRow(board, col) {
 }
 // Cases de l'alignement de 4 passant par (col, row) pour ce joueur, ou null.
 function lineAt(board, col, row, player) {
+  let best = null;
   for (const [dc, dr] of [[1, 0], [0, 1], [1, 1], [1, -1]]) {
     const cells = [[col, row]];
     for (const sign of [1, -1]) {
@@ -29,9 +30,9 @@ function lineAt(board, col, row, player) {
         cells.push([c, r]); c += dc * sign; r += dr * sign;
       }
     }
-    if (cells.length >= 4) return cells;
+    if (cells.length >= 4 && cells.length > (best?.length || 0)) best = cells;
   }
-  return null;
+  return best;
 }
 
 // Même test sans rien allouer (la recherche l'appelle à chaque coup) : vrai si (col, row) aligne 4 jetons de ce joueur.

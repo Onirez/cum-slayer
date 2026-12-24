@@ -677,7 +677,7 @@ const CASINO = {
   pont: ['Pont', '⧉', 'Gauche ou droite ?', 'Dix rangées de deux vitres : une tient, l’autre casse. Chaque rangée traversée double le gain. Encaisse avant la chute, ou va au bout pour ×993,28.', 'Il rend 97 % des mises en moyenne.'],
   crash: ['Crash', '➚', 'Encaisse à temps', 'Une seule manche pour tout le monde, ici et sur Discord. Après dix secondes d’embarquement, le multiplicateur double toutes les sept secondes, jusqu’au crash. Encaisse avant, à la main ou avec l’encaissement auto.', 'Il rend 97 % des mises en moyenne.'],
   echecs: ['Échecs', '♞', 'Mate ton pote, ou l’IA', 'Glisse une pièce ou touche-la, puis touche sa case d’arrivée. Toutes les règles y sont : roque, prise en passant, promotion, pat et nulles. Dix minutes par coup, sinon la partie est perdue.', 'moins de deux coups chacun'],
-  puissance4: ['Puissance 4', '◉', 'Quatre à la suite', 'Touche une colonne pour y lâcher ton jeton. Le premier qui en aligne quatre, en ligne, en colonne ou en diagonale, a gagné. Trois minutes par coup, sinon la partie est perdue.', 'moins de trois coups chacun'],
+  puissance4: ['Puissance 4', '◉', 'Quatre à la suite', 'Touche une colonne pour y lâcher ton jeton. Le premier qui en aligne quatre, en ligne, en colonne ou en diagonale, a gagné. Entre membres, chaque jeton aligné en plus rapporte +5 Elo et +50 💧CUM. Trois minutes par coup, sinon la partie est perdue.', 'moins de trois coups chacun'],
 };
 const DUEL = new Set(['echecs', 'puissance4']);
 const COINS = 'Les 💧CUM n’ont aucune valeur réelle.';

@@ -56,6 +56,19 @@ const d2 = duo('555555555555555551', '555555555555555552');
 seq(d2, ['555555555555555551', '555555555555555552'], [3, 2, 2, 1, 1, 0, 1, 0, 0, 6, 0]);
 ok(d2.result && d2.result.kind === 'align' && d2.result.winner === 1, 'quatre alignés en diagonale descendante');
 
+// ---- plus de quatre alignés : bonus d'Elo et de $CUM pour le vainqueur ----
+const long = [[5, [0, 0, 1, 1, 3, 3, 4, 4, 2], 'Cinq'], [6, [0, 0, 1, 1, 3, 3, 4, 4, 5, 5, 2], 'Six'], [7, [0, 0, 1, 1, 2, 2, 4, 4, 5, 5, 6, 6, 3], 'Sept']];
+for (const [n, cols, word] of long) {
+  const [W, L] = [`12121212121212121${n}`, `13131313131313131${n}`];
+  const x = duo(W, L);
+  seq(x, [W, L], cols);
+  const e = 5 * (n - 4); const cum = 50 * (n - 4); const t = T(p4.gameMessage(x));
+  ok(x.win.length === n && x.rating.gain === 24 + e && x.rating.general.gain === 24 + e && x.rating.winner.elo === 24 + e && x.rating.loss === 0, `${n} alignés : +${e} Elo de bonus, dans le jeu et le général`);
+  ok(x.rating.rewards.w.amount === 100 + cum && x.rating.rewards.l.amount === 20 && x.rating.bonus.cum === cum, `${n} alignés : +${cum} $CUM de bonus, rien de plus pour le perdant`);
+  ok(t.includes(`${word} alignés !`) && t.includes(`bonus de **+${e} Elo** et **+${cum}**`) && !t.includes('Quatre'), `${n} alignés : le message le dit`);
+}
+ok(!g.rating.bonus && !T(p4.gameMessage(g)).includes('bonus') && g.rating.gain === 24, 'quatre alignés : pas de bonus');
+
 // ---- plateau plein ----
 const full = duo('666666666666666661', '666666666666666662');
 // remplissage par blocs de colonnes
@@ -116,6 +129,8 @@ for (const lv of ['facile', 'moyen', 'difficile']) {
 }
 
 // ---- moteur ----
+const lines = ai.newBoard(); for (const [cc, rr] of [[0, 0], [1, 0], [2, 0], [3, 0], [3, 1], [3, 2], [3, 3], [3, 4]]) lines[rr * 7 + cc] = 1;
+ok(ai.lineAt(lines, 3, 0, 1).length === 5 && ai.lineAt(lines, 0, 0, 1).length === 4 && ai.lineAt(ai.newBoard(), 0, 0, 1) === null, 'moteur : deux alignements d\'un coup, le plus long compte');
 const mk = (rows) => { const b = ai.newBoard(); rows.forEach((s, i) => [...s].forEach((ch, col) => { b[(rows.length - 1 - i) * 7 + col] = ch === '.' ? 0 : Number(ch); })); return b; };
 ok(ai.bestMove(mk(['111....']), 1, 'difficile') === 3 || ai.bestMove(mk(['111....']), 1, 'moyen') === 3, 'moteur : joue le coup gagnant');
 ok(ai.bestMove(mk(['2.2....', '1.1....'].slice(1)), 1, 'moyen') >= 0, 'moteur : coup valide');

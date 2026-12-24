@@ -102,6 +102,16 @@ const reset = () => { echecs.resetForTests(); puissance4.resetForTests(); slash.
   await wait(5);
   ok(r.game.state === 'done' && r.game.win.length === 4 && r.game.win.includes(21) && r.game.result.why === 'Quatre alignés' && r.game.moves.length === 7 && r.game.result.elo.d > 0, 'puissance 4 : quatre alignés, Elo');
   ok(/Quatre alignés/.test(JSON.stringify(sent.at(-1).edits.at(-1))), 'puissance 4 : fin affichée sur Discord');
+  slash.resetLimitsForTests();
+  r = act(A, 'puissance4', 'jouer', { contre: B.id });
+  await wait(5);
+  act(B, 'puissance4', 'accepter', { id: r.game.id });
+  const p6 = puissance4.get(r.game.id);
+  const [R6, J6] = p6.p1 === A.id ? [A, B] : [B, A];
+  [0, 0, 1, 1, 3, 3, 4, 4, 5, 5].forEach((colonne, i) => act(i % 2 ? J6 : R6, 'puissance4', 'coup', { id: p6.id, colonne }));
+  const w6 = act(R6, 'puissance4', 'coup', { id: p6.id, colonne: 2 }).game;
+  const l6 = act(J6, 'puissance4', 'etat').game;
+  ok(w6.win.length === 6 && w6.result.why === 'Six alignés' && w6.result.note === 'Bonus : +10 Elo et +100 💧CUM.' && w6.result.cum === 200 && l6.result.why === 'Six alignés' && !l6.result.note, 'puissance 4 : six alignés, bonus annoncé au vainqueur');
 
   // ---------- contre l'IA ----------
   reset();

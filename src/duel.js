@@ -93,7 +93,8 @@ function position(doc, id) { return ladder(doc).findIndex((p) => p.id === id) + 
 
 // Applique le résultat d'un duel (ou d'une partie d'échecs : autre fichier, nulle possible). Au-delà de PAIR_RANKED_PER_DAY
 // parties par jour pour le même duo, elle ne compte plus. En cas de nulle, « winner » et « loser » ne sont que les deux joueurs.
-function recordResult(winnerId, loserId, now = Date.now(), file = duelFile(), draw = false, cap = PAIR_RANKED_PER_DAY) {
+// bonus : Elo en plus pour le vainqueur, sans rien retirer au perdant.
+function recordResult(winnerId, loserId, now = Date.now(), file = duelFile(), draw = false, cap = PAIR_RANKED_PER_DAY, bonus = 0) {
   const doc = load(file);
   const key = [winnerId, loserId].sort().join(':');
   const d = day(now);
@@ -106,7 +107,7 @@ function recordResult(winnerId, loserId, now = Date.now(), file = duelFile(), dr
   const l = doc.players[loserId] || fresh();
   const before = { w: rankFor(w.elo, position(doc, winnerId)), l: rankFor(l.elo, position(doc, loserId)) };
   const eloBefore = { w: w.elo, l: l.elo };
-  const gain = eloChange(w, l, draw ? 0.5 : 1);
+  const gain = eloChange(w, l, draw ? 0.5 : 1) + bonus;
   const loss = eloChange(l, w, draw ? 0.5 : 0);
   const lossApplied = l.elo - Math.max(0, l.elo + loss);
   w.elo = Math.max(0, w.elo + gain); w.games += 1;

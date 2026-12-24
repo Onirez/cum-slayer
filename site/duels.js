@@ -35,7 +35,7 @@ const WHY = {
   column: 'Cette colonne est pleine.',
 };
 const ENDS = {
-  mat: 'Échec et mat', align: 'Quatre alignés', pat: 'Pat', materiel: 'Plus assez de pièces pour mater', repetition: 'Trois fois la même position',
+  mat: 'Échec et mat', pat: 'Pat', materiel: 'Plus assez de pièces pour mater', repetition: 'Trois fois la même position',
   cinquante: 'Cinquante coups sans prise', nulle: 'Nulle d’un commun accord', plein: 'Plateau plein',
 };
 
@@ -75,7 +75,7 @@ function createDuels({ face, players = () => [], post = () => {}, sync = () => {
     const outcome = winner === null ? 'draw' : winner === me ? 'win' : 'lose';
     const loser = winner === null || g.level ? null : nameOf(sides(jeu, g)[1 - winner]);
     const why = kind === 'abandon' ? (outcome === 'win' ? `${loser} abandonne` : 'Tu abandonnes')
-      : kind === 'temps' ? (outcome === 'win' ? `Temps écoulé pour ${loser}` : 'Ton temps est écoulé') : ENDS[kind];
+      : kind === 'temps' ? (outcome === 'win' ? `Temps écoulé pour ${loser}` : 'Ton temps est écoulé') : kind === 'align' ? puissance4.alignText(g) : ENDS[kind];
     const r = { outcome, why, winner, net: 0, elo: null, cum: 0, note: '' };
     const s = g.stake?.done;
     if (s) r.net = !s.winner ? 0 : s.winner === id ? s.pot - g.stake.amount : -g.stake.amount;
@@ -88,7 +88,8 @@ function createDuels({ face, players = () => [], post = () => {}, sync = () => {
       const gain = g.rating.rewards?.[k];
       r.elo = { d: first ? g.rating.gain : -g.rating.loss, now: (first ? g.rating.winner : g.rating.loser).elo, rank: g.rating.after[k].name };
       r.cum = gain ? gain.amount + gain.bonus : 0;
-      if (gain?.bonus) r.note = `Nouveau rang : ${g.rating.after[k].name}, +${economy.fmt(gain.bonus)} de bonus.`;
+      const b = outcome === 'win' && g.rating.bonus;
+      r.note = [b && `Bonus : +${b.elo} Elo${b.cum ? ` et +${b.cum} 💧CUM` : ''}.`, gain?.bonus && `Nouveau rang : ${g.rating.after[k].name}, +${economy.fmt(gain.bonus)} de bonus.`].filter(Boolean).join(' ');
     }
     return r;
   }
