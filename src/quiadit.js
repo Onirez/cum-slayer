@@ -6,7 +6,7 @@
 // Citations possibles : membres encore sur le serveur, humains, ni en opt-out ni protégés (/protection) ; messages d'au moins
 // 4 mots et 20 lettres, vieux d'au moins un jour, sans lien, mention (y compris « @nom », la forme gardée en mémoire), pièce jointe, bloc de code ni donnée sensible, venant d'un
 // salon que @everyone peut lire (le pont fournit canQuote : pas de NSFW, pas de fil privé). Les autres noms proposés viennent
-// des mêmes membres. 1 point de saison et 20 $CUM par manche gagnée (src/party_scores.js), s'il y a eu au moins 2 joueurs.
+// des mêmes membres. 1 point et 20 $CUM par manche gagnée (src/party_scores.js), s'il y a eu au moins 2 joueurs.
 // Pas de modèle, pas de Discord ici : slash_games.js applique les messages.
 const dataIo = require('./data_io');
 const usermem = require('./usermem');
@@ -194,7 +194,7 @@ function resultMessage(g) {
     embeds: [{
       color: 0xfee75c,
       title: '🕵️ Qui a dit ça ? · résultats',
-      description: [rows.join('\n') || 'Personne n\'a trouvé une seule citation. Vous ne vous connaissez pas du tout.', solo, partyScores.seasonLine(GAME)].filter(Boolean).join('\n\n'),
+      description: [rows.join('\n') || 'Personne n\'a trouvé une seule citation. Vous ne vous connaissez pas du tout.', solo, partyScores.boardLine(GAME)].filter(Boolean).join('\n\n'),
       footer: { text: `${g.rounds.length} manche${g.rounds.length > 1 ? 's' : ''} · ${WIN_JETONS} ${economy.UNIT} par manche gagnée` },
     }],
     components: [{ type: 1, components: [{ type: 2, style: 1, label: 'Rejouer', emoji: { name: '🔁' }, custom_id: `qd:again:${g.id}` }] }],

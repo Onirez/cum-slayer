@@ -32,14 +32,13 @@ ok(elo.profileMessage(C).embeds[0].fields.length === 1 && elo.profileMessage(B).
 ok(T(elo.leaderboardMessage('echecs')).includes('Classement') && T(elo.leaderboardMessage('echecs')).includes(`<@${A}>`) && elo.leaderboardMessage('echecs').allowed_mentions.parse.length === 0, 'top 10 des échecs, sans ping');
 ok(T(elo.leaderboardMessage('inconnu')).includes('Pierre-feuille-ciseaux'), 'jeu inconnu : repli sur le duel');
 ok(T(elo.leaderboardMessage('echecs')).includes('0V/1N/0D') && T(elo.leaderboardMessage('duel')).includes('1V/0D'), 'classement : nulles affichées pour les jeux qui en ont');
-// Elo général, saison, palmarès
+// Elo général
 ranked.record('echecs', B, C);
 m = elo.profileMessage(B);
-ok(m.embeds[0].fields[0].name.includes('Général') && T(m).includes('Saison') && m.embeds[0].fields.length >= 2, 'profil : Elo général en premier, saison affichée');
+ok(m.embeds[0].fields[0].name.includes('Général') && !/saison/i.test(T(m)) && m.embeds[0].fields.length >= 2, 'profil : Elo général en premier');
 ok(T(elo.leaderboardMessage('general')).includes('Général') && T(elo.leaderboardMessage('general')).includes(`<@${B}>`), 'top 10 du général');
-ok(T(elo.leaderboardMessage('palmares')).includes('Aucune saison terminée'), 'palmarès vide avant la première saison');
 const cmd = elo.commandPayload();
-ok(cmd.name === 'elo' && cmd.dm_permission === false && cmd.options[0].name === 'membre' && cmd.options[1].choices.length === elo.GAMES.length + 2 && cmd.options[1].choices.some((c) => c.value === 'general') && cmd.options[1].choices.some((c) => c.value === 'palmares'), 'commande unique : membre + classement (jeux, général, palmarès)');
+ok(cmd.name === 'elo' && cmd.dm_permission === false && cmd.options[0].name === 'membre' && cmd.options[1].choices.length === elo.GAMES.length + 1 && cmd.options[1].choices.some((c) => c.value === 'general'), 'commande unique : membre + classement (jeux, général)');
 
 // Membres partis (src/on_server.js) : hors du classement et sans place, leurs scores restent dans le fichier.
 const onServer = require('../src/on_server');
@@ -48,7 +47,7 @@ partyScores.award('reflexe', [{ id: A, points: 3, jetons: 0 }, { id: B, points: 
 onServer.set((id) => id !== A);
 const board = T(elo.leaderboardMessage('duel'));
 ok(!board.includes(A) && board.includes(B) && !duel.ladder(duel.load(process.env.DUEL_FILE)).some((p) => p.id === A) && duel.load(process.env.DUEL_FILE).players[A], 'membre parti : hors du classement, scores gardés');
-ok(!T(elo.profileMessage(A)).includes('#') && partyScores.top('reflexe').map((r) => r.id).join() === B, 'membre parti : pas de place dans son profil, hors des points de saison');
+ok(!T(elo.profileMessage(A)).includes('#') && partyScores.top('reflexe').map((r) => r.id).join() === B, 'membre parti : pas de place dans son profil, hors des points des jeux à plusieurs');
 onServer.set(null);
 ok(T(elo.leaderboardMessage('duel')).includes(A) && partyScores.top('reflexe')[0].id === A, 'il revient : de nouveau classé');
 

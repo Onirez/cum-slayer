@@ -6,7 +6,7 @@ const os = require('os');
 const path = require('path');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-duels-'));
-for (const n of ['ECONOMY', 'ECHECS', 'P4', 'DUEL', 'ELO_GENERAL', 'REWARDS', 'SEASONS']) process.env[`${n}_FILE`] = path.join(tmp, `${n.toLowerCase()}.json`);
+for (const n of ['ECONOMY', 'ECHECS', 'P4', 'DUEL', 'ELO_GENERAL', 'REWARDS']) process.env[`${n}_FILE`] = path.join(tmp, `${n.toLowerCase()}.json`);
 process.env.USERMEM_DIR = path.join(tmp, 'users');
 const eco = require('../src/economy');
 const duel = require('../src/duel');

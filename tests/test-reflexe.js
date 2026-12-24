@@ -1,5 +1,5 @@
 'use strict';
-// Réflexe : signal, faux signal, clic trop tôt (éliminé), podium, partie solo sans récompense, personne, rejouer, points de saison
+// Réflexe : signal, faux signal, clic trop tôt (éliminé), podium, partie solo sans récompense, personne, rejouer, points
 // et plafond quotidien de jetons des jeux à plusieurs (src/party_scores.js).
 const fs = require('fs');
 const os = require('os');
@@ -40,9 +40,9 @@ ok(reflexe.click(g.id, A, 'go', NOW + 6900).reason === 'already', 'un seul clic 
 ok(reflexe.click(g.id, B, 'early', NOW + 6900).early, 'bouton gris cliqué après le signal : éliminé quand même');
 reflexe.sweep(NOW + 6812 + reflexe.WINDOW_MS);
 ok(g.state === 'done' && g.result.winner.id === A && g.result.players === 3, 'fin après la fenêtre de 1,5 s');
-ok(g.result.award && g.result.award.points === 1 && g.result.award.jetons === 30 && eco.balance(A) === 1030, 'gagnant : 1 point de saison et 30 jetons');
+ok(g.result.award && g.result.award.points === 1 && g.result.award.jetons === 30 && eco.balance(A) === 1030, 'gagnant : 1 point et 30 jetons');
 m = reflexe.resultMessage(g, () => 0);
-ok(/0,312 s/.test(m.embeds[0].title) && /🥇 <@111111111111111111>/.test(m.embeds[0].description) && /Saison 2026-12/.test(m.embeds[0].description), 'podium, temps et saison');
+ok(/0,312 s/.test(m.embeds[0].title) && /🥇 <@111111111111111111>/.test(m.embeds[0].description) && /🏅 Classement : 🥇/.test(m.embeds[0].description), 'podium, temps et classement');
 ok(m.components[0].components[0].custom_id === `rx:again:${g.id}` && m.allowed_mentions.parse.length === 0, 'bouton Rejouer, aucun ping');
 ok(reflexe.click(g.id, B, 'go', NOW + 9000).reason === 'gone', 'manche finie : clic refusé');
 
@@ -76,8 +76,8 @@ ok(big[0].jetons === partyScores.DAILY_CAP && eco.balance(C) === 1000 + partySco
 const more = partyScores.award('quiadit', [{ id: C, points: 2, jetons: 40 }], NOW);
 ok(more[0].jetons === 0 && more[0].points === 2, 'plafond commun à tous les jeux à plusieurs');
 ok(partyScores.award('quiadit', [{ id: C, points: 1, jetons: 40 }], NOW + 24 * 3600 * 1000)[0].jetons === 40, 'le plafond repart le lendemain');
-ok(partyScores.top('quiadit', 5, Date.parse('2027-01-02T12:00:00Z')).length === 0, 'nouvelle saison : classement à zéro');
-ok(partyScores.top('reflexe', 5, NOW)[0].id === C, 'classement de la saison');
+partyScores.award('quiadit', [{ id: C, points: 1, jetons: 0 }], Date.parse('2027-01-02T12:00:00Z'));
+ok(partyScores.top('quiadit')[0].points === 4 && partyScores.top('reflexe')[0].id === C, 'points gardés d\'un mois à l\'autre');
 ok(reflexe.commandPayload().name === 'reflexe' && reflexe.BUTTON_RE.test('rx:go:0123abcd'), 'commande /reflexe');
 
 fs.rmSync(tmp, { recursive: true, force: true });

@@ -52,7 +52,7 @@ const DEMO_NOTICE = '<span class="demo" title="Données fictives">Mode démo</sp
 
 function head(title) {
   return `<!doctype html><html lang="fr"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#1a0815">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0e1628">
 <title>${esc(title)} · cûm slayer</title>
 <link rel="icon" href="/static/avatar.jpg"><link rel="preload" href="/static/fonts/marker.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="/static/style.css?v=${ASSET_V}">${SCRIPTS.map((s) => `<script src="/static/${s}.js?v=${ASSET_V}" defer></script>`).join('')}</head>`;
 }

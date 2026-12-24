@@ -99,7 +99,7 @@ ok(g.state === 'done' && g.result.counted && g.result.players >= 2, 'fin de part
 const total = [...g.result.awards.values()].reduce((s, a) => s + a.jetons, 0);
 ok(total === 2 * quiadit.WIN_JETONS && g.result.ranking.reduce((s, p) => s + p.points, 0) === 2, '20 jetons et 1 point par manche gagnée');
 m = quiadit.resultMessage(g);
-ok(/résultats/.test(m.embeds[0].title) && /Saison 2026-12/.test(m.embeds[0].description) && m.components[0].components[0].custom_id === `qd:again:${g.id}` && m.allowed_mentions.parse.length === 0, 'résultats, saison, rejouer, aucun ping');
+ok(/résultats/.test(m.embeds[0].title) && /🏅 Classement : /.test(m.embeds[0].description) && m.components[0].components[0].custom_id === `qd:again:${g.id}` && m.allowed_mentions.parse.length === 0, 'résultats, classement, rejouer, aucun ping');
 
 // Rejouer, partie solo
 const again = quiadit.again(g.id, B, { members, canQuote, now: NOW + DAY });

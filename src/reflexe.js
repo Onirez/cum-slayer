@@ -2,7 +2,7 @@
 // /reflexe : un bouton gris « Attends… » ; entre 3 et 10 s plus tard il passe au vert, et le premier qui clique gagne. Cliquer
 // avant (le bouton gris, ou le faux signal bleu qui apparaît parfois) élimine de la manche : c'est le bouton cliqué qui compte,
 // pas l'heure d'arrivée du clic. Les clics des 1,5 s qui suivent le premier sont classés aussi (temps latence de Discord comprise).
-// Ouvert à tout le salon, une manche à la fois par salon. Le gagnant marque 1 point de saison et 30 $CUM (src/party_scores.js),
+// Ouvert à tout le salon, une manche à la fois par salon. Le gagnant marque 1 point et 30 $CUM (src/party_scores.js),
 // seulement s'il y avait au moins 2 joueurs. Pas de modèle, pas de Discord ici : slash_games.js applique les messages.
 const { newId } = require('./game_table');
 const partyScores = require('./party_scores');
@@ -114,14 +114,14 @@ function resultMessage(g, rand = Math.random) {
   const podium = g.clicks.slice(0, 5).map((c, i) => `${MEDALS[i] || `${i + 1}.`} <@${c.id}> · ${secs(c.ms)}`).join('\n');
   const out = g.out.size ? `💀 Trop tôt : ${[...g.out].map((id) => `<@${id}>`).join(', ')}` : null;
   const prize = !r.winner ? null
-    : r.award ? `🏅 <@${r.winner.id}> : +1 point${r.award.jetons ? ` · +${r.award.jetons} ${economy.unit()}` : ` (plafond de ${economy.unit()} du jour atteint)`} · ${r.award.points} point${r.award.points > 1 ? 's' : ''} cette saison`
+    : r.award ? `🏅 <@${r.winner.id}> : +1 point${r.award.jetons ? ` · +${r.award.jetons} ${economy.unit()}` : ` (plafond de ${economy.unit()} du jour atteint)`} · ${r.award.points} point${r.award.points > 1 ? 's' : ''} en tout`
       : `Partie solo : pas de point ni de ${economy.unit()} (${MIN_PLAYERS} joueurs minimum).`;
   return {
     content: '',
     embeds: [{
       color: r.winner ? 0xfee75c : 0x4f545c,
       title: r.winner ? `⚡ Réflexe · ${secs(r.winner.ms)}` : '⚡ Réflexe · personne',
-      description: [podium || null, out, `*${pick(r.winner ? PHRASES.win : PHRASES.none, rand)}*`, prize, partyScores.seasonLine(GAME)].filter(Boolean).join('\n\n'),
+      description: [podium || null, out, `*${pick(r.winner ? PHRASES.win : PHRASES.none, rand)}*`, prize, partyScores.boardLine(GAME)].filter(Boolean).join('\n\n'),
       footer: { text: 'Temps mesurés à l\'arrivée du clic, latence de Discord comprise' },
     }],
     components: [{ type: 1, components: [{ type: 2, style: 1, label: 'Rejouer', emoji: { name: '🔁' }, custom_id: `rx:again:${g.id}` }] }],

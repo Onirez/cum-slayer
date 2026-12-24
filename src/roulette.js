@@ -21,7 +21,9 @@ const MAX_SPOTS = 12; // cases différentes par joueur
 const MAX_PLAYERS = 20;
 const BET_MS = 30_000;
 const SPIN_MS = 7_000;
-const FRAME_MS = 1_000; // sur Discord, la bille avance à ce rythme
+// Sur Discord, la roue ralentit image par image : [ms après le lancer, cases encore à passer, colonne de la bille sur la piste (null :
+// tombée dans sa case)]. Avant la première image, des emojis animés défilent tout seuls. Une image sur deux par la voie lente (SLOW).
+const FRAMES = [[2_600, 11, 1], [3_050, 8, 3], [3_500, 5, 0], [4_000, 3, 4], [4_600, 2, 3], [5_250, 1, 2], [5_950, 0, null]];
 const FINISHED_MS = 30 * 60_000;
 const COOLDOWN_MS = 1_000;
 const PAST = 12; // derniers numéros affichés
@@ -134,7 +136,7 @@ function again(id, userId, { channelId, web = false, now = Date.now() } = {}) {
 }
 
 function spin(g, now) {
-  g.state = 'spin'; g.n = draw(); g.spinAt = now; g.deadline = now + SPIN_MS; g.frameAt = now + FRAME_MS; g.dirty = true;
+  g.state = 'spin'; g.n = draw(); g.spinAt = now; g.deadline = now + SPIN_MS; g.frame = -1; g.dirty = true;
 }
 function settle(g, now) {
   for (const p of players(g)) {
@@ -148,6 +150,20 @@ function settle(g, now) {
   g.result = { n: g.n, color: colorOf(g.n) };
   past.unshift(g.n); past.length = Math.min(past.length, PAST);
 }
+// Image de la course à montrer, et prochaine image : toutes par la voie rapide (g.route, voir setRoute dans slash_games.js), une sur
+// deux sinon (Discord n'accepte alors que 5 modifications en 5 s).
+const frameOf = (g, now) => FRAMES.findLastIndex(([ms]) => now - g.spinAt >= ms);
+const nextFrame = (g) => FRAMES.findIndex((f, i) => i > g.frame && (g.route || i % 2 === 0));
+// Heure du prochain événement (départ de la bille, image, arrivée), pour une minuterie à la milliseconde près ; null : rien.
+function nextEvent() {
+  let at = Infinity;
+  for (const g of rounds.values()) {
+    if (g.state === 'done') continue;
+    const next = g.state === 'spin' ? nextFrame(g) : -1;
+    at = Math.min(at, g.deadline, next < 0 ? Infinity : g.spinAt + FRAMES[next][0]);
+  }
+  return at === Infinity ? null : at;
+}
 // Minuterie : départ de la bille, images de la course, arrivée. Renvoie les tours dont le message est à mettre à jour.
 function sweep(now = Date.now()) {
   const out = [];
@@ -158,24 +174,54 @@ function sweep(now = Date.now()) {
     }
     if (g.state === 'bets' && now >= g.deadline) spin(g, now);
     else if (g.state === 'spin' && now >= g.deadline) settle(g, now);
-    else if (g.state === 'spin' && now >= g.frameAt) { g.frameAt = now + FRAME_MS; g.dirty = true; }
+    else if (g.state === 'spin' && nextFrame(g) >= 0 && frameOf(g, now) >= nextFrame(g)) { g.frame = frameOf(g, now); g.dirty = true; }
     if (g.dirty) out.push(g);
   }
   return out;
 }
 
 // ---------- messages ----------
-// Pastilles des numéros en emojis d'application (assets/roulette-emojis, publiées avec scripts/duel_emojis.js), repli standard.
-const EMOJI_KEYS = WHEEL.map((n) => `rl_${n}`).sort();
+// Emojis d'application (assets/roulette-emojis, publiés avec scripts/duel_emojis.js), repli standard : pastilles des numéros (rl_),
+// tuiles de la roue (rp_ : les numéros ; ro_ : le bord et la piste, les cases, les versions animées), paris, jetons et boutons.
+const CASE = { rouge: 'r', noir: 'n', vert: 'v' };
+const WHEEL_KEYS = [
+  ...WHEEL.map((n) => `rp_${n}`), ...['bord', 'repere'].flatMap((k) => [`ro_${k}`, `ro_${k}_b`, `ro_${k}_v`]), 'ro_repere_g', 'ro_vite', 'ro_vite_case',
+  ...Object.values(CASE).flatMap((c) => [`ro_case_${c}`, `ro_case_${c}_b`]),
+];
+const EMOJI_KEYS = [...WHEEL.map((n) => `rl_${n}`), ...WHEEL_KEYS, ...OUTSIDE.map((key) => `ro_${key}`), ...[0, 1, 2, 3, 4, 5].map((k) => `ro_j${k}`), 'ro_numero', 'ro_roue', 'ro_rejouer', 'ro_reprendre'].sort();
 const DOT = { rouge: '🔴', noir: '⚫', vert: '🟢' };
 const puck = (n) => appEmojis.markup(`rl_${n}`, `${DOT[colorOf(n)]}\u2060${n}`);
+// Jeton de la couleur de la mise, comme sur le site : gris (pour le fun), bleu, rose, vert, violet, or.
+const chip = (n) => appEmojis.markup(`ro_j${[1, 100, 500, 1000, 5000].filter((v) => n >= v).length}`, '🪙');
+// La roue vue de près, 5 cases de large : le bord et la piste de la bille, les numéros, les cases. Dans le texte du message, fait
+// seulement d'emojis, donc affichés en grand par Discord. null tant que les emojis ne sont pas tous publiés.
+// at : place au repère sur le cylindre ; ball : colonne de la bille sur la piste ; mode : 'vite' (la roue défile) ou 'fin' (bille tombée).
+function wheel(at, { ball = null, mode = null } = {}) {
+  if (!WHEEL_KEYS.every((k) => appEmojis.markup(k, null))) return null;
+  const cols = [0, 1, 2, 3, 4];
+  const row = (key) => cols.map((c) => appEmojis.markup(key(c), '')).join('');
+  const rim = (c) => (c === 2 ? 'ro_repere' : 'ro_bord');
+  // Le même emoji animé sur toute la rangée : les cases défilent d'un bord à l'autre sans se désaccorder.
+  if (mode === 'vite') return [row((c) => `${rim(c)}_v`), row(() => 'ro_vite'), row(() => 'ro_vite_case')].join('\n');
+  const n = (c) => WHEEL[(at + c - 2 + WHEEL.length) % WHEEL.length];
+  return [
+    row((c) => `${rim(c)}${c === ball ? '_b' : mode === 'fin' && c === 2 ? '_g' : ''}`),
+    row((c) => `rp_${n(c)}`),
+    row((c) => `ro_case_${CASE[colorOf(n(c))]}${mode === 'fin' && c === 2 ? '_b' : ''}`),
+  ].join('\n');
+}
+function wheelOf(g, now) {
+  if (g.state === 'bets' || !Number.isInteger(g.n)) return wheel(WHEEL.indexOf(past[0] ?? 0));
+  const [, left, ball] = g.state === 'spin' ? FRAMES[frameOf(g, now)] || [0, null] : [0, 0, null];
+  return left === null ? wheel(0, { mode: 'vite' }) : wheel(WHEEL.indexOf(g.n) + left, left ? { ball } : { mode: 'fin' });
+}
 const NO_PING = { parse: [] };
 const { fmt } = economy;
 const signed = (n) => (n > 0 ? `+${fmt(n)}` : n < 0 ? `-${fmt(-n)}` : '±0');
 const pick = (list, rand = Math.random) => list[Math.floor(rand() * list.length)];
-const spotText = (key) => { const s = SPOTS[key]; return s.number !== undefined ? puck(s.number) : `${s.icon ? `${s.icon} ` : ''}${s.name}`; };
+const spotText = (key) => { const { number, icon = '', name } = SPOTS[key]; return number !== undefined ? puck(number) : `${appEmojis.markup(`ro_${key}`, icon)} ${name}`.trim(); };
 const betsText = (p, n = null) => [...p.bets].map(([key, amount]) => {
-  const text = `${spotText(key)}${amount ? ` ${fmt(amount)}` : ''}`;
+  const text = `${amount ? `${fmt(amount)} sur ` : ''}${spotText(key)}`;
   return n !== null && SPOTS[key].has(n) ? `**${text}**` : text;
 }).join(' · ');
 const siteTag = (p) => (p.web ? ' 🌐' : '');
@@ -196,47 +242,53 @@ function phrase(g, rand = Math.random) {
   if (!g.said) g.said = pick(won ? (won === played.length ? PHRASES.win : PHRASES.mixed) : g.n === 0 ? PHRASES.zero : PHRASES.lose, rand);
   return g.said;
 }
-// Bout du cylindre qui défile devant le repère : la bille ralentit jusqu'au numéro sorti.
+// Sans les emojis de la roue : un bout du cylindre qui défile devant le repère, jusqu'au numéro sorti.
 function strip(g, now) {
-  const left = Math.max(0, 1 - (now - g.spinAt) / (SPIN_MS - FRAME_MS));
-  const at = WHEEL.indexOf(g.n) + Math.ceil(26 * left * left);
+  const at = WHEEL.indexOf(g.n) + (FRAMES[frameOf(g, now)] || [0, 16])[1];
   const n = (d) => puck(WHEEL[(at + d + WHEEL.length * 2) % WHEEL.length]);
-  return `${n(-2)} ${n(-1)} ▸ ${n(0)} ◂ ${n(1)} ${n(2)}`;
+  return `## ${n(-2)} ${n(-1)} ▸ ${n(0)} ◂ ${n(1)} ${n(2)}`;
+}
+// Ce que fait la bille, d'après les cases encore à passer.
+function spinText(g, now) {
+  const f = FRAMES[frameOf(g, now)];
+  return !f ? 'La bille est lancée…' : f[1] > 2 ? 'Elle ralentit…' : f[1] ? 'Elle hésite…' : `Elle tombe sur le ${puck(g.n)} !`;
 }
 
-const btn = (g, style, label, action, arg, disabled, emoji) => ({ type: 2, style, label, ...(emoji ? { emoji: { name: emoji } } : {}), custom_id: `ro:${action}:${g.id}${arg ? `:${arg}` : ''}`, disabled });
+const btn = (g, style, label, action, arg, disabled, emoji) => ({ type: 2, style, label, ...(emoji ? { emoji } : {}), custom_id: `ro:${action}:${g.id}${arg ? `:${arg}` : ''}`, disabled });
 // Le tapis : une case par bouton, toujours à la même place. Tour fini, il sert à miser pour le suivant.
 function board(g) {
   const off = g.state === 'spin';
-  const spot = (key, label = SPOTS[key].name, style = 2) => btn(g, style, label, 'bet', key, off, SPOTS[key].icon);
+  const icon = (key, fallback) => { const e = appEmojis.button(`ro_${key}`, fallback); return e.id || e.name ? e : null; };
+  const spot = (key) => btn(g, 2, SPOTS[key].name, 'bet', key, off, icon(key, SPOTS[key].icon));
   const row = (...components) => ({ type: 1, components });
   return [
-    row(spot('rouge'), spot('noir'), spot('pair'), spot('impair'), btn(g, 1, 'Numéro', 'bet', 'num', off, '🎯')),
+    row(spot('rouge'), spot('noir'), spot('pair'), spot('impair'), btn(g, 1, 'Numéro', 'bet', 'num', off, icon('numero', '🎯'))),
     row(spot('manque'), spot('passe'), spot('d1'), spot('d2'), spot('d3')),
     row(spot('c1'), spot('c2'), spot('c3'), ...(g.state === 'done'
-      ? (g.result.cancelled ? [] : [btn(g, 3, 'Rejouer mes mises', 'again', null, false, '🔁')])
-      : [btn(g, 3, 'Lancer', 'go', null, off, '🎡'), btn(g, 2, 'Reprendre', 'clear', null, off, '↩️')])),
+      ? (g.result.cancelled ? [] : [btn(g, 3, 'Rejouer mes mises', 'again', null, false, icon('rejouer', '🔁'))])
+      : [btn(g, 3, 'Lancer', 'go', null, off, icon('roue', '🎡')), btn(g, 2, 'Reprendre', 'clear', null, off, icon('reprendre', '↩️'))])),
     ...economy.siteRow(COMMAND_NAME),
   ];
 }
 const FOOTER = `Numéro ×36 · douzaine et colonne ×3 · le reste ×2 · ${MIN_BET} à ${fmt(MAX_BET)} ${economy.UNIT}`;
 function gameMessage(g, now = Date.now(), rand = Math.random) {
-  const embed = (color, title, lines, footer = FOOTER) => ({ content: '', embeds: [{ color, title, description: lines.filter(Boolean).join('\n\n'), ...(footer ? { footer: { text: footer } } : {}) }], components: board(g), allowed_mentions: NO_PING });
+  const art = wheelOf(g, now);
+  const embed = (color, title, lines, footer = FOOTER) => ({ content: art || '', embeds: [{ color, title, description: lines.filter(Boolean).join('\n\n'), ...(footer ? { footer: { text: footer } } : {}) }], components: board(g), allowed_mentions: NO_PING });
   if (g.state === 'bets') {
     return embed(0x1f7a4d, '🎡 Roulette · faites vos jeux', [
       `La bille part <t:${Math.ceil(g.deadline / 1000)}:R>, ou dès que tous les joueurs ont cliqué « Lancer ».`,
-      listed(players(g).map((p) => `${p.ready ? '✅' : '🪙'} <@${p.id}>${siteTag(p)} · ${betsText(p)}`)),
+      listed(players(g).map((p) => `${p.ready ? '✅' : chip(p.stake)} <@${p.id}>${siteTag(p)} · ${betsText(p)}`)),
       pastText(),
     ]);
   }
   if (g.state === 'spin') {
-    return embed(0xfee75c, '🎡 Rien ne va plus…', [`## ${strip(g, now)}`, listed(players(g).map((p) => `🪙 <@${p.id}>${siteTag(p)} · ${betsText(p)}`))]);
+    return embed(0xfee75c, '🎡 Rien ne va plus…', [art ? null : strip(g, now), spinText(g, now), listed(players(g).map((p) => `${chip(p.stake)} <@${p.id}>${siteTag(p)} · ${betsText(p)}`))]);
   }
   if (g.result.cancelled) return embed(0x4f545c, '🎡 Roulette · table vide', [`<@${g.result.by}> a repris ses mises. Mise sur une case pour relancer.`, pastText()]);
   const rows = players(g).map((p) => `${p.payout > p.stake ? '🏆' : p.stake && p.payout === p.stake ? '🤝' : p.stake ? '💀' : '🎈'} <@${p.id}>${siteTag(p)} **${p.stake ? signed(p.payout - p.stake) : 'pour le fun'}** · ${betsText(p, g.n)}`);
   const capped = players(g).filter((p) => p.due);
   return embed(COLOR[g.result.color], `🎡 ${g.n} ${g.result.color}`, [
-    `## ${puck(g.n)}`, listed(rows), `*${phrase(g, rand)}*`,
+    art ? null : `## ${puck(g.n)}`, listed(rows), `*${phrase(g, rand)}*`,
     capped.length ? `🏦 La banque n'avait pas assez : gain plafonné pour ${capped.map((p) => `<@${p.id}>`).join(', ')}.` : null,
     pastText(),
   ]);
@@ -274,6 +326,6 @@ function commandPayload() {
 
 module.exports = {
   COMMAND_NAME, BUTTON_RE, MODAL_RE, MIN_BET, MAX_BET, MAX_SPOTS, MAX_PLAYERS, BET_MS, SPIN_MS, COOLDOWN_MS, EMOJI_KEYS, WHEEL, SPOTS, OUTSIDE, WEB,
-  isSpot, colorOf, exposure, roomFor, place, clear, ready, again, sweep, get, current, past: () => [...past], resetForTests,
+  isSpot, colorOf, exposure, roomFor, place, clear, ready, again, sweep, nextEvent, get, current, past: () => [...past], resetForTests,
   phrase, gameMessage, betModal, parseBet, spotOf, commandPayload,
 };

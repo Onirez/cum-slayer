@@ -8,7 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
 
-// Données dans un dossier jetable : createSlash vérifie la saison et rembourse les mises au démarrage (sinon data/ du dépôt).
+// Données dans un dossier jetable : createSlash rembourse les mises au démarrage (sinon data/ du dépôt).
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'slash-h-'));
 const { createSlash } = require('../src/slash_handlers');
 const restart = require('../src/restart');

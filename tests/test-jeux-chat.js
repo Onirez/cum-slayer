@@ -43,7 +43,7 @@ ok(/<t:\d+:R>/.test(f.author.braquage.prochaine_tentative), 'auteur : prochaine 
 ok(f.others.length === 1 && f.others[0].nom === 'Bob' && /<t:\d+:R>/.test(f.others[0].braquage.a_l_abri_jusqu_a) && !f.others[0].cum.quotidien, 'membre mentionné : ses stats, sans les détails privés du jour');
 const richest = eco.balance(A) > eco.balance(B) ? 'Alice' : 'Bob';
 ok(f.top.cum[0].nom === richest && f.top.cum[0].place === 1 && f.top.cum[0].solde === Math.max(eco.balance(A), eco.balance(B)) && f.top.elo_general[0].nom === 'Alice' && Array.isArray(f.top.elo_echecs), 'classements : $CUM, Elo général, par jeu');
-ok(/carte par carte/.test(f.rules.blackjack) && /tire à 16 et sur 17 souple/.test(f.rules.blackjack) && /×993,28/.test(f.rules.pont) && /40 %/.test(f.rules.braquage) && f.rules.saisons, 'règles des jeux');
+ok(/carte par carte/.test(f.rules.blackjack) && /tire à 16 et sur 17 souple/.test(f.rules.blackjack) && /×993,28/.test(f.rules.pont) && /40 %/.test(f.rules.braquage) && /ne repartent jamais de zéro/.test(f.rules.elo) && !('saison' in f), 'règles des jeux, sans saisons');
 ok(/\b0 à 10000/.test(f.launch.blackjack.mise) && /pfc \| echecs \| puissance4/.test(f.launch.duel.jeu) && !/donner|retirer/.test(f.launch.cum.sous_commande) && /classement/.test(f.launch.cum.sous_commande) && 'manches' in f.launch['qui-a-dit'], 'options de lancement tirées des commandes');
 ok(f.author.casino && f.author.casino.mines.bilan === 200 && f.author.casino.mines.meilleur_multiplicateur === 3 && !f.others[0].casino, 'bilan casino de l\'auteur');
 ok(/le gagnant empoche/.test(f.launch.duel.mise) && !/ajouter|retirer/.test(f.launch.cum.sous_commande) && /mises rendues/.test(f.rules.duel), 'mise de duel dans les options, plus de /cum ajouter ni de /cum retirer');
@@ -82,7 +82,7 @@ ok(!p({ name: 'cum', sous_commande: 'joker' }).ok && !/joker/.test(f.launch.cum.
 ok(!p({ name: 'cum', sous_commande: 'pret' }).ok && !/pret/.test(f.launch.cum.sous_commande) && /\/cum pret/.test(f.rules.cum), 'prêt jamais lancé en parlant, mais expliqué');
 ok(p({ name: 'casse' }).values.mise === 300 && p({ name: 'casse', mise: 1000, role: 'hacker' }).values.role === 'hacker' && /\/casse/.test(f.rules.casse) && /^\d\/5$/.test(f.alarme_banque) && j.wantsGames('on fait un casse ?') && !j.wantsGames('tu me casses les pieds'), 'casse : lancé en parlant, règles et alarme dans le payload');
 ok(!p({ name: 'cum', sous_commande: 'ajouter', montant: 50 }).ok && /plus de \/cum ajouter/.test(f.rules.cum) && /Banque cûm slayer/.test(f.rules.cum) && Number.isInteger(f.banque) && f.monnaie === '💧CUM' && /monnaie/.test(f.note), '/cum ajouter n\'existe plus ; banque et monnaie dans le payload');
-ok(p({ name: 'solde' }).sub === 'solde' && p({ name: 'cum' }).sub === 'solde' && p({ name: 'elo', classement: 'palmarès' }).values.classement === 'palmares', 'solde, /cum par défaut, palmarès');
+ok(p({ name: 'solde' }).sub === 'solde' && p({ name: 'cum' }).sub === 'solde' && p({ name: 'elo', classement: 'Général' }).values.classement === 'general', 'solde, /cum par défaut, classement Elo');
 ok(p({ name: 'loto' }).ok === false && p(null).ok === false && p({ name: 'duel', jeu: 'tarot' }).ok === false, 'jeu ou choix inconnus refusés');
 
 fs.rmSync(tmp, { recursive: true, force: true });

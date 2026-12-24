@@ -39,6 +39,9 @@ assets/*
 !assets/p4-emojis/*.png
 !assets/pont-emojis
 !assets/pont-emojis/*.png
+!assets/roulette-emojis
+!assets/roulette-emojis/*.png
+!assets/roulette-emojis/*.gif
 site/demo
 site/bridge
 site/README.md
