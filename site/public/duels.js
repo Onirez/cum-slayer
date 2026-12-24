@@ -406,7 +406,7 @@
     }
 
     // ---------- affichage ----------
-    const money = purse(el, state.me, act);
+    const money = purse(state.me, act);
     const clock = () => performance.now() + skew;
     function tick() {
       const g = state.game;

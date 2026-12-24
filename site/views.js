@@ -3,22 +3,8 @@
 /** HTML templates (no framework). Dynamic text is escaped or rendered as Discord Markdown. */
 
 const { discordText } = require('./discord-markdown');
-
-// Cache-busting token for CSS/JS (iOS Safari keeps old stylesheets otherwise).
-const ASSET_V = (() => {
-  try {
-    const h = require('crypto').createHash('sha1');
-    for (const f of ['style.css', 'casino.js', 'duels.js', 'casse.js', 'site.js']) h.update(require('fs').readFileSync(require('path').join(__dirname, 'public', f)));
-    return h.digest('hex').slice(0, 10);
-  } catch { return String(Date.now()); }
-})();
-
-function esc(v) {
-  return String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
-
-function fr(n) { return n == null ? '—' : Number(n).toLocaleString('fr-FR'); }
-function initial(name) { return esc(Array.from(String(name || '?').replace(/^Exemple_/, ''))[0]?.toUpperCase() || '?'); }
+const { GAMES, DEMO_NOTICE, esc, fr, initial, icon, avatar, arrowLink, amount, head, logo, layout, banner } = require('./shell');
+const { casino, casinoHome, casinoFeed, shelf } = require('./casino-views');
 
 function formatFicheDate(value) {
   try { return require('../src/fiches').formatParisDate(value); } catch { return ''; }
@@ -48,64 +34,6 @@ function linkMemberNames(text, people, { skipId } = {}) {
   return parts.map((p) => (p.id ? `<a href="/membres/${esc(p.id)}">${esc(p.t)}</a>` : esc(p.t))).join('');
 }
 
-const NAV = [
-  ['/', 'QG', 'home'], ['/casino', 'Casino', 'spade'], ['/classement', 'Classement', 'rank'], ['/membres', 'Membres', 'people'],
-  ['/hall-of-fame', 'Hall of Fame', 'crown'], ['/guide', 'Mode d\'emploi', 'guide'],
-];
-
-const ADMIN_NAV = ['/admin/logs', 'Logs', 'log'];
-
-const GLYPHS = {
-  home: '⌂', spade: '♠', rank: '▥', people: '◎', crown: '♛', guide: '☷', arrow: '↗', next: '→',
-  log: '≣', left: '←', down: '↓', logout: '⇥', activity: 'ϟ', messages: '≋', spark: '✦', search: '⌕', pin: '📌', expand: '⤢', play: '▶',
-};
-const DEMO_NOTICE = '<div class="demo">Mode démo <span>·</span> Données fictives</div>';
-
-function icon(name) { return `<span class="icon" aria-hidden="true">${GLYPHS[name]}</span>`; }
-
-function head(title) {
-  return `<!doctype html><html lang="fr"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#140e18">
-<title>${esc(title)} · cûm slayer</title>
-<link rel="icon" href="/static/avatar.jpg"><link rel="stylesheet" href="/static/style.css?v=${ASSET_V}"><script src="/static/casino.js?v=${ASSET_V}" defer></script><script src="/static/duels.js?v=${ASSET_V}" defer></script><script src="/static/casse.js?v=${ASSET_V}" defer></script><script src="/static/site.js?v=${ASSET_V}" defer></script></head>`;
-}
-
-function brand() {
-  return '<a href="/" class="brand"><img src="/static/avatar.jpg" alt="" width="42" height="42"><span><strong>cûm slayer</strong><small>Le Royaume</small></span></a>';
-}
-
-function masthead(name, description, glyph) {
-  return `<div class="masthead">
-  <div><h1>${esc(name)}</h1><p class="lead">${esc(description)}</p></div>
-  ${glyph ? `<div class="masthead-mark">${icon(glyph)}</div>` : ''}
-</div>`;
-}
-
-function arrowLink(href, label) { return `<a class="more" href="${href}">${label} ${icon('arrow')}</a>`; }
-
-function layout({ title, active = '', user = null, demo = false, body }) {
-  const nav0 = user && user.casino ? NAV : NAV.filter(([href]) => href !== '/casino');
-  const items = user && user.admin ? nav0.concat([ADMIN_NAV]) : nav0;
-  const nav = items.map(([href, label, glyph]) => `<a href="${href}"${active === href ? ' aria-current="page"' : ''}>${icon(glyph)}<span>${label}</span></a>`).join('');
-  const section = items.find(([href]) => href === active)?.[1] || title;
-  return `${head(title)}
-<body class="app">
-<a class="skip" href="#contenu">Aller au contenu</a>
-<div class="page-progress" aria-hidden="true" hidden></div>
-<header class="top">
-  ${brand()}
-  <nav aria-label="Navigation">${nav}</nav>
-  ${user ? `<div class="me"><a href="/moi" class="mini" aria-label="Ma fiche · ${esc(user.name)}">${user.avatar ? `<img src="${esc(user.avatar)}" alt="">` : `<b class="ini">${initial(user.name)}</b>`}<span><strong>${esc(user.name)}</strong><small>Ma fiche</small></span></a>
-  <form method="post" action="/logout"><button class="ghost" title="Se déconnecter" aria-label="Se déconnecter">${icon('logout')}</button></form></div>` : ''}
-</header>
-<div class="stage">
-  <div class="topline"><span>Le Royaume <span aria-hidden="true">/</span> <b>${esc(section)}</b></span>${demo ? DEMO_NOTICE : ''}</div>
-  <main id="contenu" tabindex="-1">${body}</main>
-  <footer><span>cûm slayer <span aria-hidden="true">·</span> Le Royaume</span>${arrowLink('/guide', 'Mode d’emploi')}</footer>
-</div>
-</body></html>`;
-}
-
 function login({ auth, demoMembers = [], destination = '/', error = null }) {
   const errors = {
     state: 'La connexion a foiré (lien expiré ou bidouillé). Recommence.',
@@ -115,82 +43,84 @@ function login({ auth, demoMembers = [], destination = '/', error = null }) {
   };
   let action;
   if (auth.oauthReady && auth.configured) {
-    action = `<a class="btn discord" href="/auth/login${destination === '/' ? '' : `?retour=${encodeURIComponent(destination)}`}">Se connecter avec Discord ${icon('arrow')}</a>`;
+    action = `<a class="btn go big" href="/auth/login${destination === '/' ? '' : `?retour=${encodeURIComponent(destination)}`}">Se connecter avec Discord</a>`;
   } else if (auth.demo) {
     action = `<form method="post" action="/auth/demo" class="demo-pick">
   <input type="hidden" name="retour" value="${esc(destination)}">
   <label for="demo-member">Profil fictif</label>
   <select id="demo-member" name="id" required>${demoMembers.map((m) => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('')}</select>
-  <button class="btn">Entrer dans la démo ${icon('next')}</button>
+  <button class="btn go big">Entrer dans la démo</button>
 </form>`;
   } else {
     action = '<p class="warn">La connexion Discord est indisponible pour le moment.</p>';
   }
   return `${head('Connexion')}
 <body class="login-page">
-<header class="login-top">${brand()}${auth.demo ? DEMO_NOTICE : ''}</header>
 <main class="gate">
-  <div class="gate-art" aria-hidden="true"><img src="/static/royaume-hero.webp" alt="" width="1440" height="960" fetchpriority="high"></div>
+  <div class="gate-art" aria-hidden="true"><img src="/static/deco-salut.webp" alt="" width="640" height="449" fetchpriority="high"></div>
   <div class="gate-content">
-    <p class="eyebrow">${icon('spark')} Accès réservé aux membres</p>
-    <h1>Halte‑là,<br><em>inconnu.</em></h1>
+    <div class="gate-top">${logo(null)}${auth.demo ? DEMO_NOTICE : ''}</div>
+    <h1>Halte‑là, inconnu.</h1>
     <p class="lead">Ici c’est chez moi. Connecte-toi avec Discord et je vérifie que tu fais partie du Royaume.</p>
     ${error ? `<p class="warn" role="alert">${esc(errors[error] || 'Erreur bizarre. Réessaie.')}</p>` : ''}
     ${action}
-    <details class="privacy"><summary>Données de connexion</summary><p>Je consulte la liste de tes serveurs pour vérifier ton appartenance au Royaume. Ton identifiant, ton pseudo et ton avatar restent dans le cookie de session pendant 7 jours. Je touche pas à tes DM et je poste rien à ta place, à part les parties à plusieurs que tu lances (défis, crash, casse) et tes gros gains au casino.</p></details>
+    <details class="privacy"><summary>Données de connexion</summary><p>Je consulte la liste de tes serveurs pour vérifier ton appartenance au Royaume. Ton identifiant, ton pseudo et ton avatar restent dans le cookie de session pendant 7 jours. Je touche pas à tes DM et je poste rien à ta place, à part les parties à plusieurs que tu lances (défis, crash, casse, roulette, poker) et tes gros gains au casino.</p></details>
   </div>
 </main></body></html>`;
 }
 
-function statusCard(st) {
-  return `<div class="card stat status ${st.online ? 'up' : 'down'}">
-  <span class="tile-icon">${icon('activity')}</span>
-  <div><span class="small">Statut du bot</span><strong class="status-value"><i></i>${st.online ? 'En ligne' : 'Hors ligne'}</strong></div>
-  <span class="ver" title="${esc(st.versionFull || st.version)}">${esc(st.version)}</span>
-</div>`;
-}
-
-function home({ user, status, ov, clash, pin, lb, demo, mentionFor }) {
+/** Le QG : soi en haut à gauche, les deux portes du site, les jeux, puis la vie du Royaume. salle : compteurs du casino, ou null. */
+function home({ user, status, ov, clash, pin, lb, demo, mentionFor, salle = null }) {
   const featured = clash || pin;
-  const podium = lb.rows.filter((r) => !r.bot).slice(0, 3);
+  const people = lb.rows.filter((r) => !r.bot);
+  const podium = people.slice(0, 3);
+  const at = people.findIndex((r) => String(r.id) === String(user.id));
+  const mine = at >= 0 ? people[at] : null;
+  const above = at > 0 ? people[at - 1] : null;
+  const missing = above ? above.count - mine.count + 1 : 0;
+  const door = (href, art, title, text) => `<a class="door" href="${href}"><img src="/static/deco-${art}.webp" alt=""><span><b>${title}</b><small>${text}</small></span></a>`;
   const body = `
-<section class="hero">
-  <div class="hero-art" aria-hidden="true"><img src="/static/royaume-hero.webp" alt="" width="1440" height="960" fetchpriority="high"></div>
-  <div class="hero-content">
-    <p class="eyebrow">${icon('spark')} Salut ${esc(user.name)}</p>
-    <h1>Le QG du<br><em>Royaume.</em></h1>
-    <p class="lead">Les stats, les fiches et la liste de ceux qui se sont fait éclater.</p>
-    <div class="hero-actions"><a class="btn" href="/classement">Voir le classement ${icon('next')}</a><a class="btn subtle" href="/hall-of-fame">Hall of Fame ${icon('arrow')}</a></div>
+<section class="qg">
+  <div class="card hello">
+    <div class="hello-top">${avatar(user)}<div><p class="small">Content de te voir. Enfin, façon de parler.</p><h1>Salut ${esc(user.name)}</h1></div></div>
+    <dl class="hello-facts">
+      <div><dt>Rang de la semaine</dt><dd>${mine ? `#${fr(at + 1)}` : '—'}</dd></div>
+      <div><dt>Tes messages</dt><dd>${fr(mine ? mine.count : 0)}</dd></div>
+      ${user.wallet ? `<div><dt>Ton solde</dt><dd>${amount(user.wallet.balance)}</dd></div>` : ''}
+    </dl>
+    <div class="hello-goal"><span>${!mine ? 'Parle un peu cette semaine, et tu montes au classement.' : above ? `Plus que <b>${fr(missing)}</b> message${missing > 1 ? 's' : ''} pour passer devant ${esc(above.name || above.id)}` : 'Personne devant toi. Va prendre l’air.'}</span>
+      <span class="meter"><i style="width:${mine ? Math.max(4, Math.round((mine.count / Math.max(1, above ? above.count : mine.count)) * 100)) : 0}%"></i></span></div>
+    <a class="btn dark" href="/moi">Voir ma fiche</a>
   </div>
+  ${salle ? door('/casino', 'tables', 'Casino', `${Object.keys(GAMES).length} jeux, une seule banque`) : door('/classement', 'podium', 'Classement', 'Qui parle le plus ?')}
+  ${door('/hall-of-fame', 'gloire', 'Hall of Fame', 'Les clashs et les blagues épinglées')}
 </section>
-<div class="grid3 stats-grid">
-  ${statusCard(status)}
-  <div class="card stat"><span class="tile-icon gold">${icon('messages')}</span><div><span class="small">Messages lus depuis le début</span><b class="num">${fr(ov.messagesRead)}</b></div></div>
-  <div class="card stat"><span class="tile-icon pink">${icon('people')}</span><div><span class="small">Membres suivis</span><b class="num">${fr(ov.members)}</b></div><span class="ver">${fr(ov.notes)} notes</span></div>
-</div>
-<div class="grid2 features">
-  <div class="card">
-    <div class="section-head"><h2>Podium de la semaine</h2>${arrowLink('/classement', 'Classement')}</div>
+${salle ? shelf('Les jeux', 'casino', Object.keys(GAMES), salle.live) : ''}
+<ul class="facts">
+  <li><span class="small">Statut du bot</span><b class="${status.online ? 'up' : 'down'}"><i class="dot"></i>${status.online ? 'En ligne' : 'Hors ligne'}</b><span class="tag" title="${esc(status.versionFull || status.version)}">${esc(status.version)}</span></li>
+  <li><span class="small">Messages lus depuis le début</span><b>${fr(ov.messagesRead)}</b></li>
+  <li><span class="small">Membres suivis</span><b>${fr(ov.members)}</b><span class="tag">${fr(ov.notes)} notes</span></li>
+</ul>
+<div class="grid2">
+  <section class="card">
+    <div class="section-head"><h2>${icon('rank')} Podium de la semaine</h2>${arrowLink('/classement', 'Classement')}</div>
     <ol class="podium">${podium.map((r, i) => {
-      const line = `<span class="place">${i + 1}</span><strong>${esc(r.name || r.id)}</strong><b>${fr(r.count)} <small>msg</small></b>`;
-      return r.hasProfile === false ? `<li><div class="podium-row">${line}</div></li>` : `<li><a href="/membres/${esc(r.id)}">${line}</a></li>`;
+      const line = `<span class="place">${i + 1}</span><strong>${esc(r.name || r.id)}</strong><b>${fr(r.count)} <small>messages</small></b>`;
+      return r.hasProfile === false ? `<li><div class="podium-row">${line}</div></li>` : `<li><a class="podium-row" href="/membres/${esc(r.id)}">${line}</a></li>`;
     }).join('') || '<li class="small">Personne. Bande de fantômes.</li>'}</ol>
-  </div>
-  <div class="card clash feature-clash">
-    <div class="section-head"><h2>${pin ? 'Blague épinglée à la une' : 'Meilleur clash du moment'}</h2>${arrowLink('/hall-of-fame', 'Hall of Fame')}</div>
+  </section>
+  <section class="card feature-clash">
+    <div class="section-head"><h2>${icon(pin ? 'pin' : 'activity')} ${pin ? 'Blague épinglée à la une' : 'Meilleur clash du moment'}</h2>${arrowLink('/hall-of-fame', 'Hall of Fame')}</div>
     ${featured ? `
-    ${clash?.bait ? `<div class="bait"><div class="message-markdown">${discordText(clash.bait, mentionFor)}</div><span class="small">— ${esc(clash.victimName)}</span></div>` : ''}
+    ${clash?.bait ? `<div class="bait"><div class="message-markdown">${discordText(clash.bait, mentionFor)}</div><span class="small">${esc(clash.victimName)}</span></div>` : ''}
     <blockquote class="reply message-markdown">${discordText(featured.reply, mentionFor)}</blockquote>
     <div class="clash-foot">
-      <span class="small">${clash ? esc(clash.reasons.join(' · ')) : `${esc(pin.authorName || 'Auteur inconnu')}${pin.channelName ? ` · ${hofChannel(pin)}` : ''}`}</span>
-      ${clash ? `<span class="votes">${icon('activity')} ${fr(clash.score)} pts</span>` : ''}
-      <a class="more" href="/hall-of-fame/${esc(featured.id)}">Lire la conversation ${icon('next')}</a>
+      <span class="small">${clash ? esc(clash.reasons.join(', ')) : `${esc(pin.authorName || 'Auteur inconnu')}${pin.channelName ? ` dans ${hofChannel(pin)}` : ''}`}</span>
+      ${clash ? `<span class="votes">${fr(clash.score)} pts</span>` : ''}
+      ${arrowLink(`/hall-of-fame/${esc(featured.id)}`, 'Lire la conversation')}
     </div>
-    ` : `<div class="clash-empty">
-      <span class="tile-icon gold">${icon('crown')}</span>
-      <div><strong>Aucun clash en vedette</strong><p class="small">Les réactions et les réponses font monter les clashs au classement.</p></div>
-    </div>`}
-  </div>
+    ` : `<div class="clash-empty"><strong>Aucun clash en vedette</strong><p class="small">Les réactions et les réponses font monter les clashs au classement.</p></div>`}
+  </section>
 </div>`;
   return layout({ title: 'QG', active: '/', user, demo, body });
 }
@@ -297,19 +227,17 @@ function ranking({ user, lb, ov, period, demo }) {
     ? `Historique Discord des salons que tu peux lire · Relevé du ${new Date(lb.updatedAt).toLocaleString('fr-FR', { timeZone: 'Europe/Paris', dateStyle: 'medium', timeStyle: 'short' })} (Paris)`
     : `${lb.pendingHistory ? 'Historique Discord en cours de synchronisation. ' : ''}Classement basé sur les messages en mémoire (400 derniers par membre au maximum).`;
   const body = `
-${masthead('Classement des pipelettes', 'Qui parle le plus ? Qui devrait toucher de l’herbe ? Les chiffres parlent, moi je juge.', 'rank')}
+${banner({ title: 'Classement des pipelettes', lead: 'Qui parle le plus ? Qui devrait toucher de l’herbe ? Les chiffres parlent, moi je juge.', art: 'podium' })}
 <div class="card ranking-card">
   <div class="section-head"><h2>Messages par membre</h2><nav class="tabs ranking-periods" aria-label="Période du classement">${tabs}</nav></div>
   <p class="small ranking-source">${esc(source)}</p>
-  <a class="more" href="#activite">Voir l’activité du Royaume ${icon('next')}</a>
+  ${arrowLink('#activite', 'Voir l’activité du Royaume')}
   <div class="scroll-x"><table class="lb" aria-label="Messages par membre"><thead><tr><th scope="col" class="rk">Rang</th><th scope="col">Membre</th><th scope="col" class="lb-count">Messages</th><th scope="col" class="opt">Salon préféré</th></tr></thead><tbody>${rows || '<tr><td colspan="4">Silence radio. Vous êtes morts ?</td></tr>'}</tbody></table></div>
 </div>
 ${rankingActivity(ov)}
 <p class="small">Les membres qui ont demandé à ne plus être suivis sont exclus du classement.</p>`;
   return layout({ title: 'Classement', active: '/classement', user, demo, body });
 }
-
-function avatar(m) { return m.avatar ? `<img class="av" src="${esc(m.avatar)}" alt="" width="68" height="68" loading="lazy">` : `<span class="av" aria-hidden="true">${initial(m.name)}</span>`; }
 
 const SORTS = [['activite', 'Dernière activité'], ['messages', 'Messages'], ['clashs', 'Clashs reçus'], ['nom', 'Nom']];
 
@@ -336,27 +264,26 @@ function memberList({ user, members, demo, bots = false, q = '', sort = 'activit
   }[sortKey];
   const list = members.filter((m) => !needle || searchKey(m.name).includes(needle)).sort(cmp);
   const body = `
-${bots ? masthead('Les bots', 'Les fiches et les mémoires des bots du Royaume.', 'people') : masthead('Les membres', 'Les tronches que je surveille, leurs stats et tout ce que je sais sur elles.', 'people')}
+${bots ? banner({ title: 'Les bots', lead: 'Les fiches et les mémoires des bots du Royaume.', art: 'foule' }) : banner({ title: 'Les membres', lead: 'Les tronches que je surveille, leurs stats et tout ce que je sais sur elles.', art: 'foule' })}
 <nav class="tabs member-tabs" aria-label="Type de profil">
   <a href="/membres" class="tab${bots ? '' : ' on'}"${bots ? '' : ' aria-current="page"'}>Membres</a>
   <a href="/membres?type=bots" class="tab${bots ? ' on' : ''}"${bots ? ' aria-current="page"' : ''}>Bots</a>
 </nav>
 <form class="filters" method="get" action="/membres" role="search">
   ${bots ? '<input type="hidden" name="type" value="bots">' : ''}
-  <label class="search-field">${icon('search')}<input type="search" name="q" value="${esc(q)}" maxlength="60" placeholder="Chercher un ${subject}…" aria-label="Chercher un ${subject}"></label>
+  <label class="field">${icon('search')}<input type="search" name="q" value="${esc(q)}" maxlength="60" placeholder="Chercher un ${subject}…" aria-label="Chercher un ${subject}"></label>
   <select name="tri" aria-label="Trier par">${SORTS.map(([k, l]) => `<option value="${k}"${sortKey === k ? ' selected' : ''}>${l}</option>`).join('')}</select>
   <button class="btn small-btn">Rechercher</button>
 </form>
 <div class="results"><span>${fr(list.length)} ${subject}${list.length === 1 ? '' : 's'}${needle ? ` pour « ${esc(q.trim())} »` : ''}</span>${needle ? arrowLink(clearUrl, 'Effacer la recherche') : ''}</div>
 <div class="cards">${list.map((m) => `<a class="card member ${m.id === String(user.id) ? 'you' : ''}" href="/membres/${esc(m.id)}${filters.size ? `?${esc(filters)}` : ''}">
-  <div class="member-head">${avatar(m)}${icon('arrow')}</div>
-  <strong class="member-name">${esc(m.name)}</strong>${m.bot ? '<span class="tag">Bot</span>' : ''}${m.hasFiche ? '<span class="tag fiche-badge">Fiche</span>' : ''}${m.id === String(user.id) ? '<span class="tag you">toi</span>' : ''}
+  <div class="member-head">${avatar(m)}<div><strong class="member-name">${esc(m.name)}</strong><span class="small">vu ${esc(m.last || '—')}</span></div></div>
+  <p class="member-tags">${m.bot ? '<span class="tag">Bot</span>' : ''}${m.hasFiche ? '<span class="tag fiche-badge">Fiche</span>' : ''}${m.id === String(user.id) ? '<span class="tag you">toi</span>' : ''}</p>
   <ul class="mstats">
     <li><b>${m.rank ? `#${m.rank}` : '—'}</b><span>rang</span></li>
     <li><b>${fr(m.count)}</b><span>messages</span></li>
     <li><b>${fr(m.clashes)}</b><span>clashs</span></li>
   </ul>
-  <span class="small">vu ${esc(m.last || '—')}</span>
 </a>`).join('') || `<div class="card empty"><h2>${needle ? 'Personne par ici' : `Aucun ${subject} suivi`}</h2><p>${needle ? 'Essaie un autre pseudo ou efface la recherche.' : bots ? 'Aucune note ni activité de bot enregistrée.' : 'Les fiches apparaissent quand j’ai des messages à mon nom. Enfin, au vôtre.'}</p>${needle ? arrowLink(clearUrl, bots ? 'Voir tous les bots' : 'Voir tous les membres') : ''}</div>`}</div>`;
   return layout({ title: 'Membres', active: '/membres', user, demo, body });
 }
@@ -497,16 +424,10 @@ function scoredCard(entry, index, mentionFor) {
 
 function hallOfFame({ user, hof, pinned = [], demo, rules, mentionFor }) {
   const body = `
-<header class="hof-banner">
-  <div><div class="hof-emblem" aria-hidden="true">${icon('crown')}</div>
-    <h1>Hall of <em>Fame</em></h1>
-    <p class="lead">Les blagues épinglées dans AGENTS et les meilleurs clashs du Royaume.</p>
-  </div>
-  <nav class="hof-jumps" aria-label="Sections du Hall of Fame">
-    <a href="#epingles">${icon('pin')} <span>Blagues épinglées</span> <b>${fr(pinned.length)}</b>${icon('down')}</a>
-    <a href="#clashs">${icon('activity')} <span>Clashs classés</span> <b>${fr(hof.length)}</b>${icon('down')}</a>
-  </nav>
-</header>
+${banner({ title: 'Hall of Fame', lead: 'Les blagues épinglées dans AGENTS et les meilleurs clashs du Royaume.', art: 'gloire', extra: `<nav class="hof-jumps" aria-label="Sections du Hall of Fame">
+    <a href="#epingles">${icon('pin')} <span>Blagues épinglées</span> <b>${fr(pinned.length)}</b></a>
+    <a href="#clashs">${icon('activity')} <span>Clashs classés</span> <b>${fr(hof.length)}</b></a>
+  </nav>` })}
 <section class="hof-section" id="epingles" tabindex="-1" aria-labelledby="hof-pinned-heading">
   <div class="hof-section-head"><h2 id="hof-pinned-heading">Blagues épinglées</h2></div>
   ${pinned.length ? `<div class="hof-grid hof-grid-pins">${pinned.map((entry) => pinnedCard(entry, mentionFor)).join('')}</div>` : '<p class="hof-empty">Aucune blague épinglée dans les salons auxquels tu as accès.</p>'}
@@ -645,7 +566,7 @@ function guide({ user, demo }) {
     ['/restart', 'Me redémarre. Réservé au créateur. Toi, touche pas.'],
   ];
   const body = `
-${masthead('Mode d’emploi', 'Comment me parler sans te ridiculiser. Enfin, en te ridiculisant moins.', 'guide')}
+${banner({ title: 'Mode d’emploi', lead: 'Comment me parler sans te ridiculiser. Enfin, en te ridiculisant moins.', art: 'salut' })}
 <div class="grid2">
   <div class="card"><h2>Les commandes</h2>
     <dl class="cmds">${cmds.map(([c, d]) => `<dt><code>${esc(c)}</code><button class="copy" type="button" data-copy="${esc(c)}" aria-label="Copier ${esc(c)}" hidden>Copier</button></dt><dd>${esc(d)}</dd>`).join('')}</dl><p class="sr-only" role="status" id="copie-statut"></p></div>
@@ -671,144 +592,8 @@ ${masthead('Mode d’emploi', 'Comment me parler sans te ridiculiser. Enfin, en 
   return layout({ title: 'Mode d\'emploi', active: '/guide', user, demo, body });
 }
 
-const CASINO = {
-  blackjack: ['Blackjack', '♠', 'Bats le croupier à 21', 'Approche-toi de 21 sans dépasser, et bats le croupier. Il tire jusqu’à 16 et sur 17 souple, puis s’arrête. Un blackjack paie 3 pour 2, une égalité rend la mise. On peut doubler sur deux cartes et séparer deux cartes de même valeur, une fois.', 'Bien joué, il rend 99,7 % des mises en moyenne.'],
-  mines: ['Mines', '✹', 'Un clic de trop, boum', 'Vingt cases, et des mines cachées dedans. Chaque case sûre fait monter le gain, une mine fait tout perdre. Encaisse quand tu veux. Plus il y a de mines, plus ça monte vite.', 'Il rend 97 % des mises en moyenne.'],
-  pont: ['Pont', '⧉', 'Gauche ou droite ?', 'Dix rangées de deux vitres : une tient, l’autre casse. Chaque rangée traversée double le gain. Encaisse avant la chute, ou va au bout pour ×993,28.', 'Il rend 97 % des mises en moyenne.'],
-  crash: ['Crash', '➚', 'Encaisse à temps', 'Une seule manche pour tout le monde, ici et sur Discord. Après dix secondes d’embarquement, le multiplicateur double toutes les sept secondes, jusqu’au crash. Encaisse avant, à la main ou avec l’encaissement auto.', 'Il rend 97 % des mises en moyenne.'],
-  casse: ['Casse', '◈', 'La banque, à plusieurs', 'Deux à quatre complices, chacun son rôle et sa mise, une seule équipe à la fois. Trois étapes : choisir une entrée, ouvrir le coffre, semer la police. Puis chacun choisit en secret de partager, de surveiller ou de trahir.', ''],
-  pfc: ['Pierre-feuille-ciseaux', '✂\ufe0e', 'En deux manches', 'Choisis ton coup : l’autre ne le voit qu’à la fin de la manche. Le premier à deux manches gagne, une égalité se rejoue. Une minute et demie par manche, sinon elle est perdue pour qui n’a pas joué.', '', 'PFC'],
-  echecs: ['Échecs', '♞', 'Mate ton pote, ou l’IA', 'Glisse une pièce ou touche-la, puis touche sa case d’arrivée. Toutes les règles y sont : roque, prise en passant, promotion, pat et nulles. Dix minutes par coup, sinon la partie est perdue.', 'moins de deux coups chacun'],
-  puissance4: ['Puissance 4', '◉', 'Quatre à la suite', 'Touche une colonne pour y lâcher ton jeton. Le premier qui en aligne quatre, en ligne, en colonne ou en diagonale, a gagné. Entre membres, chaque jeton aligné en plus rapporte +5 Elo et +50 💧CUM. Trois minutes par coup, sinon la partie est perdue.', 'moins de trois coups chacun'],
-};
-const COINS = 'Les 💧CUM n’ont aucune valeur réelle.';
-function casinoHead(me) {
-  return `<header class="cs-head">
-    <h1><a href="/casino">Casino</a></h1>
-    <div class="cs-wallet">
-      <img src="/static/cum.png" alt="" width="52" height="52">
-      <div><b class="cs-balance" data-balance>${fr(me.balance)}</b><span class="small"><img src="/static/goutte.png" alt="" width="14" height="14">CUM · <span data-bank></span></span></div>
-      <div class="cs-wallet-actions"><button type="button" class="btn" data-claim hidden></button><button type="button" class="btn subtle" data-loan hidden></button></div>
-    </div>
-  </header>`;
-}
-// Accueil : une affiche par jeu, illustrée avec le personnage du site, puis les classements (casino.lobby, site/casino.js).
-function casinoBoard(title, { list, mine }, user, sign = '') {
-  const row = (r) => `<li${r.id === user.id ? ' class="me"' : ''}><span class="cs-place">${r.place}</span><a href="/membres/${esc(r.id)}">${avatar(r)}<span>${esc(r.name || (r.id === user.id ? user.name : 'Quelqu’un'))}</span></a><b>${sign}${fr(r.v)}${r.k ? `<small>${CASINO[r.k][0]}</small>` : ''}</b></li>`;
-  return `<section class="cs-board"><h2>${title}</h2>${list.length ? `<ol>${list.map(row).join('')}${mine ? row(mine) : ''}</ol>` : '<p class="small">Personne pour l’instant.</p>'}</section>`;
-}
-function casinoHome({ user, demo, me, boards }) {
-  const posters = Object.entries(CASINO).map(([k, [name, , hook]]) => `<li><a class="cs-poster cs-poster-${k}" href="/casino?jeu=${k}">
-      <img src="/static/casino-${k}.webp" alt="" width="800" height="1000">
-      <span class="cs-poster-text"><b>${name.replaceAll('-', ' ')}</b><span>${hook}</span></span>
-    </a></li>`).join('');
-  const body = `
-<section class="casino cs-home" data-state="${esc(JSON.stringify({ me }))}">
-  ${casinoHead(me)}
-  <p class="cs-say" role="status" data-say></p>
-  <ul class="cs-posters">${posters}</ul>
-  <div class="cs-boards">${casinoBoard('Les plus riches', boards.rich, user)}${casinoBoard('Meilleurs bilans', boards.net, user, '+')}${casinoBoard('Plus gros gains', boards.best, user, '+')}</div>
-  <p class="cs-foot">Même solde, même banque et mêmes règles que sur Discord. ${COINS}</p>
-</section>`;
-  return layout({ title: 'Casino', active: '/casino', user, demo, body });
-}
-// La page donne la structure et l'état de départ ; site/public/casino.js dessine le jeu et parle à /casino/api.
-function casinoTabs(jeu) {
-  return `<nav class="cs-tabs" aria-label="Jeux">${Object.entries(CASINO).map(([k, [label, glyph, , , , short]]) => `<a href="/casino?jeu=${k}" aria-label="${label}"${k === jeu ? ' aria-current="page"' : ''}><span aria-hidden="true">${glyph}</span><b>${short || label}</b></a>`).join('')}</nav>`;
-}
-function betField(max) {
-  return `<label class="cs-bet"><span>Mise</span>
-        <span class="cs-field"><img src="/static/goutte.png" alt="" width="22" height="22"><input name="mise" inputmode="text" maxlength="12" value="${max ? 100 : 0}" aria-describedby="cs-say">${max ? '<button type="button" class="cs-mini" data-half aria-label="Diviser la mise par deux">½</button><button type="button" class="cs-mini" data-double aria-label="Doubler la mise">×2</button><button type="button" class="cs-mini" data-max>Max</button>' : ''}</span></label>`;
-}
-// Échecs, puissance 4, pierre-feuille-ciseaux : choix de l'adversaire, puis la partie. site/public/duels.js dessine le plateau.
-function casinoDuel({ user, demo, jeu, state, rules }) {
-  const [name, , , rule, short] = CASINO[jeu];
-  const { minStake, maxStake, fee } = rules.duel;
-  const seg = (field, legend, options, on) => `<fieldset class="cs-seg"><legend>${legend}</legend><div>${options.map(([v, label]) => `<label><input type="radio" name="${field}" value="${v}"${v === on ? ' checked' : ''}><span>${label}</span></label>`).join('')}</div></fieldset>`;
-  const colors = jeu === 'echecs' ? [['w', 'Blancs'], ['b', 'Noirs'], ['r', 'Hasard']] : [['w', 'Moi'], ['b', 'L’IA'], ['r', 'Hasard']];
-  const body = `
-<section class="casino cs-duel cs-${jeu}" data-jeu="${jeu}" data-duel data-avatar="${esc(user.avatar || '')}" data-state="${esc(JSON.stringify(state))}" data-rules="${esc(JSON.stringify(rules.duel))}">
-  ${casinoHead(state.me)}
-  ${casinoTabs(jeu)}
-  <div class="cs-table">
-    <div class="cs-stage" data-stage><noscript>Le casino a besoin de JavaScript.</noscript></div>
-    <form class="cs-panel" data-panel autocomplete="off">
-      <div class="cs-result" data-result hidden></div>
-      <div class="cs-moves" data-moves hidden></div>
-      <div class="cs-sheet" data-sheet hidden></div>
-      <button class="cs-go" data-go disabled>Jouer</button>
-      <div class="cs-setup" data-setup>
-        ${jeu === 'pfc' ? '<input type="hidden" name="contre" value="membre">' : `${seg('contre', 'Adversaire', [['ia', 'L’IA'], ['membre', 'Un membre']], 'ia')}
-        <div class="cs-setup" data-ia>${seg('niveau', 'Niveau', [['facile', 'Facile'], ['moyen', 'Moyen'], ['difficile', 'Difficile']], 'moyen')}${seg('couleur', jeu === 'echecs' ? 'Je joue les' : 'Qui commence', colors, 'w')}</div>`}
-        <div class="cs-setup" data-membre${jeu === 'pfc' ? '' : ' hidden'}><button type="button" class="cs-foe" data-foe></button>
-          ${betField(0)}
-          <div class="cs-chips" role="group" aria-label="Mises rapides">${[0, 100, 500, 1000].map((n) => `<button type="button" class="cs-chip" data-mise="${n}">${n ? fr(n) : 'Sans'}</button>`).join('')}</div></div>
-      </div>
-      <p class="cs-say" id="cs-say" role="status" data-say></p>
-      <dl class="cs-stats" data-stats></dl>
-    </form>
-  </div>
-  <details class="cs-rules"><summary>Règles : ${name}</summary><p>${rule} ${jeu === 'pfc' ? 'La' : 'Contre un membre, la'} partie compte pour l’Elo, comme avec /duel${short ? ` (sauf une partie de ${short})` : ''}, et le défi s’affiche aussi sur Discord : chacun joue d’où il veut. Mise facultative de ${minStake} à ${fr(maxStake)} chacun : le gagnant empoche tout, moins ${fee} % pour la banque, et une nulle rend les mises. ${COINS}</p></details>
-</section>`;
-  return layout({ title: `Casino · ${name}`, active: '/casino', user, demo, body });
-}
-// Casse de la banque : site/public/casse.js dessine l'équipe et chaque étape.
-function casinoCasse({ user, demo, state, rules }) {
-  const [name, , , rule] = CASINO.casse;
-  const r = rules.casse;
-  const body = `
-<section class="casino cs-casse" data-jeu="casse" data-casse data-user="${esc(user.id)}" data-avatar="${esc(user.avatar || '')}" data-state="${esc(JSON.stringify(state))}" data-rules="${esc(JSON.stringify(r))}">
-  ${casinoHead(state.me)}
-  ${casinoTabs('casse')}
-  <div class="cs-table">
-    <div class="cs-stage" data-stage><noscript>Le casino a besoin de JavaScript.</noscript></div>
-    <form class="cs-panel" data-panel autocomplete="off">
-      <div class="cs-moves" data-moves hidden></div>
-      <button class="cs-go" data-go disabled>Monter le casse</button>
-      <div class="cs-setup" data-setup>
-        ${betField(r.maxStake).replace(/value="\d+"/, `value="${r.minStake}"`)}
-        <div class="cs-chips" role="group" aria-label="Mises rapides">${[r.minStake, 1000, 2500, r.maxStake].map((n) => `<button type="button" class="cs-chip" data-mise="${n}">${fr(n)}</button>`).join('')}</div>
-      </div>
-      <p class="cs-say" id="cs-say" role="status" data-say></p>
-      <dl class="cs-stats" data-stats></dl>
-    </form>
-  </div>
-  <details class="cs-rules"><summary>Règles : ${name}</summary><p>${rule} Réussi : chacun reprend sa mise et sa part du butin, selon ce qu’il a misé. Raté : mises perdues et ${r.jail} h de prison (ni casino, ni braquage). Surveiller coûte ${r.watchFee} % de ta part, mais un traître est pris à coup sûr ; un traître pris perd tout et fait ${r.traitorJail} h de prison. Mise de ${fr(r.minStake)} à ${fr(r.maxStake)}. L’équipe s’affiche aussi sur Discord : chacun joue d’où il veut, comme avec /casse. ${COINS}</p></details>
-</section>`;
-  return layout({ title: `Casino · ${name}`, active: '/casino', user, demo, body });
-}
-function casino({ user, demo, jeu, duel, state, rules }) {
-  if (jeu === 'casse') return casinoCasse({ user, demo, state, rules });
-  if (duel) return casinoDuel({ user, demo, jeu, state, rules });
-  const [name, , , rule, back] = CASINO[jeu];
-  const chips = [100, 500, 1000, 5000].map((n) => `<button type="button" class="cs-chip" data-mise="${n}">${fr(n)}</button>`).join('');
-  const option = jeu === 'mines' ? `<label class="cs-option"><span>Mines <output data-mines-out>${rules.mines.start}</output></span>
-      <input type="range" name="mines" min="${rules.mines.min}" max="${rules.mines.max}" value="${rules.mines.start}"></label>`
-    : jeu === 'crash' ? `<label class="cs-option cs-auto"><span>Encaissement auto <small>facultatif</small></span>
-      <span class="cs-field"><b aria-hidden="true">×</b><input name="auto" inputmode="decimal" autocomplete="off" maxlength="6" placeholder="à la main"></span></label>` : '';
-  const body = `
-<section class="casino cs-${jeu}" data-jeu="${jeu}" data-user="${esc(user.id)}" data-state="${esc(JSON.stringify(state))}" data-rules="${esc(JSON.stringify(rules))}">
-  ${casinoHead(state.me)}
-  ${casinoTabs(jeu)}
-  <div class="cs-table">
-    <div class="cs-stage" data-stage><noscript>Le casino a besoin de JavaScript.</noscript></div>
-    <form class="cs-panel" data-panel autocomplete="off">
-      <div class="cs-moves" data-moves hidden></div>
-      <button class="cs-go" data-go disabled>Jouer</button>
-      ${betField(rules.maxBet)}
-      <div class="cs-chips" role="group" aria-label="Mises rapides">${chips}</div>
-      ${option}
-      <p class="cs-say" id="cs-say" role="status" data-say></p>
-      <dl class="cs-stats" data-stats></dl>
-    </form>
-  </div>
-  <details class="cs-rules"><summary>Règles : ${name}</summary><p>${rule} ${back} Mise de 0 à ${fr(rules.maxBet)}, 0 pour jouer pour le fun. Même solde, même banque et mêmes règles que sur Discord. ${COINS}</p></details>
-</section>`;
-  return layout({ title: `Casino · ${name}`, active: '/casino', user, demo, body });
-}
-
 function notFound({ user, demo }) {
-  return layout({ title: '404', user, demo, body: `<div class="card empty"><h1>404</h1><p>Cette page existe pas. Comme ton talent.</p>${arrowLink('/', 'Retour au QG')}</div>` });
+  return layout({ title: '404', user, demo, body: `<div class="card empty"><img src="/static/deco-salut.webp" alt="" width="320" height="224"><h1>404</h1><p>Cette page existe pas. Comme ton talent.</p>${arrowLink('/', 'Retour au QG')}</div>` });
 }
 
 const LOG_PRESETS = [
@@ -1040,4 +825,4 @@ function accessUnavailable({ user, demo, destination }) {
   return layout({ title: 'Vérification indisponible', user, demo, body: `<div class="card empty"><h1>Vérification indisponible</h1><p>Impossible de vérifier ton accès au Royaume pour le moment.</p>${arrowLink(esc(destination), 'Réessayer')}</div>` });
 }
 
-module.exports = { esc, layout, adminLogs, logFeed, login, home, ranking, memberList, memberPage, hallOfFame, hallContext, guide, casino, casinoHome, notFound, noProfile, accessUnavailable };
+module.exports = { esc, adminLogs, logFeed, login, home, ranking, memberList, memberPage, hallOfFame, hallContext, guide, casino, casinoHome, casinoFeed, notFound, noProfile, accessUnavailable };

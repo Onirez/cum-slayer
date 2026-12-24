@@ -1,0 +1,143 @@
+'use strict';
+
+/**
+ * Ossature des pages du site : tête HTML, menu de gauche, en-tête avec le portefeuille, recherche, barre du téléphone et pied de
+ * page, plus les petits outils communs aux gabarits (views.js, casino-views.js). Tout texte variable est échappé.
+ */
+
+const fs = require('fs');
+const path = require('path');
+
+// Jeton de cache des CSS/JS et dessins (Safari garde sinon les anciennes feuilles).
+const SCRIPTS = ['casino', 'duels', 'casse', 'roulette', 'poker', 'site'];
+const ASSET_V = (() => {
+  try {
+    const h = require('crypto').createHash('sha1');
+    for (const f of ['style.css', 'icones.svg', 'logo.svg', ...SCRIPTS.map((s) => `${s}.js`)]) h.update(fs.readFileSync(path.join(__dirname, 'public', f)));
+    return h.digest('hex').slice(0, 10);
+  } catch { return String(Date.now()); }
+})();
+
+function esc(v) {
+  return String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function fr(n) { return n == null ? '—' : Number(n).toLocaleString('fr-FR'); }
+function initial(name) { return esc(Array.from(String(name || '?').replace(/^Exemple_/, ''))[0]?.toUpperCase() || '?'); }
+function icon(name) { return `<svg class="icon" aria-hidden="true"><use href="/static/icones.svg?v=${ASSET_V}#${name}"/></svg>`; }
+function avatar(m) { return m.avatar ? `<img class="av" src="${esc(m.avatar)}" alt="" width="68" height="68" loading="lazy">` : `<span class="av" aria-hidden="true">${initial(m.name)}</span>`; }
+function arrowLink(href, label) { return `<a class="more" href="${href}">${label} ${icon('next')}</a>`; }
+// Montant en $CUM, suivi de la pièce.
+function amount(n, sign = '') { return `<span class="amount">${sign}${fr(n)}<img src="/static/cum.png" alt=" 💧CUM" width="18" height="18"></span>`; }
+
+// Jeux du casino, dans l'ordre du menu : nom, accroche, nom court (menu, barre étroite).
+const GAMES = {
+  blackjack: ['Blackjack', 'Bats le croupier à 21'],
+  roulette: ['Roulette', 'Rouge, noir, ou le 17'],
+  mines: ['Mines', 'Un clic de trop, boum'],
+  pont: ['Pont', 'Gauche ou droite ?'],
+  crash: ['Crash', 'Encaisse à temps'],
+  poker: ['Poker', 'Bluffe tes potes'],
+  casse: ['Casse', 'La banque, à plusieurs'],
+  pfc: ['Pierre-feuille-ciseaux', 'En deux manches', 'Pierre-feuille…'],
+  echecs: ['Échecs', 'Mate ton pote, ou l’IA'],
+  puissance4: ['Puissance 4', 'Quatre à la suite'],
+};
+const PAGES = [
+  ['/', 'QG', 'home'], ['/classement', 'Classement', 'rank'], ['/membres', 'Membres', 'people'],
+  ['/hall-of-fame', 'Hall of Fame', 'trophy'], ['/guide', 'Mode d\'emploi', 'guide'],
+];
+const LOGS = ['/admin/logs', 'Logs', 'log'];
+const COINS = 'Les 💧CUM n’ont aucune valeur réelle.';
+const DEMO_NOTICE = '<span class="demo" title="Données fictives">Mode démo</span>';
+
+function head(title) {
+  return `<!doctype html><html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#1a0815">
+<title>${esc(title)} · cûm slayer</title>
+<link rel="icon" href="/static/avatar.jpg"><link rel="preload" href="/static/fonts/marker.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="/static/style.css?v=${ASSET_V}">${SCRIPTS.map((s) => `<script src="/static/${s}.js?v=${ASSET_V}" defer></script>`).join('')}</head>`;
+}
+function logo(href = '/') {
+  const img = `<img src="/static/logo.svg?v=${ASSET_V}" alt="cûm slayer" width="307" height="66">`;
+  return href ? `<a class="logo" href="${href}">${img}</a>` : `<span class="logo">${img}</span>`;
+}
+
+// Portefeuille : le solde et le bouton de l'en-tête, le détail dans un panneau. site/public/casino.js le tient à jour.
+function purse(me) {
+  return `<details class="drop purse" data-purse="${esc(JSON.stringify(me))}">
+    <summary aria-label="Portefeuille"><span class="purse-sum"><b data-balance>${fr(me.balance)}</b><img src="/static/cum.png" alt="💧CUM" width="22" height="22"></span><span class="purse-go${me.daily ? ' gift' : ''}" data-purse-go>${icon(me.daily ? 'gift' : 'wallet')}<span>${me.daily ? 'Quotidien' : 'Portefeuille'}</span></span></summary>
+    <div class="drop-panel purse-panel">
+      <div class="purse-top"><img src="/static/cum.png" alt="" width="54" height="54"><div><span class="small">Ton solde</span><b class="purse-total" data-balance>${fr(me.balance)}</b></div></div>
+      <button type="button" class="btn go" data-claim hidden></button>
+      <button type="button" class="btn dark" data-loan hidden></button>
+      <p class="purse-say" role="status" data-purse-say></p>
+      <dl class="purse-facts">
+        <div><dt>${icon('flame')} Série</dt><dd data-streak></dd></div>
+        <div><dt>${icon('gift')} Quotidien</dt><dd data-next></dd></div>
+        <div><dt>${icon('bank')} Banque</dt><dd data-bank></dd></div>
+        <div data-jail hidden><dt>${icon('lock')} Prison</dt><dd></dd></div>
+      </dl>
+      <p class="small">Le même solde que sur Discord : dons, titres et braquages se font là-bas, avec /cum et /braquage.</p>
+    </div>
+  </details>`;
+}
+
+function layout({ title, active = '', jeu = null, user = null, demo = false, body }) {
+  const casino = Boolean(user && user.casino);
+  const pages = user && user.admin ? [...PAGES, LOGS] : PAGES;
+  const here = (href) => `href="${href}"${href === active || href === `/casino?jeu=${jeu}` ? ' aria-current="page"' : ''}`;
+  const entry = ([href, label, glyph]) => `<a ${here(href)} title="${esc(label)}">${icon(glyph)}<span>${label}</span></a>`;
+  const games = casino ? Object.entries(GAMES).map(([k, [name, , short]]) => [`/casino?jeu=${k}`, short || name, k]) : [];
+  const royaume = active !== '/casino';
+  const rail = `<aside class="rail" id="menu" aria-label="Menu" data-shell>
+  <div class="rail-head"><button type="button" class="bar-btn" data-rail aria-label="Réduire ou agrandir le menu">${icon('menu')}</button>
+    <div class="rail-tiles">${casino ? `<a class="rail-tile" ${here('/casino')} title="Casino">${icon('casino')}<span>Casino</span></a>` : ''}<a class="rail-tile royaume${royaume ? ' on' : ''}" href="/" title="Royaume">${icon('crown')}<span>Royaume</span></a></div>
+  </div>
+  <div class="rail-scroll">
+    ${games.length ? `<nav class="rail-box" aria-label="Jeux"><h2>Jeux</h2>${games.map(entry).join('')}</nav>` : ''}
+    <nav class="rail-box" aria-label="Navigation"><h2>Le Royaume</h2>${pages.map(entry).join('')}</nav>
+  </div>
+</aside>`;
+  const me = user ? `<details class="drop who"><summary aria-label="Ton compte · ${esc(user.name)}">${avatar(user)}</summary>
+      <div class="drop-panel"><p class="who-name">${avatar(user)}<strong>${esc(user.name)}</strong></p>
+        <a href="/moi">${icon('user')} Ma fiche</a><a href="/guide">${icon('guide')} Mode d’emploi</a>
+        <form method="post" action="/logout"><button>${icon('logout')} Se déconnecter</button></form></div></details>` : '';
+  // Dessins des jeux en fond (style) : ce ne sont que des vignettes.
+  const finder = `<dialog class="finder" data-finder aria-label="Rechercher">
+  <form method="get" action="/membres" class="field">${icon('search')}<input type="search" name="q" maxlength="60" autocomplete="off" placeholder="Jeu, page ou membre" aria-label="Rechercher"><button type="button" class="cs-mini" data-close>Fermer</button></form>
+  <div class="finder-list">${games.length ? `<div class="finder-games">${games.map(([href, , k]) => `<a href="${href}" data-name="${esc(GAMES[k][0])}"><i style="background-image:url(/static/casino-${k}.webp)"></i><span>${GAMES[k][0]}</span></a>`).join('')}</div>` : ''}
+    <div class="finder-pages">${[...(casino ? [['/casino', 'Casino', 'casino']] : []), ...pages, ['/moi', 'Ma fiche', 'user']].map(([href, label, glyph]) => `<a href="${href}" data-name="${esc(label)}">${icon(glyph)}<span>${label}</span></a>`).join('')}
+      <button type="button" data-members hidden>${icon('people')}<span></span></button></div></div>
+</dialog>`;
+  const dock = `<nav class="dock" aria-label="Raccourcis" data-shell><button type="button" data-menu aria-expanded="false" aria-controls="menu">${icon('menu')}<span>Menu</span></button>${[...(casino ? [['/casino', 'Casino', 'casino']] : []), ...PAGES.slice(0, casino ? 3 : 4)].map(entry).join('')}</nav>`;
+  const cols = [
+    ...(games.length ? [['Casino', games.map(([href, , k]) => [href, GAMES[k][0]])]] : []),
+    ['Le Royaume', [...PAGES, ['/moi', 'Ma fiche']]],
+  ];
+  const foot = `<footer class="foot">
+  <div class="foot-cols">${cols.map(([name, links]) => `<div><h2>${name}</h2><ul>${links.map(([href, label]) => `<li><a href="${href}">${label}</a></li>`).join('')}</ul></div>`).join('')}
+    <div><h2>Sur Discord</h2><ul>${[...(casino ? ['/cum solde', '/cum boutique', '/braquage', '/casse', '/duel'] : []), '/elo', '/stats'].map((c) => `<li><code>${c}</code></li>`).join('')}</ul></div></div>
+  <div class="foot-end">${logo()}<p>${casino ? `${COINS} Ici, on ne gagne que le droit de la ramener.` : 'Le site du Royaume.'}</p></div>
+</footer>`;
+  return `${head(title)}
+<body class="app"${user && user.rail ? ` data-rail="${user.rail}"` : ''}>
+<a class="skip" href="#contenu">Aller au contenu</a>
+<div class="page-progress" aria-hidden="true" hidden></div>
+${rail}
+<div class="veil" data-veil hidden></div>
+<div class="stage">
+  <header class="bar">${logo(casino ? '/casino' : '/')}${user && user.wallet ? purse(user.wallet) : ''}
+    <div class="bar-side">${demo ? DEMO_NOTICE : ''}<button type="button" class="bar-btn" data-find aria-label="Rechercher">${icon('search')}<span>Rechercher</span></button>${me}</div></header>
+  <main id="contenu" tabindex="-1">${body}</main>
+  ${foot}
+</div>
+${dock}
+${finder}
+</body></html>`;
+}
+
+// Bandeau de tête d'une page : titre au marqueur sur les coups de pinceau de la bannière, avec un décor (site/public/deco-*.webp).
+function banner({ title, lead, art, extra = '' }) {
+  return `<header class="banner"><div><h1>${title}</h1><p class="lead">${lead}</p>${extra}</div>${art ? `<img class="banner-art" src="/static/deco-${art}.webp" alt="">` : ''}</header>`;
+}
+
+module.exports = { GAMES, COINS, DEMO_NOTICE, esc, fr, initial, icon, avatar, arrowLink, amount, head, logo, layout, banner };

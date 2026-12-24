@@ -55,7 +55,7 @@ ok(r.game.state === 'done' && r.game.result.outcome === 'boom' && r.game.hit ===
 // ---------- refus ----------
 ok(/reste 1\s140/.test(act(A, 'mines', 'jouer', { mise: '5000', mines: 3 }).error), 'mise au-dessus du solde refusée, solde rappelé');
 ok(/Mise entre/.test(act(A, 'pont', 'jouer', { mise: 'abc' }).error) && !act(A, 'pont', 'jouer', { mise: '-5' }).ok && !act(A, 'pont', 'jouer', {}).ok && !act(A, 'pont', 'jouer', { mise: '20000' }).ok, 'mise illisible ou hors limites refusée');
-ok(casino.act(A, null) === null && casino.act(A, { jeu: 'poker', action: 'etat' }) === null && casino.act(A, { jeu: 'toString', action: 'etat' }) === null && casino.act(A, { jeu: 'mines' }) === null, 'demande sans sens : rien');
+ok(casino.act(A, null) === null && casino.act(A, { jeu: 'loto', action: 'etat' }) === null && casino.act(A, { jeu: 'toString', action: 'etat' }) === null && casino.act(A, { jeu: 'mines' }) === null, 'demande sans sens : rien');
 ok(!act(A, 'mines', 'jouer', { mise: '10', mines: 40 }).ok, 'nombre de mines hors limites refusé');
 eco.jail(A.id, Date.now() + 3_600_000);
 ok(/prison/.test(act(A, 'pont', 'jouer', { mise: '10' }).error) && act(A, 'pont', 'etat').me.jail > Date.now(), 'prison : pas de mise');
@@ -184,6 +184,7 @@ crash.resetForTests();
   const cookie = res.headers.get('set-cookie').split(';')[0];
   ok(res.headers.get('location') === '/casino?jeu=pont', 'retour au jeu après la connexion');
   const page = async (p) => (await fetch(base + p, { headers: { cookie } })).text();
+  const post = (body, headers = {}) => fetch(`${base}/casino/api`, { method: 'POST', redirect: 'manual', headers: { cookie, 'Content-Type': 'application/json', Origin: base, ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) });
   let html = await page('/casino?jeu=pont');
   ok(html.includes('data-jeu="pont"') && html.includes('href="/casino" aria-current="page"') && !/<script(?![^>]*src=)/.test(html), 'page du pont, onglet du menu, aucun script en ligne');
   eco.credit('100000000000000011', 40_000); eco.recordCasino('100000000000000011', 'crash', 100, 7950, 79.5);
@@ -191,20 +192,30 @@ crash.resetForTests();
   fs.mkdirSync(process.env.USERMEM_DIR, { recursive: true });
   fs.writeFileSync(path.join(process.env.USERMEM_DIR, '_optout.json'), JSON.stringify({ ids: [HIDDEN] }));
   html = await page('/casino');
-  ok(!html.includes('data-jeu=') && ['blackjack', 'mines', 'pont', 'crash', 'casse', 'pfc', 'echecs', 'puissance4'].every((g) => html.includes(`href="/casino?jeu=${g}"`)) && html.includes('href="/casino" aria-current="page"') && !/<script(?![^>]*src=)/.test(html), 'accueil : une affiche par jeu');
+  ok(!html.includes('data-jeu=') && ['blackjack', 'roulette', 'mines', 'pont', 'crash', 'poker', 'casse', 'pfc', 'echecs', 'puissance4'].every((g) => html.includes(`href="/casino?jeu=${g}"`)) && html.includes('href="/casino" aria-current="page"') && !/<script(?![^>]*src=)/.test(html), 'accueil : une affiche par jeu');
   const art = await Promise.all([...html.matchAll(/src="(\/static\/casino-[a-z0-9]+\.webp)"/g)].map((m) => fetch(base + m[1])));
-  ok(art.length === 8 && art.every((r) => r.status === 200 && r.headers.get('content-type') === 'image/webp'), 'accueil : une illustration servie par jeu');
+  ok(art.length === 10 && art.every((r) => r.status === 200 && r.headers.get('content-type') === 'image/webp'), 'accueil : une illustration servie par jeu');
   ok(/Les plus riches/.test(html) && html.includes(`href="/membres/${HIDDEN}"`) === false && html.includes('href="/membres/100000000000000011"') && html.includes('7 850'.replace(' ', '\u202f')), 'accueil : classements, sans les membres en opt-out');
+  // La salle : parties récentes et compteurs, relus par la page.
+  eco.recordCasino(HIDDEN, 'mines', 100, 250, 2.5);
+  eco.recordCasino('100000000000000011', 'pont', 40, 0, 0);
+  const room = await (await post({ jeu: 'blackjack', action: 'salle' })).json();
+  ok(room.ok && room.feed.startsWith('<tr') && room.feed.includes('/membres/100000000000000011') && !room.feed.includes(HIDDEN) && !room.mine.includes('/membres/100000000000000011') && room.bank === eco.bank() && room.live.mines === 0, 'parties récentes : tout le monde sauf les membres en opt-out, et les siennes à part');
+  ok(html.includes('data-purse=') && html.includes('data-finder') && !html.includes('data-rail="mini"') && (await (await fetch(`${base}/casino`, { headers: { cookie: `${cookie}; cs_rail=mini` } })).text()).includes('<body class="app" data-rail="mini">') && (await (await fetch(`${base}/casino`, { headers: { cookie: `${cookie}; cs_rail="><b>` } })).text()).includes('<body class="app">'), 'ossature : portefeuille, recherche, menu réduit retenu');
+  ok((await Promise.all(['icones.svg', 'logo.svg', 'pinceau.svg', 'fonts/marker.woff2', 'deco-tables.webp'].map((f) => fetch(`${base}/static/${f}`)))).every((x) => x.status === 200), 'icônes, logo, police et décors servis');
   html = await page('/casino?jeu=echecs');
   ok(html.includes('data-duel') && html.includes('name="niveau"') && !/<script(?![^>]*src=)/.test(html) && (await fetch(`${base}/static/duels.js`)).status === 200 && (await fetch(`${base}/static/echecs.webp`)).status === 200, 'page des échecs : réglages, script et pièces servis');
   html = await page('/casino?jeu=pfc');
   ok(html.includes('data-duel') && html.includes('name="contre" value="membre"') && !html.includes('name="niveau"') && (await fetch(`${base}/static/mains.webp`)).status === 200, 'page de pierre-feuille-ciseaux : contre un membre seulement');
   html = await page('/casino?jeu=casse');
-  ok(html.includes('data-casse') && html.includes('value="300"') && !/<script(?![^>]*src=)/.test(html) && (await Promise.all(['casse.js', 'casse.webp', 'coffre.webp'].map((f) => fetch(`${base}/static/${f}`)))).every((x) => x.status === 200), 'page du casse : script et dessins servis');
+  ok(html.includes('data-room') && html.includes('value="300"') && !/<script(?![^>]*src=)/.test(html) && (await Promise.all(['casse.js', 'casse.webp', 'coffre.webp'].map((f) => fetch(`${base}/static/${f}`)))).every((x) => x.status === 200), 'page du casse : script et dessins servis');
+  for (const [jeu, files] of [['roulette', ['roulette.js', 'cuvette.webp', 'plateau.webp', 'jetons.webp']], ['poker', ['poker.js', 'jetons.webp']]]) {
+    html = await page(`/casino?jeu=${jeu}`);
+    ok(html.includes(`data-jeu="${jeu}" data-room`) && !/<script(?![^>]*src=)/.test(html) && (await Promise.all(files.map((f) => fetch(`${base}/static/${f}`)))).every((x) => x.status === 200), `page ${jeu} : script et dessins servis`);
+  }
   html = await page('/casino?jeu=%22%3E%3Cb%3E');
   ok(html.includes('cs-posters') && !html.includes('"><b>"'), 'jeu inconnu : l\'accueil');
   ok((await page('/classement')).includes('href="/casino"'), 'Casino dans le menu des autres pages');
-  const post = (body, headers = {}) => fetch(`${base}/casino/api`, { method: 'POST', redirect: 'manual', headers: { cookie, 'Content-Type': 'application/json', Origin: base, ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) });
   res = await post({ jeu: 'pont', action: 'jouer', mise: '100' });
   let d = await res.json();
   ok(res.status === 200 && d.ok && d.game.state === 'playing' && d.me.balance === 900 && res.headers.get('cache-control') === 'no-store', 'une partie jouée par la page');
@@ -212,7 +223,7 @@ crash.resetForTests();
   ok(html.includes(d.game.id) && !html.includes('solid'), 'page rechargée : la partie en cours reprend, sans la solution');
   ok((await post({ jeu: 'pont', action: 'etat' }, { Origin: 'https://exemple.org' })).status === 403, 'demande venue d\'un autre site refusée');
   ok((await post({ jeu: 'pont', action: 'etat' }, { 'Content-Type': 'text/plain' })).status === 403, 'formulaire déguisé refusé');
-  ok((await post('{')).status === 400 && (await post({ jeu: 'poker', action: 'jouer' })).status === 400, 'demande illisible refusée');
+  ok((await post('{')).status === 400 && (await post({ jeu: 'loto', action: 'jouer' })).status === 400, 'demande illisible refusée');
   ok((await fetch(`${base}/casino/api`, { headers: { cookie } })).status === 405, 'lecture simple refusée');
   ok((await post({ jeu: 'pont', action: 'etat' }, { cookie: '' })).status === 302, 'sans session : connexion');
   // Flux du crash : l'état à la connexion, puis chaque changement, sans le point de crash.

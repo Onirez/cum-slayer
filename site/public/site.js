@@ -1,12 +1,6 @@
 'use strict';
 
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-const canMove = window.matchMedia('(pointer: fine) and (prefers-reduced-motion: no-preference)');
-
-function resetHero(hero) {
-  hero?.style.removeProperty('--art-x');
-  hero?.style.removeProperty('--art-y');
-}
 
 function plainClick(event) {
   return !event.defaultPrevented && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
@@ -170,19 +164,55 @@ function initializeContextMedia(root) {
   });
 }
 
-function initializeContent(root) {
-  const hero = root.querySelector('.hero, .gate');
-  if (hero) {
-    hero.addEventListener('pointermove', (event) => {
-      if (!canMove.matches || event.pointerType !== 'mouse') return;
-      const bounds = hero.getBoundingClientRect();
-      hero.style.setProperty('--art-x', ((event.clientX - bounds.left) / bounds.width * 14 - 7) + 'px');
-      hero.style.setProperty('--art-y', ((event.clientY - bounds.top) / bounds.height * 10 - 5) + 'px');
-    }, { passive: true });
-    hero.addEventListener('pointerleave', () => resetHero(hero));
+// Onglets (tableau des parties) : un volet visible à la fois, flèches au clavier.
+function initializeTabs(root) {
+  for (const box of root.querySelectorAll('[data-tabs]')) {
+    const tabs = [...box.querySelectorAll('[role="tab"]')];
+    const show = (tab) => {
+      for (const t of tabs) {
+        const on = t === tab;
+        t.classList.toggle('on', on);
+        t.setAttribute('aria-selected', String(on));
+        t.tabIndex = on ? 0 : -1;
+        document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
+      }
+    };
+    tabs.forEach((tab, i) => {
+      tab.addEventListener('click', () => show(tab));
+      tab.addEventListener('keydown', (event) => {
+        const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+        if (!step) return;
+        const next = tabs[(i + step + tabs.length) % tabs.length];
+        show(next);
+        next.focus();
+      });
+    });
   }
+}
 
+// Rangée qui défile : flèches seulement s'il y a de quoi défiler.
+function initializeShelves(root) {
+  for (const shelf of root.querySelectorAll('[data-shelf]')) {
+    const list = shelf.querySelector('ul');
+    const nav = shelf.querySelector('.shelf-nav');
+    const [back, on] = nav.children;
+    const update = () => {
+      nav.hidden = list.scrollWidth <= list.clientWidth + 2;
+      back.disabled = list.scrollLeft < 4;
+      on.disabled = list.scrollLeft + list.clientWidth > list.scrollWidth - 4;
+    };
+    const move = (way) => list.scrollBy({ left: way * list.clientWidth * .8, behavior: reducedMotion.matches ? 'auto' : 'smooth' });
+    back.addEventListener('click', () => move(-1));
+    on.addEventListener('click', () => move(1));
+    list.addEventListener('scroll', update, { passive: true });
+    if (typeof ResizeObserver === 'function') new ResizeObserver(update).observe(list); else update();
+  }
+}
+
+function initializeContent(root) {
   initializeContextMedia(root);
+  initializeTabs(root);
+  initializeShelves(root);
   window.initializeCasino?.(root);
   if (!navigator.clipboard?.writeText) return;
   const status = root.querySelector('#copie-statut');
@@ -270,9 +300,86 @@ function updateRanking(main, content) {
   return true;
 }
 
+// Le menu, l'en-tête et la barre du bas restent en place d'une page à l'autre : on y reporte l'onglet ouvert et le portefeuille.
+function syncShell(page) {
+  const current = new Set([...page.querySelectorAll('[data-shell] a[aria-current]')].map((a) => a.getAttribute('href')));
+  for (const link of document.querySelectorAll('[data-shell] a')) {
+    if (current.has(link.getAttribute('href')) && !link.matches('.royaume')) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+  document.querySelector('.rail-tile.royaume')?.classList.toggle('on', Boolean(page.querySelector('.rail-tile.royaume.on')));
+  const purse = page.querySelector('[data-purse]')?.dataset.purse;
+  if (purse) window.casinoWallet?.draw(JSON.parse(purse));
+  closeMenu();
+  for (const drop of document.querySelectorAll('details.drop[open]')) drop.open = false;
+  document.querySelector('[data-finder][open]')?.close();
+}
+
+function setMenu(open) {
+  document.body.classList.toggle('menu-open', open);
+  document.querySelector('[data-veil]')?.toggleAttribute('hidden', !open);
+  document.querySelector('[data-menu]')?.setAttribute('aria-expanded', String(open));
+}
+function closeMenu() { if (document.body.classList.contains('menu-open')) setMenu(false); }
+
+// Menu replié (retenu dans un cookie, que le serveur lit pour ne pas sauter au chargement), tiroir du téléphone, recherche, panneaux.
+function enableShell() {
+  document.addEventListener('click', (event) => {
+    const hit = (selector) => event.target.closest?.(selector);
+    for (const drop of document.querySelectorAll('details.drop[open]')) if (!drop.contains(event.target)) drop.open = false;
+    if (hit('[data-menu]')) setMenu(!document.body.classList.contains('menu-open'));
+    else if (hit('[data-veil]')) setMenu(false);
+    else if (hit('[data-rail]')) {
+      if (document.body.classList.contains('menu-open')) { setMenu(false); return; }
+      const mini = document.querySelector('.rail').offsetWidth > 100; // une fenêtre étroite le réduit d'elle-même
+      document.body.dataset.rail = mini ? 'mini' : 'full';
+      document.cookie = `cs_rail=${mini ? 'mini' : 'full'}; path=/; max-age=31536000; SameSite=Lax`;
+    }
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    closeMenu();
+    for (const drop of document.querySelectorAll('details.drop[open]')) { drop.open = false; drop.querySelector('summary').focus(); }
+  });
+
+  const finder = document.querySelector('[data-finder]');
+  if (!finder?.showModal) return;
+  const input = finder.querySelector('input');
+  const members = finder.querySelector('[data-members]');
+  const links = [...finder.querySelectorAll('a')];
+  const key = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
+  const sift = () => {
+    const q = key(input.value);
+    for (const link of links) link.hidden = !key(link.dataset.name).includes(q);
+    members.hidden = !q;
+    members.querySelector('span').textContent = `Chercher « ${input.value.trim()} » parmi les membres`;
+  };
+  const goMembers = () => {
+    const link = document.createElement('a');
+    link.href = `/membres?q=${encodeURIComponent(input.value.trim())}`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+  };
+  document.addEventListener('click', (event) => {
+    if (!event.target.closest?.('[data-find]')) return;
+    input.value = '';
+    sift();
+    finder.showModal();
+    input.focus();
+  });
+  input.addEventListener('input', sift);
+  members.addEventListener('click', goMembers);
+  finder.querySelector('[data-close]').addEventListener('click', () => finder.close());
+  finder.addEventListener('click', (event) => { if (event.target === finder || event.target.closest('a')) finder.close(); });
+  finder.querySelector('form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const first = input.value.trim() && links.find((link) => !link.hidden);
+    if (first) first.click(); else if (input.value.trim()) goMembers();
+  });
+}
+
 function enableNavigation(main) {
-  const topline = document.querySelector('.topline');
-  const nav = document.querySelectorAll('.top nav a');
   const progress = document.querySelector('.page-progress');
   const stylesheet = document.querySelector('link[rel="stylesheet"]').getAttribute('href');
   const scrollPositions = new Map();
@@ -354,8 +461,7 @@ function enableNavigation(main) {
       if (request.signal.aborted) return;
       const page = new DOMParser().parseFromString(html, 'text/html');
       const content = page.querySelector('.app #contenu');
-      const nextTopline = page.querySelector('.app .topline');
-      if (!content || !nextTopline || page.querySelector('link[rel="stylesheet"]')?.getAttribute('href') !== stylesheet) {
+      if (!content || page.querySelector('link[rel="stylesheet"]')?.getAttribute('href') !== stylesheet) {
         return fullNavigation(destination, savedEntry);
       }
 
@@ -370,13 +476,8 @@ function enableNavigation(main) {
       }
       main.querySelector('.context-media-viewer[open]')?.close();
       main.replaceChildren(...content.childNodes);
-      topline.replaceChildren(...nextTopline.childNodes);
       document.title = page.title;
-      const current = page.querySelector('.top nav a[aria-current]')?.getAttribute('href');
-      for (const link of nav) {
-        if (link.getAttribute('href') === current) link.setAttribute('aria-current', 'page');
-        else link.removeAttribute('aria-current');
-      }
+      syncShell(page);
       initializeContent(main);
       setLoading(false);
       main.focus({ preventScroll: true });
@@ -435,8 +536,8 @@ document.addEventListener('click', (event) => {
 });
 
 initializeContent(document);
-canMove.addEventListener?.('change', () => resetHero(document.querySelector('.hero, .gate')));
 const main = document.querySelector('.app #contenu');
+if (main) enableShell();
 if (main && typeof fetch === 'function' && typeof AbortController === 'function') enableNavigation(main);
 
 // Logs admin : les nouvelles lignes arrivent sans recharger la page (flux /admin/logs/feed).

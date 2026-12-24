@@ -29,7 +29,7 @@ const emoji = (key) => appEmojis.markup(key, FALLBACK[key]);
 
 const table = createTable((g) => [g.userId]);
 const games = table.games;
-const { get, busy, of } = table;
+const { get, busy, of, live } = table;
 const finished = new Map(); // id -> { userId, channelId, bet, at }
 function resetForTests() { table.reset(); finished.clear(); }
 
@@ -227,6 +227,6 @@ function commandPayload() {
 
 module.exports = {
   COMMAND_NAME, BUTTON_RE, MODAL_RE, STEPS, MIN_BET, MAX_BET, MAX_PAYOUT, ACTION_MS, COOLDOWN_MS, EMOJI_KEYS,
-  multiplier, cashValue, start, get, busy, of, step, cashOut, replay, parseBet, sweep, resetForTests,
+  multiplier, cashValue, start, get, busy, of, live, step, cashOut, replay, parseBet, sweep, resetForTests,
   phrase, gameMessage, resultMessage, betModal, commandPayload,
 };

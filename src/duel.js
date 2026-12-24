@@ -145,7 +145,7 @@ function ratingText(r, wId, lId, shortReason = 'Partie trop courte') {
 // ---------- parties en cours (mémoire) ----------
 const table = createTable((g) => [g.a, g.b]); // id -> partie (src/game_table.js)
 const games = table.games;
-const { get, busy, of } = table;
+const { get, busy, of, live } = table;
 const finished = new Map(); // id -> duel joué jusqu'au bout (pour « Rejouer »)
 const resetForTests = () => { table.reset(); finished.clear(); };
 // Fin d'un duel : sorti de la table, mais l'objet garde son résultat (le site le montre, site/duels.js). kind : manches, temps
@@ -402,6 +402,6 @@ function commandPayload() {
 module.exports = {
   COMMAND_NAME, BUTTON_RE, COOLDOWN_MS, ELO_START, K, K_PLACEMENT, PLACEMENT_GAMES, PAIR_RANKED_PER_DAY, MAX_ROUNDS, MOVES, RANKS,
   EMOJI_KEYS, setEmojis, emoji, expected, eloChange, rankFor, load, save, ladder, recordResult,
-  WIN_ROUNDS, challenge, rematch, get, accept, refuse, move, sweep, busy, of, resetForTests,
+  WIN_ROUNDS, challenge, rematch, get, accept, refuse, move, sweep, busy, of, live, resetForTests,
   file: duelFile, ratingText, tag, rankBar, position, challengeMessage, roundMessage, afterMove, sweepMessage, declinedMessage, leaderboardMessage, commandPayload, moveButtons,
 };

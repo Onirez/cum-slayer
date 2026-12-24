@@ -30,7 +30,7 @@ const colorName = (player) => (player === 1 ? 'Rouges' : 'Jaunes');
 
 // ---------- parties ----------
 const games = table.createTable((g) => [g.a, g.b, g.p1, g.p2]);
-const { get, busy, of } = games;
+const { get, busy, of, live } = games;
 const resetForTests = () => games.reset();
 // g.p1 : id du joueur rouge (il commence), g.p2 : jaune ; null = IA. g.turn : 1 ou 2. g.moves : colonnes jouées.
 const playerOf = (g, n) => (n === 1 ? g.p1 : g.p2);
@@ -227,5 +227,5 @@ function endMessage(g, head, rand) {
 
 module.exports = {
   COMMAND_NAME, BUTTON_RE, COOLDOWN_MS, MOVE_MS, CHALLENGE_MS, EMOJI_KEYS, BONUS, LEVELS: ai.LEVELS, alignText,
-  challenge, startAI, accept, refuse, get, busy, of, checkPlayer, play, resign, sweep, resetForTests, gameMessage, boardText,
+  challenge, startAI, accept, refuse, get, busy, of, live, checkPlayer, play, resign, sweep, resetForTests, gameMessage, boardText,
 };

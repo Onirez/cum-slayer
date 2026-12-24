@@ -2,7 +2,7 @@
 // Casse de la banque : dessine l'équipe et chaque étape, et envoie les intentions du joueur à /casino/api. Le serveur
 // (site/casse.js) vérifie tout ; la page relit le casse à intervalle court, car les autres jouent d'ici ou de Discord.
 (() => {
-  const { h, fmt, signed, store, ask, write, purse, fresh, face, readBet, LOST } = window.casinoKit;
+  const { h, fmt, signed, store, write, purse, fresh, face, follow, betBox } = window.casinoKit;
   // Planche d'objets /static/casse.webp, 7 par ligne.
   const OBJECTS = ['cerveau', 'hacker', 'bras', 'chauffeur', 'porte', 'aeration', 'egouts', 'parking', 'toit', 'foncer', 'ruelles', 'lacher', 'partager', 'surveiller',
     'trahir', 'chien', 'courant', 'badge', 'garde', 'reserve', 'helico', 'chaud', 'froid', 'alarme', 'sac'];
@@ -25,7 +25,7 @@
     const rules = JSON.parse(el.dataset.rules);
     const form = $('[data-panel]');
     const [go, setup, moves, say, stats] = ['go', 'setup', 'moves', 'say', 'stats'].map((n) => $(`[data-${n}]`));
-    const bet = form.elements.namedItem('mise');
+    const bet = betBox(form, 'casse', () => ({ min: rules.minStake, max: rules.maxStake, balance: room.state.me.balance }), () => { write(say, ''); panel(); });
     const track = h('ol', { class: 'ca-track', 'aria-label': 'Étapes' }, ...TRACK.map(([, name]) => h('li', {}, name)));
     const clock = h('time', { class: 'ca-clock' });
     const main = h('div', { class: 'ca-main' });
@@ -33,54 +33,22 @@
     const past = h('ol', { class: 'ca-past', 'aria-label': 'Ce qui s’est passé' });
     $('[data-stage]').replaceChildren(h('div', { class: 'ca-top' }, track, clock), main);
     say.before(crew, past);
-    let state = JSON.parse(el.dataset.state);
-    let skew = state.now - performance.now();
-    let closed = false;
-    let busy = false;
-    let timer = null;
     let rest = 0;
     let role = store.get('casse:role') || 'cerveau';
     let refusal = ''; // raison affichée de ne pas pouvoir jouer (prison, coffre sous bonne garde…)
 
-    // ---------- serveur ----------
-    async function act(body) {
-      if (busy) return;
-      busy = true;
-      clearTimeout(timer);
-      panel();
-      let r = null;
-      try { r = await ask('casse', body); } catch { write(say, LOST, true); }
-      busy = false;
-      if (closed) return;
-      if (r) take(r, true); else draw();
-    }
+    const room = follow(el, 'casse', { draw, panel, took, pace: (g) => (!g ? 4000 : g.inside ? 900 : 1500) });
+    const { act } = room;
+    let { state } = room;
     const play = (action, more) => () => act({ action, id: state.game.id, ...more });
-    async function look() {
-      if (busy || closed) return;
-      const r = await ask('casse', { action: 'etat' }).catch(() => null);
-      if (closed) return;
-      if (r && !busy) take(r); else plan();
-    }
-    function take(r, mine = false) {
-      if (r.now < state.now) { plan(); return; }
-      const before = state.game;
-      state = r;
-      skew = Math.max(skew, r.now - performance.now());
-      if (before && before.state !== 'done' && !r.game) write(say, before.inside ? 'Le bot a redémarré : casse annulé, ta mise est rendue.' : '', true);
-      else if (mine) write(say, r.error || r.note || '', !r.ok);
-      if (r.game?.state === 'done' && before?.state !== 'done') rest = performance.now() + 900;
-      draw();
-      if (r.game?.inside && before?.state !== r.game.state && innerWidth <= 720) scrollTo({ top: 0 });
-    }
-    function plan() {
-      clearTimeout(timer);
+    function took(was) {
+      const before = was.game;
+      state = room.state;
       const g = state.game;
-      const live = g && g.state !== 'done';
-      if (closed || (document.hidden && !live)) return;
-      timer = setTimeout(look, document.hidden ? 5000 : live ? (g.inside ? 900 : 1500) : 4000);
+      if (before && before.state !== 'done' && !g) write(say, before.inside ? 'Le bot a redémarré : casse annulé, ta mise est rendue.' : '', true);
+      if (g?.state === 'done' && before?.state !== 'done') rest = performance.now() + 900;
+      if (g?.inside && before?.state !== g.state && innerWidth <= 720) scrollTo({ top: 0 });
     }
-    const wake = () => { if (!document.hidden) look(); };
-    document.addEventListener('visibilitychange', wake);
 
     // ---------- étapes ----------
     const member = (id) => state.game.team.find((p) => p.id === id);
@@ -165,18 +133,17 @@
     };
 
     // ---------- affichage ----------
-    const money = purse(el, state.me, act);
+    const money = purse(state.me, act);
     function tick() {
       const g = state.game;
       const live = g && g.state !== 'done';
-      const left = live ? Math.max(0, Math.ceil((g.deadline - performance.now() - skew) / 1000)) : 0;
+      const left = live ? Math.max(0, Math.ceil((g.deadline - room.clock()) / 1000)) : 0;
       clock.textContent = live ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : '';
       clock.classList.toggle('late', Boolean(live && g.state !== 'lobby' && left <= 10));
     }
     const ticking = setInterval(tick, 250);
 
     function draw() {
-      if (closed) return;
       const g = state.game;
       const at = g ? TRACK.findIndex(([k]) => k === (g.state === 'imprevu' ? (g.steps.some((s) => s.name === 'coffre') ? 'fuite' : 'coffre') : g.state)) : -1;
       track.hidden = !g || g.state === 'done';
@@ -194,11 +161,10 @@
       if (fresh(stats, s)) stats.replaceChildren(...(s ? [['Casses réussis', fmt(s.heists)], ['Trahisons', fmt(s.betrayals)], ['Butin volé', fmt(s.loot)]] : [['Tes casses', 'Aucun pour l’instant']]).map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v))));
       panel();
       tick();
-      plan();
     }
 
     function panel() {
-      if (closed) return;
+      if (room.closed) return;
       const g = state.game;
       const lobby = g?.state === 'lobby';
       const live = g && g.state !== 'done';
@@ -206,36 +172,23 @@
         ? [{ text: g.team.length < rules.minTeam ? 'Il manque un complice' : 'Lancer le casse', kind: 'pink wide', off: g.team.length < rules.minTeam, run: play('lancer') }, { text: 'Annuler', kind: 'wide', run: play('quitter') }]
         : [{ text: 'Quitter l’équipe', kind: 'wide', run: play('quitter') }];
       moves.hidden = !list.length;
-      if (list.length && fresh(moves, busy, g.id, list)) moves.replaceChildren(...list.map((m) => h('button', { type: 'button', class: `cs-move ${m.kind}`, disabled: busy || m.off, on: m.run }, m.text)));
+      if (list.length && fresh(moves, room.busy, g.id, list)) moves.replaceChildren(...list.map((m) => h('button', { type: 'button', class: `cs-move ${m.kind}`, disabled: room.busy || m.off, on: m.run }, m.text)));
       const inside = Boolean(live && g.inside);
       setup.hidden = inside || (live && !lobby);
       go.hidden = inside;
-      const n = readBet(bet.value, Math.min(state.me.balance, rules.maxStake));
-      const bad = n === null || n < rules.minStake || n > rules.maxStake;
+      const n = bet();
       const full = lobby && g.team.length >= rules.roles.length;
       const wait = rest - performance.now();
       if (wait > 0) setTimeout(panel, wait + 20);
-      const off = live && !lobby ? 'Une équipe est dans la banque' : full ? 'L’équipe est au complet' : bad ? 'Mise invalide' : n > state.me.balance ? 'Pas assez de 💧CUM' : null;
+      const off = live && !lobby ? 'Une équipe est dans la banque' : full ? 'L’équipe est au complet' : n === null ? 'Mise invalide' : n > state.me.balance ? 'Pas assez de 💧CUM' : null;
       go.textContent = off || `${lobby ? 'Rejoindre' : 'Monter le casse'} · ${fmt(n)}`;
-      go.disabled = busy || Boolean(off || state.no) || wait > 0;
+      go.disabled = room.busy || Boolean(off || state.no) || wait > 0;
       const no = (!inside && state.no) || '';
       if (no !== refusal) { if (say.textContent === refusal) write(say, no, true); refusal = no; }
-      form.onsubmit = (e) => { e.preventDefault(); if (!go.disabled) act({ action: 'jouer', mise: bet.value, role }); };
+      form.onsubmit = (e) => { e.preventDefault(); if (!go.disabled) act({ action: 'jouer', mise: String(n), role }); };
     }
-    bet.value = store.get('casse:mise') || bet.value;
-    const setBet = (v) => { bet.value = v; store.set('casse:mise', v); write(say, ''); panel(); };
-    bet.addEventListener('input', () => setBet(bet.value));
-    form.addEventListener('click', (e) => {
-      const b = e.target.closest('button');
-      if (!b) return;
-      const now = readBet(bet.value, rules.maxStake) || 0;
-      if (b.dataset.mise) setBet(b.dataset.mise);
-      else if ('half' in b.dataset) setBet(String(Math.max(rules.minStake, Math.floor(now / 2))));
-      else if ('double' in b.dataset) setBet(String(Math.min(rules.maxStake, state.me.balance, now * 2)));
-      else if ('max' in b.dataset) setBet(String(Math.min(rules.maxStake, state.me.balance)));
-    });
-
     draw();
-    return { close() { closed = true; clearTimeout(timer); clearInterval(ticking); document.removeEventListener('visibilitychange', wake); money.close(); } };
+    room.plan();
+    return { close() { room.close(); clearInterval(ticking); money.close(); } };
   };
 })();

@@ -1,5 +1,5 @@
 'use strict';
-// /mines, /crash, /reflexe, /qui-a-dit, /cum et /braquage de bout en bout avec un faux client : lancement, boutons, fenêtre de mise, refus privés.
+// /mines, /crash, /roulette, /poker, /reflexe, /qui-a-dit, /cum et /braquage de bout en bout avec un faux client : lancement, boutons, fenêtre de mise, refus privés.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -16,6 +16,8 @@ eco.setBankForTests(1e9); // banque bien remplie : les parties ne sont pas refus
 const mines = require('../src/mines');
 const pont = require('../src/pont');
 const crash = require('../src/crash');
+const roulette = require('../src/roulette');
+const poker = require('../src/poker');
 const reflexe = require('../src/reflexe');
 const quiadit = require('../src/quiadit');
 const usermem = require('../src/usermem');
@@ -34,6 +36,7 @@ const duel = require('../src/duel');
   });
   const wait = (ms = 30) => new Promise((r) => setTimeout(r, ms));
   const edits = [];
+  const privates = []; // réponses privées modifiées après coup
   const deleted = [];
   const msgObj = (id) => ({ id, edit: async (o) => { edits.push(o); }, delete: async () => { deleted.push(id); } });
   const message = msgObj('m0');
@@ -43,10 +46,10 @@ const duel = require('../src/duel');
   const base = (user, channelId = 'c1') => ({
     user: { id: user }, guildId: '1', guild, channelId, message,
     reply: async (r) => { out.push({ reply: r }); }, update: async (r) => { out.push({ update: r }); },
-    deferUpdate: async () => { out.push({ defer: true }); }, showModal: async (m) => { out.push({ modal: m }); }, fetchReply: async () => message,
+    deferUpdate: async () => { out.push({ defer: true }); }, showModal: async (m) => { out.push({ modal: m }); }, editReply: async (r) => { if (r.embeds?.length) edits.push(r); else privates.push({ user, text: r.content }); }, fetchReply: async () => message,
     isChatInputCommand: () => false, isButton: () => false, isStringSelectMenu: () => false, isModalSubmit: () => false,
   });
-  const cmd = (user, name, ints = {}, channelId) => ({ ...base(user, channelId), isChatInputCommand: () => true, commandName: name, options: { getInteger: (n) => ints[n] ?? null, getNumber: (n) => ints[n] ?? null, getString: () => null, getUser: () => null } });
+  const cmd = (user, name, ints = {}, channelId) => ({ ...base(user, channelId), isChatInputCommand: () => true, commandName: name, options: { getInteger: (n) => ints[n] ?? null, getNumber: (n) => ints[n] ?? null, getString: (n) => ints[n] ?? null, getUser: () => null } });
   const button = (user, id, msg = message) => ({ ...base(user), message: msg, isButton: () => true, customId: id });
   const modal = (user, id, fields, msg = message) => ({ ...base(user), message: msg, isModalSubmit: () => true, customId: id, fields: { getTextInputValue: (k) => fields[k] ?? '' } });
   const A = '111111111111111111'; const B = '222222222222222222';
@@ -126,6 +129,109 @@ const duel = require('../src/duel');
   assert.ok(/result=boarding state=boarding lag_ms=/.test(cashLog) && logs.some((l) => l.startsWith('crash join refused user=') && /reason=auto/.test(l)), 'crash : clics et mises refusés notés au journal');
   await wait(600);
   assert.ok(edits.some((e) => /Passagers \(3\)/.test(e.embeds[0].description)), 'crash : la minuterie met à jour le message (3 passagers)');
+
+  // /roulette : tour ouvert, mise ajoutée depuis le tapis, /roulette ailleurs dans le salon fait suivre le message, lancer, rejouer.
+  roulette.resetForTests(() => 7);
+  const [r1, r2] = [msgObj('r1'), msgObj('r2')];
+  client.emit('interactionCreate', cmd(A, 'roulette', { mise: 100 }, 'c4'));
+  await wait();
+  assert.ok(last().reply.flags === 64 && /pari/.test(last().reply.content) && !roulette.current(), 'roulette : mise sans case refusée en privé');
+  slashApi.games.resetLimitsForTests?.();
+  await wait(1050);
+  client.emit('interactionCreate', { ...cmd(A, 'roulette', { mise: 100, pari: 'rouge' }, 'c4'), fetchReply: async () => r1 });
+  await wait();
+  const rg = roulette.current();
+  assert.ok(/faites vos jeux/.test(last().reply.embeds[0].title) && rg.message === r1, 'roulette : tour ouvert');
+  client.emit('interactionCreate', button(B, `ro:bet:${rg.id}:num`, r1));
+  await wait();
+  assert.equal(last().modal.custom_id, `ro:mod:${rg.id}:num`, 'roulette : fenêtre du numéro');
+  client.emit('interactionCreate', modal(B, `ro:mod:${rg.id}:num`, { numero: '37', bet: '50' }, r1));
+  await wait();
+  assert.ok(last().reply.flags === 64 && /0 à 36/.test(last().reply.content), 'roulette : numéro hors du tapis refusé en privé');
+  client.emit('interactionCreate', modal(B, `ro:mod:${rg.id}:num`, { numero: '7', bet: '50' }, r1));
+  await wait();
+  assert.ok(last().defer && rg.players.get(B).bets.get('n7') === 50, 'roulette : numéro misé, sans message privé');
+  await wait(550);
+  assert.ok(edits.some((e) => /Roulette/.test(e.embeds[0].title) && e.embeds[0].description.includes(B)), 'roulette : le message montre la mise');
+  client.emit('interactionCreate', { ...cmd(B, 'roulette', { mise: 10, numero: 0 }, 'c4'), fetchReply: async () => r2 });
+  await wait();
+  assert.ok(rg.message === r2 && deleted.includes('r1') && rg.players.get(B).stake === 60, 'roulette : la commande fait descendre le tour, ancien message supprimé');
+  for (const u of [A, B]) client.emit('interactionCreate', button(u, `ro:go:${rg.id}`, r2));
+  await wait();
+  assert.ok(rg.state === 'spin' && rg.n === 7, 'roulette : tout le monde est prêt, la bille part');
+  client.emit('interactionCreate', modal(C, `ro:mod:${rg.id}:noir`, { bet: '50' }, r2));
+  await wait();
+  assert.ok(last().reply.flags === 64 && /Rien ne va plus/.test(last().reply.content), 'roulette : trop tard pour miser');
+  const bRoul = eco.balance(B);
+  rg.deadline = 0;
+  await wait(650);
+  assert.ok(rg.state === 'done' && eco.balance(B) === bRoul + 1800 && edits.some((e) => /7 rouge/.test(e.embeds[0].title)) && logs.some((l) => l.startsWith('roulette done') && /n=7/.test(l)), 'roulette : réglée, affichée et journalisée');
+  client.emit('interactionCreate', button(C, `ro:again:${rg.id}`, r2));
+  await wait();
+  assert.ok(last().reply.flags === 64 && /pas de mise/.test(last().reply.content), 'roulette : rien à rejouer pour un spectateur');
+  client.emit('interactionCreate', button(B, `ro:again:${rg.id}`, r2));
+  await wait();
+  const rg2 = roulette.current();
+  assert.ok(rg2 !== rg && rg2.players.get(B).stake === 60 && last().update && rg2.message, 'roulette : mises rejouées dans le même message');
+  client.emit('interactionCreate', button(B, `ro:clear:${rg2.id}`, rg2.message));
+  await wait();
+  assert.ok(rg2.state === 'done' && eco.balance(B) === bRoul + 1800, 'roulette : mises reprises, table vide');
+
+  // /poker : table ouverte, second joueur, cartes en privé qui suivent la main, relance, clics d'un autre ignorés, départ.
+  const hand = (...list) => list.map((c) => ({ r: c.slice(0, -1), s: c.slice(-1) }));
+  const rest = require('../src/blackjack').newDeck();
+  const top = hand('A♠', 'A♥', '7♣', '2♦', 'K♠', 'Q♠', '3♦', '9♥', '4♣');
+  poker.resetForTests(() => [...rest.filter((c) => !top.some((t) => t.r === c.r && t.s === c.s)), ...top.reverse()]);
+  for (const u of [A, B, C]) eco.credit(u, 1000);
+  const p1 = msgObj('p1');
+  const chips = () => eco.balance(A) + eco.balance(B);
+  const chipsBefore = chips();
+  client.emit('interactionCreate', { ...cmd(A, 'poker', { cave: 500 }, 'c5'), fetchReply: async () => p1 });
+  await wait();
+  const pt = poker.current();
+  assert.ok(/la table/.test(last().reply.embeds[0].title) && pt.message === p1 && pt.state === 'wait', 'poker : table ouverte');
+  client.emit('interactionCreate', cmd(B, 'poker', { cave: 900 }, 'c5'));
+  await wait();
+  assert.ok(last().reply.flags === 64 && /500 de cave/.test(last().reply.content), 'poker : autre cave refusée en privé');
+  client.emit('interactionCreate', button(B, `pk:sit:${pt.id}`, p1));
+  await wait();
+  assert.ok(last().update && pt.state === 'pause' && poker.seated(pt).length === 2, 'poker : second joueur assis, message mis à jour');
+  pt.deadline = 0;
+  await wait(650);
+  assert.ok(pt.state === 'play' && edits.some((e) => /Poker · pot/.test(e.embeds[0].title)), 'poker : main distribuée');
+  assert.ok(!edits.some((e) => /Poker/.test(e.embeds[0].title) && /A♠|A♥/.test(e.embeds[0].description)), 'poker : aucune carte cachée dans le salon');
+  const [first, other] = pt.turn === poker.seatOf(pt, A).seat ? [A, B] : [B, A];
+  for (const u of [first, other]) client.emit('interactionCreate', button(u, `pk:cards:${pt.id}`, p1));
+  await wait();
+  assert.ok(last().reply.flags === 64 && /Tu as/.test(last().reply.content), 'poker : mes cartes en réponse privée');
+  client.emit('interactionCreate', button(C, `pk:cards:${pt.id}`, p1));
+  await wait();
+  assert.ok(last().reply.flags === 64 && /pas de cartes/.test(last().reply.content), 'poker : rien à montrer à un spectateur');
+  n = out.length;
+  client.emit('interactionCreate', button(other, `pk:call:${pt.id}`, p1));
+  await wait();
+  assert.ok(out.length === n + 1 && last().defer && pt.turn === poker.seatOf(pt, first).seat, 'poker : hors de son tour, clic ignoré');
+  client.emit('interactionCreate', button(first, `pk:raise:${pt.id}`, p1));
+  await wait();
+  assert.equal(last().modal.custom_id, `pk:mod:${pt.id}`, 'poker : fenêtre de relance');
+  client.emit('interactionCreate', modal(first, `pk:mod:${pt.id}`, { to: '11' }, p1));
+  await wait();
+  assert.ok(last().reply.flags === 64 && /Relance entre/.test(last().reply.content), 'poker : relance trop petite refusée en privé');
+  client.emit('interactionCreate', modal(first, `pk:mod:${pt.id}`, { to: '30' }, p1));
+  await wait();
+  assert.ok(pt.toMatch === 30 && out.some((o) => o.update && /relance à 30/.test(o.update.embeds[0].description)), 'poker : relancé');
+  client.emit('interactionCreate', button(other, `pk:call:${pt.id}`, p1));
+  await wait();
+  assert.ok(pt.board.length === 3 && privates.some((p) => /Hauteur roi/.test(p.text)), 'poker : flop, les cartes privées suivent');
+  client.emit('interactionCreate', button(C, `pk:quit:${pt.id}`, p1));
+  await wait();
+  assert.ok(last().reply.flags === 64 && /pas à cette table/.test(last().reply.content), 'poker : un spectateur ne quitte rien');
+  client.emit('interactionCreate', button(other, `pk:quit:${pt.id}`, p1));
+  await wait();
+  assert.ok(pt.state === 'wait' && poker.seated(pt).length === 1 && /pot de 60/.test(last().update.embeds[0].title), 'poker : il quitte, la main va à l\'autre');
+  client.emit('interactionCreate', button(first, `pk:quit:${pt.id}`, p1));
+  await wait();
+  assert.ok(pt.state === 'done' && chips() === chipsBefore - 3 && logs.some((l) => l.startsWith('poker end=1 pot=60 fee=3')), 'poker : table fermée, tapis rendus moins 5 % du pot');
 
   // /reflexe : manche lancée, clic trop tôt éliminé sans message privé.
   client.emit('interactionCreate', cmd(A, 'reflexe', {}, 'c3'));

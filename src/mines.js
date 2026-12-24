@@ -27,7 +27,7 @@ const COOLDOWN_MS = 5_000;
 
 const table = createTable((g) => [g.userId]);
 const games = table.games;
-const { get, busy, of } = table;
+const { get, busy, of, live } = table;
 const finished = new Map(); // id -> { userId, channelId, bet, mines, at }
 function resetForTests() { table.reset(); finished.clear(); }
 
@@ -225,6 +225,6 @@ function commandPayload() {
 
 module.exports = {
   COMMAND_NAME, BUTTON_RE, MODAL_RE, CELLS, MIN_BET, MAX_BET, MIN_MINES, MAX_MINES, DEFAULT_MINES, MAX_PAYOUT, ACTION_MS, COOLDOWN_MS,
-  multiplier, cashValue, start, get, busy, of, reveal, cashOut, replay, parseBet, sweep, resetForTests,
+  multiplier, cashValue, start, get, busy, of, live, reveal, cashOut, replay, parseBet, sweep, resetForTests,
   phrase, gameMessage, resultMessage, betModal, commandPayload,
 };
