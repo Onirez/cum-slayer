@@ -1,6 +1,6 @@
 'use strict';
 // Registre des jeux classés à l'Elo : un fichier de scores par jeu (format de src/duel.js) + le classement général.
-// Un nouveau jeu classé s'ajoute ici : /elo, le classement général, les récompenses et les saisons le prennent en compte.
+// Un nouveau jeu classé s'ajoute ici : /elo, le classement général, et les récompenses le prennent en compte.
 const path = require('path');
 const config = require('./config');
 const duel = require('./duel');

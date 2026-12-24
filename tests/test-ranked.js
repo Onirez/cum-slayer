@@ -1,6 +1,5 @@
 'use strict';
-// Parties classées : Elo du jeu + Elo général, jetons (victoire / nulle / défaite, plafond du jour, bonus de palier unique),
-// saisons mensuelles (archive, podiums récompensés, remise à zéro, palmarès).
+// Parties classées : Elo du jeu + Elo général, jetons (victoire / nulle / défaite, plafond du jour, bonus de palier unique).
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -12,8 +11,6 @@ const eco = require('../src/economy');
 const duel = require('../src/duel');
 const games = require('../src/games');
 const ranked = require('../src/ranked');
-const seasons = require('../src/seasons');
-const elo = require('../src/elo');
 
 let fail = 0;
 const ok = (c, m) => { if (c) console.log(`PASS ${m}`); else { fail++; console.log(`FAIL ${m}`); } };
@@ -50,7 +47,7 @@ for (let i = 0; i < 3; i++) ranked.record('duel', X, id(92 + i), { now: NOW });
 const b2 = ranked.record('puissance4', X, id(96), { now: NOW, bonus: extra });
 ok(b2.rewards.w.amount === 100 && b2.bonus.cum === 0 && b2.bonus.elo === 10, 'bonus : les jetons restent sous le plafond du jour, et le résultat dit ce qui a été versé');
 
-// ---- bonus de palier, une seule fois par saison ----
+// ---- bonus de palier, une seule fois ----
 const P = id(50); const Q = id(51);
 duel.save({ players: { [P]: { elo: 90, wins: 5, losses: 0, draws: 0, games: 12, streak: 5 }, [Q]: { elo: 90, wins: 5, losses: 0, draws: 0, games: 12, streak: 5 } }, pairs: {} }, games.byKey('puissance4').file());
 const up = ranked.record('puissance4', P, Q, { now: NOW });
@@ -59,8 +56,8 @@ duel.save({ players: { [P]: { elo: 95, wins: 6, losses: 0, draws: 0, games: 13, 
 const down = ranked.record('puissance4', Q, P, { now: NOW });
 ok(down.rewards.w.bonus === 0, 'pas de bonus en gagnant sans changer de palier');
 duel.save({ players: { [P]: { elo: 98, wins: 6, losses: 0, draws: 0, games: 13, streak: 6 }, [Q]: { elo: 98, wins: 6, losses: 0, draws: 0, games: 13, streak: 6 } }, pairs: {} }, games.byKey('puissance4').file());
-const again = ranked.record('puissance4', P, Q, { now: NOW + 3600_000 });
-ok(again.after.w.name === 'Argent' && again.rewards.w.bonus === 0, 'le palier déjà récompensé cette saison ne repaie pas');
+const again = ranked.record('puissance4', P, Q, { now: NOW + 40 * 24 * 3600_000 });
+ok(again.after.w.name === 'Argent' && again.rewards.w.bonus === 0, 'le palier déjà récompensé ne repaie pas, même le mois suivant');
 duel.save({ players: { [P]: { elo: 790, wins: 30, losses: 0, draws: 0, games: 30, streak: 6 }, [Q]: { elo: 790, wins: 30, losses: 0, draws: 0, games: 30, streak: 6 } }, pairs: { 'x:y': { day: '2026-12-01', n: 3 } } }, games.byKey('echecs').file());
 const champ = ranked.record('echecs', P, Q, { now: NOW });
 ok(champ.after.w.name === 'Champion' && champ.rewards.w.bonus === 1200, 'entrée dans le top 3 au-dessus de 800 (Champion) : bonus Diamant versé');
@@ -72,31 +69,14 @@ for (let i = 0; i < 7; i++) ranked.record('duel', id(60), id(61), { now: NOW });
 const capped = ranked.record('duel', id(60), id(61), { now: NOW });
 ok(capped.ranked === false && !capped.rewards, 'plafond par duo atteint : ni Elo ni jetons');
 
-// ---- saisons ----
-ok(seasons.seasonKey(NOW) === '2026-12' && seasons.ensure(NOW) === null && seasons.current(NOW) === '2026-12', 'saison en cours : décembre 2026');
-ok(seasons.nextSeasonStart(NOW) === Date.parse('2026-12-31T23:00:00Z') && seasons.seasonKey(Date.parse('2026-12-31T22:59:00Z')) === '2026-12' && seasons.seasonKey(Date.parse('2026-12-31T23:01:00Z')) === '2027-01', 'le mois change à minuit, heure de Paris');
-const S = [id(70), id(71), id(72), id(73)];
-duel.save({ players: {
-  [S[0]]: { elo: 400, wins: 9, losses: 1, draws: 0, games: 10, streak: 3 },
-  [S[1]]: { elo: 300, wins: 6, losses: 4, draws: 0, games: 10, streak: 0 },
-  [S[2]]: { elo: 200, wins: 5, losses: 5, draws: 0, games: 10, streak: 0 },
-  [S[3]]: { elo: 900, wins: 1, losses: 0, draws: 0, games: 1, streak: 1 },
-}, pairs: {} }, games.byKey('echecs').file());
-const before = [S[0], S[1], S[2], S[3]].map((x) => eco.balance(x));
+// ---- pas de saisons (retirées par le créateur le 24 déc. 2026) : rien ne repart de zéro au changement de mois ----
+const eloOf = (file, who) => duel.load(file).players[who].elo;
+const before = eloOf(games.GENERAL.file(), W);
 const JAN = Date.parse('2027-01-03T12:00:00Z');
-const closed = seasons.ensure(JAN);
-ok(closed && closed.season === '2026-12' && seasons.current(JAN) === '2027-01' && seasons.ensure(JAN) === null, 'changement de mois : saison clôturée une seule fois');
-ok(eco.balance(S[0]) === before[0] + 3000 && eco.balance(S[1]) === before[1] + 2000 && eco.balance(S[2]) === before[2] + 1000, 'podium des échecs : 3000 / 2000 / 1000 jetons');
-ok(eco.balance(S[3]) === before[3], 'moins de 5 parties : pas de récompense');
-ok(closed.prizes.filter((p) => p.game === 'general').length >= 1 && closed.games.echecs[0].id === S[3], 'podium du général récompensé, archive du top');
-ok(Object.keys(duel.load(games.byKey('echecs').file()).players).length === 0 && Object.keys(duel.load(games.GENERAL.file()).players).length === 0, 'classements remis à zéro');
-const pal = elo.leaderboardMessage('palmares', JAN);
-ok(T(pal).includes('saison 2026-12') && T(pal).includes(`<@${S[0]}>`) && pal.allowed_mentions.parse.length === 0, 'palmarès : podiums de la saison terminée, sans ping');
-ok(T(elo.profileMessage(S[0], null, JAN)).includes('2027-01'), 'profil : nouvelle saison affichée');
-const jan = ranked.record('duel', id(80), id(81), { now: JAN });
-ok(jan.rewards.w.amount === 100, 'les parties de la nouvelle saison comptent normalement');
-const seasonsDoc = JSON.parse(fs.readFileSync(path.join(tmp, 'seasons.json'), 'utf8'));
-ok(seasonsDoc.current === '2027-01' && seasonsDoc.archive.length === 1, 'archive conservée dans data/seasons.json');
+const jan = ranked.record('duel', W, id(80), { now: JAN });
+ok(jan.rewards.w.amount === 100 && eloOf(games.GENERAL.file(), W) > before && eco.balance(id(81)) === 1000, 'nouveau mois : l\'Elo continue, aucun podium payé');
+const rewards = JSON.parse(fs.readFileSync(path.join(tmp, 'rewards.json'), 'utf8'));
+ok(rewards.claimed[`puissance4:${P}`].includes('Argent') && !('season' in rewards), 'paliers déjà récompensés gardés, une fois pour toutes');
 
 fs.rmSync(tmp, { recursive: true, force: true });
 if (fail) { console.log(`${fail} échec(s)`); process.exit(1); }

@@ -6,7 +6,7 @@ const os = require('os');
 const path = require('path');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-casse-'));
-for (const n of ['ECONOMY', 'BRAQUAGE', 'DUEL', 'ELO_GENERAL', 'REWARDS', 'SEASONS']) process.env[`${n}_FILE`] = path.join(tmp, `${n.toLowerCase()}.json`);
+for (const n of ['ECONOMY', 'BRAQUAGE', 'DUEL', 'ELO_GENERAL', 'REWARDS']) process.env[`${n}_FILE`] = path.join(tmp, `${n.toLowerCase()}.json`);
 process.env.USERMEM_DIR = path.join(tmp, 'users');
 const eco = require('../src/economy');
 const casse = require('../src/casse');

@@ -1,14 +1,13 @@
 'use strict';
 // Résultat d'une partie classée : Elo du jeu, Elo général, jetons gagnés. Tous les jeux classés passent par record().
-// Jetons : victoire 100, nulle 40, défaite 20 (plafond de 600 par jour et par joueur), plus un bonus unique par saison,
-// par jeu et par palier atteint (Argent 150, Or 300, Platine 600, Diamant 1200, hors plafond).
+// Jetons : victoire 100, nulle 40, défaite 20 (plafond de 600 par jour et par joueur), plus un bonus unique par jeu et par palier
+// atteint (Argent 150, Or 300, Platine 600, Diamant 1200, hors plafond).
 const path = require('path');
 const config = require('./config');
 const dataIo = require('./data_io');
 const economy = require('./economy');
 const duel = require('./duel');
 const games = require('./games');
-const seasons = require('./seasons');
 
 const BASE = { win: 100, draw: 40, loss: 20 };
 const DAILY_CAP = 600;
@@ -17,13 +16,12 @@ const RANK_BONUS = { Argent: 150, Or: 300, Platine: 600, Diamant: 1200 };
 const rewardsFile = () => process.env.REWARDS_FILE || path.join(config.DATA_DIR, 'rewards.json');
 const day = (now) => new Date(now).toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' });
 
-function loadRewards(now, season) {
+function loadRewards(now) {
   const doc = dataIo.readJson(rewardsFile(), null) || {};
   return {
-    day: doc.day === day(now) ? doc.day : day(now),
+    day: day(now),
     earned: doc.day === day(now) && doc.earned ? doc.earned : {},
-    season,
-    claimed: doc.season === season && doc.claimed ? doc.claimed : {},
+    claimed: doc.claimed || {}, // paliers déjà récompensés
   };
 }
 
@@ -50,12 +48,11 @@ function reward(doc, gameKey, id, kind, eloBefore, eloAfter, extra = 0) {
 // bonus : { elo, cum } en plus pour le vainqueur ; `r.bonus` dit ce qui a vraiment été versé (les $CUM restent sous le plafond du jour).
 function record(gameKey, winnerId, loserId, { now = Date.now(), draw = false, bonus = null } = {}) {
   const game = games.byKey(gameKey);
-  seasons.ensure(now);
   const r = duel.recordResult(winnerId, loserId, now, game.file(), draw, undefined, bonus?.elo);
   if (!r.ranked) return r;
   const gen = duel.recordResult(winnerId, loserId, now, games.GENERAL.file(), draw, Infinity, bonus?.elo);
   r.general = { gain: gen.gain, loss: gen.loss };
-  const doc = loadRewards(now, seasons.seasonKey(now));
+  const doc = loadRewards(now);
   r.rewards = {
     w: reward(doc, gameKey, winnerId, draw ? 'draw' : 'win', r.eloBefore.w, r.winner.elo, bonus?.cum),
     l: reward(doc, gameKey, loserId, draw ? 'draw' : 'loss', r.eloBefore.l, r.loser.elo),

@@ -8,7 +8,6 @@ const config = require('./config');
 const economy = require('./economy');
 const duel = require('./duel');
 const games = require('./games');
-const seasons = require('./seasons');
 const ranked = require('./ranked');
 const partyScores = require('./party_scores');
 const blackjack = require('./blackjack');
@@ -45,12 +44,12 @@ const RULES = {
   crash: `/crash mise auto (${range(crash)}) : une manche collective par salon, ${crash.BOARD_MS / 1000} s d'embarquement (${crash.MAX_PLAYERS} joueurs max, les autres montent avec le bouton Miser), puis le multiplicateur double toutes les 7 s jusqu'au crash (P(≥ x) ≈ 0,97 / x, plafond ×${crash.MAX_MULT}). On encaisse avec le bouton avant le crash, au multiplicateur affiché ; auto = encaissement automatique à ×${String(crash.MIN_AUTO).replace('.', ',')}–×${crash.MAX_MULT}.`,
   roulette: `/roulette mise pari numero (${range(roulette)}) : une seule table pour tous, ${roulette.BET_MS / 1000} s pour miser (moins si tous cliquent « Lancer »). Numéro 0 à 36 ×36, douzaine ou colonne ×3, rouge, noir, pair, impair, 1 à 18, 19 à 36 ×2 ; le zéro fait perdre le reste (97,3 % rendus). Plusieurs mises par tour, boutons du message.`,
   poker: `/poker cave (${poker.MIN_CAVE} à ${fmt(poker.MAX_CAVE)}, ${fmt(poker.DEFAULT_CAVE)} par défaut, la même pour tous) : Texas Hold'em sans limite, 2 à ${poker.SEATS} membres, une seule table. Blindes 1/100 et 2/100 de la cave, ${poker.TURN_MS / 1000} s par tour. On quitte quand on veut avec son tapis ; ${Math.round(poker.FEE * 100)} % du pot pour la banque dès le flop. Bouton « Mes cartes » : cartes en privé.`,
-  reflexe: `/reflexe : un bouton gris passe au vert entre ${reflexe.MIN_WAIT_MS / 1000} et ${reflexe.MAX_WAIT_MS / 1000} s (parfois après un faux signal bleu). Cliquer trop tôt élimine ; le premier clic sur le vert gagne (1 point de saison, ${reflexe.WIN_JETONS} ${economy.UNIT}). Gains seulement à ${reflexe.MIN_PLAYERS} joueurs ou plus.`,
-  'qui-a-dit': `/qui-a-dit manches (1 à ${quiadit.MAX_ROUNDS}, ${quiadit.DEFAULT_ROUNDS} par défaut) : le bot cite un vrai message d'un membre, le salon devine l'auteur parmi 4 noms, ${quiadit.ROUND_MS / 1000} s par manche ; le premier qui trouve gagne la manche (1 point de saison, ${quiadit.WIN_JETONS} ${economy.UNIT}). Une réponse par manche et par personne. Gains seulement à ${quiadit.MIN_PLAYERS} joueurs ou plus.`,
-  duel: `/duel membre jeu mise : défi à un membre. Pierre-feuille-ciseaux par défaut (premier à 2 manches), échecs ou puissance 4 (ces deux-là aussi contre l'IA du bot sans membre, niveau facile / moyen / difficile, non classé). Classé à l'Elo entre membres : départ à 0, rangs Bronze, Argent (100), Or (250), Platine (500), Diamant (800), Champion pour le top 3 ; ${duel.PAIR_RANKED_PER_DAY} parties classées par jour et par duo. Gains : victoire ${ranked.BASE.win}, nulle ${ranked.BASE.draw}, défaite ${ranked.BASE.loss} ${economy.UNIT} (${ranked.DAILY_CAP} par jour max), plus un bonus par palier atteint dans la saison ; puissance 4 : +${puissance4.BONUS.elo} Elo et +${puissance4.BONUS.cum} ${economy.UNIT} par jeton aligné au-delà de 4. Mise facultative entre membres (option mise, ${stakes.MIN} à ${fmt(stakes.MAX)} ${economy.UNIT}) : même mise chacun, le pot au gagnant ; nulle, refus ou défi expiré : mises rendues.`,
+  reflexe: `/reflexe : un bouton gris passe au vert entre ${reflexe.MIN_WAIT_MS / 1000} et ${reflexe.MAX_WAIT_MS / 1000} s (parfois après un faux signal bleu). Cliquer trop tôt élimine ; le premier clic sur le vert gagne (1 point, ${reflexe.WIN_JETONS} ${economy.UNIT}). Gains seulement à ${reflexe.MIN_PLAYERS} joueurs ou plus.`,
+  'qui-a-dit': `/qui-a-dit manches (1 à ${quiadit.MAX_ROUNDS}, ${quiadit.DEFAULT_ROUNDS} par défaut) : le bot cite un vrai message d'un membre, le salon devine l'auteur parmi 4 noms, ${quiadit.ROUND_MS / 1000} s par manche ; le premier qui trouve gagne la manche (1 point, ${quiadit.WIN_JETONS} ${economy.UNIT}). Une réponse par manche et par personne. Gains seulement à ${quiadit.MIN_PLAYERS} joueurs ou plus.`,
+  duel: `/duel membre jeu mise : défi à un membre. Pierre-feuille-ciseaux par défaut (premier à 2 manches), échecs ou puissance 4 (ces deux-là aussi contre l'IA du bot sans membre, niveau facile / moyen / difficile, non classé). Classé à l'Elo entre membres : départ à 0, rangs Bronze, Argent (100), Or (250), Platine (500), Diamant (800), Champion pour le top 3 ; ${duel.PAIR_RANKED_PER_DAY} parties classées par jour et par duo. Gains : victoire ${ranked.BASE.win}, nulle ${ranked.BASE.draw}, défaite ${ranked.BASE.loss} ${economy.UNIT} (${ranked.DAILY_CAP} par jour max), plus un bonus par palier atteint, une seule fois par jeu ; puissance 4 : +${puissance4.BONUS.elo} Elo et +${puissance4.BONUS.cum} ${economy.UNIT} par jeton aligné au-delà de 4. Mise facultative entre membres (option mise, ${stakes.MIN} à ${fmt(stakes.MAX)} ${economy.UNIT}) : même mise chacun, le pot au gagnant ; nulle, refus ou défi expiré : mises rendues.`,
   braquage: `/braquage membre : ${Math.round(braquage.SUCCESS * 100)} % de réussite ; réussi, tu lui voles ${Math.round(braquage.SHARE * 100)} % de son solde (${fmt(braquage.MAX_STEAL)} max) et il est à l'abri 1 h ; raté, tu lui paies ${Math.round(braquage.SHARE * 100)} % du tien (${fmt(braquage.MAX_FINE)} max). Une tentative par heure, ${braquage.MIN_BALANCE} ${economy.UNIT} minimum des deux côtés. Braquer la banque cûm slayer : seulement en équipe, avec /casse (/braquage avec le bot comme membre ouvre aussi un casse, à la mise minimale). Alarme de la banque (alarme_banque) : +1 par casse réussi, ${braquage.ALARM_MAX} au plus, -1 toutes les ${braquage.ALARM_DECAY_MS / 3_600_000} h ; chaque niveau ajoute ${Math.round(braquage.ALARM_RISK * 100)} % de risque.`,
   casse: `/casse mise role : casse de la banque en équipe de ${casse.MIN_TEAM} à ${Object.keys(casse.ROLES).length}, une équipe à la fois. Mise de ${fmt(casse.MIN_STAKE)} à ${fmt(casse.MAX_STAKE)} chacun. Rôles : ${Object.values(casse.ROLES).map((r) => `${r.name} (${r.bonus})`).join(', ')}. Un imprévu par casse (${Object.values(casse.EVENTS).map((e) => e.name.toLowerCase()).join(', ')}), voté entre deux réactions. Trois étapes : repérage (vote pour une entrée, ${casse.GUARDS} gardées sur ${casse.DOORS.length}), coffre (code de ${casse.CODE_LEN} chiffres différents avec indices, ou point faible à percer dans une grille, chacun son tour, ${casse.TRIES} essais ; un indice secret chacun, bouton « Mon indice », à mettre en commun), fuite (vote : ${Object.values(casse.ROADS).map((r) => `${r.name} ${Math.round(r.chance * 100)} % pour ${Math.round(r.keep * 100)} % du butin`).join(', ')}). Réussi : mise rendue et part du butin selon la mise (${Math.round(casse.LOOT_SHARE * 100)} % du coffre au plus) ; puis choix secrets : partager, surveiller (-${Math.round(casse.WATCH_FEE * 100)} % de sa part, traître pris à coup sûr) ou trahir (chance de tout prendre = sa part des mises, ${Math.round(casse.BETRAY_MAX * 100)} % au plus ; raté : mise et part perdues, ${casse.TRAITOR_JAIL_MS / 3_600_000} h de prison). Raté : mises à la banque et ${casse.JAIL_MS / 3_600_000} h de prison (ni casino sauf mise de 0, ni braquage). Une tentative par heure, partagée avec /braquage ; banque à l'abri ${braquage.BANK_SHIELD_MS / 3_600_000} h après un succès.`,
-  saisons: `Saisons = mois civils (heure de Paris). En fin de mois, le podium de chaque jeu classé (${seasons.PRIZES.game.map(fmt).join(' / ')} ${economy.UNIT}) et du général (${seasons.PRIZES.general.map(fmt).join(' / ')}) est récompensé (${seasons.MIN_GAMES} parties minimum), puis tout repart de zéro. Réflexe et qui-a-dit ont leurs points de saison à part. /elo pour voir son Elo et les classements.`,
+  elo: `/elo membre classement : l'Elo et le rang de quelqu'un sur chaque jeu classé, ou le top 10 d'un jeu ou du général. Il n'y a plus de saisons : l'Elo et les points de réflexe et qui-a-dit ne repartent jamais de zéro.`,
 };
 
 // ---------- commandes lançables (définitions des commandes slash) ----------
@@ -111,8 +110,8 @@ function memberStats(id, nameOf, now, full) {
     cum: { solde: eco.balance, ...(pos ? { position: pos, sur: rich.length } : {}) },
     elo: eloLines(id),
   };
-  const party = Object.fromEntries([reflexe.GAME, quiadit.GAME].map((g) => [g, (partyScores.top(g, 1e6, now).find((r) => r.id === id) || {}).points || 0]).filter(([, v]) => v));
-  if (Object.keys(party).length) out.points_saison = party;
+  const party = Object.fromEntries([reflexe.GAME, quiadit.GAME].map((g) => [g, (partyScores.top(g, 1e6).find((r) => r.id === id) || {}).points || 0]).filter(([, v]) => v));
+  if (Object.keys(party).length) out.points = party;
   const casino = economy.casinoOf(id);
   if (Object.keys(casino).length) {
     out.casino = Object.fromEntries(Object.entries(casino).map(([k, s]) => [k, {
@@ -129,13 +128,13 @@ function memberStats(id, nameOf, now, full) {
   if (br.next_try || br.shielded_until) out.braquage = { ...(br.next_try ? { prochaine_tentative: stamp(br.next_try) } : {}), ...(br.shielded_until ? { a_l_abri_jusqu_a: stamp(br.shielded_until) } : {}) };
   return out;
 }
-function tops(nameOf, now) {
+function tops(nameOf) {
   const named = (rows, value) => rows.slice(0, 5).map((r, i) => ({ place: i + 1, nom: nameOf(r.id) || 'membre', ...value(r, i + 1) }));
   return {
     cum: named(economy.ladder(), (r) => ({ solde: r.balance })),
     elo_general: named(duel.ladder(duel.load(games.GENERAL.file())), (r, pos) => ({ elo: r.elo, rang: duel.rankFor(r.elo, pos).name })),
     ...Object.fromEntries(games.GAMES.map((g) => [`elo_${g.key}`, named(duel.ladder(duel.load(g.file())), (r) => ({ elo: r.elo }))])),
-    ...Object.fromEntries([reflexe.GAME, quiadit.GAME].map((g) => [`points_${g}`, named(partyScores.top(g, 5, now), (r) => ({ points: r.points }))])),
+    ...Object.fromEntries([reflexe.GAME, quiadit.GAME].map((g) => [`points_${g}`, named(partyScores.top(g), (r) => ({ points: r.points }))])),
   };
 }
 
@@ -150,10 +149,9 @@ function payloadFields({ text, authorId, otherIds = [], nameOf = () => null, now
       banque: economy.bank(),
       alarme_banque: `${braquage.alarm(now)}/${braquage.ALARM_MAX}`,
       ...(braquage.status('bank', now).shielded_until ? { banque_a_l_abri_jusqu_a: stamp(braquage.status('bank', now).shielded_until) } : {}),
-      saison: { actuelle: seasons.seasonKey(now), fin: stamp(seasons.nextSeasonStart(now)) },
       author: memberStats(authorId, nameOf, now, true),
       ...(others.length ? { others: others.map((id) => memberStats(id, nameOf, now, false)) } : {}),
-      top: tops(nameOf, now),
+      top: tops(nameOf),
       rules: RULES,
       launch: LAUNCH,
     },

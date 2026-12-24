@@ -331,7 +331,7 @@ if (require.main === module) {
     demoMembers = demo.members;
     process.env.USERMEM_DIR = path.join(dataDir, 'users');
     // Casino de démo : soldes jetables, banque garnie, et la minuterie que le pont fournit d'habitude.
-    for (const name of ['ECONOMY', 'ECHECS', 'P4', 'DUEL', 'BRAQUAGE', 'ELO_GENERAL', 'REWARDS', 'SEASONS']) process.env[`${name}_FILE`] = path.join(dataDir, `${name.toLowerCase()}.json`);
+    for (const name of ['ECONOMY', 'ECHECS', 'P4', 'DUEL', 'BRAQUAGE', 'ELO_GENERAL', 'REWARDS']) process.env[`${name}_FILE`] = path.join(dataDir, `${name.toLowerCase()}.json`);
     require('../src/economy').setBankForTests(30_000);
     const tables = GAMES.map((name) => require(`../src/${name === 'pfc' ? 'duel' : name}`));
     setInterval(() => { for (const t of tables) t.sweep(); }, 50);
