@@ -175,6 +175,8 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
     if (p.startsWith('/casino') && !casino) { send(res, 404, 'not found'); return true; }
     if (req.method !== (casinoApi ? 'POST' : 'GET')) { send(res, 405, 'method not allowed'); return true; }
     if (!RETURN_PAGES.test(p) && !['/admin/logs/feed', '/casino/api', '/casino/flux'].includes(p)) { send(res, 404, 'not found'); return true; }
+    // Lien venu du site Royaume Games : le casino, en passant par la connexion s'il le faut.
+    if (p === '/' && casino && url.searchParams.get('redirect') === 'casino') return redirect(res, '/casino'), true;
     // Une demande du casino engage des $CUM : elle doit venir d'une page du site (en plus du cookie SameSite).
     if (casinoApi && (!/^application\/json\b/i.test(req.headers['content-type'] || '') || !sameOrigin(req))) { send(res, 403, 'forbidden'); return true; }
     const destination = returnTo(p + url.search);

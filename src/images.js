@@ -463,7 +463,8 @@ function describeSummary(summary) {
 
 /** If the text is empty, replace it with a short media/embed annotation so the payload is not "blank". */
 function annotateEmptyContent(content, message) {
-  const text = readableEmojis(content);
+  // La roue de /roulette (src/roulette.js) n'est faite que d'emojis : c'est son embed qui dit le résultat.
+  const text = /^(?:\s*<a?:r[op]_\w+:\d+>)+\s*$/.test(content) ? '' : readableEmojis(content);
   if (text.trim()) {
     // Stickers are never in content: always mention them, even next to text/emoji.
     const stickers = describeStickers(message);

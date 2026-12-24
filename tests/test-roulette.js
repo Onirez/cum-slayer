@@ -39,8 +39,7 @@ ok(put(C, [['rouge', 10]], Date.now()).reason === 'jail' && put(C, [['rouge', 0]
 // ---------- la bille ----------
 ok(r.ready(g.id, A, NOW).ok && g.state === 'bets' && r.ready(g.id, B, NOW).ok && g.state === 'spin' && g.n === 17, 'tout le monde prêt : la bille part');
 ok(put(C, [['rouge', 0]]).reason === 'spinning' && r.clear(g.id, A).reason === 'spinning', 'rien ne va plus : ni mise ni reprise');
-r.sweep(NOW + 1000);
-ok(eco.balance(A) === 50_830 && /▸/.test(r.gameMessage(g, NOW + 1000).embeds[0].description) && r.gameMessage(g, NOW + 6000).embeds[0].description.includes('▸ ⚫\u206017 ◂') && r.gameMessage(g, NOW).components.flatMap((c) => c.components).filter((b) => b.custom_id).every((b) => b.disabled), 'la bille ralentit jusqu\'au numéro, cases fermées');
+ok(r.nextEvent() === NOW + 2600 && r.sweep(NOW + 1000).length === 1 && eco.balance(A) === 50_830 && /▸/.test(r.gameMessage(g, NOW + 1000).embeds[0].description) && r.gameMessage(g, NOW + 6000).embeds[0].description.includes('▸ ⚫\u206017 ◂') && r.gameMessage(g, NOW).components.flatMap((c) => c.components).filter((b) => b.custom_id).every((b) => b.disabled), 'la bille ralentit jusqu\'au numéro, cases fermées');
 r.sweep(NOW + r.SPIN_MS);
 const p = g.players.get(A);
 ok(g.state === 'done' && p.payout === 240 + 1800 && eco.balance(A) === 50_830 + 2040 && eco.bank() === 1e6 + 170 - 2040 && Object.keys(eco.load().pending).length === 0, 'réglé : noir ×2, numéro ×36, la banque paie');
@@ -73,7 +72,33 @@ ok(g.players.get(A).payout === 28 * 36 && !g.players.get(A).due && eco.bank() >=
 // ---------- commande et fenêtres ----------
 ok(r.spotOf('rouge', null) === 'rouge' && r.spotOf('rouge', 0) === 'n0' && r.spotOf(null, null) === null && r.isSpot('n36') && !r.isSpot('n37'), 'commande : un pari, ou un numéro');
 ok(r.betModal(g.id, 'num', A).components.length === 2 && r.betModal(g.id, 'rouge', A).components.length === 1 && r.MODAL_RE.test(r.betModal(g.id, 'd1', A).custom_id) && r.betModal(g.id, 'nul', A) === null, 'fenêtre de mise');
-ok(r.commandPayload().options[1].choices.length === 12 && r.EMOJI_KEYS.length === 37, 'commande et pastilles');
+ok(r.commandPayload().options[1].choices.length === 12, 'commande');
+
+// ---------- la roue en emojis ----------
+const dir = path.join(__dirname, '..', 'assets', 'roulette-emojis');
+const files = fs.readdirSync(dir);
+ok(r.EMOJI_KEYS.length === files.length && new Set(r.EMOJI_KEYS).size === files.length && r.EMOJI_KEYS.every((k) => files.includes(`${k}.png`) || files.includes(`${k}.gif`)) && files.every((f) => fs.statSync(path.join(dir, f)).size < 256 * 1024), 'une image par emoji, sous la limite de Discord (256 Ko)');
+reset(17);
+g = put(A, [['noir', 100], ['n17', 1000 - 100]]).game;
+ok(r.gameMessage(g, NOW).content === '', 'emojis pas encore publiés : pas de roue, le texte suffit');
+require('../src/app_emojis').set(r.EMOJI_KEYS.map((name, i) => ({ id: String(1000 + i), name, animated: files.includes(`${name}.gif`) })));
+const art = (at) => r.gameMessage(g, at).content.split('\n').map((l) => [...l.matchAll(/<(a?):(\w+):\d+>/g)].map((m) => (m[1] ? '*' : '') + m[2].replace(/^r[op]_/, '')));
+const pic = (at) => art(at).map((l) => l.join(' ')).join(' | ');
+ok(pic(NOW) === 'bord bord repere bord bord | 3 26 0 32 15 | case_r case_n case_v case_r case_n' && /<:ro_j5:/.test(T(r.gameMessage(g, NOW))) === false && /<:ro_j4:/.test(r.gameMessage(g, NOW).embeds[0].description), 'avant le lancer : la roue au repos, jeton de la couleur de la mise');
+ok(r.gameMessage(g, NOW).components[0].components.every((b) => /^ro_/.test(b.emoji.name)) && r.gameMessage(g, NOW).content.match(/<a?:/g).length === 15, 'boutons à nos emojis ; 15 emojis, donc affichés en grand');
+r.ready(g.id, A, NOW); g.dirty = false;
+ok(pic(NOW + 500) === '*bord_v *bord_v *repere_v *bord_v *bord_v | *vite *vite *vite *vite *vite | *vite_case *vite_case *vite_case *vite_case *vite_case', 'au lancer : la roue défile toute seule');
+const seen = (route) => { g.route = route; g.frame = -1; const out = []; for (let t = 0; t < r.SPIN_MS; t += 10) { g.dirty = false; if (r.sweep(NOW + t).length) out.push(t); } return out; };
+const [quick, slow] = [seen({}), seen(null)];
+ok(quick.length === 7 && slow.length === 4 && slow.at(-1) === quick.at(-1) && quick.every((t, i) => !i || t - quick[i - 1] >= 400) && slow.every((t, i) => !i || t - slow[i - 1] >= 850), 'images : 7 par la voie rapide, 4 sinon, la dernière toujours, dans les limites de débit de Discord');
+const mid = quick.map((t) => art(NOW + t));
+ok(mid.slice(0, -1).every(([top, nums]) => top.filter((x) => /_b$/.test(x)).length === 1 && nums.length === 5) && mid.every(([, nums], i) => !i || r.WHEEL.indexOf(Number(nums[2])) < r.WHEEL.indexOf(Number(mid[i - 1][1][2]))), 'la roue ralentit, la bille tourne sur la piste');
+ok(pic(NOW + quick.at(-1)) === 'bord bord *repere_g bord bord | 2 25 17 34 6 | case_n case_r *case_n_b case_r case_n' && /tombe sur le/.test(r.gameMessage(g, NOW + quick.at(-1)).embeds[0].description), 'la bille tombe dans la case du numéro');
+g.dirty = false; r.sweep(NOW + r.SPIN_MS);
+ok(g.state === 'done' && pic(NOW + 9000) === pic(NOW + quick.at(-1)) && r.nextEvent() === null, 'tour fini : la roue reste sur le numéro');
+const { annotateEmptyContent } = require('../src/images');
+ok(annotateEmptyContent(r.gameMessage(g).content, { embeds: [{ title: '17 noir' }] }).includes('17 noir') && !/ro_/.test(annotateEmptyContent(r.gameMessage(g).content, { embeds: [{ title: '17 noir' }] })), 'le bot lit le résultat dans l\'embed, pas la suite d\'emojis');
+ok(fs.readFileSync(path.join(__dirname, '..', '.dockerignore'), 'utf8').includes('!assets/roulette-emojis/*.png\n!assets/roulette-emojis/*.gif'), 'images de la roulette incluses dans l\'image Docker');
 
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(fail ? `\nroulette: ${fail} échec(s)` : '\nroulette: ok');

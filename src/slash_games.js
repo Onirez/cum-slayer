@@ -617,18 +617,19 @@ function createGames({ client, log, slashAllowed }) {
 
   // ---- jeux en direct (crash, réflexe, qui a dit ça ?) : un seul envoi à la fois par message, le dernier état part toujours ----
   const SLOW_EDIT_MS = 2_000; // au-delà, Discord (ou la limite de débit) retarde l'affichage : noté au journal
-  function pushLive(g, render, name) {
+  // click : interaction pas encore acquittée, dont la réponse est cette mise à jour (un aller-retour de moins qu'un accusé puis un envoi).
+  function pushLive(g, render, name, click = null) {
     if (!g.message || g.pushing) { g.dirty = true; return; }
     g.pushing = true; g.dirty = false; g.shownAt = Date.now();
     const at = g.shownAt;
     const body = duelOpts(render(g));
     const { view, route } = g;
     const fast = Boolean(route) && route.id === g.message.id && at < route.until;
-    withTimeout(fast ? route.edit(body) : g.message.edit(body), 10_000)
-      .then((m) => showed(view, m))
+    withTimeout(click ? click.update(body) : fast ? route.edit(body) : g.message.edit(body), 10_000)
+      .then((m) => { showed(view, m); if (click) setRoute(g, click); })
       .catch((err) => {
-        g.editFails = (g.editFails || 0) + 1; log(`${name} edit failed id=${g.id} state=${g.state} via=${fast ? 'interaction' : 'message'} code=${err.code ?? 'none'}: ${err.message}`);
-        if (fast && g.route === route) { g.route = null; g.dirty = true; } // on recommence par la voie ordinaire
+        g.editFails = (g.editFails || 0) + 1; log(`${name} edit failed id=${g.id} state=${g.state} via=${click ? 'click' : fast ? 'interaction' : 'message'} code=${err.code ?? 'none'}: ${err.message}`);
+        if (click) g.dirty = true; else if (fast && g.route === route) { g.route = null; g.dirty = true; } // on recommence par la voie ordinaire
       })
       .finally(() => {
         const ms = Date.now() - at;
@@ -799,7 +800,9 @@ function createGames({ client, log, slashAllowed }) {
   // affichée ailleurs), la manche vient s'afficher dans le message cliqué.
   async function showJoined(interaction, g, name) {
     if (!(interaction.message && g.message && interaction.message.id === g.message.id)) { await showHere(interaction, g, name); return; }
-    await interaction.deferUpdate().then(() => { if (!g.route) setRoute(g, interaction); }).catch(() => {});
+    // Le message change avec l'accusé de réception du clic. Si un envoi est déjà en cours, le dernier état part juste après lui.
+    if (!g.pushing) { pushLive(g, RENDER[name], name, interaction); return; }
+    await interaction.deferUpdate().then(() => setRoute(g, interaction)).catch(() => {});
     pushLive(g, RENDER[name], name);
   }
   async function handleCrashCommand(interaction) {
@@ -1090,32 +1093,39 @@ function createGames({ client, log, slashAllowed }) {
       logDone(g, name, done);
     }
   };
+  const editStats = (g) => `via=${g.route ? 'interaction' : 'message'} edits=${g.edits || 0} edit_avg_ms=${Math.round((g.editSum || 0) / (g.edits || 1))} edit_max_ms=${g.editMax || 0} edit_fails=${g.editFails || 0}`;
   // settle_ms : retard de la fin de manche sur l'heure prévue du crash (0 si tout le monde a encaissé avant). shown_ms : temps mis
   // par le crash pour s'afficher. late : clics payés après le crash, parce qu'il n'était pas encore affiché. Notée quand la manche
   // n'attend plus de clic.
   const crashDone = (g) => {
     const all = [...g.players.values()];
-    return `crash=${g.result.crash} players=${all.length} cashed=${all.filter((p) => p.cashed !== null).length} late=${all.filter((p) => p.late).length} bet=${all.reduce((t, p) => t + p.bet, 0)} paid=${all.reduce((t, p) => t + p.payout, 0)} settle_ms=${Math.max(0, Math.round(g.endedAt - g.crashAt))} ${g.over && g.over.at < Infinity && !g.result.early ? `shown_ms=${Math.round(g.over.at - g.crashAt)} ` : ''}via=${g.route ? 'interaction' : 'message'} edits=${g.edits || 0} edit_avg_ms=${Math.round((g.editSum || 0) / (g.edits || 1))} edit_max_ms=${g.editMax || 0} edit_fails=${g.editFails || 0}`;
+    return `crash=${g.result.crash} players=${all.length} cashed=${all.filter((p) => p.cashed !== null).length} late=${all.filter((p) => p.late).length} bet=${all.reduce((t, p) => t + p.bet, 0)} paid=${all.reduce((t, p) => t + p.payout, 0)} settle_ms=${Math.max(0, Math.round(g.endedAt - g.crashAt))} ${g.over && g.over.at < Infinity && !g.result.early ? `shown_ms=${Math.round(g.over.at - g.crashAt)} ` : ''}${editStats(g)}`;
   };
   const crashTick = liveSweep(crash, 'crash', crashDone);
-  // Décollage et crash à la milliseconde près : une minuterie sur le prochain événement, en plus du passage toutes les 500 ms.
-  let crashTimer = null;
-  let crashTimerAt = Infinity;
-  function sweepCrash() {
-    crashTick();
-    const at = crash.nextEvent();
-    if (at === null || at >= crashTimerAt) return;
-    clearTimeout(crashTimer);
-    crashTimerAt = at;
-    crashTimer = setTimeout(() => { crashTimer = null; crashTimerAt = Infinity; sweepCrash(); }, Math.max(0, at - Date.now()) + 1);
-    crashTimer.unref();
+  // Décollage et crash, départ, images et arrivée de la bille, à la milliseconde près : une minuterie sur le prochain événement, en plus
+  // du passage toutes les 500 ms.
+  function precise(game, tick) {
+    let timer = null;
+    let due = Infinity;
+    return function run() {
+      tick();
+      const at = game.nextEvent();
+      if (at === null || at >= due) return;
+      clearTimeout(timer);
+      due = at;
+      timer = setTimeout(() => { timer = null; due = Infinity; run(); }, Math.max(0, at - Date.now()) + 1);
+      timer.unref();
+    };
   }
+  const crashClock = precise(crash, crashTick);
+  function sweepCrash() { crashClock(); }
   const sweepReflexe = liveSweep(reflexe, 'reflexe', (g) => `winner=${g.result.winner ? g.result.winner.id : 'none'} players=${g.result.players}`);
   const sweepQuiadit = liveSweep(quiadit, 'qui-a-dit', (g) => `players=${g.result.players} counted=${g.result.counted ? 'yes' : 'no'}`);
-  const sweepRoulette = liveSweep(roulette, 'roulette', (g) => {
+  const rouletteClock = precise(roulette, liveSweep(roulette, 'roulette', (g) => {
     const all = [...g.players.values()];
-    return g.result.cancelled ? 'cancelled' : `n=${g.n} players=${all.length} bet=${all.reduce((t, p) => t + p.stake, 0)} paid=${all.reduce((t, p) => t + p.payout, 0)}`;
-  });
+    return g.result.cancelled ? 'cancelled' : `n=${g.n} players=${all.length} bet=${all.reduce((t, p) => t + p.stake, 0)} paid=${all.reduce((t, p) => t + p.payout, 0)} ${editStats(g)}`;
+  }));
+  function sweepRoulette() { rouletteClock(); }
   // Blackjack : le croupier tire carte par carte, et un tour trop long le fait jouer.
   const sweepBlackjack = liveSweep(blackjack, 'blackjack', (g) => `outcome=${g.result.outcome} net=${g.result.net}${g.result.timeout ? ' timeout' : ''}`);
 

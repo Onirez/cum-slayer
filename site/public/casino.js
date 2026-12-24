@@ -447,7 +447,7 @@
   }
 
   // ---------- Mines ----------
-  const BOMB = '<svg viewBox="0 0 48 48" aria-hidden="true"><g stroke="#2a0b16" stroke-width="4" stroke-linecap="round"><path d="M24 5v38M5 24h38M10.5 10.5l27 27M37.5 10.5l-27 27"/></g><circle cx="24" cy="24" r="13" fill="#2a0b16"/><circle cx="19.5" cy="19.5" r="3.6" fill="#ff9aaf"/></svg>';
+  const BOMB = '<svg viewBox="0 0 48 48" aria-hidden="true"><g stroke="#0e1627" stroke-width="4" stroke-linecap="round"><path d="M24 5v38M5 24h38M10.5 10.5l27 27M37.5 10.5l-27 27"/></g><circle cx="24" cy="24" r="13" fill="#0e1627"/><circle cx="19.5" cy="19.5" r="3.6" fill="#ff9aaf"/></svg>';
   function minesGame(ctx) {
     const top = hud(ctx);
     const tiles = Array.from({ length: ctx.rules.mines.cells }, (_, n) => h('button', {
@@ -703,7 +703,7 @@
       for (let m = 1; m <= v.mMax; m += gap) {
         const y = v.y(m);
         pen.strokeStyle = '#ffffff14'; pen.lineWidth = 1; pen.beginPath(); pen.moveTo(40, y); pen.lineTo(v.w, y); pen.stroke();
-        pen.fillStyle = '#c5b2ca'; pen.fillText(`×${m.toLocaleString('fr-FR')}`, 8, y);
+        pen.fillStyle = '#b4bac8'; pen.fillText(`×${m.toLocaleString('fr-FR')}`, 8, y);
       }
       const curve = new Path2D();
       const N = 64;

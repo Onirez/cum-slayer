@@ -44,11 +44,11 @@ async function main() {
   const app = config.BOT_APP_ID;
   const existing = new Map(((await call('GET', `/applications/${app}/emojis`)).items || []).map((e) => [e.name, e]));
   for (const [dir, key] of SETS.flatMap(([d, keys]) => keys.filter((k) => !only.length || only.includes(k)).map((k) => [d, k]))) {
-    const file = path.join(ASSETS, dir, `${key}.png`);
-    if (!fs.existsSync(file)) { console.log(`manquant   ${key} (pas de fichier)`); continue; }
+    const file = ['png', 'gif'].map((ext) => path.join(ASSETS, dir, `${key}.${ext}`)).find((f) => fs.existsSync(f)); // gif : emoji animé
+    if (!file) { console.log(`manquant   ${key} (pas de fichier)`); continue; }
     if (existing.has(key) && !force) { console.log(`déjà là    ${key}`); continue; }
     if (existing.has(key)) await call('DELETE', `/applications/${app}/emojis/${existing.get(key).id}`);
-    const image = `data:image/png;base64,${fs.readFileSync(file).toString('base64')}`;
+    const image = `data:image/${path.extname(file).slice(1)};base64,${fs.readFileSync(file).toString('base64')}`;
     const made = await call('POST', `/applications/${app}/emojis`, { name: key, image });
     console.log(`créé       ${key} → ${made.id}`);
     await sleep(500);
