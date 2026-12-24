@@ -168,8 +168,9 @@ const duel = require('../src/duel');
   const lost = roulette.nextEvent();
   assert.ok(lost > Date.now() && lost <= rg.spinAt + 2600, 'roulette : prochaine image prévue à la milliseconde');
   rg.spinAt -= 2500; rg.deadline -= 2500; // presque la première image
-  await until(() => edits.length > e0);
-  assert.ok(edits.length > e0 && /ralentit/.test(edits.at(-1).embeds[0].description), 'roulette : image affichée à son heure, par la voie rapide');
+  const slows = () => edits.slice(e0).some((e) => /ralentit/.test(e.embeds[0].description)); // le crash d'avant peut encore modifier son message
+  await until(slows);
+  assert.ok(slows(), 'roulette : image affichée à son heure, par la voie rapide');
   rg.deadline = 0;
   await until(() => logs.some((l) => l.startsWith('roulette done')) && edits.some((e) => /7 rouge/.test(e.embeds[0].title)));
   assert.ok(rg.state === 'done' && /edits=\d+ edit_avg_ms=/.test(logs.find((l) => l.startsWith('roulette done'))) && eco.balance(B) === bRoul + 1800 && edits.some((e) => /7 rouge/.test(e.embeds[0].title)) && logs.some((l) => l.startsWith('roulette done') && /n=7/.test(l)), 'roulette : réglée, affichée et journalisée');
