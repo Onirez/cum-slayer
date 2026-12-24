@@ -1,7 +1,8 @@
 'use strict';
 
 /**
- * Casino du site : blackjack, mines, pont et crash joués dans le navigateur (échecs et puissance 4 : site/duels.js).
+ * Casino du site : blackjack, mines, pont et crash joués dans le navigateur (échecs, puissance 4 et pierre-feuille-ciseaux :
+ * site/duels.js ; casse : site/casse.js).
  *
  * Mêmes moteurs que sur Discord (src/), donc mêmes règles, mêmes $CUM, même banque et mêmes bilans : ce module ne fait que
  * traduire. Le site tourne dans le pont, les parties en mémoire et la minuterie (src/slash_games.js) sont donc communes, et on
@@ -18,10 +19,11 @@ const pont = require('../src/pont');
 const crash = require('../src/crash');
 const usermem = require('../src/usermem');
 const duels = require('./duels');
+const heist = require('./casse');
 
 const { WEB } = crash;
 const ENGINES = { blackjack, mines, pont, crash };
-const GAMES = [...Object.keys(ENGINES), ...duels.GAMES];
+const GAMES = [...Object.keys(ENGINES), 'casse', ...duels.GAMES];
 const BOARD = 5; // lignes de chaque classement de l'accueil
 const STREAMS_MAX = 60;
 const STREAM_MS = 5 * 60_000; // au-delà, la page se reconnecte entre deux manches : la session et l'appartenance sont revérifiées
@@ -55,7 +57,7 @@ const WHY = {
   fast: 'Doucement, tu cliques trop vite.',
   ...duels.WHY,
 };
-const why = (res) => (res.reason === 'funds' ? `Pas assez de 💧CUM : il te reste ${economy.fmt(res.balance)}.` : WHY[res.reason] || WHY.cant);
+const why = (res) => (res.error ? res.error : res.reason === 'funds' ? `Pas assez de 💧CUM : il te reste ${economy.fmt(res.balance)}.` : WHY[res.reason] || WHY.cant);
 
 // Phrase de fin tirée une fois par partie : la page relit l'état plusieurs fois.
 const said = (jeu, g) => { if (!g.said) g.said = ENGINES[jeu].phrase(g); return g.said; };
@@ -106,9 +108,10 @@ const MOVES = {
 
 /**
  * person(id) : { name, avatar } d'un membre, ou null s'il est en opt-out (affiché sans nom) ; players() : membres qu'on peut défier (site/data.js).
- * versus : messages Discord des défis lancés ici { post(jeu, partie), sync(jeu, partie) } (src/bridge.js), absent en démo.
+ * discord : messages des jeux à plusieurs lancés ici, défis, crash et casse { post(jeu, partie), sync(jeu, partie, coup) }
+ * (src/slash_games.js), absent en démo.
  */
-function createCasino({ person = () => ({}), players = () => [], versus = {}, log = () => {} } = {}) {
+function createCasino({ person = () => ({}), players = () => [], discord = {}, log = () => {} } = {}) {
   const seats = new Map(); // `${jeu}:${membre}` -> sa dernière partie sur le site (gardée finie : la page vient chercher le résultat)
   const sessions = new Map(); // membre venu sur le site -> { name, avatar } de sa session, à défaut de la liste du serveur
   const bursts = new Map(); // membre -> { at, n }
@@ -120,7 +123,8 @@ function createCasino({ person = () => ({}), players = () => [], versus = {}, lo
     const s = sessions.get(id) || {};
     return { name: p.name || s.name || null, avatar: p.avatar || s.avatar || null };
   };
-  const versusGames = duels.createDuels({ face, players, log, ...versus });
+  const versusGames = duels.createDuels({ face, players, log, ...discord });
+  const team = heist.createCasse({ face, log, ...discord });
 
   // ---------- crash : une manche commune avec Discord, poussée à toutes les pages ouvertes ----------
   function roundView() {
@@ -173,6 +177,7 @@ function createCasino({ person = () => ({}), players = () => [], versus = {}, lo
   }
   // fresh : page qu'on ouvre, on ne ressort pas une partie déjà finie. elsewhere : ce jeu est occupé par une partie sur Discord.
   function state(user, jeu, { fresh = false } = {}) {
+    if (jeu === 'casse') return { me: wallet(user.id, jeu), ...team.state(user, { fresh }) };
     if (versusGames.has(jeu)) return { me: wallet(user.id, jeu), ...versusGames.state(user, jeu, { fresh }) };
     const live = ENGINES[jeu].of(user.id);
     const elsewhere = Boolean(live && (jeu === 'crash' ? !live.web : live.channelId !== WEB));
@@ -188,6 +193,7 @@ function createCasino({ person = () => ({}), players = () => [], versus = {}, lo
       : ENGINES[jeu].start(jeu === 'mines' ? { ...base, mines: int(b.mines) } : base);
     if (res.ok) {
       if (jeu !== 'crash') seats.set(`${jeu}:${user.id}`, res.game);
+      else if (res.created) discord.post?.('crash', res.game); // publiée dans le salon du casino : on y monte aussi à bord
       log(`site /${jeu} user=${user.id} bet=${bet} id=${res.game.id}`);
     }
     return res;
@@ -230,6 +236,7 @@ function createCasino({ person = () => ({}), players = () => [], versus = {}, lo
     else if (!(b.jeu === 'crash' && b.action === 'encaisser') && tooFast(user.id)) res = { ok: false, reason: 'fast' };
     else if (b.action === 'quotidien') res = claim(user);
     else if (b.action === 'pret') res = borrow(user);
+    else if (b.jeu === 'casse') res = team.act(user, b);
     else if (versusGames.has(b.jeu)) res = versusGames.act(user, b.jeu, b);
     else if (b.action === 'jouer') res = play(user, b.jeu, b);
     else res = move(user, b.jeu, b);
@@ -265,6 +272,7 @@ const RULES = {
   mines: { cells: mines.CELLS, min: mines.MIN_MINES, max: mines.MAX_MINES, start: mines.DEFAULT_MINES, first: Array.from({ length: mines.MAX_MINES }, (_, i) => mines.multiplier(i + 1, 1)) },
   pont: { mults: Array.from({ length: pont.STEPS }, (_, i) => pont.multiplier(i + 1)) },
   duel: duels.RULES,
+  casse: heist.RULES,
 };
 
 module.exports = { createCasino, GAMES, DUELS: duels.GAMES, RULES };

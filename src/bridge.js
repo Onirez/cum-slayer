@@ -1238,12 +1238,15 @@ async function sendBirthdayWishes() {
 setInterval(() => { sendBirthdayWishes().catch((err) => log(`anniv warn: ${err.message}`)); }, 60_000).unref();
 
 // Message dans le salon du casino (format API) : rapport de la banque, gros gains du site, défis lancés depuis le site.
-async function postCasino(m) {
+async function postCasino(m, last = null) {
   const guild = client.guilds.cache.get([...allowedGuilds][0]);
   // Message spontané : salons AGENTS uniquement.
   const channelId = channelInAgents(guild, config.CASINO_CHANNEL_ID) ? config.CASINO_CHANNEL_ID : config.FALLBACK_CHANNEL_ID;
   const channel = await client.channels.fetch(channelId);
-  return channel.send({ content: m.content || '', embeds: m.embeds, components: m.components, allowedMentions: m.allowed_mentions || { parse: [] } });
+  const body = { content: m.content || '', embeds: m.embeds, components: m.components, allowedMentions: m.allowed_mentions || { parse: [] } };
+  // last : message à reprendre s'il est encore le dernier du salon (manches de crash lancées sur le site).
+  if (last && channel.lastMessageId === last.id) return last.edit(body).catch(() => channel.send(body));
+  return channel.send(body);
 }
 // Rapport de la banque cûm slayer à minuit (heure de Paris) : le bilan de la veille, une fois.
 async function sendBankReport() {
@@ -1579,7 +1582,7 @@ function createSiteSafe() {
       isPinnedChannel,
       adminIds: [config.CREATOR_ID],
       casino: true,
-      versus: { post: (jeu, g) => slashApi.games.versus.post(jeu, g, postCasino), sync: (jeu, g) => slashApi.games.versus.sync(jeu, g) },
+      discord: { post: (jeu, g) => slashApi.games.site.post(jeu, g, postCasino), sync: (jeu, g, res) => slashApi.games.site.sync(jeu, g, res) },
       readLogs: logStore ? (query) => logStore.tail(query) : null,
       readNames,
       readStats: logStore ? async (query) => ({ ...(await logStore.stats(query)), model: modelSwitch.current() }) : null,

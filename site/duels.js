@@ -1,13 +1,14 @@
 'use strict';
 
 /**
- * Échecs et puissance 4 du casino du site (demandés par le créateur le 24 déc. 2026).
+ * Échecs, puissance 4 et pierre-feuille-ciseaux du casino du site (demandés par le créateur le 24 déc. 2026).
  *
- * Mêmes moteurs que /duel (src/echecs.js, src/puissance4.js), donc même Elo, mêmes mises et mêmes délais. Une partie est un seul
+ * Mêmes moteurs que /duel (src/echecs.js, src/puissance4.js, src/duel.js), donc même Elo, mêmes mises et mêmes délais. Une partie est un seul
  * objet en mémoire : chacun la joue depuis le site ou depuis son message Discord, comme il veut. Un défi lancé ici s'affiche dans
  * le salon du casino (post), où il notifie le défié comme /duel ; un coup joué ici met ce message à jour (sync).
  *
- * La page n'envoie que des intentions. Le serveur vérifie tout et ne donne les coups possibles qu'au joueur au trait.
+ * La page n'envoie que des intentions. Le serveur vérifie tout, ne donne les coups possibles qu'au joueur au trait, et ne montre le
+ * coup de l'autre à pierre-feuille-ciseaux qu'une fois la manche finie.
  */
 
 const duel = require('../src/duel');
@@ -19,20 +20,21 @@ const puissance4 = require('../src/puissance4');
 const slash = require('../src/slash');
 const stakes = require('../src/duel_stakes');
 
-const ENGINES = { echecs, puissance4 };
+const ENGINES = { pfc: duel, echecs, puissance4 };
+const scoresOf = (jeu) => games.byKey(jeu === 'pfc' ? 'duel' : jeu).file();
 const own = (o, k) => typeof k === 'string' && Object.hasOwn(o, k);
 
 const WHY = {
   engaged: 'Toi ou ton adversaire avez déjà une partie de ce jeu en cours, ici ou sur Discord.',
   who: 'Choisis un adversaire dans la liste.',
   stake: `Mise entre ${stakes.MIN} et ${economy.fmt(stakes.MAX)}, ou 0 pour jouer sans mise.`,
-  wait: 'Doucement, un défi toutes les 15 secondes.',
   not_target: 'Ce défi n’est pas pour toi.',
   not_player: 'Tu ne joues pas cette partie.',
   not_turn: 'Ce n’est pas ton tour.',
   thinking: 'L’IA réfléchit, patience.',
   illegal: 'Ce coup n’est pas permis.',
   column: 'Cette colonne est pleine.',
+  played: 'Tu as déjà joué cette manche.',
 };
 const ENDS = {
   mat: 'Échec et mat', pat: 'Pat', materiel: 'Plus assez de pièces pour mater', repetition: 'Trois fois la même position',
@@ -48,14 +50,14 @@ function createDuels({ face, players = () => [], post = () => {}, sync = () => {
   const has = (jeu) => own(ENGINES, jeu);
 
   // Camps d'une partie : [premier, second] (blancs et noirs, ou rouges et jaunes) ; null = l'IA. Un défi n'en a pas encore.
-  const sides = (jeu, g) => (g.w || g.bl || g.p1 || g.p2 ? (jeu === 'echecs' ? [g.w, g.bl] : [g.p1, g.p2]) : null);
-  const turnOf = (jeu, g) => (jeu === 'echecs' ? (g.chess.turn() === 'w' ? 0 : 1) : g.turn - 1);
-  const sideOf = (jeu, winner) => (winner === null ? null : jeu === 'echecs' ? (winner === 'w' ? 0 : 1) : winner - 1);
+  const sides = (jeu, g) => (jeu === 'pfc' ? (g.rounds ? [g.a, g.b] : null) : g.w || g.bl || g.p1 || g.p2 ? (jeu === 'echecs' ? [g.w, g.bl] : [g.p1, g.p2]) : null);
+  const turnOf = (jeu, g) => (jeu === 'pfc' ? null : jeu === 'echecs' ? (g.chess.turn() === 'w' ? 0 : 1) : g.turn - 1);
+  const sideOf = (jeu, winner, pair) => (winner === null ? null : jeu === 'pfc' ? pair.indexOf(winner) : jeu === 'echecs' ? (winner === 'w' ? 0 : 1) : winner - 1);
   const levelName = (jeu, g) => ENGINES[jeu].LEVELS[g.level].label;
   const nameOf = (id) => face(id).name || 'Ton adversaire';
 
   function rankOf(jeu, id) {
-    const doc = duel.load(games.byKey(jeu).file());
+    const doc = duel.load(scoresOf(jeu));
     const p = doc.players[id];
     if (!p) return { elo: 0, rank: duel.rankFor(0).name, place: null, games: 0, wins: 0, draws: 0, losses: 0 };
     const place = duel.position(doc, id);
@@ -71,11 +73,13 @@ function createDuels({ face, players = () => [], post = () => {}, sync = () => {
       const text = { refus: mine ? `${other} refuse ton défi.` : 'Défi refusé.', annule: mine ? 'Défi retiré.' : `${other} retire son défi.`, expire: mine ? `${other} n’a pas répondu.` : 'Trop tard, le défi a expiré.' }[kind];
       return { outcome: 'void', why: `${text}${g.stake && mine ? ' Ta mise est rendue.' : ''}` };
     }
-    const winner = sideOf(jeu, g.result.winner);
+    const off = { nulles: 'Trop de manches nulles, duel annulé.', vide: 'Personne n’a joué, duel annulé.' }[kind];
+    if (off) return { outcome: 'void', why: `${off}${g.stake ? ' Mises rendues.' : ''}` };
+    const winner = sideOf(jeu, g.result.winner, sides(jeu, g));
     const outcome = winner === null ? 'draw' : winner === me ? 'win' : 'lose';
     const loser = winner === null || g.level ? null : nameOf(sides(jeu, g)[1 - winner]);
     const why = kind === 'abandon' ? (outcome === 'win' ? `${loser} abandonne` : 'Tu abandonnes')
-      : kind === 'temps' ? (outcome === 'win' ? `Temps écoulé pour ${loser}` : 'Ton temps est écoulé') : kind === 'align' ? puissance4.alignText(g) : ENDS[kind];
+      : kind === 'temps' ? (outcome === 'win' ? `Temps écoulé pour ${loser}` : 'Ton temps est écoulé') : kind === 'align' ? puissance4.alignText(g) : kind === 'manches' ? `${duel.WIN_ROUNDS} manches à ${g.score[sides(jeu, g)[1 - winner]]}` : ENDS[kind];
     const r = { outcome, why, winner, net: 0, elo: null, cum: 0, note: '' };
     const s = g.stake?.done;
     if (s) r.net = !s.winner ? 0 : s.winner === id ? s.pot - g.stake.amount : -g.stake.amount;
@@ -103,6 +107,14 @@ function createDuels({ face, players = () => [], post = () => {}, sync = () => {
         moves: by ? Object.fromEntries([...by].map(([from, list]) => [from, [...new Set(list.map((m) => m.to))]])) : null,
       };
     },
+    // Coups de la manche en cours : le sien, et si l'autre a joué.
+    pfc: (g, mine, me) => {
+      const pair = sides('pfc', g);
+      return {
+        score: pair.map((p) => g.score[p]), round: g.rounds, played: pair.map((p) => Boolean(g.moves[p])), pick: g.moves[pair[me]] || null,
+        history: g.history.map((h) => ({ picks: pair.map((p) => h[p]), winner: h.w ? pair.indexOf(h.w) : null })),
+      };
+    },
     puissance4: (g) => ({ moves: g.moves, win: g.win ? g.win.map(([c, r]) => r * 7 + c) : null }),
   };
   function viewOf(jeu, g, id) {
@@ -110,13 +122,13 @@ function createDuels({ face, players = () => [], post = () => {}, sync = () => {
     const pair = sides(jeu, g);
     const me = pair ? pair.indexOf(id) : g.a === id ? 0 : 1;
     const base = {
-      id: g.id, state: g.state, me, deadline: g.deadline, stake: g.stake?.amount || 0, level: g.level,
+      id: g.id, state: g.state === 'pending' ? 'challenge' : g.state, me, deadline: g.deadline, stake: g.stake?.amount || 0, level: g.level,
       players: (pair || [g.a, g.b]).map((p) => (p ? { id: p, ...face(p) } : { ai: true, name: 'L’IA', level: levelName(jeu, g).toLowerCase() })),
       ...(g.state === 'done' ? { result: resultOf(jeu, g, id, me) } : {}),
     };
     if (!pair) return base;
     const turn = turnOf(jeu, g);
-    return { ...base, turn, ...VIEWS[jeu](g, g.state === 'playing' && !g.thinking && turn === me) };
+    return { ...base, turn, ...VIEWS[jeu](g, g.state === 'playing' && !g.thinking && turn === me, me) };
   }
 
   function state(user, jeu, { fresh = false } = {}) {
@@ -124,15 +136,16 @@ function createDuels({ face, players = () => [], post = () => {}, sync = () => {
     const live = ENGINES[jeu].of(user.id);
     if (live) seats.set(key, live);
     const g = live || seats.get(key) || null;
+    if (fresh && g?.state === 'done') seats.delete(key);
     return { now: Date.now(), rank: rankOf(jeu, user.id), game: g && !(fresh && g.state === 'done') ? viewOf(jeu, g, user.id) : null };
   }
 
   // Après une action : l'IA répond si c'est à elle, et le message Discord de la partie suit.
-  function settle(jeu, g) {
+  function settle(jeu, g, res) {
     if (jeu === 'echecs' && echecs.aiToMove(g)) {
       echecs.aiMove(g.id).then(() => { sync(jeu, g); ended(jeu, g); }).catch((err) => log(`site echecs ai failed id=${g.id}: ${err.message}`));
     }
-    sync(jeu, g);
+    sync(jeu, g, res);
     ended(jeu, g);
   }
   function ended(jeu, g) {
@@ -144,10 +157,10 @@ function createDuels({ face, players = () => [], post = () => {}, sync = () => {
   function play(user, jeu, b) {
     const engine = ENGINES[jeu];
     const cd = slash.checkCooldown(engine.COMMAND_NAME, user.id, engine.COOLDOWN_MS); // le même délai que /duel
-    if (!cd.ok) return { ok: false, reason: 'wait' };
+    if (!cd.ok) return { ok: false, error: `Doucement, un défi toutes les ${engine.COOLDOWN_MS / 1000} secondes.` };
     let res;
     let what;
-    if (b.contre === 'ia') {
+    if (b.contre === 'ia' && engine.startAI) {
       res = engine.startAI({ channelId: WEB, userId: user.id, level: own(engine.LEVELS, b.niveau) ? b.niveau : 'moyen', color: ['w', 'b', 'r'].includes(b.couleur) ? b.couleur : 'w' });
       what = `ia=${res.game?.level}`;
     } else {
@@ -160,17 +173,21 @@ function createDuels({ face, players = () => [], post = () => {}, sync = () => {
     if (!res.ok) return res.reason === 'busy' ? { ok: false, reason: 'engaged' } : res;
     slash.markCooldown(engine.COMMAND_NAME, user.id);
     log(`site /${jeu} user=${user.id} ${what} id=${res.game.id}`);
-    if (res.game.state === 'challenge') post(jeu, res.game); else settle(jeu, res.game);
+    if (b.contre === 'ia') settle(jeu, res.game); else post(jeu, res.game);
     return res;
   }
 
   const MOVES = {
     accepter: (jeu, id, user) => ENGINES[jeu].accept(id, user),
     refuser: (jeu, id, user) => ENGINES[jeu].refuse(id, user),
-    abandonner: (jeu, id, user) => ENGINES[jeu].resign(id, user),
+    abandonner: (jeu, id, user) => ENGINES[jeu].resign?.(id, user) || { ok: false, reason: 'cant' },
     nulle: (jeu, id, user) => (jeu === 'echecs' ? echecs.offerDraw(id, user) : { ok: false, reason: 'cant' }),
     repondre: (jeu, id, user, b) => (jeu === 'echecs' ? echecs.answerDraw(id, user, b.oui === true) : { ok: false, reason: 'cant' }),
     coup: (jeu, id, user, b) => {
+      if (jeu === 'pfc') {
+        const res = duel.move(id, user, own(duel.MOVES, b.coup) ? b.coup : '');
+        return res.ok ? res : { ok: false, reason: { already: 'played', bad_move: 'illegal' }[res.reason] || res.reason };
+      }
       if (jeu === 'echecs') return echecs.play(id, user, { from: String(b.de), to: String(b.vers), promotion: ['q', 'r', 'b', 'n'].includes(b.promotion) ? b.promotion : undefined });
       const res = puissance4.play(id, user, b.colonne);
       return res.reason === 'full' ? { ok: false, reason: 'column' } : res;
@@ -181,7 +198,7 @@ function createDuels({ face, players = () => [], post = () => {}, sync = () => {
     if (b.action === 'membres') return { ok: true, extra: { membres: players().filter((p) => p.id !== user.id) } };
     if (!own(MOVES, b.action)) return { ok: false, reason: 'cant' };
     const res = MOVES[b.action](jeu, String(b.id), user.id, b);
-    if (res.ok) settle(jeu, res.game);
+    if (res.ok) settle(jeu, res.game, res);
     return res;
   }
 

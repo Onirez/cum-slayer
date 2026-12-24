@@ -11,7 +11,7 @@
 // Le butin suit les chances de l'équipe (odds) : même jouée parfaitement, une équipe rend en moyenne RTP de ses mises.
 // Mises débitées à l'arrivée dans l'équipe (economy.hold), rendues si le pont redémarre. Pas de modèle, pas de Discord ici.
 const crypto = require('crypto');
-const { newId, createTable } = require('./game_table');
+const { newId, createTable, WEB } = require('./game_table');
 const economy = require('./economy');
 const braquage = require('./braquage');
 
@@ -485,7 +485,7 @@ function lobbyMessage(g) {
     g.viaBraquage ? '-# 💡 Plus rapide : `/casse`, avec ta mise et ton rôle' : null,
   ], [
     row(...Object.entries(ROLES).map(([k, r]) => btn(withRole(g, k) ? 2 : 1, r.name, r.icon, `cs:role:${g.id}:${k}`, Boolean(withRole(g, k))))),
-    row(btn(3, 'Lancer le casse', '🚀', `cs:go:${g.id}`, alone), btn(2, 'Quitter', '🚪', `cs:quit:${g.id}`)),
+    row(btn(3, 'Lancer le casse', '🚀', `cs:go:${g.id}`, alone), btn(2, 'Quitter', '🚪', `cs:quit:${g.id}`), ...economy.siteButtons('casse')),
   ], `Raté : mise perdue et ${JAIL_MS / 3_600_000} h de prison · réussi : ta mise et ta part du butin`);
 }
 function doorMessage(g) {
@@ -572,11 +572,13 @@ function doneMessage(g) {
     ...r.unlocked.map((u) => `🏷️ <@${u.id}> débloque le titre **${u.label}**, à porter avec \`/cum titre\`.`),
   ], []);
 }
+// Où joue l'équipe en cours : son salon, ou le site si le casse n'a pas pu être publié (site/casse.js).
+const place = (g) => (g.channelId === WEB ? 'sur le site' : `dans <#${g.channelId}>`);
 // Prochain casse possible : dans /cum solde sur le bot, avec l'alarme (demandé par le créateur le 23 déc. 2026).
 function openText(now = Date.now()) {
   const g = current();
   const shield = braquage.status(braquage.BANK, now).shielded_until;
-  return `🔫 **Casse** · ${g ? `une équipe est dessus dans <#${g.channelId}>` : shield ? `coffre sous bonne garde, prochain possible ${until(shield)}` : 'possible maintenant, à 2 ou plus, avec `/casse`'}`;
+  return `🔫 **Casse** · ${g ? `une équipe est dessus ${place(g)}` : shield ? `coffre sous bonne garde, prochain possible ${until(shield)}` : 'possible maintenant, à 2 ou plus, avec `/casse`'}`;
 }
 
 // Fenêtre de mise (custom_id cs:mod:<id>:<rôle>), pré-remplie avec la mise de celui qui a lancé le casse.
@@ -603,6 +605,6 @@ function commandPayload() {
 
 module.exports = {
   COMMAND_NAME, BUTTON_RE, MODAL_RE, MIN_STAKE, MAX_STAKE, MIN_TEAM, MIN_BANK, LOOT_SHARE, MAX_MULT, RTP, ROLES, DOORS, GUARDS, SAFES, TRIES, CODE_LEN, GRID_W, GRID_H, ROADS,
-  DRIVER_BONUS, LOBBY_MS, VOTE_MS, TRY_MS, SHARE_MS, JAIL_MS, TRAITOR_JAIL_MS, CLUE_MS, BETRAY_MAX, WATCH_FEE, CLUES, EVENTS, EVENT_MS, perfect, COOLDOWN_MS, betrayChance, clueText, openText, odds, roadChance, hintsFor, near, turnOf,
-  open, pickRole, join, quit, launch, play, sweep, takeLog, get, current, resetForTests, gameMessage, stakeModal, parseStake, commandPayload,
+  DRIVER_BONUS, LOBBY_MS, VOTE_MS, TRY_MS, SHARE_MS, JAIL_MS, TRAITOR_JAIL_MS, CLUE_MS, BETRAY_MAX, WATCH_FEE, CLUES, EVENTS, EVENT_MS, perfect, COOLDOWN_MS, betrayChance, clueText, place, openText, odds, roadChance, hintsFor, near, turnOf,
+  refusal, triesFor, lootFor, keptBy, CHOICES, open, pickRole, join, quit, launch, play, sweep, takeLog, get, current, resetForTests, gameMessage, stakeModal, parseStake, commandPayload,
 };

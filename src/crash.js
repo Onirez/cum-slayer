@@ -36,8 +36,8 @@ const STATS_MS = HANG_MS + LATE_MS + 5_000; // plus aucun clic tardif ne peut ê
 const FINISHED_MS = 30 * 60_000;
 const COOLDOWN_MS = 3_000;
 // Manche du site (site/casino.js), la même que sur Discord (demandé par le créateur le 24 déc. 2026) : g.web, une seule à la fois.
-// Une manche lancée sur Discord s'affiche aussi sur le site ; une manche lancée sur le site (salon WEB, sans message) s'affiche dans
-// le premier salon où quelqu'un monte à bord avec /crash. La page anime le multiplicateur elle-même et dit ce qu'elle affichait au
+// Une manche lancée sur Discord s'affiche aussi sur le site ; une manche lancée sur le site (salon WEB, sans message) est publiée
+// aussitôt dans le salon du casino (publish, src/slash_games.js), ou à défaut dans le premier salon où quelqu'un tape /crash. La page anime le multiplicateur elle-même et dit ce qu'elle affichait au
 // clic ; on paie ça (cashWeb), au moins le multiplicateur d'il y a WEB_SEEN_MS. Le site n'annonce le crash que WEB_LATE_MS après son
 // heure : un clic encore en route est payé, au plus au point de crash. Un crash sous WEB_LATE_FROM est annoncé tout de suite, sinon
 // encaisser juste après le décollage serait sans risque. Même un robot récupère moins de 99 % de ses mises.
@@ -84,6 +84,15 @@ function attach(g, channelId) {
   byChannel.delete(g.channelId);
   g.channelId = channelId;
   byChannel.set(channelId, g.id);
+}
+// Manche lancée sur le site, publiée dans ce message du salon du casino. Faux si elle est déjà affichée ailleurs ou si une autre
+// manche vole dans ce salon. Le message peut resservir d'une manche à l'autre : les anciennes ne l'écrivent plus.
+function publish(g, message) {
+  if (!webOnly(g) || live(get(byChannel.get(message.channelId)))) return false;
+  for (const r of rounds.values()) if (r !== g && r.message && r.message.id === message.id) r.message = null;
+  if (live(g)) attach(g, message.channelId); else g.channelId = message.channelId;
+  g.message = message;
+  return true;
 }
 
 // Encaissement auto saisi : « 2 », « 1,5 », « x2 » ; vide = à la main (null), illisible = NaN (refusé par open).
@@ -386,6 +395,6 @@ function commandPayload() {
 
 module.exports = {
   COMMAND_NAME, BUTTON_RE, MODAL_RE, MIN_BET, MAX_BET, BOARD_MS, MAX_MULT, MIN_AUTO, MAX_PLAYERS, COOLDOWN_MS,
-  FRAME_MS, SLOW_FRAME_MS, SEEN_MS, LATE_MS, CLOSE_MS, HANG_MS, STATS_MS, multAt, msFor, crashPoint, fmtMult: x, open, join, cash, cashWeb, watch, viewing, isViewing, WEB, WEB_SEEN_MS, WEB_LATE_MS, sweep, nextEvent, get, busy, of, parseBet, parseAuto, resetForTests,
+  FRAME_MS, SLOW_FRAME_MS, SEEN_MS, LATE_MS, CLOSE_MS, HANG_MS, STATS_MS, multAt, msFor, crashPoint, fmtMult: x, open, join, cash, cashWeb, watch, publish, viewing, isViewing, WEB, WEB_SEEN_MS, WEB_LATE_MS, sweep, nextEvent, get, busy, of, parseBet, parseAuto, resetForTests,
   phrase, render, gameMessage, resultMessage, betModal, commandPayload,
 };
