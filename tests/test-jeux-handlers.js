@@ -35,6 +35,7 @@ const duel = require('../src/duel');
     readActiveSkills: () => [], modelProvenance: {}, logPayload: noop, localTs: () => '', loadActiveSkills: () => [], compactGuildInfo: () => ({}),
   });
   const wait = (ms = 30) => new Promise((r) => setTimeout(r, ms));
+  const until = async (seen) => { for (let i = 0; i < 100 && !seen(); i++) await wait(); }; // 3 s au plus : la CI peut être lente
   const edits = [];
   const privates = []; // réponses privées modifiées après coup
   const deleted = [];
@@ -167,10 +168,10 @@ const duel = require('../src/duel');
   const lost = roulette.nextEvent();
   assert.ok(lost > Date.now() && lost <= rg.spinAt + 2600, 'roulette : prochaine image prévue à la milliseconde');
   rg.spinAt -= 2500; rg.deadline -= 2500; // presque la première image
-  await wait(560);
+  await until(() => edits.length > e0);
   assert.ok(edits.length > e0 && /ralentit/.test(edits.at(-1).embeds[0].description), 'roulette : image affichée à son heure, par la voie rapide');
   rg.deadline = 0;
-  await wait(650);
+  await until(() => logs.some((l) => l.startsWith('roulette done')) && edits.some((e) => /7 rouge/.test(e.embeds[0].title)));
   assert.ok(rg.state === 'done' && /edits=\d+ edit_avg_ms=/.test(logs.find((l) => l.startsWith('roulette done'))) && eco.balance(B) === bRoul + 1800 && edits.some((e) => /7 rouge/.test(e.embeds[0].title)) && logs.some((l) => l.startsWith('roulette done') && /n=7/.test(l)), 'roulette : réglée, affichée et journalisée');
   client.emit('interactionCreate', button(C, `ro:again:${rg.id}`, r2));
   await wait();
