@@ -3,7 +3,7 @@
 // relit la table à intervalle court, car les autres jouent d'ici ou de Discord.
 (() => {
   const { h, fmt, write, purse, broke, fresh, face, follow, betBox, casinoStats } = window.casinoKit;
-  const FAMILIES = { c: 'Couronne', s: 'Slime', l: 'Lame', p: 'Poison' };
+  const FAMILIES = { r: 'Rose', j: 'Or', b: 'Turquoise', v: 'Violet' };
   const SPECIALS = { gel: 'Gel', ret: 'Retour', gif: 'Gifle', joker: 'Joker', bombe: 'Bombe', troc: 'Troc' };
   const wild = (c) => c === 'joker' || c === 'bombe' || c === 'troc';
   const label = (c) => (wild(c) ? SPECIALS[c] : `${SPECIALS[c.slice(1)] || c.slice(1)} ${FAMILIES[c[0]]}`);
@@ -17,12 +17,19 @@
     const [go, setup, moves, say, stats] = ['go', 'setup', 'moves', 'say', 'stats'].map((n) => $(`[data-${n}]`));
 
     const info = h('p', { class: 'cx-info' });
+    const clock = h('div', { class: 'cx-clock', 'aria-hidden': 'true' }, h('i'));
     const players = h('ul', { class: 'cx-players' });
-    const pile = h('div', { class: 'cx-pile' });
+    // La pioche se clique : c'est piocher (ou encaisser).
+    const deck = h('button', { type: 'button', class: 'cx-deck', on: () => send('piocher') }, art('dos'), h('span'));
+    const discard = h('div', { class: 'cx-discard' });
+    const colour = h('p', { class: 'cx-colour' });
+    const pile = h('div', { class: 'cx-pile' }, deck, discard, colour);
     const said = h('p', { class: 'cx-said', 'aria-live': 'polite' });
+    const cry = h('button', { type: 'button', class: 'cx-cry', hidden: true, on: () => send('crier') });
     const ask = h('div', { class: 'cx-ask', hidden: true });
     const mine = h('div', { class: 'cx-hand' });
-    $('[data-stage]').replaceChildren(info, players, pile, said, ask, mine);
+    const stage = $('[data-stage]');
+    stage.replaceChildren(info, clock, players, pile, said, cry, mine, ask);
     const quit = h('button', { type: 'button', class: 'cx-quit', hidden: true });
     say.after(quit);
 
@@ -42,36 +49,49 @@
       send('poser', { carte: card, ...(all ? { tous: true } : {}) });
     }
 
+    // Les cartes des autres : des dos en éventail, et le compte.
+    const backs = (n) => h('span', { class: 'cx-backs' }, ...Array.from({ length: Math.min(n, 8) }, (_, i) => h('i', { style: `--i:${i - (Math.min(n, 8) - 1) / 2}` })));
     function table(g) {
+      const playing = g?.state === 'play';
+      stage.dataset.family = playing ? g.family : '';
       if (fresh(players, g?.seats, g?.state)) {
-        players.replaceChildren(...(g?.seats || []).map((p) => h('li', { class: p.turn ? 'turn' : null }, h('span', { class: 'cx-ring' }, face(p)), h('span', {}, h('b', {}, nameOf(p)), h('small', {}, g.state === 'wait' ? 'prêt' : `${p.cards} carte${p.cards > 1 ? 's' : ''}`)))));
+        players.replaceChildren(...(g?.seats || []).map((p) => h('li', { class: `${p.turn ? 'turn' : ''}${p.cards === 1 && g.state === 'play' ? ' last' : ''}` }, face(p),
+          h('span', { class: 'cx-who' }, h('b', {}, nameOf(p)), h('small', {}, g.state === 'wait' ? 'prêt' : `${p.cards} carte${p.cards > 1 ? 's' : ''}`)),
+          playing && p.id !== user ? backs(p.cards) : null)));
       }
-      if (fresh(pile, g?.top, g?.family, g?.pending, g?.dir, g?.state)) {
-        pile.replaceChildren(...(g?.state === 'play' ? [art('dos'), art(g.top), h('p', {}, h('b', { class: `cx-fam ${g.family}` }, FAMILIES[g.family]), h('span', {}, g.dir > 0 ? 'sens ↻' : 'sens ↺'), g.pending ? h('strong', {}, `+${g.pending}`) : null)] : [art('dos')]));
+      pile.hidden = !playing && !g?.result;
+      if (fresh(discard, g?.top, g?.under)) {
+        discard.replaceChildren(...[...(g?.under || []), ...(g?.top ? [g.top] : [])].map(art));
+      }
+      if (fresh(colour, g?.family, g?.pending, g?.dir, playing)) {
+        colour.replaceChildren(...(playing ? [h('b', {}, FAMILIES[g.family]), h('span', {}, g.dir > 0 ? 'sens ↻' : 'sens ↺'), g.pending ? h('strong', {}, `+${g.pending}`) : null].filter(Boolean) : []));
       }
       let end = '';
       if (g?.result) end = g.result.winner ? `${nameOf(g.result.winner)} gagne${g.result.pot ? ` ${fmt(g.result.pot)} ROY` : ''} !` : 'Égalité, mises rendues.';
+      said.classList.toggle('end', Boolean(end));
       said.textContent = !g ? 'Ouvre une table : tes potes s’assoient d’ici ou de Discord.' : end || g.said;
     }
     function handCards(g) {
       if (!fresh(mine, g?.hand, g?.can, g?.drawn, room.busy)) return;
       const count = (c) => (/\d$/.test(c) ? g.hand.filter((x) => x.slice(1) === c.slice(1)).length : 1);
-      mine.replaceChildren(...(g?.hand || []).map((c) => {
+      mine.classList.toggle('many', (g?.hand?.length || 0) > 9);
+      mine.replaceChildren(...(g?.hand || []).map((c, i) => {
         const ok = g.can.includes(c);
         const n = ok && g.drawn === null ? count(c) : 1;
-        return h('div', { class: `cx-slot${ok ? ' ok' : ''}${g.drawn === c ? ' drawn' : ''}` },
-          h('button', { type: 'button', disabled: !ok || room.busy, 'aria-label': label(c), on: () => playCard(c) }, art(c)),
-          n > 1 ? h('button', { type: 'button', class: 'cx-all', disabled: room.busy, on: () => playCard(c, true) }, `les ${c.slice(1)} ×${n}`) : null);
+        return h('div', { class: `cx-slot${ok ? ' ok' : ''}${g.drawn === c ? ' drawn' : ''}`, style: `--i:${i - (g.hand.length - 1) / 2}` },
+          h('button', { type: 'button', disabled: !ok || room.busy, 'aria-label': label(c), title: label(c), on: () => playCard(c) }, art(c)),
+          n > 1 ? h('button', { type: 'button', class: 'cx-all', disabled: room.busy, 'aria-label': `Poser tous les ${c.slice(1)}`, on: () => playCard(c, true) }, `×${n}`) : null);
       }));
     }
     function choice(g) {
       if (asked && !g?.can.includes(asked)) asked = null;
       ask.hidden = !asked;
-      if (!asked || !fresh(ask, asked, g.seats)) return;
+      if (!asked || !fresh(ask, asked, g.seats, g.hand)) return;
+      const cancel = h('button', { type: 'button', class: 'cs-chip', on: () => { asked = null; draw(); } }, 'Annuler');
       const options = asked === 'troc'
-        ? g.seats.filter((p) => p.id !== user).map((p) => h('button', { type: 'button', class: 'cs-chip', on: () => send('poser', { carte: 'troc', choix: p.id }) }, `${nameOf(p)} (${p.cards})`))
-        : Object.entries(FAMILIES).map(([f, name]) => h('button', { type: 'button', class: `cs-chip cx-fam ${f}`, on: ((card) => () => send('poser', { carte: card, choix: f }))(asked) }, name));
-      ask.replaceChildren(h('b', {}, asked === 'troc' ? 'Échanger ta main avec…' : `${label(asked)} : quelle famille ?`), h('div', {}, ...options, h('button', { type: 'button', class: 'cs-chip', on: () => { asked = null; draw(); } }, 'Annuler')));
+        ? g.seats.filter((p) => p.id !== user).map((p) => h('button', { type: 'button', class: 'cx-foe', on: () => send('poser', { carte: 'troc', choix: p.id }) }, face(p), h('b', {}, nameOf(p)), h('small', {}, `${p.cards} carte${p.cards > 1 ? 's' : ''}`)))
+        : Object.entries(FAMILIES).map(([f, name]) => h('button', { type: 'button', class: `cx-color ${f}`, on: ((card) => () => send('poser', { carte: card, choix: f }))(asked) }, h('b', {}, name), h('small', {}, `${g.hand.filter((c) => !wild(c) && c[0] === f).length} en main`)));
+      ask.replaceChildren(h('div', { class: 'cx-box' }, h('b', {}, asked === 'troc' ? 'Échanger ta main avec…' : `${label(asked)} : quelle couleur ?`), h('div', { class: asked === 'troc' ? 'cx-foes' : 'cx-colors' }, ...options), cancel));
     }
 
     const until = (g) => Math.max(0, Math.ceil((g.deadline - room.clock()) / 1000));
@@ -79,6 +99,11 @@
       const g = game();
       const turn = g?.seats.find((p) => p.turn);
       const text = !g || g.state === 'done' ? '' : g.state === 'wait' ? (g.seats.length < 2 ? 'Il manque un joueur' : `Départ dans ${until(g)} s`) : turn.id === user ? `À toi de jouer · ${until(g)} s` : `Au tour de ${nameOf(turn)} · ${until(g)} s`;
+      // La barre du tour se vide.
+      const span = g?.state === 'play' ? rules.turn : 0;
+      clock.hidden = !span;
+      if (span) clock.firstChild.style.width = `${Math.min(100, Math.max(0, ((g.deadline - room.clock()) / span) * 100))}%`;
+      clock.classList.toggle('mine', Boolean(turn && turn.id === user));
       if (fresh(info, text, g?.pot, g?.stake)) info.replaceChildren(h('b', {}, text || 'La table est libre'), h('span', {}, g && g.state !== 'done' ? (g.stake ? `Pot ${fmt(g.pot)} ROY` : 'Pour le fun') : `De deux à ${rules.seats} joueurs`));
     }
     const ticking = setInterval(tick, 250);
@@ -103,9 +128,16 @@
       // Sous la table : piocher ou passer à son tour, et le cri quand quelqu'un n'a plus qu'une carte.
       const extra = [];
       if (turn) extra.push(g.drawn !== null ? ['Garder et passer', 'passer'] : [g.pending ? `Encaisser +${g.pending}` : 'Piocher', 'piocher']);
-      if (seat && g.shout) extra.push([g.shout.id === user ? '⚡ Dernière !' : `⚡ Contrer ${nameOf(g.shout)}`, 'crier']);
+      cry.hidden = !(seat && g.shout);
+      cry.disabled = room.busy;
+      if (!cry.hidden) cry.textContent = g.shout.id === user ? '⚡ Dernière !' : `⚡ Contrer ${nameOf(g.shout)}`;
+      deck.disabled = !turn || g.drawn !== null || room.busy;
+      deck.classList.toggle('go', !deck.disabled);
+      const take = g?.pending ? `+${g.pending}` : turn && g.drawn === null ? 'Piocher' : '';
+      deck.lastChild.textContent = take;
+      deck.setAttribute('aria-label', g?.pending ? `Encaisser ${g.pending} cartes` : 'Piocher');
       moves.hidden = !extra.length;
-      if (fresh(moves, extra, room.busy)) moves.replaceChildren(...extra.map(([text, action]) => h('button', { type: 'button', class: `cs-move wide${action === 'crier' ? ' pink' : ''}`, disabled: room.busy, on: () => send(action) }, text)));
+      if (fresh(moves, extra, room.busy)) moves.replaceChildren(...extra.map(([text, action]) => h('button', { type: 'button', class: 'cs-move wide', disabled: room.busy, on: () => send(action) }, text)));
       let main = null;
       if (!g) {
         const n = bet();

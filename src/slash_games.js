@@ -1030,6 +1030,18 @@ function createGames({ client, log, slashAllowed }) {
       showChaosHands(res.game);
       return;
     }
+    // « Dernière ! » depuis la main privée : elle se redessine, et la table suit.
+    if (action === 'shout' && interaction.message?.flags?.has?.(64)) {
+      const res = chaos.shout(id, user);
+      const m = handOf(id, user) || { content: chaosWhy({ reason: 'gone' }), embeds: [], components: [] };
+      await interaction.update(m).catch((err) => log(`chaos shout failed: ${err.message}`));
+      keepHand(interaction, id, m);
+      if (!res.ok) return;
+      chaosLog(res.game);
+      pushLive(res.game, chaos.gameMessage, 'chaos');
+      showChaosHands(res.game);
+      return;
+    }
     const cur = chaos.current();
     const res = action === 'join' ? (cur && cur.id === id ? await chaosJoin(interaction) : { ok: false, reason: 'gone' })
       : action === 'start' ? chaos.start(id, user) : action === 'quit' ? chaos.quit(id, user) : chaos.shout(id, user);
