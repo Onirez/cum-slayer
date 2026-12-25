@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
-// Publie les emojis d'application du /duel, du /blackjack, des /echecs, du puissance 4, du /pont, de la /roulette et de la pièce des ROY (assets/duel-emojis,
-// assets/cards, assets/chess-emojis, assets/p4-emojis, assets/pont-emojis, assets/roulette-emojis) sur l'application Discord du bot.
+// Publie les emojis d'application du /duel, du /blackjack, des /echecs, du puissance 4, du /pont, de la /roulette, du /chaos et de la pièce des ROY (assets/duel-emojis,
+// assets/cards, assets/chess-emojis, assets/p4-emojis, assets/pont-emojis, assets/roulette-emojis, assets/chaos-emojis) sur l'application Discord du bot.
 // À lancer à la main, une fois (sur la box : flyctl ssh console -C "node scripts/duel_emojis.js"). Les emojis déjà publiés
 // sont laissés tels quels ; --force supprime puis recrée ceux qui existent (changement de design). Des noms en argument
 // limitent l'opération à ces emojis : node scripts/duel_emojis.js --force duel_pierre duel_feuille.
@@ -16,10 +16,11 @@ const echecs = require('../src/echecs');
 const puissance4 = require('../src/puissance4');
 const pont = require('../src/pont');
 const roulette = require('../src/roulette');
+const chaos = require('../src/chaos');
 
 // Emojis du /duel (assets/duel-emojis), cartes du /blackjack, pièce des ROY (assets/cards).
 const ASSETS = path.join(__dirname, '..', 'assets');
-const SETS = [['duel-emojis', duel.EMOJI_KEYS], ['cards', blackjack.EMOJI_KEYS], ['cards', economy.EMOJI_KEYS], ['chess-emojis', echecs.EMOJI_KEYS], ['p4-emojis', puissance4.EMOJI_KEYS], ['pont-emojis', pont.EMOJI_KEYS], ['roulette-emojis', roulette.EMOJI_KEYS]];
+const SETS = [['duel-emojis', duel.EMOJI_KEYS], ['cards', blackjack.EMOJI_KEYS], ['cards', economy.EMOJI_KEYS], ['chess-emojis', echecs.EMOJI_KEYS], ['p4-emojis', puissance4.EMOJI_KEYS], ['pont-emojis', pont.EMOJI_KEYS], ['roulette-emojis', roulette.EMOJI_KEYS], ['chaos-emojis', chaos.EMOJI_KEYS]];
 const API = 'https://discord.com/api/v10';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

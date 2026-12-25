@@ -208,9 +208,9 @@ crash.resetForTests();
   fs.mkdirSync(process.env.USERMEM_DIR, { recursive: true });
   fs.writeFileSync(path.join(process.env.USERMEM_DIR, '_optout.json'), JSON.stringify({ ids: [HIDDEN] }));
   html = await page('/casino');
-  ok(!html.includes('data-jeu=') && ['blackjack', 'roulette', 'mines', 'pont', 'crash', 'poker', 'casse', 'pfc', 'echecs', 'puissance4'].every((g) => html.includes(`href="/casino?jeu=${g}"`)) && html.includes('href="/casino" aria-current="page"') && !/<script(?![^>]*src=)/.test(html), 'accueil : une affiche par jeu');
+  ok(!html.includes('data-jeu=') && ['blackjack', 'roulette', 'mines', 'pont', 'crash', 'poker', 'chaos', 'casse', 'pfc', 'echecs', 'puissance4'].every((g) => html.includes(`href="/casino?jeu=${g}"`)) && html.includes('href="/casino" aria-current="page"') && !/<script(?![^>]*src=)/.test(html), 'accueil : une affiche par jeu');
   const art = await Promise.all([...html.matchAll(/src="(\/static\/casino-[a-z0-9]+\.webp)"/g)].map((m) => fetch(base + m[1])));
-  ok(art.length === 10 && art.every((r) => r.status === 200 && r.headers.get('content-type') === 'image/webp'), 'accueil : une illustration servie par jeu');
+  ok(art.length === 11 && art.every((r) => r.status === 200 && r.headers.get('content-type') === 'image/webp'), 'accueil : une illustration servie par jeu');
   ok(/Les plus riches/.test(html) && html.includes(`href="/membres/${HIDDEN}"`) === false && html.includes('href="/membres/100000000000000011"') && html.includes('7 850'.replace(' ', '\u202f')), 'accueil : classements, sans les membres en opt-out');
   // Jackpots : le bandeau de l'accueil, les compteurs des trois jeux concernés.
   const digits = (h, key) => [...new RegExp(`data-jackpot="${key}".*?</p>`, 's').exec(h)[0].matchAll(/<i>(\d)<\/i>/g)].map((m) => m[1]).join('');

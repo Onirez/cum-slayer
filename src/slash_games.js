@@ -1,6 +1,6 @@
 'use strict';
 // Commandes et boutons des jeux : /duel (pierre-feuille-ciseaux, échecs, puissance 4), /roy, /braquage, /casse, /blackjack, /mines, /pont, /crash, /roulette,
-// /poker, /reflexe, /qui-a-dit, avec une minuterie commune pour les délais. Extrait de slash_handlers.js ;
+// /poker, /chaos, /reflexe, /qui-a-dit, avec une minuterie commune pour les délais. Extrait de slash_handlers.js ;
 // le pont fournit client, log et slashAllowed. Aucun modèle, aucune modification Discord. chatGame lance aussi ces commandes
 // depuis la conversation (src/jeux_chat.js).
 const { ChannelType, PermissionFlagsBits } = require('discord.js');
@@ -15,6 +15,7 @@ const pont = require('./pont');
 const crash = require('./crash');
 const roulette = require('./roulette');
 const poker = require('./poker');
+const chaos = require('./chaos');
 const reflexe = require('./reflexe');
 const quiadit = require('./quiadit');
 const braquage = require('./braquage');
@@ -588,13 +589,14 @@ function createGames({ client, log, slashAllowed }) {
 
   // ---- jeux à plusieurs joués depuis le site (site/) : même partie, même message dans le salon ----
   // Tout jeu à plusieurs lancé sur le site est publié dans le salon du casino (demandé par le créateur le 24 déc. 2026) : défis (seul
-  // le défié est notifié, comme avec /duel), manches de crash, casses, tours de roulette et tables de poker, avec leurs boutons. post : ce premier message, envoyé par
+  // le défié est notifié, comme avec /duel), manches de crash, casses, tours de roulette, tables de poker et de Chaos, avec leurs boutons. post : ce premier message, envoyé par
   // send(corps, message à reprendre). sync : une action faite sur le site met à jour le message, s'il y en a un.
   const pfcMessage = (g) => ({ pending: duel.challengeMessage, playing: duel.roundMessage }[g.state]?.(g) || g.end);
-  const RENDER = { echecs: echecs.gameMessage, puissance4: puissance4.gameMessage, pfc: pfcMessage, crash: crash.render, casse: casse.gameMessage, roulette: roulette.gameMessage, poker: poker.gameMessage };
+  const RENDER = { echecs: echecs.gameMessage, puissance4: puissance4.gameMessage, pfc: pfcMessage, crash: crash.render, casse: casse.gameMessage, roulette: roulette.gameMessage, poker: poker.gameMessage, chaos: chaos.gameMessage };
   function syncSite(name, g, res = {}) {
     if (name === 'casse') casseLog(g);
     if (name === 'poker') { pokerLog(g); showHands(g); }
+    if (name === 'chaos') { chaosLog(g); showChaosHands(g); }
     if (name === 'pfc' && res.status && res.status !== 'waiting') g.end = duel.afterMove(res); // note de la manche, ou fin du duel
     else if (name === 'pfc' && 'cancelled' in res) g.end = duel.declinedMessage(g, Math.random, res.cancelled);
     if (!g.message) return;
@@ -615,7 +617,7 @@ function createGames({ client, log, slashAllowed }) {
       if (name in siteLast) siteLast[name] = taken ? null : m;
       if (taken) { await m.delete().catch(() => {}); return; } // affichée entre-temps par quelqu'un avec la commande
       g.message = m;
-      if (name === 'crash') { g.shownAt = Date.now(); showed(view, m); } else if (['casse', 'roulette', 'poker'].includes(name)) g.channelId = m.channelId;
+      if (name === 'crash') { g.shownAt = Date.now(); showed(view, m); } else if (['casse', 'roulette', 'poker', 'chaos'].includes(name)) g.channelId = m.channelId;
       log(`site ${name} posted id=${g.id} channel=${m.channelId}`);
       if (g.state !== state) syncSite(name, g); // accepté, retiré ou décollé pendant l'envoi
     } catch (err) {
@@ -969,6 +971,78 @@ function createGames({ client, log, slashAllowed }) {
     for (const g of poker.sweep()) { pokerLog(g); pushLive(g, poker.gameMessage, 'poker'); showHands(g); }
   }
 
+  // ---- /chaos (src/chaos.js) : une seule table, un seul message ; la main de chacun en réponse privée, avec ses cartes en boutons ----
+  const chaosWhy = (res) => ({
+    stake: `Mise de ${chaos.MIN_BET} à ${economy.fmt(chaos.MAX_BET)}, ou 0 pour le fun.`, other_stake: `La table ouverte se joue à ${economy.fmt(res.game?.stake)} : tape \`/chaos\` sans montant, ou clique « Rejoindre ».`,
+    seated: 'Tu es déjà à table.', started: 'La partie a commencé : attends la suivante.', full: `La table est complète (${chaos.SEATS} joueurs).`, jail: economy.JAIL_TEXT,
+    not_host: 'Seul celui qui a ouvert la table peut lancer.', alone: 'Il faut être au moins deux.', not_player: 'Tu ne joues pas cette partie.', not_turn: 'Ce n\'est pas ton tour.',
+    card: 'Tu ne peux pas poser cette carte.', gone: 'Cette partie est terminée.',
+  }[res.reason]);
+  const refuseChaos = (interaction, res) => refuseGame(interaction, res, chaosWhy(res));
+  const chaosJoin = (interaction, stake = null) => paying(interaction, chaos.COMMAND_NAME, () => chaos.join({ channelId: interaction.channelId, userId: interaction.user.id, stake }));
+  const chaosLog = (g) => { for (const line of chaos.takeLog(g)) log(`chaos ${line} id=${g.id}`); };
+  // La main ouverte avec « Mes cartes » se met à jour toute seule tant que Discord laisse modifier le message.
+  const chaosHands = new Map(); // membre -> { id: table, interaction, until, shown }
+  const handOf = (id, user, ask) => chaos.handMessage(id, user, { ask, nameOf: memberName });
+  const keepHand = (interaction, id, m) => chaosHands.set(interaction.user.id, { id, interaction, until: Date.now() + ROUTE_MS, shown: JSON.stringify(m) });
+  function showChaosHands(g) {
+    for (const [user, h] of chaosHands) {
+      if (h.id !== g.id) continue;
+      if (g.state !== 'play' || Date.now() > h.until) chaosHands.delete(user);
+      const m = handOf(g.id, user) || { content: g.state === 'done' ? '🏁 Partie finie : le résultat est dans le salon.' : 'Tu ne joues plus cette partie.', embeds: [], components: [] };
+      if (JSON.stringify(m) === h.shown) continue;
+      h.shown = JSON.stringify(m);
+      h.interaction.editReply(m).catch((err) => { chaosHands.delete(user); log(`chaos hand edit failed user=${user}: ${err.message}`); });
+    }
+  }
+  async function handleChaosCommand(interaction) {
+    if (!(await ready(interaction, chaos, 'Doucement, laisse le temps de mélanger.'))) return;
+    const res = await chaosJoin(interaction, interaction.options.getInteger('mise'));
+    if (!res.ok && res.reason !== 'seated') { await refuseChaos(interaction, res); return; } // déjà à table : elle revient ici
+    log(`slash /chaos user=${interaction.user.id} stake=${res.game.stake} channel=${interaction.channelId} id=${res.game.id}${res.created ? ' new' : ''}`);
+    chaosLog(res.game);
+    await showHere(interaction, res.game, 'chaos');
+  }
+  // pick : famille (joker, bombe) ou joueur visé (troc), après le premier clic sur la carte.
+  async function handleChaosButton(interaction, action, id, card, pick) {
+    const user = interaction.user.id;
+    if (action === 'hand') {
+      const m = handOf(id, user);
+      if (!m) { await priv(interaction, 'Tu n\'as pas de cartes dans cette partie.'); return; }
+      // Depuis la table : nouveau message privé ; depuis la main (« Retour à mes cartes ») : elle se redessine.
+      if (interaction.message?.flags?.has?.(64)) await interaction.update(m).catch((err) => log(`chaos hand update failed: ${err.message}`));
+      else await interaction.reply({ ...m, flags: 64 }).catch((err) => log(`chaos hand failed: ${err.message}`));
+      keepHand(interaction, id, m);
+      return;
+    }
+    if (action === 'play' || action === 'all' || action === 'draw' || action === 'pass') {
+      if ((card === 'joker' || card === 'bombe' || card === 'troc') && !pick) {
+        const ask = handOf(id, user, card);
+        if (ask && !(card === 'troc' && chaos.seatOf(chaos.get(id), user).hand.length === 1)) { await interaction.update(ask).catch((err) => log(`chaos ask failed: ${err.message}`)); keepHand(interaction, id, ask); return; }
+      }
+      const res = action === 'draw' ? chaos.draw(id, user) : action === 'pass' ? chaos.pass(id, user) : chaos.play(id, user, card, { pick, all: action === 'all' });
+      const m = handOf(id, user) || { content: res.ok ? '🏁 Posé : le résultat est dans le salon.' : chaosWhy(res), embeds: [], components: [] };
+      await interaction.update(m).catch((err) => log(`chaos move failed: ${err.message}`));
+      keepHand(interaction, id, m);
+      if (!res.ok) return;
+      chaosLog(res.game);
+      pushLive(res.game, chaos.gameMessage, 'chaos');
+      showChaosHands(res.game);
+      return;
+    }
+    const cur = chaos.current();
+    const res = action === 'join' ? (cur && cur.id === id ? await chaosJoin(interaction) : { ok: false, reason: 'gone' })
+      : action === 'start' ? chaos.start(id, user) : action === 'quit' ? chaos.quit(id, user) : chaos.shout(id, user);
+    // Un clic de spectateur pendant la partie est ignoré : pas de message privé pour ça.
+    if (!res.ok) { if (action === 'join' || action === 'start') await refuseChaos(interaction, res); else await interaction.deferUpdate().catch(() => {}); return; }
+    chaosLog(res.game);
+    await showClicked(interaction, res.game, 'chaos');
+    showChaosHands(res.game);
+  }
+  function sweepChaos() {
+    for (const g of chaos.sweep()) { chaosLog(g); g.dirty = false; pushLive(g, chaos.gameMessage, 'chaos'); showChaosHands(g); }
+  }
+
   // ---- /reflexe (src/reflexe.js) ----
   const REFLEXE_WHY = { busy: 'Une manche de réflexe est déjà en cours dans ce salon.' };
   async function handleReflexeCommand(interaction) {
@@ -1145,7 +1219,7 @@ function createGames({ client, log, slashAllowed }) {
   let ticks = 0;
   setInterval(() => {
     ticks += 1;
-    for (const job of [sweepDuel, sweepCrash, sweepReflexe, sweepQuiadit, sweepBlackjack, sweepCasse, sweepRoulette, sweepPoker, ...(ticks % 2 ? [] : [sweepEchecs, sweepPuissance4, sweepMines, sweepPont])]) {
+    for (const job of [sweepDuel, sweepCrash, sweepReflexe, sweepQuiadit, sweepBlackjack, sweepCasse, sweepRoulette, sweepPoker, sweepChaos, ...(ticks % 2 ? [] : [sweepEchecs, sweepPuissance4, sweepMines, sweepPont])]) {
       try { job(); } catch (err) { log(`${job.name} error: ${err.message}`); }
     }
   }, 500).unref();
@@ -1162,6 +1236,7 @@ function createGames({ client, log, slashAllowed }) {
     [crash.COMMAND_NAME]: handleCrashCommand,
     [roulette.COMMAND_NAME]: handleRouletteCommand,
     [poker.COMMAND_NAME]: handlePokerCommand,
+    [chaos.COMMAND_NAME]: handleChaosCommand,
     [reflexe.COMMAND_NAME]: handleReflexeCommand,
     [quiadit.COMMAND_NAME]: handleQuiaditCommand,
   };
@@ -1218,6 +1293,8 @@ function createGames({ client, log, slashAllowed }) {
     if (cr) { await handleCrashButton(interaction, cr[1], cr[2]); return true; }
     const ro = roulette.BUTTON_RE.exec(id);
     if (ro) { await handleRouletteButton(interaction, ro[1], ro[2], ro[3]); return true; }
+    const cx = chaos.BUTTON_RE.exec(id);
+    if (cx) { await handleChaosButton(interaction, cx[1], cx[2], cx[3], cx[4]); return true; }
     const pk = poker.BUTTON_RE.exec(id);
     if (pk) { await handlePokerButton(interaction, pk[1], pk[2]); return true; }
     const rx = reflexe.BUTTON_RE.exec(id);

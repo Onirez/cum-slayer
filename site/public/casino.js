@@ -1,7 +1,7 @@
 'use strict';
 // Casino, et portefeuille de l'en-tête : dessine les parties et envoie les intentions du joueur à /casino/api. Aucune règle ici, le serveur décide de tout
 // et n'envoie jamais ce qui est caché. site.js appelle initializeCasino à chaque page affichée. Échecs, puissance 4 et pierre-feuille-ciseaux : duels.js,
-// casse, roulette et poker : casse.js, roulette.js et poker.js, qui reprennent les outils communs (casinoKit).
+// casse, roulette, poker et Chaos : casse.js, roulette.js, poker.js et chaos.js, qui reprennent les outils communs (casinoKit).
 (() => {
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
   const fmt = (n) => Number(n).toLocaleString('fr-FR');
@@ -37,7 +37,7 @@
     return k ? Math.round(Number(k[1].replace(',', '.')) * 1000) : /^\d{1,9}$/.test(t) ? Number(t) : null;
   }
 
-  const ROOMS = { casse: 'openCasse', roulette: 'openRoulette', poker: 'openPoker' };
+  const ROOMS = { casse: 'openCasse', roulette: 'openRoulette', poker: 'openPoker', chaos: 'openChaos' };
   let app = null;
   // swapped : page changée sans rechargement, on relit ce qui bouge ; kept : elle avait été préchargée (site.js), sa partie et son
   // solde peuvent dater, on ne s'y fie pas.
