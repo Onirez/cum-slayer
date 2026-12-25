@@ -68,6 +68,8 @@ const config = {
   BOT_APP_ID: env('BOT_APP_ID', '1574150367325855856'),
   CREATOR_ID: env('CREATOR_ID', '965544860528562216'),
   // Bots autorisés à donner des anniversaires manquants (ARCHIVE-9).
+  // Admins du site en plus du créateur (page des logs), demandé par le créateur le 25 déc. 2026.
+  SITE_ADMIN_IDS: env('SITE_ADMIN_IDS', '233351173665456129').split(',').map((s) => s.trim()).filter(Boolean),
   ANNIV_BOT_IDS: env('ANNIV_BOT_IDS', '1573860551610863766').split(',').map((s) => s.trim()).filter(Boolean),
   GUILD_ID: firstEnv(['GUILD_ID', 'MOD_GUILD_ID'], '1095123126746099834'),
   AGENTS_CATEGORY_ID: env('AGENTS_CATEGORY_ID', '1574094410830844105'),

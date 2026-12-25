@@ -189,6 +189,6 @@
     }
     draw();
     room.plan();
-    return { close() { room.close(); clearInterval(ticking); money.close(); } };
+    return { refresh: room.refresh, close() { room.close(); clearInterval(ticking); money.close(); } };
   };
 })();

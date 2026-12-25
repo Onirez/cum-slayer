@@ -39,13 +39,20 @@
 
   const ROOMS = { casse: 'openCasse', roulette: 'openRoulette', poker: 'openPoker' };
   let app = null;
-  window.initializeCasino = (root) => {
+  // swapped : page changée sans rechargement, on relit ce qui bouge ; kept : elle avait été préchargée (site.js), sa partie et son
+  // solde peuvent dater, on ne s'y fie pas.
+  window.initializeCasino = (root, { swapped = false, kept = false } = {}) => {
     app?.close();
     app = null;
     const el = root.querySelector('.casino');
-    room.start(root);
+    if (kept && el?.dataset.state) {
+      const old = JSON.parse(el.dataset.state);
+      el.dataset.state = JSON.stringify({ ...old, game: null, ...(wallet?.me ? { me: { ...old.me, ...wallet.me, stats: old.me.stats } } : {}) });
+    }
+    room.start(root, swapped);
     if (el) app = 'duel' in el.dataset ? window.openDuel(el) : 'room' in el.dataset ? window[ROOMS[el.dataset.jeu]](el) : el.dataset.jeu ? open(el) : home(el);
     if (el?.dataset.jeu) theatre(el); else document.body.classList.remove('theatre');
+    if (swapped) { if (app?.refresh) app.refresh(); else wallet?.refresh(); }
   };
 
   async function ask(jeu, body) {
@@ -123,6 +130,8 @@
       act: null, // le jeu ouvert, ou personne
       say,
       get open() { return el.open; },
+      me: null, // dernier état connu
+      async refresh() { const r = await ask('blackjack', { action: 'etat', neuf: true }).catch(() => null); if (r?.me) self.draw(r.me); },
       async ask(body) {
         if (busy) return;
         if (self.act) { self.act(body); return; }
@@ -130,6 +139,7 @@
         try { const r = await ask('blackjack', body); if (r) { self.draw(r.me); write(say, r.error || r.note || '', !r.ok); } } catch { write(say, LOST, true); } finally { busy = false; }
       },
       draw(me) {
+        self.me = me;
         if (me.closed) put('[data-balance]', '—'); else roll(me.balance);
         put('[data-bank]', me.bank === null ? '—' : fmt(me.bank));
         put('[data-streak]', `${fmt(me.streak)} jour${me.streak > 1 ? 's' : ''}`);
@@ -206,7 +216,7 @@
     room.plan = () => {
       clearTimeout(timer);
       if (room.closed || (document.hidden && !live())) return;
-      timer = setTimeout(look, document.hidden ? 5000 : on.pace(live()));
+      timer = setTimeout(() => look(), document.hidden ? 5000 : on.pace(live()));
     };
     room.act = async (body) => {
       if (room.busy) return;
@@ -219,9 +229,11 @@
       if (room.closed) return;
       if (r) take(r, true); else { on.draw(); room.plan(); }
     };
-    async function look() {
+    room.refresh = () => look(true);
+    async function look(neuf = false) {
       if (room.busy || room.closed) return;
-      const r = await ask(jeu, { action: 'etat' }).catch(() => null);
+      clearTimeout(timer);
+      const r = await ask(jeu, { action: 'etat', ...(neuf ? { neuf } : {}) }).catch(() => null);
       if (room.closed) return;
       if (r && !room.busy) take(r); else room.plan();
     }
@@ -287,7 +299,7 @@
       for (const n of document.querySelectorAll('[data-bank-total]')) n.textContent = fmt(r.bank);
       pots(r.jackpots);
     }
-    return { start(root) { clearTimeout(timer); feeds = [...root.querySelectorAll('[data-feed]')]; counts = [...root.querySelectorAll('[data-live]')]; if (feeds.length || counts.length) timer = setTimeout(look, 3000); } };
+    return { start(root, now) { clearTimeout(timer); feeds = [...root.querySelectorAll('[data-feed]')]; counts = [...root.querySelectorAll('[data-live]')]; if (feeds.length || counts.length) timer = setTimeout(look, now ? 0 : 3000); } };
   })();
 
   // Mode théâtre : le menu s'efface et la partie prend la largeur.
@@ -340,9 +352,11 @@
     let busy = false;
     let restUntil = 0; // juste après une fin de partie : un double clic sur « Encaisser » ne relance pas une partie
     let poll = null;
+    const queued = []; // cases cliquées pendant qu'une autre s'ouvre : { body, tile }
 
     const ctx = {
       stage: $('[data-stage]'), user, rules, form, act, refresh: panel,
+      later(body, tile) { if (!busy) return act(body); if (!queued.some((q) => q.body.n === body.n)) queued.push({ body, tile }); return null; },
       game: () => state.game,
       crashCash,
       now: () => state.now,
@@ -358,15 +372,35 @@
       if (busy) return;
       busy = true;
       panel();
+      // La partie finie s'efface dès le clic, sans attendre la banque.
+      const reset = body.action === 'jouer' && jeu !== 'crash' && state.game?.state === 'done';
+      if (reset) game.draw(null);
+      let ok = false;
       try {
         const r = await send(body);
+        ok = Boolean(r?.ok);
         if (r) apply(r);
+        else if (reset) game.draw(state.game);
       } catch {
         tell(LOST, true);
+        if (reset) game.draw(state.game);
       } finally {
         busy = false;
-        if (!closed) panel();
+        if (!closed) { panel(); next(ok); }
       }
+    }
+    function next(ok) {
+      const g = state.game;
+      const q = queued.shift();
+      if (!q) return;
+      if (!ok || g?.state !== 'playing' || g.id !== q.body.id) { queued.length = 0; q.tile.classList.remove('wait'); return; }
+      for (const item of [q, ...queued]) item.tile.classList.add('wait');
+      act(q.body);
+    }
+    async function refresh() {
+      const at = state;
+      const r = await send({ action: 'etat', neuf: true }).catch(() => null);
+      if (r && state === at && !busy) apply(r);
     }
     // Encaisser au crash n'attend personne : le clic part tout de suite, avec le multiplicateur affiché.
     async function crashCash(vu) {
@@ -425,6 +459,7 @@
       }
       go.textContent = main.text;
       go.classList.toggle('cash', Boolean(main.cash));
+      go.classList.toggle('busy', busy);
       go.disabled = Boolean(main.off) || (busy && !main.now);
       go.onpointerdown = main.now ? (e) => { if (e.button === 0 && !go.disabled) main.run(); } : null; // au crash, dès l'appui
       form.onsubmit = (e) => { e.preventDefault(); if (!go.disabled) main.run(); };
@@ -469,7 +504,7 @@
 
     draw();
     if (jailed(state.me)) tell(jailed(state.me), true);
-    return { close() { closed = true; clearTimeout(poll); money.close(); game.close?.(); } };
+    return { refresh, close() { closed = true; clearTimeout(poll); money.close(); game.close?.(); } };
   }
 
   // Bandeau en haut du plateau : une phrase avant, le gain pendant, le résultat après. Toujours la même place, rien ne saute.
@@ -498,7 +533,7 @@
         const g = ctx.game();
         if (!g || g.state !== 'playing' || g.picks.includes(n)) return;
         tiles[n].classList.add('wait');
-        ctx.act({ action: 'case', id: g.id, n });
+        ctx.later({ action: 'case', id: g.id, n }, tiles[n]);
       },
     }));
     const board = h('div', { class: 'cs-mines-board', role: 'group', 'aria-label': 'Grille' }, ...tiles);
@@ -741,7 +776,7 @@
         pen.beginPath(); pen.arc(((sx * v.w - drift * r) % v.w + v.w) % v.w, ((sy * v.hgt + drift * r * 0.6) % v.hgt), r, 0, 7); pen.fill();
       }
       pen.globalAlpha = 1;
-      pen.font = '600 11px Inter, sans-serif'; pen.textBaseline = 'middle';
+      pen.font = '600 11px "Plus Jakarta Sans", sans-serif'; pen.textBaseline = 'middle';
       const gap = [0.25, 0.5, 1, 2, 5, 10, 25, 50].find((s) => (v.mMax - 1) / s <= 4.5) || 50;
       for (let m = 1; m <= v.mMax; m += gap) {
         const y = v.y(m);

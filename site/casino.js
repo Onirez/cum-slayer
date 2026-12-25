@@ -250,6 +250,8 @@ function createCasino({ person = () => ({}), players = () => [], discord = {}, l
     if (!b || typeof b !== 'object' || !GAMES.includes(b.jeu) || typeof b.action !== 'string') return null;
     sessions.set(user.id, { name: user.name, avatar: user.avatar || null });
     let res;
+    const neuf = b.action === 'etat' && b.neuf === true; // page tout juste affichée : comme à son ouverture, solde relu
+    if (neuf) await economy.fresh(user.id);
     if (b.action === 'etat') res = { ok: true };
     else if (!(b.jeu === 'crash' && b.action === 'encaisser') && tooFast(user.id)) res = { ok: false, reason: 'fast' };
     else if (b.action === 'quotidien') res = await claim(user);
@@ -258,7 +260,7 @@ function createCasino({ person = () => ({}), players = () => [], discord = {}, l
     else if (versusGames.has(b.jeu)) res = await versusGames.act(user, b.jeu, b);
     else if (b.action === 'jouer') res = await play(user, b.jeu, b);
     else res = await move(user, b.jeu, b);
-    return { ok: res.ok, ...(res.ok ? {} : { error: why(res) }), ...(res.note ? { note: res.note } : {}), ...res.extra, ...state(user, b.jeu) };
+    return { ok: res.ok, ...(res.ok ? {} : { error: why(res) }), ...(res.note ? { note: res.note } : {}), ...res.extra, ...state(user, b.jeu, { fresh: neuf }) };
   }
 
   // Accueil : porte-monnaie et classements (les mêmes que /roy classement et /roy casino), sans les membres en opt-out.

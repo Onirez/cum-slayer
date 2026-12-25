@@ -321,9 +321,10 @@
       if (r) take(r, true); else draw();
       return r;
     }
-    async function look() {
+    async function look(neuf = false) {
       if (busy || closed) return;
-      const r = await ask(jeu, { action: 'etat' }).catch(() => null);
+      clearTimeout(timer);
+      const r = await ask(jeu, { action: 'etat', ...(neuf ? { neuf } : {}) }).catch(() => null);
       if (closed) return;
       if (r && !busy) take(r); else plan();
     }
@@ -348,8 +349,8 @@
       const g = state.game;
       const live = g && g.state !== 'done';
       if (document.hidden && !live) return;
-      const ms = !live ? 5000 : g.state === 'challenge' ? 1500 : g.thinking ? 450 : g.played ? (g.played[g.me] ? 700 : 1500) : g.turn === g.me ? 3000 : 1100;
-      timer = setTimeout(look, document.hidden ? 5000 : ms);
+      const ms = !live ? 5000 : g.state === 'challenge' ? 1500 : g.thinking ? 450 : g.played ? (g.played[g.me] ? 700 : 1500) : g.turn === g.me ? 3000 : 700;
+      timer = setTimeout(() => look(), document.hidden ? 5000 : ms);
     }
     const wake = () => { if (!document.hidden) look(); };
     document.addEventListener('visibilitychange', wake);
@@ -541,6 +542,6 @@
     }
 
     draw();
-    return { close() { closed = true; clearTimeout(timer); clearInterval(ticking); document.removeEventListener('visibilitychange', wake); board.close?.(); money.close(); } };
+    return { refresh: () => look(true), close() { closed = true; clearTimeout(timer); clearInterval(ticking); document.removeEventListener('visibilitychange', wake); board.close?.(); money.close(); } };
   };
 })();

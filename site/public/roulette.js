@@ -204,6 +204,6 @@
     frame();
     room.plan();
     if (jailed(room.state.me)) write(say, jailed(room.state.me), true);
-    return { close() { room.close(); clearInterval(ticking); cancelAnimationFrame(raf); money.close(); } };
+    return { refresh: room.refresh, close() { room.close(); clearInterval(ticking); cancelAnimationFrame(raf); money.close(); } };
   };
 })();
