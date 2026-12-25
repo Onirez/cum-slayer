@@ -209,11 +209,11 @@ function initializeShelves(root) {
   }
 }
 
-function initializeContent(root) {
+function initializeContent(root, how) {
   initializeContextMedia(root);
   initializeTabs(root);
   initializeShelves(root);
-  window.initializeCasino?.(root);
+  window.initializeCasino?.(root, how);
   if (!navigator.clipboard?.writeText) return;
   const status = root.querySelector('#copie-statut');
   for (const button of root.querySelectorAll('button[data-copy]')) {
@@ -301,7 +301,7 @@ function updateRanking(main, content) {
 }
 
 // Le menu, l'en-tête et la barre du bas restent en place d'une page à l'autre : on y reporte l'onglet ouvert et le portefeuille.
-function syncShell(page) {
+function syncShell(page, kept) {
   const current = new Set([...page.querySelectorAll('[data-shell] a[aria-current]')].map((a) => a.getAttribute('href')));
   for (const link of document.querySelectorAll('[data-shell] a')) {
     if (current.has(link.getAttribute('href')) && !link.matches('.royaume')) link.setAttribute('aria-current', 'page');
@@ -309,7 +309,7 @@ function syncShell(page) {
   }
   document.querySelector('.rail-tile.royaume')?.classList.toggle('on', Boolean(page.querySelector('.rail-tile.royaume.on')));
   const purse = page.querySelector('[data-purse]')?.dataset.purse;
-  if (purse) window.casinoWallet?.draw(JSON.parse(purse));
+  if (purse && !kept) window.casinoWallet?.draw(JSON.parse(purse)); // page gardée : son solde date, le casino le relit
   closeMenu();
   for (const drop of document.querySelectorAll('details.drop[open]')) drop.open = false;
   document.querySelector('[data-finder][open]')?.close();
@@ -394,6 +394,55 @@ function enableNavigation(main) {
   history.scrollRestoration = 'manual';
 
   function entryKey() { return entryPrefix + '-' + ++nextEntry; }
+
+  // Pages gardées : on les précharge (celles du casino au calme, les autres dès que la souris ou le doigt vise le lien) et on les
+  // affiche sans attendre. Ce qui bouge au casino (solde, partie en cours) est relu juste après par casino.js.
+  const pages = new Map(); // adresse -> { at, got }
+  const pageKey = (url) => url.pathname + url.search;
+  const keepMs = (url) => (url.pathname !== '/casino' ? 60_000 : url.searchParams.has('jeu') ? 30 * 60_000 : 2 * 60_000);
+  const keepable = (url) => !url.pathname.startsWith('/admin') && !url.searchParams.has('redirect');
+  const images = new Set();
+  function warmImage(src) {
+    if (images.has(src)) return;
+    images.add(src);
+    new Image().src = src;
+  }
+  async function fetchPage(url, signal) {
+    const response = await fetch(pageKey(url), { signal, cache: 'no-store', credentials: 'same-origin', headers: { 'X-Navigation': '1' } });
+    const type = response.headers.get('content-type') || '';
+    return { ok: response.ok, url: response.url, html: type.includes('text/html') ? await response.text() : null };
+  }
+  function keep(url) {
+    const key = pageKey(url);
+    const entry = { at: Date.now(), got: fetchPage(url) };
+    pages.set(key, entry);
+    // Refusée, ailleurs (connexion) ou en panne : rien à garder.
+    entry.got.then((got) => {
+      if (got.ok && got.html && new URL(got.url).pathname === url.pathname) for (const [src] of got.html.matchAll(/\/static\/[\w-]+\.(?:webp|png)/g)) warmImage(src);
+      else if (pages.get(key) === entry) pages.delete(key);
+    }, () => { if (pages.get(key) === entry) pages.delete(key); });
+    return entry.got;
+  }
+  const keptFor = (url, ms = keepMs(url)) => { const entry = pages.get(pageKey(url)); return entry && Date.now() - entry.at < ms ? entry.got : null; };
+  function intend(event) {
+    const link = event.target.closest?.('a[href]');
+    if (!link || link.hasAttribute('download') || link.target === '_blank') return;
+    const url = new URL(link.href, location.href);
+    if (siteDestination(url) && keepable(url) && !samePage(url, displayedUrl) && !keptFor(url, 30_000)) keep(url);
+  }
+  for (const type of ['pointerover', 'pointerdown', 'focusin']) document.addEventListener(type, intend, { passive: true });
+  let warming = false;
+  async function warm() {
+    if (warming || document.hidden || navigator.connection?.saveData) return;
+    const games = [...document.querySelectorAll('.rail a[href^="/casino"]')].map((a) => new URL(a.href, location.href));
+    if (!games.length) return;
+    warming = true;
+    for (const name of ['plateau', 'cuvette', 'jetons', 'coffre', 'echecs', 'mains']) warmImage(`/static/${name}.webp`);
+    for (const url of games) if (!samePage(url, displayedUrl) && !keptFor(url)) await keep(url).catch(() => {});
+    warming = false;
+  }
+  const warmSoon = () => (window.requestIdleCallback ? requestIdleCallback(warm, { timeout: 2000 }) : setTimeout(warm, 800));
+  warmSoon();
   function rememberScroll() { scrollPositions.set(displayedEntry, window.scrollY); }
   function setLoading(loading) {
     progress.hidden = !loading;
@@ -446,20 +495,17 @@ function enableNavigation(main) {
 
     const request = new AbortController();
     pending = request;
-    setLoading(true);
+    const held = keepable(url) && !samePage(url, displayedUrl) ? keptFor(url) : null;
+    const waiting = setTimeout(() => setLoading(true), held ? 150 : 0); // page gardée : la barre ne clignote pas
     try {
-      const response = await fetch(url.href, { signal: request.signal, cache: 'no-store', credentials: 'same-origin' });
+      const got = await (held || fetchPage(url, request.signal));
+      clearTimeout(waiting);
       if (request.signal.aborted) return;
-      const destination = new URL(response.url);
+      const destination = new URL(got.url);
       if (destination.origin !== location.origin) return fullNavigation(url, savedEntry);
       if (url.hash && !destination.hash && siteDestination(destination)) destination.hash = url.hash;
-      if (!siteDestination(destination) || !response.headers.get('content-type')?.includes('text/html')) {
-        return fullNavigation(destination, savedEntry);
-      }
-
-      const html = await response.text();
-      if (request.signal.aborted) return;
-      const page = new DOMParser().parseFromString(html, 'text/html');
+      if (!siteDestination(destination) || got.html === null) return fullNavigation(destination, savedEntry);
+      const page = new DOMParser().parseFromString(got.html, 'text/html');
       const content = page.querySelector('.app #contenu');
       if (!content || page.querySelector('link[rel="stylesheet"]')?.getAttribute('href') !== stylesheet) {
         return fullNavigation(destination, savedEntry);
@@ -477,19 +523,21 @@ function enableNavigation(main) {
       main.querySelector('.context-media-viewer[open]')?.close();
       main.replaceChildren(...content.childNodes);
       document.title = page.title;
-      syncShell(page);
-      initializeContent(main);
+      syncShell(page, Boolean(held));
+      initializeContent(main, { swapped: true, kept: Boolean(held) });
       setLoading(false);
       main.focus({ preventScroll: true });
       show(destination, savedEntry);
       if (!reducedMotion.matches) {
-        animation = main.animate?.([{ opacity: .73, transform: 'translateY(5px)' }, { opacity: 1, transform: 'translateY(0)' }], {
-          duration: 230, easing: 'cubic-bezier(.22, 1, .36, 1)',
+        animation = main.animate?.([{ opacity: .85, transform: 'translateY(4px)' }, { opacity: 1, transform: 'translateY(0)' }], {
+          duration: 140, easing: 'cubic-bezier(.22, 1, .36, 1)',
         });
       }
     } catch {
       if (!request.signal.aborted) fullNavigation(url, savedEntry);
     } finally {
+      clearTimeout(waiting);
+      warmSoon();
       if (pending === request) {
         pending = null;
         setLoading(false);

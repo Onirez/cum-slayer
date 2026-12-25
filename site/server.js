@@ -9,7 +9,7 @@
  *  - `node site/server.js` runs it standalone (PORT, default 8090).
  *
  * Owned paths: /, /login, /logout, /auth/*, /moi, /casino[/api|/flux], /classement, /membres[/id] (/fiches redirects),
- * /hall-of-fame, /guide, /admin[/logs] (creator only), /static/*. Every page except /login, /auth/*, /static/*
+ * /hall-of-fame, /guide, /admin[/logs] (admins only), /static/*. Every page except /login, /auth/*, /static/*
  * requires a Discord session.
  */
 
@@ -53,9 +53,7 @@ const STATIC = {
   '/static/avatar.jpg': [path.join(ROOT, 'assets', 'avatar.jpg'), 'image/jpeg'],
   '/static/banner.png': [path.join(ROOT, 'assets', 'banner_v2.png'), 'image/png'],
   ...Object.fromEntries(GAMES.map((g) => [`/static/casino-${g}.webp`, [path.join(__dirname, 'public', `casino-${g}.webp`), 'image/webp']])),
-  '/static/fonts/barlowcondensed-bold.woff2': [path.join(__dirname, 'public', 'fonts', 'barlowcondensed-bold.woff2'), 'font/woff2'],
-  '/static/fonts/inter-variable.woff2': [path.join(__dirname, 'public', 'fonts', 'inter-variable.woff2'), 'font/woff2'],
-  '/static/fonts/marker.woff2': [path.join(__dirname, 'public', 'fonts', 'marker.woff2'), 'font/woff2'],
+  '/static/fonts/jakarta-variable.woff2': [path.join(__dirname, 'public', 'fonts', 'jakarta-variable.woff2'), 'font/woff2'],
 };
 const PAGES = /^\/(?:|login|logout|moi|casino(?:\/(?:api|flux))?|classement|membres(?:\/\d{5,30})?|fiches(?:\/\d{5,30})?|hall-of-fame(?:\/\d{5,30})?|guide|admin(?:\/logs(?:\/feed)?)?|auth\/(?:login|callback|demo))$/;
 const RETURN_PAGES = /^\/(?:|moi|casino|classement|membres(?:\/\d{5,30})?|fiches(?:\/\d{5,30})?|hall-of-fame(?:\/\d{5,30})?|guide|admin(?:\/logs)?)$/;
@@ -120,9 +118,11 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
     const p = url.pathname;
     if (req.method === 'GET' && STATIC[p]) {
       const [file, type] = STATIC[p];
+      // Adresse versionnée (?v=) : jamais redemandée. Le reste (images, police) sert la copie du navigateur, revue en arrière-plan.
+      const cache = url.searchParams.has('v') ? 'public, max-age=31536000, immutable' : 'public, max-age=86400, stale-while-revalidate=604800';
       fs.readFile(file, (err, buf) => {
         if (err) { res.writeHead(404); res.end(); return; }
-        res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'public, max-age=300', ...SECURITY_HEADERS });
+        res.writeHead(200, { 'Content-Type': type, 'Cache-Control': cache, ...SECURITY_HEADERS });
         res.end(buf);
       });
       return true;
@@ -182,7 +182,7 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
     const destination = returnTo(p + url.search);
     const sessionUser = auth.current(req);
     if (!sessionUser) return redirect(res, loginUrl(destination)), true;
-    // Admin pages: creator only, checked here (never just hidden in the nav).
+    // Admin pages: creator and SITE_ADMIN_IDS only, checked here (never just hidden in the nav).
     const user = { ...sessionUser, casino: Boolean(casino), admin: admins.has(String(sessionUser.id)) && !auth.demo,
       rail: (/(?:^|;\s*)cs_rail=(mini|full)(?:;|$)/.exec(req.headers.cookie || '') || [])[1] };
     const demo = auth.demo;
@@ -217,7 +217,9 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
       return true;
     }
 
-    if (casino && p === '/casino') await casino.fresh(user.id); // les autres jeux du Royaume changent aussi son solde
+    // Les autres jeux du Royaume changent aussi son solde. Une page changée sans rechargement (X-Navigation, site.js) n'attend pas
+    // l'API : elle relit le solde une fois affichée.
+    if (casino && p === '/casino' && !req.headers['x-navigation']) await casino.fresh(user.id);
     if (casino) user.wallet = casino.wallet(user.id); // l'en-tête de toutes les pages
     const mentionFor = data.mentionLookup();
     const readPin = (channelId) => canRead(channelId) && (demo || isPinnedChannel?.(auth.guildId, channelId));

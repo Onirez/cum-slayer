@@ -1583,7 +1583,7 @@ function createSiteSafe() {
       viewerAccess: createDiscordAccess(client, allowedGuilds),
       contextFor: createHofContext(client, allowedGuilds),
       isPinnedChannel,
-      adminIds: [config.CREATOR_ID],
+      adminIds: [config.CREATOR_ID, ...config.SITE_ADMIN_IDS],
       casino: true,
       discord: { post: (jeu, g) => slashApi.games.site.post(jeu, g, postCasino), sync: (jeu, g, res) => slashApi.games.site.sync(jeu, g, res) },
       readLogs: logStore ? (query) => logStore.tail(query) : null,

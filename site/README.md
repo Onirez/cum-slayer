@@ -27,11 +27,11 @@ Couleurs et dessins de cûm slayer : le rose et le jaune de sa bannière sur un 
 | `/hall-of-fame` | Clashs élus par les réactions et blagues épinglées dans AGENTS |
 | `/hall-of-fame/<id>` | Message original et jusqu’à cinq messages avant et cinq après, chargés depuis Discord |
 | `/guide` | Commandes (`/stats`, `/fiche`, `/restart`) et règles |
-| `/admin/logs?q=&n=` | **Créateur seulement** (`CREATOR_ID`, vérifié dans le code ; 404 pour les autres, lien absent du menu). Journal du pont, du plus récent au plus ancien, filtre texte (n = 100, 300 ou 1000 lignes ; plusieurs mots séparés par une barre verticale = ou) et raccourcis (routage, `match=`, blocages, erreurs) |
+| `/admin/logs?q=&n=` | **Créateur et admins du site seulement** (`CREATOR_ID` et `SITE_ADMIN_IDS`, vérifiés dans le code ; 404 pour les autres, lien absent du menu). Journal du pont, du plus récent au plus ancien, filtre texte (n = 100, 300 ou 1000 lignes ; plusieurs mots séparés par une barre verticale = ou) et raccourcis (routage, `match=`, blocages, erreurs) |
 
 ## Logs admin
 
-Le pont copie sa sortie (stdout/stderr) dans `<DATA_DIR>/logs/current.log` et `previous.log` (2 Mio chacun, rotation) pour que la page `/admin/logs` dépasse les ~100 lignes gardées par Fly. Les jetons Discord, URL de webhook, `Bearer …` et valeurs `key/token/secret/password=…` sont masqués avant écriture. `LOG_STORE=off` désactive le stockage. Les logs contiennent des identifiants Discord : ils ne sont visibles que du créateur.
+Le pont copie sa sortie (stdout/stderr) dans `<DATA_DIR>/logs/current.log` et `previous.log` (2 Mio chacun, rotation) pour que la page `/admin/logs` dépasse les ~100 lignes gardées par Fly. Les jetons Discord, URL de webhook, `Bearer …` et valeurs `key/token/secret/password=…` sont masqués avant écriture. `LOG_STORE=off` désactive le stockage. Les logs contiennent des identifiants Discord : ils ne sont visibles que du créateur et des admins du site.
 
 Suivi : cliquer un `message=ID` filtre tout son parcours (route, durée du webhook, latence de la réponse). Les lignes identiques consécutives sont regroupées (×N), et le nom d’un identifiant connu s’affiche au survol (caches Discord, aucun appel API). La carte Modèle et routage montre la latence p50/p95 par chemin (rapide, OpenRouter, complet) et 7 jours d’activité ; une réponse de 120 s ou plus colore sa ligne et apparaît dans la carte Santé (signal sur le site seulement, jamais de DM). Les compteurs horaires sont gardés 14 jours dans `<DATA_DIR>/log_history.json`.
 
@@ -132,4 +132,4 @@ Variables d'env (secrets en env uniquement) :
 Même port 8080, même app `cum-slayer-bridge`, aucune dépendance npm en plus.
 Les statistiques et les classements sont mis en cache 60 s (`SITE_CACHE_MS`).
 
-Polices de l’interface, hébergées localement : Inter et Barlow Condensed (licences SIL Open Font License dans `site/public/fonts/`), et Permanent Marker (Font Diner, licence Apache 2.0), réduite aux caractères utiles.
+Police de l’interface, hébergée localement : Plus Jakarta Sans (licence SIL Open Font License dans `site/public/fonts/`).

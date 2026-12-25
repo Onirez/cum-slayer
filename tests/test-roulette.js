@@ -86,6 +86,7 @@ require('../src/app_emojis').set(r.EMOJI_KEYS.map((name, i) => ({ id: String(100
 const art = (at) => r.gameMessage(g, at).content.split('\n').map((l) => [...l.matchAll(/<(a?):(\w+):\d+>/g)].map((m) => (m[1] ? '*' : '') + m[2].replace(/^r[op]_/, '')));
 const pic = (at) => art(at).map((l) => l.join(' ')).join(' | ');
 ok(pic(NOW) === 'bord bord repere bord bord | 3 26 0 32 15 | case_r case_n case_v case_r case_n' && /<:ro_j5:/.test(T(r.gameMessage(g, NOW))) === false && /<:ro_j4:/.test(r.gameMessage(g, NOW).embeds[0].description), 'avant le lancer : la roue au repos, jeton de la couleur de la mise');
+ok(r.gameMessage(g, NOW).components.map((c) => c.components.length).join() === '4,3,3,3,2', 'une rangée par sorte de pari, puis les commandes');
 ok(r.gameMessage(g, NOW).components[0].components.every((b) => /^ro_/.test(b.emoji.name)) && r.gameMessage(g, NOW).content.match(/<a?:/g).length === 15, 'boutons à nos emojis ; 15 emojis, donc affichés en grand');
 r.ready(g.id, A, NOW); g.dirty = false;
 ok(pic(NOW + 500) === '*bord_v *bord_v *repere_v *bord_v *bord_v | *vite *vite *vite *vite *vite | *vite_case *vite_case *vite_case *vite_case *vite_case', 'au lancer : la roue défile toute seule');

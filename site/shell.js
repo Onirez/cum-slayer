@@ -56,7 +56,7 @@ function head(title) {
   return `<!doctype html><html lang="fr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0e1628">
 <title>${esc(title)} · cûm slayer</title>
-<link rel="icon" href="/static/avatar.jpg"><link rel="preload" href="/static/fonts/marker.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="/static/style.css?v=${ASSET_V}">${SCRIPTS.map((s) => `<script src="/static/${s}.js?v=${ASSET_V}" defer></script>`).join('')}</head>`;
+<link rel="icon" href="/static/avatar.jpg"><link rel="preload" href="/static/fonts/jakarta-variable.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="/static/style.css?v=${ASSET_V}">${SCRIPTS.map((s) => `<script src="/static/${s}.js?v=${ASSET_V}" defer></script>`).join('')}</head>`;
 }
 function logo(href = '/') {
   const img = `<img src="/static/logo.svg?v=${ASSET_V}" alt="cûm slayer" width="307" height="66">`;

@@ -195,6 +195,6 @@
     draw();
     room.plan();
     if (room.state.me.closed) write(say, room.state.me.closed, true);
-    return { close() { room.close(); clearInterval(ticking); money.close(); } };
+    return { refresh: room.refresh, close() { room.close(); clearInterval(ticking); money.close(); } };
   };
 })();

@@ -255,19 +255,23 @@ function spinText(g, now) {
 }
 
 const btn = (g, style, label, action, arg, disabled, emoji) => ({ type: 2, style, label, ...(emoji ? { emoji } : {}), custom_id: `ro:${action}:${g.id}${arg ? `:${arg}` : ''}`, disabled });
-// Le tapis : une case par bouton, toujours à la même place. Tour fini, il sert à miser pour le suivant.
+// Le tapis : une case par bouton, toujours à la même place. Tour fini, il sert à miser pour le suivant. Une rangée par sorte de
+// pari, assez courte pour ne pas passer à la ligne sur un téléphone ; les commandes en dernier (demandé par le créateur le 25 déc. 2026).
 function board(g) {
   const off = g.state === 'spin';
   const icon = (key, fallback) => { const e = appEmojis.button(`ro_${key}`, fallback); return e.id || e.name ? e : null; };
   const spot = (key) => btn(g, 2, SPOTS[key].name, 'bet', key, off, icon(key, SPOTS[key].icon));
   const row = (...components) => ({ type: 1, components });
+  const actions = g.state === 'done'
+    ? (g.result.cancelled ? [] : [btn(g, 3, 'Rejouer mes mises', 'again', null, false, icon('rejouer', '🔁'))])
+    : [btn(g, 3, 'Lancer', 'go', null, off, icon('roue', '🎡')), btn(g, 2, 'Reprendre', 'clear', null, off, icon('reprendre', '↩️'))];
+  const last = [...actions, ...economy.siteButtons(COMMAND_NAME).map((b) => ({ ...b, label: 'Sur le site' }))];
   return [
-    row(spot('rouge'), spot('noir'), spot('pair'), spot('impair'), btn(g, 1, 'Numéro', 'bet', 'num', off, icon('numero', '🎯'))),
-    row(spot('manque'), spot('passe'), spot('d1'), spot('d2'), spot('d3')),
-    row(spot('c1'), spot('c2'), spot('c3'), ...(g.state === 'done'
-      ? (g.result.cancelled ? [] : [btn(g, 3, 'Rejouer mes mises', 'again', null, false, icon('rejouer', '🔁'))])
-      : [btn(g, 3, 'Lancer', 'go', null, off, icon('roue', '🎡')), btn(g, 2, 'Reprendre', 'clear', null, off, icon('reprendre', '↩️'))])),
-    ...economy.siteRow(COMMAND_NAME),
+    row(spot('rouge'), spot('noir'), spot('pair'), spot('impair')),
+    row(spot('manque'), spot('passe'), btn(g, 1, 'Numéro', 'bet', 'num', off, icon('numero', '🎯'))),
+    row(spot('d1'), spot('d2'), spot('d3')),
+    row(spot('c1'), spot('c2'), spot('c3')),
+    ...(last.length ? [row(...last)] : []),
   ];
 }
 const FOOTER = `Numéro ×36 · douzaine et colonne ×3 · le reste ×2 · ${MIN_BET} à ${fmt(MAX_BET)} ${economy.UNIT}`;
