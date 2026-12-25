@@ -45,6 +45,8 @@ const STATIC = {
   '/static/poker.js': [path.join(__dirname, 'public', 'poker.js'), 'text/javascript; charset=utf-8'],
   '/static/chaos.js': [path.join(__dirname, 'public', 'chaos.js'), 'text/javascript; charset=utf-8'],
   ...Object.fromEntries(require('../src/chaos').EMOJI_KEYS.map((k) => [`/static/chaos/${k.slice(3)}.svg`, [path.join(__dirname, '..', 'assets', 'chaos-emojis', `${k}.svg`), 'image/svg+xml']])),
+  // Les mêmes en PNG, pour la carte affichée dans le message Discord.
+  ...Object.fromEntries(require('../src/chaos').EMOJI_KEYS.map((k) => [`/static/chaos/${k.slice(3)}.png`, [path.join(__dirname, '..', 'assets', 'chaos-emojis', `${k}.png`), 'image/png']])),
   '/static/icones.svg': [path.join(__dirname, 'public', 'icones.svg'), 'image/svg+xml'],
   '/static/logo.svg': [path.join(__dirname, 'public', 'logo.svg'), 'image/svg+xml'],
   '/static/pinceau.svg': [path.join(__dirname, 'public', 'pinceau.svg'), 'image/svg+xml'],

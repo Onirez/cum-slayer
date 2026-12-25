@@ -2,19 +2,20 @@
 // /chaos mise : jeu de défausse maison entre membres (2 à 6), demandé par le créateur le 25 déc. 2026. Une seule table à la fois,
 // la même sur Discord et sur le site (site/chaos.js). Le premier qui n'a plus de carte empoche les mises, moins 5 % pour la banque.
 //
-// Règles : 7 cartes chacun. On pose une carte de la même famille (Couronne, Slime, Lame, Poison) ou du même symbole que celle du
+// Règles : 7 cartes chacun. On pose une carte de la même couleur (rose, or, turquoise, violet) ou du même symbole que celle du
 // dessus, ou un joker. Plusieurs chiffres identiques peuvent partir d'un coup. Gel : le suivant passe. Retour : le sens change.
-// Gifle (+2) et Bombe (+4, choisit la famille) se cumulent : on en repose une ou on encaisse tout (pas de Gifle sur une Bombe).
-// Joker : choisit la famille. Troc : échange sa main avec un joueur. Rien à poser : on pioche, et la carte piochée peut partir
+// Gifle (+2) et Bombe (+4, choisit la couleur) se cumulent : on en repose une ou on encaisse tout (pas de Gifle sur une Bombe).
+// Joker : choisit la couleur. Troc : échange sa main avec un joueur. Rien à poser : on pioche, et la carte piochée peut partir
 // aussitôt. À une carte, le premier clic sur le bouton décide : le joueur crie « Dernière ! », ou un autre le contre (+2).
 //
 // Pas de modèle, pas de Discord hors des messages : slash_games.js les applique.
 const { newId, WEB } = require('./game_table');
 const appEmojis = require('./app_emojis');
+const config = require('./config');
 const economy = require('./economy');
 
 const COMMAND_NAME = 'chaos';
-const BUTTON_RE = /^cx:(hand|join|start|quit|shout|play|all|draw|pass):([a-f0-9]{8})(?::([a-z0-9]{2,6}))?(?::([cslp]|\d{1,20}))?$/;
+const BUTTON_RE = /^cx:(hand|join|start|quit|shout|play|all|draw|pass):([a-f0-9]{8})(?::([a-z0-9]{2,6}))?(?::([rjvb]|\d{1,20}))?$/;
 const MIN_BET = 10;
 const MAX_BET = 10_000;
 const DEFAULT_BET = 100;
@@ -27,15 +28,17 @@ const MAX_TURNS = 200; // partie sans fin : le moins de cartes gagne
 const DONE_KEEP_MS = 10 * 60_000;
 const COOLDOWN_MS = 2_000;
 
+// Les quatre couleurs du jeu. style : celui de leurs boutons Discord, au plus près ; color : la tranche de la table.
 const FAMILIES = {
-  c: { name: 'Couronne', fallback: '👑' }, s: { name: 'Slime', fallback: '🩷' }, l: { name: 'Lame', fallback: '🟣' }, p: { name: 'Poison', fallback: '🍀' },
+  r: { name: 'Rose', fallback: '🩷', style: 4, color: 0xf0447f }, j: { name: 'Or', fallback: '🟨', style: 2, color: 0xffb81f },
+  v: { name: 'Violet', fallback: '🟪', style: 1, color: 0x8450e0 }, b: { name: 'Turquoise', fallback: '🩵', style: 3, color: 0x0fb5ae },
 };
 const NUMBERS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
 const SPECIALS = { gel: { name: 'Gel', fallback: '❄️' }, ret: { name: 'Retour', fallback: '🔁' }, gif: { name: 'Gifle', fallback: '✋' } };
 const WILDS = { joker: { name: 'Joker', fallback: '🌈', copies: 4 }, bombe: { name: 'Bombe', fallback: '💣', copies: 4 }, troc: { name: 'Troc', fallback: '🔄', copies: 2 } };
 const PENALTY = { gif: 2, bombe: 4 };
 
-// Une carte est sa clé : « c5 » (Couronne 5), « sgel » (Gel Slime), « bombe ».
+// Une carte est sa clé : « r5 » (Rose 5), « bgel » (Gel Turquoise), « bombe ».
 const familyOf = (card) => (Object.hasOwn(WILDS, card) ? null : card[0]);
 const valueOf = (card) => (Object.hasOwn(WILDS, card) ? card : card.slice(1));
 const isNumber = (card) => NUMBERS.includes(valueOf(card));
@@ -46,6 +49,7 @@ const label = (card) => (WILDS[card] ? WILDS[card].name : SPECIALS[valueOf(card)
 const fallback = (card) => (WILDS[card] ? WILDS[card].fallback : `${FAMILIES[familyOf(card)].fallback}${SPECIALS[valueOf(card)] ? SPECIALS[valueOf(card)].fallback : `${valueOf(card)}️⃣`}`);
 const icon = (card) => appEmojis.markup(`ch_${card}`, fallback(card));
 const backIcon = () => appEmojis.markup('ch_dos', '🂠');
+const backIconButton = () => appEmojis.button('ch_dos', '🃏');
 const buttonIcon = (card) => appEmojis.button(`ch_${card}`, WILDS[card] ? WILDS[card].fallback : FAMILIES[familyOf(card)].fallback);
 
 function newDeck(rand = Math.random) {
@@ -289,66 +293,82 @@ const row = (...components) => ({ type: 1, components });
 const btn = (g, style, text, emoji, action, rest = '', disabled = false) => ({ type: 2, style, label: text, ...(emoji ? { emoji: typeof emoji === 'string' ? { name: emoji } : emoji } : {}), custom_id: `cx:${action}:${g.id}${rest}`, disabled });
 const stakeText = (g) => (g.stake ? `Mise **${fmt(g.stake)}** ${economy.UNIT} chacun` : 'Partie pour le fun');
 
+// La carte en grand dans le message, servie par le site (Discord n'affiche pas le SVG).
+const picture = (card) => (config.siteOn() ? { url: `${config.siteBaseUrl()}/static/chaos/${card}.png` } : null);
+const COLORS = Object.values(FAMILIES).map((f) => f.fallback).join('');
+
 function gameMessage(g) {
   const footer = { text: `${g.stake ? `Le gagnant empoche les mises, moins ${Math.round(economy.DUEL_FEE * 100)} % pour la banque` : 'Sans mise'} · 2 à ${SEATS} joueurs` };
-  const embed = (color, title, lines, components) => ({ content: '', embeds: [{ color, title, description: lines.filter((l) => l !== null).join('\n'), footer }], components, allowed_mentions: NO_PING });
-  const said = g.lastAction ? `*${g.lastAction}*` : null;
+  const embed = (color, title, lines, components, card = null) => ({ content: '', embeds: [{ color, title, description: lines.filter((l) => l !== null).join('\n'), footer, ...(card && picture(card) ? { thumbnail: picture(card) } : {}) }], components, allowed_mentions: NO_PING });
+  const said = g.lastAction ? `-# ${g.lastAction}` : null;
   if (g.state === 'wait') {
-    return embed(0x8b5cf6, '🌪️ Chaos · la table', [
-      `${stakeText(g)}. Videz votre main avant les autres.`, '',
-      ...g.seats.map((p) => `🪑 <@${p.id}>${p.web ? ' 🌐' : ''}`), '',
-      g.seats.length < 2 ? `Il manque un joueur. Fermeture ${until(g.deadline)}.` : `Départ ${until(g.deadline)}, ou dès que <@${g.seats[0].id}> lance.`,
-    ], [row(btn(g, 3, g.stake ? `Rejoindre (${fmt(g.stake)})` : 'Rejoindre', '💺', 'join'), btn(g, 1, 'Lancer', '▶️', 'start', '', g.seats.length < 2), btn(g, 2, 'Quitter', '🚪', 'quit'), ...economy.siteButtons(COMMAND_NAME))]);
+    return embed(0x8b5cf6, '🃏 Chaos · la table est ouverte', [
+      `${COLORS}  ${stakeText(g)}`, 'Videz votre main avant les autres.', '',
+      ...g.seats.map((p) => `🪑 <@${p.id}>${p.web ? ' 🌐' : ''}`),
+      ...Array.from({ length: SEATS - g.seats.length }, () => '▫️ *place libre*'), '',
+      g.seats.length < 2 ? `⏳ Il manque un joueur · fermeture ${until(g.deadline)}` : `⏳ Départ ${until(g.deadline)}, ou dès que <@${g.seats[0].id}> lance`,
+    ], [row(btn(g, 3, g.stake ? `Rejoindre (${fmt(g.stake)})` : 'Rejoindre', '💺', 'join'), btn(g, 1, 'Lancer', '▶️', 'start', '', g.seats.length < 2), btn(g, 2, 'Quitter', '🚪', 'quit'), ...economy.siteButtons(COMMAND_NAME))], 'dos');
   }
   if (g.state === 'done') {
     const r = g.result;
-    if (!r) return embed(0x4f545c, '🌪️ Chaos · table fermée', [said, '-# `/chaos` pour en rouvrir une'], economy.siteRow(COMMAND_NAME));
+    if (!r) return embed(0x4f545c, '🃏 Chaos · table fermée', [said, '-# `/chaos` pour en rouvrir une'], economy.siteRow(COMMAND_NAME));
     const how = { empty: 'a vidé sa main', alone: 'reste seul à la table', turns: 'a le moins de cartes au bout de 200 tours' }[r.why];
     return embed(0xfee75c, r.winner ? '🏆 Chaos · partie finie' : '🤝 Chaos · égalité', [
-      said, '',
-      r.winner ? `<@${r.winner}> ${how}${r.pot ? ` et empoche **${fmt(r.pot)}** ${economy.UNIT} (${fmt(r.fee)} pour la banque)` : ''}.` : `Égalité au bout de 200 tours${g.stake ? ' : mises rendues' : ''}.`,
-      ...r.left.filter((x) => x.id !== r.winner).map((x) => `-# <@${x.id}> : ${economy.plural(x.cards, 'carte')}`),
-      '', '-# `/chaos` pour rejouer',
-    ], economy.siteRow(COMMAND_NAME));
+      r.winner ? `## 🏆 <@${r.winner}>` : null,
+      r.winner ? `${how}${r.pot ? ` et empoche **${fmt(r.pot)}** ${economy.UNIT} (${fmt(r.fee)} pour la banque)` : ''}.` : `Égalité au bout de 200 tours${g.stake ? ' : mises rendues' : ''}.`, '',
+      ...r.left.filter((x) => x.id !== r.winner).map((x) => `<@${x.id}> · ${economy.plural(x.cards, 'carte')}`),
+      '', said, '-# `/chaos` pour rejouer',
+    ], economy.siteRow(COMMAND_NAME), g.pile.length ? top(g) : null);
   }
   const p = g.seats[g.turn];
-  const order = g.seats.map((q) => `${q === p ? '▶️' : '▫️'} <@${q.id}>${q.web ? ' 🌐' : ''} · ${backIcon()} **${q.hand.length}**`);
-  return embed(0x8b5cf6, `🌪️ Chaos${g.stake ? ` · pot ${fmt(potOf(g))}` : ''}`, [
-    `## ${icon(top(g))} ${g.dir > 0 ? '⬇️' : '⬆️'}`,
-    `Famille demandée : **${FAMILIES[g.family].name}** ${FAMILIES[g.family].fallback}${g.pending ? ` · ⚠️ **+${g.pending}** en attente` : ''}`,
-    ...order, '', said,
-    `<@${p.id}>, à toi : ouvre **Mes cartes** · fin du tour ${until(g.deadline)}`,
+  const color = FAMILIES[g.family];
+  const next = g.seats[nextSeat(g, g.turn)];
+  const order = g.seats.map((q) => `${q === p ? '▶️ **' : '▫️ '}<@${q.id}>${q === p ? '**' : ''}${q.web ? ' 🌐' : ''} · ${backIcon()} ${q.hand.length}${q.hand.length === 1 ? ' ☝️' : ''}${q === next && g.seats.length > 2 ? ' · *ensuite*' : ''}`);
+  return embed(color.color, `🃏 Chaos${g.stake ? ` · pot ${fmt(potOf(g))} ${economy.UNIT}` : ''}`, [
+    picture(top(g)) ? null : `## ${icon(top(g))}`,
+    `### ${color.fallback} ${color.name}`,
+    `${label(top(g))} sur la table · sens ${g.dir > 0 ? '⬇️' : '⬆️'}`,
+    g.pending ? `⚠️ **+${g.pending} cartes** à encaisser ou à renvoyer` : null, '',
+    ...order, '',
+    `⏳ <@${p.id}>, à toi · fin du tour ${until(g.deadline)}`,
     g.shout ? `⚡ <@${g.shout.id}> n'a plus qu'une carte : premier clic sur **Dernière !**` : null,
-  ], [row(btn(g, 1, 'Mes cartes', '🎴', 'hand'), ...(g.shout ? [btn(g, 4, 'Dernière !', '⚡', 'shout')] : []), btn(g, 2, 'Abandonner', '🏳️', 'quit'), ...economy.siteButtons(COMMAND_NAME))]);
+    said,
+  ], [row(btn(g, 3, 'Mes cartes', '🎴', 'hand'), ...(g.shout ? [btn(g, 4, 'Dernière !', '⚡', 'shout')] : []), btn(g, 2, 'Abandonner', '🏳️', 'quit'), ...economy.siteButtons(COMMAND_NAME))], top(g));
 }
 
 const sorted = (hand) => [...hand].sort((a, b) => CARD_KEYS.indexOf(a) - CARD_KEYS.indexOf(b));
+const SHORT = { gel: 'Gel', ret: 'Retour', gif: '+2', joker: 'Joker', bombe: '+4', troc: 'Troc' };
+// Le bouton d'une carte est de sa couleur (gris pour l'or et les jokers, l'image de la carte les distingue).
+const styleOf = (card) => (familyOf(card) ? FAMILIES[familyOf(card)].style : 2);
 // Main d'un joueur, pour lui seul (réponse éphémère) : ses cartes, et à son tour un bouton par carte jouable.
-// ask : { card } une fois un joker, une bombe ou un troc cliqué, pour choisir la famille ou le joueur (nameOf donne son nom).
+// ask : { card } une fois un joker, une bombe ou un troc cliqué, pour choisir la couleur ou le joueur (nameOf donne son nom).
 function handMessage(id, userId, { ask = null, nameOf = () => null } = {}) {
   const g = get(id);
   const p = g && g.state === 'play' && seatOf(g, userId);
   if (!p) return null;
   const mine = g.seats[g.turn] === p;
   const cards = sorted(p.hand).map(icon).join(' ');
-  const head = `${cards.length > 1800 ? sorted(p.hand).map(label).join(', ') : `## ${cards}`}\nSur la table : ${icon(top(g))} ${label(top(g))} · famille **${FAMILIES[g.family].name}**`;
+  const color = FAMILIES[g.family];
+  const head = `${cards.length > 1700 ? sorted(p.hand).map(label).join(', ') : `## ${cards}`}\nSur la table : ${icon(top(g))} **${label(top(g))}** · couleur ${color.fallback} **${color.name}**${g.pending ? ` · ⚠️ **+${g.pending}**` : ''}`;
   const reply = (text, components) => ({ content: `${head}\n${text}`, embeds: [], components });
-  if (!mine) return reply(`Au tour de <@${g.seats[g.turn].id}>. Ce message se met à jour tout seul.`, []);
+  const cry = g.shout ? [btn(g, 4, g.shout.id === userId ? 'Dernière !' : 'Contrer (+2)', '⚡', 'shout')] : [];
+  if (!mine) return reply(`⏳ Au tour de <@${g.seats[g.turn].id}>. Ce message se met à jour tout seul.`, cry.length ? [row(...cry)] : []);
   const can = choices(g, userId);
   if (ask && can.includes(ask)) {
     const list = ask === 'troc'
-      ? g.seats.filter((q) => q !== p).map((q) => btn(g, 2, `${(nameOf(q.id) || 'Joueur').slice(0, 30)} (${q.hand.length})`, '🔄', 'play', `:${ask}:${q.id}`))
-      : Object.entries(FAMILIES).map(([f, x]) => btn(g, 2, x.name, x.fallback, 'play', `:${ask}:${f}`));
-    return reply(ask === 'troc' ? '**Troc** : avec qui échanges-tu ta main ?' : `**${label(ask)}** : quelle famille ?`, [row(...list), row(btn(g, 2, 'Retour à mes cartes', '↩️', 'hand'))]);
+      ? g.seats.filter((q) => q !== p).map((q) => btn(g, 1, `${(nameOf(q.id) || 'Joueur').slice(0, 30)} · ${economy.plural(q.hand.length, 'carte')}`, '🔄', 'play', `:${ask}:${q.id}`))
+      : Object.entries(FAMILIES).map(([f, x]) => btn(g, x.style, `${x.name} (${p.hand.filter((c) => familyOf(c) === f).length})`, x.fallback, 'play', `:${ask}:${f}`));
+    return reply(ask === 'troc' ? '**Troc** : avec qui échanges-tu ta main ?' : `**${label(ask)}** : quelle couleur ? (entre parenthèses, tes cartes)`, [row(...list), row(btn(g, 2, 'Retour à mes cartes', '↩️', 'hand'))]);
   }
   const plays = sorted(can).flatMap((c) => {
     const count = isNumber(c) ? p.hand.filter((x) => valueOf(x) === valueOf(c)).length : 1;
-    return [btn(g, 1, label(c), buttonIcon(c), 'play', `:${c}`), ...(count > 1 && g.drawn === null ? [btn(g, 3, `Tous les ${valueOf(c)} (×${count})`, buttonIcon(c), 'all', `:${c}`)] : [])];
+    const short = SHORT[valueOf(c)] || valueOf(c);
+    return [btn(g, styleOf(c), short, buttonIcon(c), 'play', `:${c}`), ...(count > 1 && g.drawn === null ? [btn(g, styleOf(c), `${short} ×${count}`, buttonIcon(c), 'all', `:${c}`)] : [])];
   }).slice(0, 20);
-  const extra = g.drawn !== null ? btn(g, 2, 'Garder et passer', '⏭️', 'pass') : btn(g, 2, g.pending ? `Encaisser +${g.pending}` : 'Piocher', '🃏', 'draw');
+  const extra = g.drawn !== null ? btn(g, 2, 'Garder et passer', '⏭️', 'pass') : btn(g, g.pending ? 4 : 2, g.pending ? `Encaisser +${g.pending}` : 'Piocher', backIconButton(), 'draw');
   const rows = [];
   for (let i = 0; i < plays.length; i += 5) rows.push(row(...plays.slice(i, i + 5)));
-  return reply(`**À toi** (fin du tour ${until(g.deadline)})${g.drawn !== null ? `, tu as pioché ${label(g.drawn)}` : ''}.`, [...rows, row(extra)]);
+  return reply(`**À toi** · fin du tour ${until(g.deadline)}${g.drawn !== null ? ` · tu as pioché **${label(g.drawn)}**` : plays.length ? '' : ' · rien à poser'}`, [...rows, row(extra, ...cry)]);
 }
 
 function commandPayload() {

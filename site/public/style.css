@@ -1195,39 +1195,75 @@ html:has(:is(.context-media-viewer, .finder)[open]) { overflow: hidden; }
 .cs-roulette .cs-chip:not(:disabled):hover { background-color: transparent; scale: 1.08; }
 .cs-roulette .cs-chip.on { scale: 1.12; box-shadow: 0 0 0 3px var(--gold); }
 
-/* Chaos : les joueurs en haut, la carte à suivre au milieu, sa main en bas. */
-.cs-chaos .cs-stage { display: flex; flex-direction: column; gap: 14px; background: radial-gradient(ellipse at 50% 0%, #5b2bd166, transparent 66%), linear-gradient(#1d1136, #0f081f); }
-.cx-info { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 0; color: #cdbdf2; font-size: .86rem; font-variant-numeric: tabular-nums; }
+/* Chaos : les adversaires en haut, la pioche et la défausse au milieu, sa main en éventail en bas. La table prend la couleur demandée. */
+.cs-chaos .cs-stage { position: relative; display: flex; flex-direction: column; gap: 12px; overflow: hidden; --c: #8b5cf6; background: radial-gradient(ellipse 80% 55% at 50% 48%, color-mix(in srgb, var(--c) 55%, transparent), transparent 72%), linear-gradient(#181430, #0d0b1c); }
+.cs-stage[data-family="r"], .cx-color.r { --c: #f0447f; }
+.cs-stage[data-family="j"], .cx-color.j { --c: #ffb81f; }
+.cs-stage[data-family="v"], .cx-color.v { --c: #8450e0; }
+.cs-stage[data-family="b"], .cx-color.b { --c: #0fb5ae; }
+.cx-info { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 0; color: #d9d4ee; font-size: .86rem; font-variant-numeric: tabular-nums; }
 .cx-info b { color: var(--text); font: 800 1.13rem/1.1 var(--font); text-transform: uppercase; }
-.cx-players { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; min-height: 52px; margin: 0; padding: 0; list-style: none; }
-.cx-players li { display: flex; align-items: center; gap: 8px; padding: 6px 12px 6px 6px; border-radius: 999px; background: #0008; border: 2px solid transparent; transition: border-color .2s; }
-.cx-players li.turn { border-color: var(--gold); }
-.cx-players li > span:last-child { display: grid; line-height: 1.2; }
-.cx-players small { color: #cdbdf2; }
-.cx-ring .av { width: 34px; height: 34px; }
-.cx-pile { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 14px; min-height: 130px; }
-.cx-pile .cx-card { width: 96px; }
-.cx-pile p { display: grid; justify-items: start; gap: 4px; margin: 0; color: #cdbdf2; font-size: .86rem; }
-.cx-pile strong { color: var(--gold); font-size: 1.5rem; }
-.cx-card { display: block; width: 72px; aspect-ratio: 1; user-select: none; }
-.cx-pile .cx-card + .cx-card { animation: cx-drop .25s ease-out; }
-@keyframes cx-drop { from { transform: translateY(-14px) scale(1.12); opacity: 0; } }
-.cx-fam.c { color: #ffc62b; } .cx-fam.s { color: #ff5fa8; } .cx-fam.l { color: #a47bff; } .cx-fam.p { color: #2fd39a; }
-.cx-said { min-height: 1.4em; margin: 0; text-align: center; color: #e6dcff; font-size: .92rem; }
-.cx-ask { display: grid; justify-items: center; gap: 8px; }
+.cx-clock { height: 5px; border-radius: 9px; background: #fff1; overflow: hidden; }
+.cx-clock[hidden] { display: none; }
+.cx-clock i { display: block; height: 100%; background: #fff8; transition: width .25s linear; }
+.cx-clock.mine i { background: var(--gold); }
+.cx-players { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; min-height: 58px; margin: 0; padding: 0; list-style: none; }
+.cx-players li { display: flex; align-items: center; gap: 9px; padding: 7px 14px 7px 8px; border: 2px solid transparent; border-radius: 16px; background: #0009; transition: border-color .2s, translate .2s var(--ease); }
+.cx-players li.turn { border-color: var(--gold); box-shadow: 0 0 18px #ffcc3355; translate: 0 3px; }
+.cx-players li.last { border-color: #f0447f; }
+.cx-players .du-face { width: 36px; height: 36px; }
+.cx-who { display: grid; line-height: 1.2; }
+.cx-who small { color: #cfc9e6; }
+.cx-backs { position: relative; display: block; width: 62px; height: 34px; }
+.cx-backs i { position: absolute; left: 21px; top: 3px; width: 21px; height: 28px; border: 1.5px solid #fff; border-radius: 4px; background: url(/static/chaos/dos.svg?v=2) center / cover; rotate: calc(var(--i) * 9deg); translate: calc(var(--i) * 6px) 0; transform-origin: 50% 100%; }
+.cx-pile { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 26px; min-height: 160px; margin-block: auto; }
+.cx-pile[hidden] { display: none; }
+.cx-card { display: block; width: 78px; aspect-ratio: 104 / 128; user-select: none; filter: drop-shadow(0 6px 8px #0008); }
+.cx-deck { position: relative; display: grid; justify-items: center; padding: 0; border: 0; background: none; color: var(--text); font: 800 .82rem/1 var(--font); text-transform: uppercase; }
+.cx-deck .cx-card { width: 96px; filter: drop-shadow(3px 3px 0 #2b2540) drop-shadow(6px 6px 0 #1a1630) drop-shadow(0 8px 10px #0009); transition: translate .15s var(--ease); }
+.cx-deck span { min-height: 1.2em; margin-top: 12px; }
+.cx-deck.go { cursor: pointer; }
+.cx-deck.go .cx-card { animation: cx-call 1.4s ease-in-out infinite; }
+.cx-deck.go:hover .cx-card { translate: 0 -6px; }
+.cx-discard { position: relative; width: 116px; aspect-ratio: 104 / 128; }
+.cx-discard .cx-card { position: absolute; inset: 0; width: 100%; }
+.cx-discard .cx-card:nth-last-child(2) { rotate: -11deg; filter: brightness(.7); }
+.cx-discard .cx-card:nth-last-child(3) { rotate: 13deg; filter: brightness(.55); }
+.cx-discard .cx-card:last-child { animation: cx-drop .3s var(--ease); filter: drop-shadow(0 0 16px color-mix(in srgb, var(--c) 80%, transparent)); }
+.cx-colour { display: grid; justify-items: center; gap: 5px; min-width: 76px; margin: 0; color: #d9d4ee; font-size: .82rem; }
+.cx-colour b { padding: 5px 14px; border-radius: 999px; background: var(--c); color: #fff; font-size: .95rem; text-shadow: 0 1px 2px #0008; text-transform: uppercase; }
+.cx-colour strong { color: var(--gold); font-size: 1.9rem; line-height: 1; }
+.cx-said { min-height: 1.4em; margin: 0; text-align: center; color: #e9e5f8; font-size: .9rem; }
+.cx-said.end { font: 800 1.5rem/1.2 var(--font); color: var(--gold); animation: cx-drop .4s var(--ease); }
+.cx-cry { align-self: center; padding: 12px 26px; border: 3px solid #fff; border-radius: 999px; background: #f0447f; color: #fff; font: 800 1.05rem/1 var(--font); text-transform: uppercase; cursor: pointer; animation: cx-call 1s ease-in-out infinite; }
+.cx-cry[hidden] { display: none; }
+.cx-ask { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; padding: 16px; background: #0b0918d9; }
 .cx-ask[hidden] { display: none; }
-.cx-ask > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
-.cx-hand { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: 4px; min-height: 92px; margin-top: auto; }
-.cx-slot { display: grid; justify-items: center; gap: 2px; }
-.cx-slot button { padding: 0; border: 0; background: none; cursor: pointer; transition: translate .15s, filter .15s; }
-.cx-slot button:disabled { cursor: default; filter: brightness(.55) saturate(.7); }
-.cx-slot.ok > button:not(:disabled):hover { translate: 0 -8px; }
-.cx-slot.drawn > button { filter: drop-shadow(0 0 8px var(--gold)); }
-.cx-slot .cx-all { padding: 2px 8px; border-radius: 999px; background: var(--hot); color: var(--ink); font-size: .72rem; font-weight: 750; }
+.cx-box { display: grid; justify-items: center; gap: 14px; text-align: center; animation: cx-drop .2s var(--ease); }
+.cx-colors { display: grid; grid-template-columns: repeat(2, 130px); gap: 10px; }
+.cx-color { display: grid; place-content: center; gap: 3px; height: 92px; border: 3px solid #fff; border-radius: 18px; background: var(--c); color: #fff; font: 800 1.05rem/1 var(--font); text-shadow: 0 1px 3px #0009; cursor: pointer; transition: scale .12s var(--ease); }
+.cx-color:hover, .cx-foe:hover { scale: 1.06; }
+.cx-color small { font-size: .72rem; }
+.cx-foes { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.cx-foe { display: grid; justify-items: center; gap: 4px; min-width: 110px; padding: 12px; border: 2px solid #fff4; border-radius: 16px; background: #231f3f; color: var(--text); cursor: pointer; transition: scale .12s var(--ease); }
+.cx-hand { display: flex; justify-content: center; align-items: flex-end; min-height: 128px; padding: 22px 8px 4px; }
+.cx-hand.many { flex-wrap: wrap; row-gap: 12px; }
+.cx-hand.many .cx-slot { flex: 0 0 56px; min-width: 0; rotate: none; translate: none; }
+.cx-slot { position: relative; flex: 0 1 82px; min-width: 0; display: flex; justify-content: center; rotate: calc(var(--i) * 2.2deg); translate: 0 calc(var(--i) * var(--i) * 1.1px); }
+.cx-slot > button:first-child { flex: none; padding: 0; border: 0; background: none; cursor: pointer; transition: translate .15s var(--ease), filter .15s; }
+.cx-slot > button:disabled { cursor: default; filter: brightness(.55) saturate(.75); }
+.cx-slot.ok { z-index: 1; }
+.cx-slot.ok > button:first-child { translate: 0 -10px; }
+.cx-slot.ok:hover, .cx-slot:focus-within { z-index: 3; }
+.cx-slot.ok > button:first-child:not(:disabled):hover { translate: 0 -22px; }
+.cx-slot.drawn > button:first-child { filter: drop-shadow(0 0 10px var(--gold)); }
+.cx-slot .cx-all { position: absolute; top: -22px; padding: 3px 9px; border: 2px solid #fff; border-radius: 999px; background: var(--hot); color: var(--ink); font-size: .75rem; font-weight: 800; cursor: pointer; }
 .cx-quit { border: 0; background: none; color: var(--muted); font-size: .8rem; text-decoration: underline; cursor: pointer; }
 .cx-quit[hidden] { display: none; }
-@media (prefers-reduced-motion: reduce) { .cx-pile .cx-card + .cx-card { animation: none; } }
-@media (max-width: 720px) { .cx-card { width: 62px; } .cx-pile .cx-card { width: 82px; } }
+@keyframes cx-drop { from { translate: 0 -18px; scale: 1.15; opacity: 0; } }
+@keyframes cx-call { 50% { scale: 1.06; } }
+@media (prefers-reduced-motion: reduce) { .cx-discard .cx-card:last-child, .cx-deck.go .cx-card, .cx-cry, .cx-said.end, .cx-box { animation: none; } }
+@media (max-width: 720px) { .cx-info b { font-size: .95rem; } .cx-card { width: 66px; } .cx-deck .cx-card { width: 76px; } .cx-discard { width: 92px; } .cx-pile { gap: 16px; } .cx-slot { flex-basis: 68px; } .cx-hand.many .cx-slot { flex-basis: 40px; } .cx-backs { display: none; } .cx-hand { padding-inline: 4px; } }
 
 /* Poker : table sombre au liseré vert, rebord rose, six places. */
 .cs-poker .cs-stage { gap: 8px; background: radial-gradient(ellipse at 50% 0%, #3f6416, transparent 66%), linear-gradient(#18230f, #0b120b); }
