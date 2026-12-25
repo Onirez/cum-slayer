@@ -354,7 +354,7 @@ function handMessage(id, userId, { ask = null, nameOf = () => null } = {}) {
 function commandPayload() {
   return {
     name: COMMAND_NAME,
-    description: 'Chaos, le jeu de cartes du Royaume (2 à 6) : ouvre la table ou rejoins-la, le gagnant empoche les mises',
+    description: 'Chaos, le jeu de cartes du Royaume (2 à 6) : ouvre la table ou rejoins-la',
     dm_permission: false,
     options: [{ type: 4, name: 'mise', description: `Mise de chacun en ${economy.UNIT} (${MIN_BET} à ${fmt(MAX_BET)}, ${DEFAULT_BET} par défaut, 0 pour le fun)`, required: false, min_value: 0, max_value: MAX_BET }],
   };
