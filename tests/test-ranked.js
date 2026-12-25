@@ -70,6 +70,24 @@ for (let i = 0; i < 7; i++) ranked.record('duel', id(60), id(61), { now: NOW });
 const capped = ranked.record('duel', id(60), id(61), { now: NOW });
 ok(capped.ranked === false && !capped.rewards, 'plafond par duo atteint : ni Elo ni ROY');
 
+// ---- duel amical : la mise se joue, pas l'Elo ----
+const echecs = require('../src/echecs'); const p4 = require('../src/puissance4'); const pfc = require('../src/duel');
+const [F, G] = [id(70), id(71)];
+const ids = {};
+const elo = () => T([games.GENERAL, ...games.GAMES].map((g) => duel.load(g.file()).players[F] || null));
+const eloBefore = elo(); const cashBefore = eco.balance(F) + eco.balance(G);
+for (const [name, engine] of [['pfc', pfc], ['echecs', echecs], ['puissance4', p4]]) {
+  const c = engine.challenge({ channelId: 'c', a: F, b: G, stake: 100, friendly: true, now: NOW });
+  engine.accept(c.game.id, G, NOW);
+  const g = c.game; ids[name] = g.id;
+  if (name === 'pfc') { pfc.move(g.id, F, 'p', NOW); pfc.move(g.id, G, 'c', NOW); pfc.move(g.id, F, 'p', NOW); pfc.move(g.id, G, 'c', NOW); }
+  else { for (let i = 0; i < 3; i++) engine.sweep(NOW); engine.resign(g.id, G); }
+  ok(g.state === 'done' && g.rating.friendly === true && !g.rating.ranked && g.stake.done.winner === F, `${name} amical : la mise va au gagnant, sans classement`);
+}
+ok(elo() === eloBefore && eco.balance(F) + eco.balance(G) === cashBefore - 3 * 10, 'amical : ni Elo ni récompense, seule la commission de la banque sort du duo');
+const re = pfc.rematch(ids.pfc, F, NOW);
+ok(re.ok && re.game.friendly, 'rejouer un duel amical reste amical');
+
 // ---- pas de saisons (retirées par le créateur le 24 déc. 2026) : rien ne repart de zéro au changement de mois ----
 const eloOf = (file, who) => duel.load(file).players[who].elo;
 const before = eloOf(games.GENERAL.file(), W);

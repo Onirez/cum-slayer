@@ -84,6 +84,7 @@ function createDuels({ face, players = () => [], post = () => {}, sync = () => {
     const s = g.stake?.done;
     if (s) r.net = !s.winner ? 0 : s.winner === id ? s.pot - g.stake.amount : -g.stake.amount;
     if (g.level) r.note = 'Partie contre l’IA, non classée.';
+    else if (g.rating?.friendly) r.note = 'Duel amical : l’Elo ne bouge pas.';
     else if (g.rating?.short) r.note = 'Partie trop courte pour le classement.';
     else if (g.rating && !g.rating.ranked) r.note = `Déjà ${duel.PAIR_RANKED_PER_DAY} parties classées ensemble aujourd’hui : celle-ci ne compte pas.`;
     else if (g.rating) {
@@ -122,7 +123,7 @@ function createDuels({ face, players = () => [], post = () => {}, sync = () => {
     const pair = sides(jeu, g);
     const me = pair ? pair.indexOf(id) : g.a === id ? 0 : 1;
     const base = {
-      id: g.id, state: g.state === 'pending' ? 'challenge' : g.state, me, deadline: g.deadline, stake: g.stake?.amount || 0, level: g.level,
+      id: g.id, state: g.state === 'pending' ? 'challenge' : g.state, me, deadline: g.deadline, stake: g.stake?.amount || 0, friendly: Boolean(g.friendly), level: g.level,
       players: (pair || [g.a, g.b]).map((p) => (p ? { id: p, ...face(p) } : { ai: true, name: 'L’IA', level: levelName(jeu, g).toLowerCase() })),
       ...(g.state === 'done' ? { result: resultOf(jeu, g, id, me) } : {}),
     };
@@ -167,7 +168,7 @@ function createDuels({ face, players = () => [], post = () => {}, sync = () => {
       const target = players().find((p) => p.id === b.contre && p.id !== user.id);
       if (!target) return { ok: false, reason: 'who' };
       const stake = b.mise ? economy.parseBet(b.mise, economy.balance(user.id), stakes.MAX) ?? -1 : 0;
-      res = await economy.charge(user.id, 'duel', () => engine.challenge({ channelId: WEB, a: user.id, b: target.id, stake }));
+      res = await economy.charge(user.id, 'duel', () => engine.challenge({ channelId: WEB, a: user.id, b: target.id, stake, friendly: b.amical === true }));
       what = `target=${target.id}${stake ? ` stake=${stake}` : ''}`;
     }
     if (!res.ok) return res.reason === 'busy' ? { ok: false, reason: 'engaged' } : res;

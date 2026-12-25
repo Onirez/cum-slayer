@@ -65,6 +65,7 @@ const MIN_RANKED_PLIES = 4; // en dessous, l'abandon ou le mat éclair ne compte
 // Classement Elo (src/ranked.js : même système et mêmes rangs que /duel) : parties entre deux membres seulement.
 function rate(g, winner) {
   if (g.level || !g.w || !g.bl) return null;
+  if (g.friendly) return { ranked: false, friendly: true };
   if (g.log.length < MIN_RANKED_PLIES) return { ranked: false, short: true };
   const draw = winner === null;
   const wId = draw ? g.w : playerOf(g, winner);
