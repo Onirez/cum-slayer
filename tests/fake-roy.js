@@ -2,7 +2,7 @@
 // Faux serveur de l'API des ROY (https://royaume-games.camilledugas.me/api/docs), en mémoire : mêmes routes, mêmes réponses. Pour les tests seulement.
 //
 // api.fail : pannes des prochains mouvements, une par demande : 'drop' (coupé avant d'être appliqué), 'lost' (appliqué, réponse perdue),
-// 'slow' (appliqué, réponse trop tardive) ou un code HTTP (rien n'est appliqué). api.down : plus rien ne répond.
+// 'slow' (appliqué, réponse trop tardive), 'late' (réponse tardive mais à temps : 600 ms) ou un code HTTP (rien n'est appliqué). api.down : plus rien ne répond.
 const http = require('http');
 
 const KEY = 'roy_cle-de-test';
@@ -54,6 +54,7 @@ async function start({ bank = 1_000_000, players = {} } = {}) {
       const [code, body] = move(path, JSON.parse(text));
       if (fail === 'lost') req.socket.destroy();
       else if (fail === 'slow') setTimeout(() => send(code, body), 1300);
+      else if (fail === 'late') setTimeout(() => send(code, body), 600);
       else send(code, body);
     });
   });

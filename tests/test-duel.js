@@ -161,7 +161,7 @@ g = start(A, C);
 const ids = [...duel.roundMessage(g).components[0].components.map((x) => x.custom_id), ...duel.challengeMessage(g).components[0].components.map((x) => x.custom_id)];
 ok(ids.length === 5 && ids.every((x) => duel.BUTTON_RE.test(x)), 'identifiants de boutons conformes');
 const cmd = duel.commandPayload();
-ok(cmd.name === 'duel' && cmd.dm_permission === false && cmd.options.map((o) => o.name).join() === 'membre,jeu,niveau,couleur,mise' && cmd.options[4].min_value === 10 && cmd.options[4].description.length <= 100 && cmd.options[1].choices.map((c) => c.value).join() === 'pfc,echecs,puissance4' && cmd.options[2].choices.length === 3, 'commande de salon uniquement (pas de DM)');
+ok(cmd.name === 'duel' && cmd.dm_permission === false && cmd.options.map((o) => o.name).join() === 'membre,jeu,niveau,couleur,amical,mise' && cmd.options[5].min_value === 10 && cmd.options[5].description.length <= 100 && cmd.options[1].choices.map((c) => c.value).join() === 'pfc,echecs,puissance4' && cmd.options[2].choices.length === 3, 'commande de salon uniquement (pas de DM)');
 
 fs.rmSync(tmp, { recursive: true, force: true });
 if (fail) { console.log(`${fail} échec(s)`); process.exit(1); }

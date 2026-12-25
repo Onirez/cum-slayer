@@ -653,28 +653,42 @@
     function deal(box, cards, hidden = 0, delay = 0) {
       const keys = [...cards.map((c) => c.r + c.s), ...Array(hidden).fill('?')];
       const had = [...box.children].map((n) => n.dataset.k);
+      const was = [...box.children].map((n) => n.offsetLeft);
       while (box.children.length > keys.length) box.lastChild.remove();
       keys.forEach((k, i) => {
         if (had[i] === k) return;
         const node = card(cards[i]);
         node.dataset.k = k;
-        node.classList.add(had[i] === '?' ? 'flip' : 'deal');
-        node.style.animationDelay = had[i] === '?' ? '0s' : `${delay + (had.length ? 0 : i * 0.16)}s`;
+        const turns = had[i] === '?' || (k === '?' && had[i] !== undefined); // un dos qui se découvre, ou une carte qu'on retourne
+        node.classList.add(turns ? 'flip' : 'deal');
+        node.style.animationDelay = turns ? '0s' : `${delay + (had.length ? 0 : i * 0.16)}s`;
         if (box.children[i]) box.children[i].replaceWith(node); else box.append(node);
+      });
+      // La rangée reste centrée : les cartes déjà là glissent à leur nouvelle place au lieu de sauter.
+      if (!calm.matches) [...box.children].forEach((node, i) => {
+        const dx = i < was.length ? was[i] - node.offsetLeft : 0;
+        if (dx) node.animate([{ transform: `translateX(${dx}px)` }, { transform: 'none' }], { duration: 260, easing: 'ease-out' });
       });
     }
     const total = (x) => (x.soft && x.total < 21 ? `${x.total} souple` : String(x.total));
     let last = null;
     return {
       draw(g) {
-        if (last !== g?.id) { dealer.replaceChildren(); mine.replaceChildren(); last = g?.id; }
+        // D'une partie à la table en attente (dos) puis à la suivante, les cartes se retournent sur place : rien n'est retiré.
+        if (g && last !== null && last !== g.id) { dealer.replaceChildren(); mine.replaceChildren(); }
+        last = g?.id ?? null;
         if (!g) {
           deal(dealer, [], 2);
-          mine.replaceChildren(h('div', { class: 'cs-hand' }, h('div', { class: 'cs-cards' }, card(null), card(null))));
+          while (mine.children.length > 1) mine.lastChild.remove();
+          if (!mine.firstChild) mine.append(h('div', { class: 'cs-hand' }, h('div', { class: 'cs-cards' }), h('span', { class: 'cs-who' })));
+          const box = mine.firstChild;
+          deal(box.firstChild, [], 2);
+          box.dataset.kind = '';
+          box.classList.remove('active', 'idle');
+          box.lastChild.replaceChildren();
           dealerTotal.textContent = '';
           shoe.textContent = '';
           top.set('21', 'Blackjack payé 3 pour 2. Le croupier tire sur 17 souple.');
-          last = null;
           return;
         }
         const over = g.state === 'done';

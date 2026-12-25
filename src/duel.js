@@ -132,9 +132,14 @@ function bonusText(r, wId, lId, name = mention) {
   return out.join('\n');
 }
 
+// Duel amical (demandé par le créateur le 25 déc. 2026) : la mise se joue, pas l'Elo ni les récompenses du classement.
+const FRIENDLY_END = '_🤝 Duel amical : l\'Elo ne bouge pas._';
+const FRIENDLY_LINE = '🤝 **Amical** : sans Elo';
+
 // Texte de fin d'une partie classée (échecs, puissance 4…) : variation d'Elo, rang et progression des deux joueurs.
 // r = résultat de recordResult ou { short: true } ; wId / lId = joueurs (vainqueur / perdant, ou les deux en cas de nulle).
 function ratingText(r, wId, lId, shortReason = 'Partie trop courte') {
+  if (r.friendly) return FRIENDLY_END;
   if (r.short) return `_${shortReason} : elle ne compte pas pour le classement._`;
   if (!r.ranked) return `_Ce duo a déjà fait ${PAIR_RANKED_PER_DAY} parties classées aujourd'hui : celle-ci ne compte pas._`;
   const sign = (n) => (n > 0 ? `+${n}` : n < 0 ? `${n}` : '±0');
@@ -151,13 +156,13 @@ const resetForTests = () => { table.reset(); finished.clear(); };
 // Fin d'un duel : sorti de la table, mais l'objet garde son résultat (le site le montre, site/duels.js). kind : manches, temps
 // (forfait), nulles, vide (personne n'a joué), refus, annule, expire.
 function close(g, kind, winner = null) { games.delete(g.id); g.state = 'done'; g.result = { kind, winner }; }
-const ended = (g, now) => finished.set(g.id, { a: g.a, b: g.b, names: g.names, channelId: g.channelId, stake: g.stake ? g.stake.amount : 0, endedAt: now });
+const ended = (g, now) => finished.set(g.id, { a: g.a, b: g.b, names: g.names, channelId: g.channelId, stake: g.stake ? g.stake.amount : 0, friendly: g.friendly, endedAt: now });
 
 // stake : mise de chaque joueur en ROY (0 = sans mise), débitée tout de suite au défieur.
-function challenge({ channelId, a, b, names = null, now = Date.now(), stake = 0 }) {
+function challenge({ channelId, a, b, names = null, now = Date.now(), stake = 0, friendly = false }) {
   if (a === b) return { ok: false, reason: 'self' };
   if (busy(a) || busy(b)) return { ok: false, reason: 'busy' };
-  const g = { id: newId(), channelId, a, b, state: 'pending', score: { [a]: 0, [b]: 0 }, rounds: 0, moves: {}, history: [], names, deadline: now + CHALLENGE_MS, message: null };
+  const g = { id: newId(), channelId, a, b, state: 'pending', score: { [a]: 0, [b]: 0 }, rounds: 0, moves: {}, history: [], names, friendly, deadline: now + CHALLENGE_MS, message: null };
   const st = stakes.open(g, stake);
   if (!st.ok) return st;
   games.set(g.id, g);
@@ -178,7 +183,7 @@ function rematch(id, userId, now = Date.now()) {
   const f = finished.get(id);
   if (!f || now - f.endedAt > REMATCH_MS) return { ok: false, reason: 'gone' };
   if (userId !== f.a && userId !== f.b) return { ok: false, reason: 'not_player' };
-  const res = challenge({ channelId: f.channelId, a: userId, b: userId === f.a ? f.b : f.a, names: f.names, now, stake: f.stake });
+  const res = challenge({ channelId: f.channelId, a: userId, b: userId === f.a ? f.b : f.a, names: f.names, now, stake: f.stake, friendly: f.friendly });
   if (res.ok) finished.delete(id);
   return res;
 }
@@ -219,7 +224,7 @@ function finish(g, winner, now, kind = 'manches') {
   ended(g, now);
   const loser = winner === g.a ? g.b : g.a;
   stakes.settle(g, winner);
-  g.rating = require('./ranked').record('duel', winner, loser, { now }); // chargé ici : ranked.js s'appuie sur ce fichier
+  g.rating = g.friendly ? { ranked: false, friendly: true } : require('./ranked').record('duel', winner, loser, { now }); // chargé ici : ranked.js s'appuie sur ce fichier
   return { result: g.rating };
 }
 
@@ -282,7 +287,7 @@ function challengeMessage(g) {
       title: '⚔️ Défi de duel',
       description: blocks(
         `${who(g, g.a)} défie ${who(g, g.b)} au **pierre-feuille-ciseaux**.`,
-        `🎯 Premier à **${WIN_ROUNDS}** manches\n📈 Points **Elo** en jeu (classé)${g.stake ? `\n${stakes.line(g)}` : ''}\n⏱️ Réponse <t:${unix(g.deadline)}:R>`,
+        `🎯 Premier à **${WIN_ROUNDS}** manches\n${g.friendly ? FRIENDLY_LINE : '📈 Points **Elo** en jeu (classé)'}${g.stake ? `\n${stakes.line(g)}` : ''}\n⏱️ Réponse <t:${unix(g.deadline)}:R>`,
         `_${plain(g, g.b)}, accepte ou dégonfle-toi avec les boutons._`,
       ),
     }],
@@ -352,7 +357,8 @@ function doneMessage(g, res, pool, rand = Math.random) {
     if (r.after.l.name !== r.before.l.name) ups.push(`🔻 ${who(g, res.loser)} tombe ${tag(r.after.l)}.`);
     parts.push(ups.join('\n'));
     parts.push(bonusText(r, res.winner, res.loser, (id) => `**${plain(g, id)}**`));
-  } else if (r) parts.push(`_Ce duo a déjà fait ${PAIR_RANKED_PER_DAY} duels classés aujourd'hui : celui-ci ne compte pas._`);
+  } else if (r && r.friendly) parts.push(FRIENDLY_END);
+  else if (r) parts.push(`_Ce duo a déjà fait ${PAIR_RANKED_PER_DAY} duels classés aujourd'hui : celui-ci ne compte pas._`);
   return msg({ color: COLOR.win, title: `🏁 ${plain(g, res.winner)} remporte le duel`, description: blocks(...parts) }, againButton(g));
 }
 
@@ -394,6 +400,7 @@ function commandPayload() {
       { type: 3, name: 'jeu', description: 'Le jeu (par défaut : pierre-feuille-ciseaux)', required: false, choices: GAMES.map((g) => ({ name: g.label, value: g.value })) },
       { type: 3, name: 'niveau', description: 'Contre l\'IA : son niveau (par défaut : moyen)', required: false, choices: Object.entries(AI_LEVELS).map(([value, l]) => ({ name: l.label, value })) },
       { type: 3, name: 'couleur', description: 'Contre l\'IA : qui commence (par défaut : toi)', required: false, choices: [{ name: 'Je commence (blancs / rouge)', value: 'w' }, { name: 'L\'IA commence (noirs / jaune)', value: 'b' }, { name: 'Au hasard', value: 'r' }] },
+      { type: 5, name: 'amical', description: 'Contre un membre : sans Elo ni récompense du classement, seule la mise se joue', required: false },
       { type: 4, name: 'mise', description: `Contre un membre : ta mise en ${economy.UNIT}, il mise pareil, le gagnant empoche tout (${stakes.MIN} à ${economy.fmt(stakes.MAX)})`, required: false, min_value: stakes.MIN, max_value: stakes.MAX },
     ],
   };

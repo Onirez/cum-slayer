@@ -81,7 +81,8 @@ const known = () => Boolean(local) || synced; // tant que rien n'est lu, on ne m
 
 const own = (id) => accounts.get(id) ?? (local ? local.start : 0);
 // Un versement pas encore confirmé compte déjà dans le solde affiché, et plus dans la banque.
-const waiting = (doc, id) => Object.values(doc.queue).reduce((t, e) => t + (e.kind === 'payment' ? 0 : (e.to || e.id) === id ? e.amount : e.id === id ? -e.amount : 0), 0);
+// Une mise jouée avant la réponse de l'API (key) est déjà partie.
+const waiting = (doc, id) => Object.values(doc.queue).reduce((t, e) => t + (e.kind === 'payment' ? (e.key && e.id === id ? -e.amount : 0) : (e.to || e.id) === id ? e.amount : e.id === id ? -e.amount : 0), 0);
 const balance = (id, doc = load()) => own(id) + waiting(doc, id);
 const hasAccount = (id) => Boolean(local) || accounts.has(id) || !known();
 // Pourquoi ce membre ne peut rien recevoir : 'api' (pas de clé) ou 'account' ; null si tout va bien.
@@ -159,18 +160,45 @@ function send(tx) {
 async function deliver(tx) {
   const e = load().queue[tx];
   if (!e) return { ok: false, reason: 'gone' };
-  const r = await roy[e.kind](tx, e);
+  if (e.after && load().queue[e.after]) return { ok: false, reason: 'wait' }; // gain d'une partie dont la mise n'est pas confirmée
+  return conclude(tx, e, await roy[e.kind](tx, e));
+}
+// Réponse de l'API à un mouvement de la file.
+async function conclude(tx, e, r) {
+  failedAt = r.reason === 'api' ? Date.now() : 0;
   await learnMove(e, r);
   // Pas de réponse, ou banque à sec : on réessaiera. Refus définitif : on oublie (un versement, seulement après LOST_MS).
   if (!r.ok && (['api', 'bank'].includes(r.reason) || (e.kind === 'payout' && Date.now() - e.at < LOST_MS))) return r;
   const doc = load();
-  if (!doc.queue[tx]) return r; // consommé entre-temps par sa partie (take)
+  const q = doc.queue[tx];
+  if (!q) return r; // consommé entre-temps par sa partie (take)
   delete doc.queue[tx];
   if (!r.ok) log(`economy: ${e.kind} dropped user=${e.id} amount=${e.amount} reason=${r.reason} label="${e.label}"`);
-  // Prélèvement dont on n'avait pas eu la réponse : la partie n'a jamais commencé, on le rend.
-  if (r.ok && e.kind === 'payment') order(doc, { kind: 'payout', id: e.id, amount: e.amount, label: `${e.label}, rendue` });
+  if (e.kind === 'payment') {
+    log(`roy payment ms=${Date.now() - e.at} ${r.ok ? 'ok' : r.reason}${q.key ? ' played' : ''}`);
+    if (q.key) { if (!r.ok) cancel(doc, tx, q); } // partie déjà lancée : payée, ou annulée
+    // Prélèvement sans partie (réponse arrivée trop tard, ou partie refusée entre-temps) : on le rend.
+    else if (r.ok) order(doc, { kind: 'payout', id: e.id, amount: e.amount, label: `${e.label}, rendue` });
+  }
   save(doc);
+  if (q.key && r.ok) setImmediate(() => { flush().catch((err) => log(`economy: flush failed: ${err.message}`)); }); // les gains qui l'attendaient
   return r;
+}
+// Mises jouées sans attendre l'API (demandé par le créateur le 25 déc. 2026) : aux mines, au pont et au blackjack, si l'API n'a pas
+// répondu au bout de INSTANT_MS et que le solde connu suffit, la partie démarre ; aucun gain ne part avant la confirmation, et une
+// mise finalement refusée annule la partie. Pas plus d'une mise en attente par membre.
+const INSTANT = new Set(['blackjack', 'mines', 'pont']);
+const INSTANT_MS = 300;
+const FAILED_MS = 60_000; // après un appel resté sans réponse, on attend de nouveau
+let failedAt = 0;
+const voids = {}; // jeu -> retire la partie annulée
+const onVoid = (game, fn) => { voids[game] = fn; };
+const unconfirmed = (doc, id, game = null) => Object.keys(doc.queue).filter((tx) => { const e = doc.queue[tx]; return e.kind === 'payment' && e.key && e.id === id && (!game || e.game === game); });
+function cancel(doc, tx, e) {
+  for (const [k, q] of Object.entries(doc.queue)) if (q.after === tx) delete doc.queue[k];
+  delete doc.pending[e.key];
+  if (voids[e.game]) voids[e.game](e.key);
+  log(`economy: game cancelled user=${e.id} game=${e.game} amount=${e.amount}`);
 }
 let flushing = false;
 async function flush() {
@@ -181,7 +209,7 @@ async function flush() {
 }
 
 // Prélève un membre pour la banque. L'intention est écrite avant l'appel : sans réponse, la file rejoue le prélèvement puis le rend.
-async function collect(id, amount, label) {
+async function collect(id, amount, label, game) {
   if (!roy.ready()) return { ok: false, reason: 'api' };
   const doc = load();
   if (own(id) < amount) { // ses gains en route d'abord, sans retenir la réponse à Discord
@@ -189,12 +217,21 @@ async function collect(id, amount, label) {
     await within(Promise.all(mine));
   }
   const tx = crypto.randomUUID();
-  const e = { kind: 'payment', id, amount, label, at: Date.now() };
-  const before = load(); before.queue[tx] = e; save(before);
+  const e = { kind: 'payment', id, amount, label, game, at: Date.now() };
+  const before = load();
+  const instant = INSTANT.has(game) && synced && Date.now() - failedAt > FAILED_MS
+    && own(id) - sum(Object.values(before.queue).filter((q) => q.kind !== 'payout' && q.id === id)) >= amount;
+  before.queue[tx] = e; save(before);
   const asked = roy.payment(tx, e);
   sending.set(tx, asked);
-  const r = await asked;
+  const r = instant ? await within(asked, INSTANT_MS) : await asked;
+  if (!r) { // trop long : la partie démarre, la réponse sera traitée à son arrivée
+    sending.set(tx, asked.then((late) => conclude(tx, e, late)).finally(() => sending.delete(tx)));
+    return { ok: true, tx, later: true };
+  }
   sending.delete(tx);
+  failedAt = r.reason === 'api' ? Date.now() : 0;
+  log(`roy payment ms=${Date.now() - e.at} ${r.ok ? 'ok' : r.reason}`);
   learnMove(e, r).catch(() => {}); // sans attendre : la réponse à Discord presse
   if (r.ok) return { ok: true, tx };
   if (r.reason !== 'api') { const after = load(); delete after.queue[tx]; save(after); }
@@ -214,16 +251,21 @@ async function charge(id, what, action) {
   turns.set(id, mine);
   try {
     await before;
-    const res = action();
+    let res = action();
+    if (res.reason === 'funds' && unconfirmed(load(), id).length) { // sa mise précédente d'abord (elle peut annuler sa partie)
+      await Promise.all(unconfirmed(load(), id).map(send));
+      res = action();
+      if (res.reason === 'funds' && unconfirmed(load(), id).length) return { ...res, reason: 'api' };
+    }
     if (res.reason === 'bank' && !synced) return { ...res, reason: 'api' }; // banque pas encore lue : elle n'est pas vide, on ne sait pas
     if (res.ok || res.reason !== 'funds' || !(res.need > 0)) return res;
-    const got = await collect(id, res.need, label);
+    const got = await collect(id, res.need, label, what);
     if (!got.ok) return { ...res, reason: got.reason, balance: got.balance ?? balance(id) };
-    paid = { id, amount: res.need, tx: got.tx };
+    paid = { id, amount: res.need, tx: got.tx, later: got.later };
     try { return action(); } finally {
       if (paid) {
         const doc = load();
-        if (doc.queue[paid.tx]) { // sinon déjà rendu : jamais deux fois
+        if (!paid.later && doc.queue[paid.tx]) { // sinon déjà rendu, ou rendu à l'arrivée de la réponse : jamais deux fois
           delete doc.queue[paid.tx];
           order(doc, { kind: 'payout', id, amount: paid.amount, label: `${label}, rendue` });
           save(doc);
@@ -237,14 +279,15 @@ async function charge(id, what, action) {
   }
 }
 // Consomme le prélèvement de charge(), dans doc que l'appelant enregistre : payé et utilisé d'un seul coup. false : rien de payé.
-function take(doc, id, amount) {
+function take(doc, id, amount, key = null) {
   if (local) {
     if (own(id) < amount) return false;
     accounts.set(id, own(id) - amount); vault += amount;
     return true;
   }
   if (!paid || paid.id !== id || paid.amount !== amount || !doc.queue[paid.tx]) return false;
-  delete doc.queue[paid.tx]; paid = null;
+  if (paid.later) doc.queue[paid.tx].key = key; else delete doc.queue[paid.tx];
+  paid = null;
   return true;
 }
 // D'un membre à un autre (don, braquage). later : l'API n'a pas répondu, le transfert partira dès qu'elle répondra.
@@ -304,7 +347,7 @@ function hold(id, key, amount, game) {
   const doc = load();
   if (amount === 0) return { ok: true, balance: balance(id, doc) }; // partie à 0 ROY : rien à bloquer
   if (!Number.isInteger(amount) || amount < 0) return { ok: false, balance: balance(id, doc) };
-  if (!take(doc, id, amount)) return { ok: false, balance: balance(id, doc), need: amount };
+  if (!take(doc, id, amount, key)) return { ok: false, balance: balance(id, doc), need: amount };
   doc.pending[key] = { id, amount: amount + (doc.pending[key] ? doc.pending[key].amount : 0), game };
   save(doc);
   return { ok: true, balance: balance(id, doc) };
@@ -313,7 +356,7 @@ function giveBack(doc, key) {
   const h = doc.pending[key];
   if (!h) return;
   delete doc.pending[key];
-  order(doc, { kind: 'payout', id: h.id, amount: h.amount, label: h.game === 'poker' ? 'Tapis repris au poker' : `Mise rendue ${WHERE[h.game]}` });
+  order(doc, { kind: 'payout', id: h.id, amount: h.amount, after: unconfirmed(doc, h.id, h.game)[0], label: h.game === 'poker' ? 'Tapis repris au poker' : `Mise rendue ${WHERE[h.game]}` });
 }
 // Rend une mise : tour annulé, défi refusé, départ de la table (avec son tapis)…
 function refund(key) { const doc = load(); giveBack(doc, key); save(doc); }
@@ -341,7 +384,7 @@ function settle(id, key, due, game) {
   if (!held && !due) return { payout: 0, balance: balance(id, doc), capped: false };
   delete doc.pending[key];
   const payout = Math.min(due, bankOf(doc));
-  order(doc, { kind: 'payout', id, amount: payout, label: `${payout === held ? 'Mise rendue' : 'Gain'} ${WHERE[game]}` });
+  order(doc, { kind: 'payout', id, amount: payout, after: unconfirmed(doc, id, game)[0], label: `${payout === held ? 'Mise rendue' : 'Gain'} ${WHERE[game]}` });
   bankMove(doc, id, held - payout);
   save(doc);
   return { payout, balance: balance(id, doc), capped: payout < due };
@@ -568,7 +611,7 @@ const gameName = (k) => CASINO[k].slice(CASINO[k].indexOf(' ') + 1);
 function recordCasino(id, game, bet, payout, mult = null, web = false) {
   if (!CASINO[game] || !(bet > 0)) return [];
   const doc = load(); const p = player(doc, id);
-  const won = playJackpots(doc, id, game, bet);
+  const won = unconfirmed(doc, id, game).length ? [] : playJackpots(doc, id, game, bet); // pas de jackpot sur une mise pas encore confirmée
   const casino = p.casino || (p.casino = {});
   const s = casino[game] || (casino[game] = { games: 0, bet: 0, net: 0, best: 0, mult: 0 });
   const net = payout + sum(won) - bet;
@@ -1074,7 +1117,7 @@ function commandPayload() {
 module.exports = {
   COMMAND_NAME, BUTTON_RE, UNIT, DAILY, CHIP, EMOJI_KEYS, TALK, TALK_EVERY_MS, TALK_DAILY_CAP, fmt, money, coin,
   jail, jailedUntil, JAIL_TEXT, BAIL, bail, bailMessage, EARNED, unlockTitle, noteTeamHeist, MEDALS, plural, CASINO, recordCasino, recentGames, casinoOf, summary, nextDailyAt, nextDaily,
-  open, useLocal, flush, refresh, fresh, balance, hasAccount, bank, maxWin, charge, hold, refund, settle, settleTable, transfer, reward, noReward, moneyWhy, closedFor,
+  open, onVoid, useLocal, flush, refresh, fresh, balance, hasAccount, bank, maxWin, charge, hold, refund, settle, settleTable, transfer, reward, noReward, moneyWhy, closedFor,
   DUEL_FEE, WIN_SHARE, RICH_BANK, payPot, TITLES, NO_TITLE, CUSTOM_TITLE, CUSTOM_MAX, cleanTitle: cleanTitleText, chooseTitle, STREAK_STEP, STREAK_MAX, JOKER_PRICE, buyJoker, jokerMessage, LOAN, LOAN_DUE, LOAN_LATE, LOAN_MAX_DUE, LOAN_UNDER, borrow, loanMessage, LOAN_BUTTON_RE, loanButtons, loanRow, brokeText, RETURNS, statsMessage, PAY_NAME, payPayload, takeBankReport, shopMessage, titleMessage, casinoBoards, casinoBoardMessage, onBigWin, bigWinMessage, jackpotsNow, jackpotWins, onJackpot, jackpotLine, jackpotWonLine, jackpotNewsMessage, jackpotMessage, siteButtons, siteRow, dailyOffer, claimDaily, ladder, load, parseBet, give, talk, resetTalkForTests,
   balanceMessage, dailyMessage, giveMessage, leaderboardMessage, bankMessage, cappedLine, BANK_SHORT, commandPayload,
 };

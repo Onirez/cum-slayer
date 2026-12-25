@@ -61,6 +61,7 @@ const alignText = (g) => `${{ 4: 'Quatre', 5: 'Cinq', 6: 'Six', 7: 'Sept' }[g.wi
 // Classement Elo (même système que /duel, fichier à part) : parties entre deux membres seulement.
 function rate(g, winner) {
   if (g.level || !g.p1 || !g.p2) return null;
+  if (g.friendly) return { ranked: false, friendly: true };
   if (g.moves.length < MIN_RANKED_MOVES) return { ranked: false, short: true };
   const draw = winner === null;
   const extra = extraOf(g);
