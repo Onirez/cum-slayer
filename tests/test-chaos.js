@@ -41,6 +41,10 @@ for (const key of chaos.EMOJI_KEYS) assert.ok(fs.existsSync(path.join(__dirname,
 const ignore = fs.readFileSync(path.join(__dirname, '..', '.dockerignore'), 'utf8');
 for (const ext of ['png', 'svg']) assert.ok(ignore.includes(`!assets/chaos-emojis/*.${ext}`), `.dockerignore laisse passer les ${ext} de Chaos`);
 
+// Discord refuse toute la commande au-delà de 100 caractères par description.
+const cmdDef = chaos.commandPayload();
+for (const x of [cmdDef, ...cmdDef.options]) assert.ok(x.description.length <= 100, `description de ${x.name} trop longue`);
+
 // ---------- table ----------
 reset();
 let r = chaos.join({ channelId: 'c', userId: A, stake: 200, now: NOW });
