@@ -14,6 +14,7 @@ const dataIo = require('./data_io');
 const config = require('./config');
 const roy = require('./roy');
 const jackpots = require('./jackpots');
+const casinoLog = require('./casino_log');
 const appEmojis = require('./app_emojis');
 const onServer = require('./on_server');
 const { msUntilNextParisMidnight } = require('./paris_time');
@@ -575,6 +576,7 @@ async function give(from, to, amount) {
   if (!Number.isInteger(amount) || amount < 1) return { ok: false, reason: 'amount' };
   if (!hasAccount(to)) return { ok: false, reason: 'noaccount' };
   const r = await transfer(from, to, amount, 'Don entre membres');
+  if (r.ok) casinoLog.addGift({ from, to, amount });
   return r.ok ? { ok: true, amount, later: r.later, from: balance(from), to: balance(to) } : { ...r, balance: r.balance ?? balance(from) };
 }
 
@@ -616,6 +618,7 @@ function recordCasino(id, game, bet, payout, mult = null, web = false) {
   const s = casino[game] || (casino[game] = { games: 0, bet: 0, net: 0, best: 0, mult: 0 });
   const net = payout + sum(won) - bet;
   s.games += 1; s.bet += bet; s.net += net;
+  casinoLog.add({ id, game, bet, payout: payout + sum(won), mult: MULT_GAMES.has(game) && payout > 0 ? mult : null, jackpot: sum(won) });
   s.seen = (s.seen || 0) + 1; s.wins = (s.wins || 0) + (net > 0 ? 1 : 0);
   s.won = (s.won || 0) + Math.max(0, net); s.lost = (s.lost || 0) + Math.max(0, -net);
   if (net > s.best) s.best = net;
@@ -789,6 +792,29 @@ function buyJoker(id, now = Date.now()) {
 // Classement : seulement les membres encore sur le serveur (src/on_server.js).
 function ladder(doc = load()) {
   return [...accounts.keys()].filter((id) => onServer.here(id)).map((id) => ({ id, balance: balance(id, doc) })).sort((a, b) => b.balance - a.balance || a.id.localeCompare(b.id));
+}
+
+// Vue d'ensemble de l'argent du casino pour la page des stats (/admin/casino) : banque, soldes, prêts, prison, boutique, et les bilans.
+function overview(now = Date.now()) {
+  const doc = load(); const today = parisDay(now);
+  const people = Object.entries(doc.players);
+  const rich = ladder(doc);
+  const b = doc.bankDay && doc.bankDay.day === today ? doc.bankDay : { in: 0, out: 0, gifts: 0 };
+  const prices = new Map([...TITLES, CUSTOM_TITLE].map((t) => [t.key, t.price]));
+  const titles = people.flatMap(([, p]) => (p.titles || []).filter((k) => prices.has(k)));
+  return {
+    known: known(), bank: bankOf(doc), day: { in: b.in, out: b.out, gifts: b.gifts || 0 },
+    accounts: rich.length, money: sum(rich.map((p) => ({ amount: p.balance }))),
+    balances: Object.fromEntries(rich.map((p) => [p.id, p.balance])),
+    pending: sum(Object.values(doc.pending)),
+    loans: people.filter(([, p]) => p.loan).length, owed: sum(people.map(([, p]) => ({ amount: p.loan || 0 }))),
+    jailed: people.filter(([, p]) => p.jail > now).length,
+    dailies: people.filter(([, p]) => p.daily === today).length,
+    streaks: Object.fromEntries(people.map(([id, p]) => [id, streakOf(p, now)]).filter(([, n]) => n > 0)),
+    titles: titles.length, titlesSpent: sum(titles.map((k) => ({ amount: prices.get(k) }))),
+    jackpots: jackpotsNow(doc), jackpotWins: doc.jackpotWins, heists: doc.heists,
+    bilans: Object.fromEntries(people.filter(([, p]) => p.casino).map(([id, p]) => [id, p.casino])),
+  };
 }
 
 // ---------- messages ----------
@@ -1117,7 +1143,7 @@ function commandPayload() {
 
 module.exports = {
   COMMAND_NAME, BUTTON_RE, UNIT, DAILY, CHIP, EMOJI_KEYS, TALK, TALK_EVERY_MS, TALK_DAILY_CAP, fmt, money, coin,
-  jail, jailedUntil, JAIL_TEXT, BAIL, bail, bailMessage, EARNED, unlockTitle, noteTeamHeist, MEDALS, plural, CASINO, recordCasino, recentGames, casinoOf, summary, nextDailyAt, nextDaily,
+  overview, jail, jailedUntil, JAIL_TEXT, BAIL, bail, bailMessage, EARNED, unlockTitle, noteTeamHeist, MEDALS, plural, CASINO, recordCasino, recentGames, casinoOf, summary, nextDailyAt, nextDaily,
   open, onVoid, useLocal, flush, refresh, fresh, balance, hasAccount, bank, maxWin, charge, hold, refund, settle, settleTable, transfer, reward, noReward, moneyWhy, closedFor,
   DUEL_FEE, WIN_SHARE, RICH_BANK, payPot, TITLES, NO_TITLE, CUSTOM_TITLE, CUSTOM_MAX, cleanTitle: cleanTitleText, chooseTitle, STREAK_STEP, STREAK_MAX, JOKER_PRICE, buyJoker, jokerMessage, LOAN, LOAN_DUE, LOAN_LATE, LOAN_MAX_DUE, LOAN_UNDER, borrow, loanMessage, LOAN_BUTTON_RE, loanButtons, loanRow, brokeText, RETURNS, statsMessage, PAY_NAME, payPayload, takeBankReport, shopMessage, titleMessage, casinoBoards, casinoBoardMessage, onBigWin, bigWinMessage, jackpotsNow, jackpotWins, onJackpot, jackpotLine, jackpotWonLine, jackpotNewsMessage, jackpotMessage, siteButtons, siteRow, dailyOffer, claimDaily, ladder, load, parseBet, give, talk, resetTalkForTests,
   balanceMessage, dailyMessage, giveMessage, leaderboardMessage, bankMessage, cappedLine, BANK_SHORT, commandPayload,

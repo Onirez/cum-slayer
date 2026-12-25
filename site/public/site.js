@@ -627,6 +627,23 @@ document.addEventListener('click', (event) => {
   }
 });
 
+// Tables des stats du casino : un clic sur un titre trie la colonne, un second l'inverse.
+document.addEventListener('click', (event) => {
+  const th = event.target.closest?.('table[data-sortable] th');
+  if (!th) return;
+  const order = th.getAttribute('aria-sort') === 'descending' ? 'ascending' : 'descending';
+  for (const other of th.parentElement.children) other.removeAttribute('aria-sort');
+  th.setAttribute('aria-sort', order);
+  const body = th.closest('table').tBodies[0];
+  const value = (row) => { const cell = row.cells[th.cellIndex]; return cell.dataset.v ?? cell.textContent; };
+  const rows = [...body.rows].sort((a, b) => {
+    const x = value(a); const y = value(b);
+    const diff = Number.isFinite(Number(x)) && Number.isFinite(Number(y)) ? Number(x) - Number(y) : String(x).localeCompare(String(y), 'fr');
+    return order === 'ascending' ? diff : -diff;
+  });
+  body.append(...rows);
+});
+
 // Filtres des logs appliqués sur place : la page ne se recharge pas, seules les lignes changent.
 function logFilters() {
   const params = new URLSearchParams(location.search);

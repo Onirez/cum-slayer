@@ -119,6 +119,17 @@ function build(dir = path.join(os.tmpdir(), 'cum-slayer-site-demo')) {
     9: { balance: 5_020, ...casino('mines', 19, -430, 900, 4.1) }, 10: { balance: 3_300, ...casino('blackjack', 52, 310, 1_500) },
   };
   const each = (pick) => Object.fromEntries(Object.entries(players).map(([n, p]) => [String(100000000000000000n + BigInt(n)), pick(p)]));
+  // Journal des parties inventé, pour la page des stats du casino.
+  const played = Array.from({ length: 900 }, (_, i) => {
+    const b = [10, 50, 100, 200, 500, 1000, 5000][Math.floor(rand() * rand() * 7)];
+    const m = rand() < 0.44 ? Math.round((1.2 + rand() * rand() * 6) * 100) / 100 : 0;
+    return JSON.stringify({ t: now - Math.floor((900 - i) * 1_900_000), id: String(100000000000000000n + BigInt(3 + Math.floor(rand() * 7 * rand() + rand()))),
+      g: ['crash', 'mines', 'blackjack', 'roulette', 'pont', 'casse', 'duel'][Math.floor(rand() * 7)], b, p: Math.floor(b * m), ...(m ? { m } : {}) });
+  });
+  fs.writeFileSync(path.join(dir, 'casino_games.jsonl'), `${played.join('\n')}\n`);
+  const who = () => String(100000000000000000n + BigInt(3 + Math.floor(rand() * 5)));
+  const gifts = Array.from({ length: 25 }, (_, i) => ({ t: now - (25 - i) * 9_000_000, from: who(), to: who(), n: [50, 100, 500, 1000][Math.floor(rand() * 4)] })).filter((g) => g.from !== g.to);
+  fs.writeFileSync(path.join(dir, 'casino_gifts.jsonl'), `${gifts.map((g) => JSON.stringify(g)).join('\n')}\n`);
   fs.writeFileSync(path.join(dir, 'economy.json'), JSON.stringify({
     players: each((p) => ({ casino: p.casino })), jackpots: { mega: 1_122_000, petit: 91_400 }, // 6 610 et 557
     jackpotWins: [{ id: '100000000000000004', key: 'petit', amount: 684, game: 'mines', at: now - 5 * 3_600_000 }],
