@@ -20,6 +20,10 @@ const { createAuth } = require('./auth');
 const { MEDIA_ORIGINS } = require('./context-media');
 const { createData } = require('./data');
 const V = require('./views');
+const Stats = require('./stats-views');
+const economy = require('../src/economy');
+const casinoStats = require('../src/casino_stats');
+const casinoLog = require('../src/casino_log');
 const { createCasino, GAMES, RULES } = require('./casino');
 const HOF = require('../src/halloffame');
 
@@ -59,8 +63,8 @@ const STATIC = {
   ...Object.fromEntries(GAMES.map((g) => [`/static/casino-${g}.webp`, [path.join(__dirname, 'public', `casino-${g}.webp`), 'image/webp']])),
   '/static/fonts/jakarta-variable.woff2': [path.join(__dirname, 'public', 'fonts', 'jakarta-variable.woff2'), 'font/woff2'],
 };
-const PAGES = /^\/(?:|login|logout|moi|casino(?:\/(?:api|flux))?|classement|membres(?:\/\d{5,30})?|fiches(?:\/\d{5,30})?|hall-of-fame(?:\/\d{5,30})?|guide|admin(?:\/logs(?:\/feed)?)?|auth\/(?:login|callback|demo))$/;
-const RETURN_PAGES = /^\/(?:|moi|casino|classement|membres(?:\/\d{5,30})?|fiches(?:\/\d{5,30})?|hall-of-fame(?:\/\d{5,30})?|guide|admin(?:\/logs)?)$/;
+const PAGES = /^\/(?:|login|logout|moi|casino(?:\/(?:api|flux))?|classement|membres(?:\/\d{5,30})?|fiches(?:\/\d{5,30})?|hall-of-fame(?:\/\d{5,30})?|guide|admin(?:\/logs(?:\/feed)?|\/casino)?|auth\/(?:login|callback|demo))$/;
+const RETURN_PAGES = /^\/(?:|moi|casino|classement|membres(?:\/\d{5,30})?|fiches(?:\/\d{5,30})?|hall-of-fame(?:\/\d{5,30})?|guide|admin(?:\/logs|\/casino)?)$/;
 const SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
@@ -286,6 +290,17 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
         log('site Hall of Fame context unavailable');
       }
       send(res, 200, V.hallContext({ user, demo, entry, context, guildId: auth.guildId, mentionFor }));
+    } else if (p === '/admin/casino') {
+      if (!user.admin) { send(res, 404, V.notFound({ user, demo })); return true; }
+      const pick = (name, list, other) => (Object.hasOwn(list, url.searchParams.get(name)) ? url.searchParams.get(name) : other);
+      const periode = pick('periode', Stats.PERIODS, 'tout');
+      const jeu = pick('jeu', Stats.STAT_GAMES, null);
+      const joueur = /^\d{5,30}$/.test(url.searchParams.get('joueur')) ? url.searchParams.get('joueur') : null;
+      const eco = economy.overview();
+      const span = Stats.PERIODS[periode][1];
+      const stats = casinoStats.compute({ entries: casinoLog.read(), gifts: casinoLog.readGifts(), bilans: eco.bilans, since: span ? Date.now() - span : 0, player: joueur, game: jeu });
+      const name = (id) => data.person(id)?.name || 'Membre anonyme';
+      send(res, 200, Stats.casinoStats({ user, demo, stats, money: eco, periode, jeu, joueur, name }));
     } else if (p === '/admin' || p === '/admin/logs' || p === '/admin/logs/feed') {
       if (!user.admin) { send(res, 404, V.notFound({ user, demo })); return true; }
       if (p === '/admin') return redirect(res, '/admin/logs'), true;

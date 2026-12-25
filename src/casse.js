@@ -13,6 +13,7 @@
 const crypto = require('crypto');
 const { newId, createTable, WEB } = require('./game_table');
 const economy = require('./economy');
+const casinoLog = require('./casino_log');
 const braquage = require('./braquage');
 
 const COMMAND_NAME = 'casse';
@@ -382,7 +383,7 @@ function play(id, userId, action, arg = null, now = Date.now()) {
 // ---------- fin ----------
 function finish(g, result, now) { g.state = 'done'; g.endedAt = now; g.result = result; g.dirty = true; g.log.push(`done outcome=${result.outcome}${result.why ? ` why=${result.why}` : ''}`); }
 function lose(g, at, now) {
-  for (const p of team(g)) { economy.settle(p.id, holdKey(g, p.id), 0, COMMAND_NAME); economy.jail(p.id, now + JAIL_MS); }
+  for (const p of team(g)) { economy.settle(p.id, holdKey(g, p.id), 0, COMMAND_NAME); economy.jail(p.id, now + JAIL_MS); casinoLog.add({ id: p.id, game: COMMAND_NAME, bet: p.stake, payout: 0 }); }
   economy.noteTeamHeist(g.hostId, g.players.size, false, g.pot, now);
   braquage.teamEnd(team(g).map((p) => ({ id: p.id })), false, now);
   finish(g, { outcome: 'fail', at, rows: team(g).map((p) => ({ id: p.id, net: -p.stake })), jail: now + JAIL_MS }, now);
@@ -412,6 +413,7 @@ function win(g, now) {
   const rows = [...due].sort((a, b) => (a.amount - a.p.stake) - (b.amount - b.p.stake))
     .map(({ p, amount }) => ({ id: p.id, choice: choice(p), net: economy.settle(p.id, holdKey(g, p.id), amount, COMMAND_NAME).payout - p.stake }));
   for (const p of caught) economy.jail(p.id, now + TRAITOR_JAIL_MS);
+  for (const r of rows) casinoLog.add({ id: r.id, game: COMMAND_NAME, bet: g.players.get(r.id).stake, payout: g.players.get(r.id).stake + r.net });
   const gained = rows.reduce((t, r) => t + r.net, 0);
   const robbed = gained > 0; // tous traîtres : la banque a gardé le butin et les mises
   economy.noteTeamHeist(g.hostId, g.players.size, robbed, Math.abs(gained), now);

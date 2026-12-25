@@ -167,6 +167,9 @@ async function main() {
     ok(sample.rows.includes('<i class="t" title="2026-12-07 02:37:27">02:37:27</i>') && sample.rows.includes('class="l lv-warn"') && sample.rows.includes('class="l lv-bad"'), 'rows split the time and flag warn/error lines');
     ok(sample.rows.includes('<mark>a.b</mark>') && sample.rows.includes('<mark>&lt;b&gt;</mark>') && !sample.rows.includes('<b>x'), 'filter terms are highlighted and escaped');
     ok(sample.rows.includes('<span class="k">route=</span>fast') && sample.rows.includes('<span class="l lv-bad"><span class="m">'), 'keys are dimmed and lines without a date still render');
+    const statsRes = await get('/admin/casino?periode=7j&jeu=mines', creatorId);
+    ok(statsRes.status === 200 && (await statsRes.text()).includes('Stats du casino'), 'creator sees the casino stats');
+    ok((await get('/admin/casino', otherId)).status === 404 && (await get('/admin/casino')).status === 302, 'casino stats are admin-only');
     const redirect = await get('/admin', creatorId);
     ok(redirect.status === 302 && redirect.headers.get('location') === '/admin/logs', '/admin redirects to the logs');
     const bad = await (await get(`/admin/logs?n=999999&q=${'x'.repeat(500)}`, creatorId)).text();

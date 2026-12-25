@@ -5,6 +5,7 @@
 // La mise du défieur est débitée au défi, celle du défié quand il accepte (economy.hold : rendues si le pont redémarre).
 // Utilisé par src/duel.js (pierre-feuille-ciseaux) et src/game_table.js (échecs, puissance 4). Pas de Discord ici.
 const economy = require('./economy');
+const casinoLog = require('./casino_log');
 
 const MIN = 10;
 const MAX = 10_000;
@@ -36,6 +37,7 @@ function settle(g, winnerId = null) {
   const keys = s.held.map((id) => holdKey(g, id));
   const paid = won ? economy.payPot(winnerId, keys) : null;
   if (!won) for (const key of keys) economy.refund(key);
+  else for (const id of s.held) casinoLog.add({ id, game: GAME, bet: s.amount, payout: id === winnerId ? paid.paid : 0 });
   s.done = won ? { winner: winnerId, pot: paid.paid, fee: paid.fee } : { refunded: s.held.length };
   return s.done;
 }

@@ -1395,7 +1395,7 @@ html:has(:is(.context-media-viewer, .finder)[open]) { overflow: hidden; }
 .lg-more:hover { background: var(--control); color: var(--text); }
 .lg-card.open .lg-more { rotate: 180deg; }
 .lg-card:not(:has(.pd)) .lg-more { visibility: hidden; }
-.pill { display: inline-flex; flex: none; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 4px; background: var(--control); color: var(--muted); font-size: .75rem; line-height: 1.3; }
+.pill { display: inline-flex; flex: 0 1 auto; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; max-width: 100%; padding: 4px 9px; border-radius: 4px; background: var(--control); color: var(--muted); font-size: .75rem; line-height: 1.3; overflow-wrap: anywhere; }
 .pill b { color: var(--text); font-weight: 600; }
 .pill.soft { background: var(--bg); }
 .pill-label { flex: none; padding: 0 2px 0 6px; color: var(--muted); font-size: .76rem; font-weight: 600; }
@@ -1461,6 +1461,55 @@ html:has(:is(.context-media-viewer, .finder)[open]) { overflow: hidden; }
   #contenu:has(> .logs-page) { display: flex; flex: 1 1 0; flex-direction: column; max-width: none; min-height: 0; padding-bottom: 14px; }
   .logs-page { flex: 1 1 0; min-height: 0; }
 }
+
+/* ---------- stats du casino (créateur) ---------- */
+.st-page { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.st-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; }
+.st-head h1 { margin: 0; }
+.st-page .chips, .st-tabs { flex: none; }
+.st-who { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0; font-size: 1.15rem; }
+.st-who a { font-size: .85rem; align-self: center; }
+.st-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; margin: 0; }
+.st-tiles > div { min-width: 0; padding: 10px 12px; border-radius: 8px; background: var(--card); }
+.st-card .st-tiles > div { background: var(--bg); }
+.st-tiles dt { color: var(--muted); font-size: .76rem; font-weight: 600; }
+.st-tiles dd { margin: 2px 0 0; font-size: 1.1rem; font-weight: 700; overflow-wrap: anywhere; }
+.st-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.st-card h2 { margin: 0 0 8px; font-size: 1rem; }
+.st-scroll { max-width: 100%; max-height: 460px; overflow: auto; scrollbar-width: thin; }
+.st-table :is(th, td) { height: 36px; padding: 4px 10px; font-size: .82rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.st-table th { position: sticky; top: 0; z-index: 1; background: var(--card); }
+.st-table th button { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.st-table th:hover button, .st-table th[aria-sort] button { color: var(--text); }
+.st-table th[aria-sort="descending"] button::after { content: ' ↓'; }
+.st-table th[aria-sort="ascending"] button::after { content: ' ↑'; }
+.st-table :is(th, td):first-child { position: sticky; left: 0; background: var(--card); }
+.st-table th:first-child { z-index: 2; }
+.st-table tbody tr:nth-child(odd) td:first-child { background: var(--bg); }
+.st-table td a { color: var(--text); font-weight: 600; }
+.st-page .up { color: var(--green); }
+.st-page .down { color: #ff8aa0; }
+.st-bars { display: flex; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.st-bars li { display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; }
+.st-bars .st-up { display: flex; align-items: flex-end; justify-content: center; height: 110px; border-bottom: 1px solid var(--control); }
+.st-bars .st-down { display: flex; align-items: flex-start; justify-content: center; height: 70px; }
+.st-bars.signed .st-up { height: 90px; }
+.st-bars i { display: block; width: 100%; max-width: 24px; border-radius: 4px 4px 0 0; background: var(--pink); }
+.st-bars.signed .st-up i { background: var(--green); }
+.st-bars .st-down i { border-radius: 0 0 4px 4px; background: #ff6480; }
+.st-bars li:hover i { filter: brightness(1.2); }
+.st-bars small { height: 1.4em; color: var(--muted); font-size: .62rem; text-align: center; white-space: nowrap; }
+.st-bars li:not(:nth-child(4n + 1)) small { visibility: hidden; }
+.st-bars.few small { visibility: visible; }
+.st-max { margin: 4px 0 0; }
+.st-wls { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.st-wls li { min-width: 0; padding: 10px 12px; border-radius: 8px; background: var(--bg); }
+.st-wls p { margin: 0; font-size: .82rem; }
+.st-wls p:first-child { display: flex; justify-content: space-between; gap: 8px; font-size: .92rem; }
+.st-wl { display: flex; gap: 2px; height: 10px; margin: 8px 0 6px; overflow: hidden; border-radius: 99px; }
+.st-wl i { flex-basis: 0; }
+.st-wl .w { background: var(--green); }
+.st-wl .l { background: #ff6480; }
 
 /* ---------- mouvements ---------- */
 @keyframes enter { from { opacity: 0; translate: 0 10px; } }
@@ -1582,7 +1631,13 @@ html:has(:is(.context-media-viewer, .finder)[open]) { overflow: hidden; }
   .banner:has(.hof-jumps) > div { max-width: none; }
   .banner:has(.hof-jumps) .lead { max-width: 62%; }
   .banner:has(.hof-jumps) .banner-art { inset: 10px 0 auto auto; }
-  .grid2, .grid3, .lg-cards { grid-template-columns: minmax(0, 1fr); }
+  .grid2, .grid3, .lg-cards, .st-grid { grid-template-columns: minmax(0, 1fr); }
+  /* Détail ouvert : sur toute la largeur de la carte, et la page s'allonge au lieu d'écraser la boîte de logs. */
+  .lg-card.open { grid-template-columns: minmax(0, 1fr) auto; }
+  .lg-card.open > :is(.logs-stats, .logs-health) { grid-column: 1 / -1; grid-row: 2; }
+  .lg-card.open > .lg-more { grid-column: 2; grid-row: 1; }
+  .logs-page:has(.lg-card.open) { height: auto; }
+  .logs-page:has(.lg-card.open) .logbox { flex: none; height: 60svh; }
   .qg { gap: 10px; }
   .hello-facts { grid-template-columns: 1.25fr 1fr 1fr; }
   .hello-facts > div { padding: 8px 9px; }

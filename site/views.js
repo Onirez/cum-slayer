@@ -4,6 +4,7 @@
 
 const { discordText } = require('./discord-markdown');
 const { GAMES, DEMO_NOTICE, esc, fr, initial, icon, avatar, arrowLink, amount, head, logo, layout, banner } = require('./shell');
+const { adminTabs } = require('./stats-views');
 const { casino, casinoHome, casinoFeed, shelf } = require('./casino-views');
 
 function formatFicheDate(value) {
@@ -796,6 +797,7 @@ function adminLogs({ user, demo, lines, q = '', limit = 300, period = 'all', sta
   const count = lines && lines.length ? `${lines.length} ligne${lines.length > 1 ? 's' : ''}, récentes d'abord` : 'Journal du pont';
   const h = healthSummary(health, stats && stats.slow);
   const body = `<div class="logs-page">
+${adminTabs('logs')}
 <header class="lg-head"><h1>Logs</h1><span class="lead" data-live-count>${esc(count)} · secrets masqués</span>${live}</header>
 <section class="lg-cards" aria-label="Résumé">
   <div class="lg-card"><span class="lg-k">Modèle et routage</span><div class="logs-stats" data-live-stats>${routingSummary(stats) || pillBlocks([pill('pas de données')], [])}</div>${CARD_MORE}</div>

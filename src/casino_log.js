@@ -1,0 +1,43 @@
+'use strict';
+// Journal des parties à mise, pour la page des stats du casino (/admin/casino, demandée par le créateur le 25 déc. 2026) : une
+// ligne JSON par joueur et par partie réglée. Les bilans (data/economy.json) ne gardent que des totaux, sans dates. Ajouté en fin
+// de fichier ; au-delà de MAX_BYTES, le fichier passe en « .1 » et remplace le précédent.
+const fs = require('fs');
+const path = require('path');
+const config = require('./config');
+
+const MAX_BYTES = 4 * 1024 * 1024; // ~45 000 parties par fichier : lisible sans peine sur la box à 256 Mo
+const beside = (name) => path.join(path.dirname(process.env.ECONOMY_FILE || path.join(config.DATA_DIR, 'economy.json')), name);
+const file = () => beside('casino_games.jsonl');
+const giftFile = () => beside('casino_gifts.jsonl'); // dons entre membres (/roy donner, /pay), même format de fichier
+
+function append(f, row) {
+  try {
+    if (fs.existsSync(f) && fs.statSync(f).size >= MAX_BYTES) fs.renameSync(f, `${f}.1`);
+    fs.appendFileSync(f, `${JSON.stringify(row)}\n`);
+  } catch (err) { console.error(`casino log: ${err.code || err.message}`); }
+}
+
+// p : ce qui revient au joueur (mise comprise, jackpot compris) ; j : la part du jackpot. Un disque plein ne casse pas la partie.
+function add({ id, game, bet, payout, mult = null, jackpot = 0, at = Date.now() }) {
+  if (!(bet > 0)) return;
+  append(file(), { t: at, id, g: game, b: bet, p: payout, ...(mult ? { m: mult } : {}), ...(jackpot ? { j: jackpot } : {}) });
+}
+const addGift = ({ from, to, amount, at = Date.now() }) => append(giftFile(), { t: at, from, to, n: amount });
+// Toutes les lignes gardées, dans l'ordre où elles ont été écrites.
+function lines(name) {
+  const out = [];
+  for (const f of [`${name}.1`, name]) {
+    let text;
+    try { text = fs.readFileSync(f, 'utf8'); } catch { continue; }
+    for (const line of text.split('\n')) {
+      if (!line) continue;
+      try { out.push(JSON.parse(line)); } catch { /* ligne coupée par un arrêt */ }
+    }
+  }
+  return out;
+}
+const read = () => lines(file());
+const readGifts = () => lines(giftFile()).sort((a, b) => a.t - b.t);
+
+module.exports = { add, addGift, read, readGifts, file, giftFile, MAX_BYTES };
