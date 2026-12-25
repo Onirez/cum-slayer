@@ -331,7 +331,7 @@
     function take(r, mine = false) {
       if (r.now < state.now) { plan(); return; }
       const before = state.game;
-      state = { me: r.me, now: r.now, rank: r.rank, game: r.game };
+      state = { me: r.me, now: r.now, game: r.game };
       skew = Math.max(skew, r.now - performance.now());
       const g = r.game;
       if (before && before.state !== 'done' && !g) write(say, 'Le bot a redémarré : partie annulée, ta mise est rendue.', true);
@@ -454,7 +454,7 @@
         const mine = g.me === 0;
         veil.replaceChildren(h('div', { class: 'du-vs' }, face(g.players[0], 'big'), h('b', {}, 'VS'), face(g.players[1], 'big')),
           h('p', {}, mine ? `En attente de ${rival.name || 'ton adversaire'}` : `${rival.name || 'Un membre'} te défie`),
-          h('p', { class: 'cs-small' }, g.friendly ? 'Amical · ' : '', g.stake ? `${fmt(g.stake)} en jeu chacun · ` : '', mine ? 'Réponse d’ici ou de Discord dans ' : 'Il te reste ', h('time')));
+          h('p', { class: 'cs-small' }, g.stake ? `${fmt(g.stake)} en jeu chacun · ` : '', mine ? 'Réponse d’ici ou de Discord dans ' : 'Il te reste ', h('time')));
       }
       if (live) ribbon.classList.remove('show');
       wallet();
@@ -465,9 +465,6 @@
 
     function wallet() {
       money.draw(state.me);
-      const r = state.rank;
-      const cells = r.games ? [['Elo', fmt(r.elo)], ['Rang', r.rank], ['Place', r.place ? `${r.place}${r.place === 1 ? 'er' : 'e'}` : '—'], ['Bilan', `${r.wins} V · ${r.draws} N · ${r.losses} D`]] : [['Ton Elo', 'Aucune partie classée']];
-      if (fresh($('[data-stats]'), r)) $('[data-stats]').replaceChildren(...cells.map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v))));
     }
 
     function outcome(g) {
@@ -476,7 +473,6 @@
       const line = (k, v, n) => h('li', {}, h('span', {}, k), h('b', { class: n > 0 ? 'up' : n < 0 ? 'down' : null }, v));
       const rows = [];
       if (g.stake && r.outcome !== 'void') rows.push(line('Mise', r.net ? signed(r.net) : 'rendue', r.net));
-      if (r.elo) rows.push(line(`Elo ${fmt(r.elo.now)} · ${r.elo.rank}`, signed(r.elo.d), r.elo.d));
       if (r.roy) rows.push(line('Récompense', `+${fmt(r.roy)}`, 1));
       if (!fresh(result, g.id, r)) return;
       result.dataset.kind = r.outcome;
@@ -522,7 +518,7 @@
       if (wait > 0) setTimeout(panel, wait + 20);
       const main = vsAI ? { text: g && g.level ? 'Rejouer contre l’IA' : 'Jouer contre l’IA', run: () => act({ action: 'jouer', contre: 'ia', niveau: field('niveau').value, couleur: field('couleur').value }) }
         : !p ? { text: 'Choisir un adversaire', run: pick }
-          : { text: bad ? 'Mise invalide' : short ? broke(state.me) : `Défier ${p.name}${n ? ` · ${fmt(n)}` : ''}`, off: bad || short, run: () => act({ action: 'jouer', contre: p.id, mise: String(n), amical: field('classement').value === 'amical' }) };
+          : { text: bad ? 'Mise invalide' : short ? broke(state.me) : `Défier ${p.name}${n ? ` · ${fmt(n)}` : ''}`, off: bad || short, run: () => act({ action: 'jouer', contre: p.id, mise: String(n) }) };
       go.textContent = main.text;
       go.disabled = busy || Boolean(main.off) || wait > 0;
       form.onsubmit = (e) => { e.preventDefault(); if (!go.disabled) main.run(); };

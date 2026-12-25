@@ -7,7 +7,6 @@
 const config = require('./config');
 const economy = require('./economy');
 const duel = require('./duel');
-const games = require('./games');
 const ranked = require('./ranked');
 const partyScores = require('./party_scores');
 const blackjack = require('./blackjack');
@@ -23,7 +22,6 @@ const braquage = require('./braquage');
 const casse = require('./casse');
 const jackpots = require('./jackpots');
 const stakes = require('./duel_stakes');
-const elo = require('./elo');
 
 const fmt = economy.fmt;
 const plain = (s) => String(s ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
@@ -48,14 +46,13 @@ const RULES = {
   jackpot: `/roy jackpot (montants actuels dans jackpots) : ${jackpots.POTS.map((p) => `${p.name.toLowerCase()} de ${fmt(p.start)} à ${fmt(p.max)}`).join(', ')}, communs à Discord et au site. Chaque partie misée aux mines, au pont ou à la roulette peut en faire tomber un, gagnée ou perdue ; chance proportionnelle à la mise, qui monte avec le jackpot. ${jackpots.RATE * jackpots.POTS.length * 100} % des mises les fait monter, la banque les paie.`,
   reflexe: `/reflexe : un bouton gris passe au vert entre ${reflexe.MIN_WAIT_MS / 1000} et ${reflexe.MAX_WAIT_MS / 1000} s (parfois après un faux signal bleu). Cliquer trop tôt élimine ; le premier clic sur le vert gagne (1 point, ${reflexe.WIN_ROY} ${economy.UNIT}). Gains seulement à ${reflexe.MIN_PLAYERS} joueurs ou plus.`,
   'qui-a-dit': `/qui-a-dit manches (1 à ${quiadit.MAX_ROUNDS}, ${quiadit.DEFAULT_ROUNDS} par défaut) : le bot cite un vrai message d'un membre, le salon devine l'auteur parmi 4 noms, ${quiadit.ROUND_MS / 1000} s par manche ; le premier qui trouve gagne la manche (1 point, ${quiadit.WIN_ROY} ${economy.UNIT}). Une réponse par manche et par personne. Gains seulement à ${quiadit.MIN_PLAYERS} joueurs ou plus.`,
-  duel: `/duel membre jeu mise : défi à un membre. Pierre-feuille-ciseaux par défaut (premier à 2 manches), échecs ou puissance 4 (ces deux-là aussi contre l'IA du bot sans membre, niveau facile / moyen / difficile, non classé). Classé à l'Elo entre membres : départ à 0, rangs Bronze, Argent (100), Or (250), Platine (500), Diamant (800), Champion pour le top 3 ; ${duel.PAIR_RANKED_PER_DAY} parties classées par jour et par duo. Gains : victoire ${ranked.BASE.win}, nulle ${ranked.BASE.draw}, défaite ${ranked.BASE.loss} ${economy.UNIT} (${ranked.DAILY_CAP} par jour max), plus un bonus par palier atteint, une seule fois par jeu ; puissance 4 : +${puissance4.BONUS.elo} Elo et +${puissance4.BONUS.roy} ${economy.UNIT} par jeton aligné au-delà de 4. Duel amical entre membres (option amical) : ni Elo ni récompense du classement, seule la mise se joue. Mise facultative entre membres (option mise, ${stakes.MIN} à ${fmt(stakes.MAX)} ${economy.UNIT}) : même mise chacun, le pot au gagnant ; nulle, refus ou défi expiré : mises rendues.`,
+  duel: `/duel membre jeu mise : défi à un membre. Pierre-feuille-ciseaux par défaut (premier à 2 manches), échecs ou puissance 4 (ces deux-là aussi contre l'IA du bot sans membre, niveau facile / moyen / difficile, sans ROY). Il n'y a plus d'Elo, de rangs ni de commande /elo (supprimés en décembre 2026). Gains entre membres : victoire ${ranked.BASE.win}, nulle ${ranked.BASE.draw}, défaite ${ranked.BASE.loss} ${economy.UNIT} (${ranked.DAILY_CAP} par jour max, ${ranked.PAIR_PER_DAY} parties récompensées par jour, par jeu et par duo) ; puissance 4 : +${puissance4.BONUS} ${economy.UNIT} par jeton aligné au-delà de 4. Mise facultative entre membres (option mise, ${stakes.MIN} à ${fmt(stakes.MAX)} ${economy.UNIT}) : même mise chacun, le pot au gagnant ; nulle, refus ou défi expiré : mises rendues.`,
   braquage: `/braquage membre : ${Math.round(braquage.SUCCESS * 100)} % de réussite ; réussi, tu lui voles ${Math.round(braquage.SHARE * 100)} % de son solde (${fmt(braquage.MAX_STEAL)} max) et il est à l'abri 1 h ; raté, tu lui paies ${Math.round(braquage.SHARE * 100)} % du tien (${fmt(braquage.MAX_FINE)} max). Une tentative par heure, ${braquage.MIN_BALANCE} ${economy.UNIT} minimum des deux côtés. Braquer la banque du Royaume : seulement en équipe, avec /casse (/braquage avec le bot comme membre ouvre aussi un casse, à la mise minimale). Alarme de la banque (alarme_banque) : +1 par casse réussi, ${braquage.ALARM_MAX} au plus, -1 toutes les ${braquage.ALARM_DECAY_MS / 3_600_000} h ; chaque niveau ajoute ${Math.round(braquage.ALARM_RISK * 100)} % de risque.`,
   casse: `/casse mise role : casse de la banque en équipe de ${casse.MIN_TEAM} à ${Object.keys(casse.ROLES).length}, une équipe à la fois. Mise de ${fmt(casse.MIN_STAKE)} à ${fmt(casse.MAX_STAKE)} chacun. Rôles : ${Object.values(casse.ROLES).map((r) => `${r.name} (${r.bonus})`).join(', ')}. Un imprévu par casse (${Object.values(casse.EVENTS).map((e) => e.name.toLowerCase()).join(', ')}), voté entre deux réactions. Trois étapes : repérage (vote pour une entrée, ${casse.GUARDS} gardées sur ${casse.DOORS.length}), coffre (code de ${casse.CODE_LEN} chiffres différents avec indices, ou point faible à percer dans une grille, chacun son tour, ${casse.TRIES} essais ; un indice secret chacun, bouton « Mon indice », à mettre en commun), fuite (vote : ${Object.values(casse.ROADS).map((r) => `${r.name} ${Math.round(r.chance * 100)} % pour ${Math.round(r.keep * 100)} % du butin`).join(', ')}). Réussi : mise rendue et part du butin selon la mise (${Math.round(casse.LOOT_SHARE * 100)} % du coffre au plus) ; puis choix secrets : partager, surveiller (-${Math.round(casse.WATCH_FEE * 100)} % de sa part, traître pris à coup sûr) ou trahir (chance de tout prendre = sa part des mises, ${Math.round(casse.BETRAY_MAX * 100)} % au plus ; raté : mise et part perdues, ${casse.TRAITOR_JAIL_MS / 3_600_000} h de prison). Raté : mises à la banque et ${casse.JAIL_MS / 3_600_000} h de prison (ni casino sauf mise de 0, ni braquage). Une tentative par heure, partagée avec /braquage ; banque à l'abri ${braquage.BANK_SHIELD_MS / 3_600_000} h après un succès.`,
-  elo: `/elo membre classement : l'Elo et le rang de quelqu'un sur chaque jeu classé, ou le top 10 d'un jeu ou du général. Il n'y a plus de saisons : l'Elo et les points de réflexe et qui-a-dit ne repartent jamais de zéro.`,
 };
 
 // ---------- commandes lançables (définitions des commandes slash) ----------
-const COMMANDS = Object.fromEntries([duel, economy, braquage, casse, blackjack, mines, pont, crash, roulette, poker, reflexe, quiadit, elo].map((m) => [m.COMMAND_NAME, m.commandPayload()]));
+const COMMANDS = Object.fromEntries([duel, economy, braquage, casse, blackjack, mines, pont, crash, roulette, poker, reflexe, quiadit].map((m) => [m.COMMAND_NAME, m.commandPayload()]));
 // Pas de lancement en parlant pour ce qui engage des ROY sans jouer (don, achat de titre ou de joker, prêt) : le modèle n'en décide jamais,
 // l'auteur le tape lui-même.
 const CHAT_OFF = new Set(['roy donner', 'roy titre', 'roy joker', 'roy pret', 'roy caution']);
@@ -66,7 +63,7 @@ const ALIASES = {
   p4: ['duel', { jeu: 'puissance4' }], quiadit: ['qui-a-dit', {}], solde: ['roy', { sous_commande: 'solde' }], quotidien: ['roy', { sous_commande: 'quotidien' }],
   donner: ['roy', { sous_commande: 'donner' }], pay: ['roy', { sous_commande: 'donner' }], classement: ['roy', { sous_commande: 'classement' }], jackpot: ['roy', { sous_commande: 'jackpot' }], cum: ['roy', {}],
 };
-const TYPE = { 3: 'texte', 4: 'entier', 5: 'oui/non', 6: 'id du membre', 10: 'nombre' };
+const TYPE = { 3: 'texte', 4: 'entier', 6: 'id du membre', 10: 'nombre' };
 function optionText(o) {
   const parts = [TYPE[o.type] || 'valeur'];
   if (o.choices) parts.push(o.choices.map((c) => c.value).join(' | '));
@@ -85,24 +82,12 @@ const LAUNCH = Object.fromEntries(Object.entries(COMMANDS).map(([name, def]) => 
 }));
 
 const NOTE = [
-  'Jeux et monnaie du serveur : données réelles du pont, à jour. Question sur un jeu, ses règles, un solde, un Elo, un rang ou un classement : réponds avec ces données (rules, author, others, top), sans inventer de chiffre ; écris les noms en clair, ne ping personne. Les dates <t:…:R> s\'affichent telles quelles sur Discord. La monnaie est le ROY (« 1 250 ROY ») : les $CUM n\'existent plus, n\'en parle pas comme d\'une monnaie.',
+  'Jeux et monnaie du serveur : données réelles du pont, à jour. Question sur un jeu, ses règles, un solde ou un classement : réponds avec ces données (rules, author, others, top), sans inventer de chiffre ; écris les noms en clair, ne ping personne. Les dates <t:…:R> s\'affichent telles quelles sur Discord. La monnaie est le ROY (« 1 250 ROY ») : les $CUM n\'existent plus, n\'en parle pas comme d\'une monnaie.',
   'Lancer un jeu : seulement si l\'auteur le demande clairement pour lui-même (« lance-moi un blackjack à 500 », « je veux jouer au pont », « défie Untel aux échecs », « braque Untel », « mon solde »). Ajoute alors à ton act.sh le champ "game": {"name": <commande>, <option>: <valeur>…} (commandes et options dans launch ; membre = son id). Le pont lance la partie dans ce salon, au nom de l\'auteur, en réponse à son message, une seule par message, avec les mêmes refus que la commande. Mise non précisée : 100 (blackjack, mines, pont, crash, roulette) ou 300 (casse) ; un duel n\'a une mise que si l\'auteur en demande une.',
   'Avec game, ta reply reste une courte phrase pour lancer la partie : n\'annonce jamais de résultat ni de chiffre de la partie (elle se joue avec les boutons). Sans demande claire, pas de game. On ne lance rien pour un autre membre ni pour un bot. Dons, achats et prêts (/pay, /roy donner, /roy titre, /roy joker, /roy pret) : jamais par game, dis à l\'auteur de taper la commande.',
 ].join(' ');
 
 // ---------- stats ----------
-function eloLines(id) {
-  return [games.GENERAL, ...games.GAMES].map((g) => {
-    const doc = duel.load(g.file());
-    const p = doc.players[id];
-    if (!p) return null;
-    const pos = duel.position(doc, id);
-    return {
-      jeu: g.label, elo: p.elo, rang: duel.rankFor(p.elo, pos).name, ...(pos ? { position: pos, classes: duel.ladder(doc).length } : {}),
-      victoires: p.wins, defaites: p.losses, ...(g.draws ? { nulles: p.draws || 0 } : {}), parties: p.games,
-    };
-  }).filter(Boolean);
-}
 function memberStats(id, nameOf, now, full) {
   const eco = economy.summary(id, now);
   const rich = economy.ladder();
@@ -110,7 +95,6 @@ function memberStats(id, nameOf, now, full) {
   const out = {
     id, nom: nameOf(id) || 'membre',
     roy: { solde: eco.balance, ...(eco.account ? {} : { compte: `pas encore de compte ROY : se connecter une fois avec Discord sur ${config.royApiUrl()}` }), ...(pos ? { position: pos, sur: rich.length } : {}) },
-    elo: eloLines(id),
   };
   const party = Object.fromEntries([reflexe.GAME, quiadit.GAME].map((g) => [g, (partyScores.top(g, 1e6).find((r) => r.id === id) || {}).points || 0]).filter(([, v]) => v));
   if (Object.keys(party).length) out.points = party;
@@ -134,8 +118,6 @@ function tops(nameOf) {
   const named = (rows, value) => rows.slice(0, 5).map((r, i) => ({ place: i + 1, nom: nameOf(r.id) || 'membre', ...value(r, i + 1) }));
   return {
     roy: named(economy.ladder(), (r) => ({ solde: r.balance })),
-    elo_general: named(duel.ladder(duel.load(games.GENERAL.file())), (r, pos) => ({ elo: r.elo, rang: duel.rankFor(r.elo, pos).name })),
-    ...Object.fromEntries(games.GAMES.map((g) => [`elo_${g.key}`, named(duel.ladder(duel.load(g.file())), (r) => ({ elo: r.elo }))])),
     ...Object.fromEntries([reflexe.GAME, quiadit.GAME].map((g) => [`points_${g}`, named(partyScores.top(g), (r) => ({ points: r.points }))])),
   };
 }
@@ -225,8 +207,6 @@ function parseGame(game, balance = 0) {
         : Number(String(raw).trim().replace(/^[x×]/i, '').replace(',', '.'));
       if (!Number.isFinite(n) || (o.type === 4 && !Number.isInteger(n)) || (o.min_value != null && n < o.min_value) || (o.max_value != null && n > o.max_value)) return bad;
       values[o.name] = n;
-    } else if (o.type === 5) {
-      values[o.name] = /^(true|oui|1)$/i.test(String(raw).trim());
     } else if (o.choices) {
       const key = plain(raw).replace(/[^a-z0-9]/g, '');
       const c = o.choices.find((ch) => plain(ch.value).replace(/[^a-z0-9]/g, '') === key) || o.choices.find((ch) => key && plain(ch.name).replace(/[^a-z0-9]/g, '').includes(key));

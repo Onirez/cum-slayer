@@ -1,6 +1,6 @@
 'use strict';
 // Commandes et boutons des jeux : /duel (pierre-feuille-ciseaux, échecs, puissance 4), /roy, /braquage, /casse, /blackjack, /mines, /pont, /crash, /roulette,
-// /poker, /reflexe, /qui-a-dit, /elo, avec une minuterie commune pour les délais. Extrait de slash_handlers.js ;
+// /poker, /reflexe, /qui-a-dit, avec une minuterie commune pour les délais. Extrait de slash_handlers.js ;
 // le pont fournit client, log et slashAllowed. Aucun modèle, aucune modification Discord. chatGame lance aussi ces commandes
 // depuis la conversation (src/jeux_chat.js).
 const { ChannelType, PermissionFlagsBits } = require('discord.js');
@@ -9,7 +9,6 @@ const duel = require('./duel');
 const economy = require('./economy');
 const blackjack = require('./blackjack');
 const echecs = require('./echecs');
-const elo = require('./elo');
 const puissance4 = require('./puissance4');
 const mines = require('./mines');
 const pont = require('./pont');
@@ -73,7 +72,7 @@ function createGames({ client, log, slashAllowed }) {
     return ack;
   }
 
-  // ---- /duel : pierre-feuille-ciseaux classé (src/duel.js) ----
+  // ---- /duel : pierre-feuille-ciseaux (src/duel.js) ----
   // Les messages de duel.js sont au format API ; discord.js veut `allowedMentions`.
   const duelOpts = (m) => ({ content: m.content ?? '', embeds: m.embeds || [], components: m.components, allowedMentions: m.allowed_mentions });
 
@@ -95,8 +94,7 @@ function createGames({ client, log, slashAllowed }) {
     if (!cd.ok) { await refuse('Doucement, laisse-moi respirer entre deux duels.'); return; }
     const names = { [userId]: nameOf(interaction.user, interaction.member), [target.id]: nameOf(target, interaction.options.getMember('membre')) };
     const stake = interaction.options.getInteger('mise') || 0;
-    const friendly = interaction.options.getBoolean?.('amical') ?? false;
-    const res = await paying(interaction, 'duel', () => duel.challenge({ channelId: interaction.channelId, a: userId, b: target.id, names, stake, friendly }));
+    const res = await paying(interaction, 'duel', () => duel.challenge({ channelId: interaction.channelId, a: userId, b: target.id, names, stake }));
     if (!res.ok) { await refuse(res.reason === 'busy' ? 'Toi ou lui avez déjà un duel en cours. Finissez-le d\'abord.' : stakeText(res)); return; }
     slash.markCooldown(duel.COMMAND_NAME, userId);
     log(`slash /duel pfc user=${userId} target=${target.id}${stake ? ` stake=${stake}` : ''} channel=${interaction.channelId} id=${res.game.id}`);
@@ -152,7 +150,7 @@ function createGames({ client, log, slashAllowed }) {
       await interaction.update(duelOpts(duel.roundMessage(g))).catch((err) => log(`duel status update failed: ${err.message}`));
       return;
     }
-    if (res.status === 'done') log(`duel done id=${id} winner=${res.winner} ranked=${res.result && res.result.ranked ? 'yes' : 'no'}`);
+    if (res.status === 'done') log(`duel done id=${id} winner=${res.winner} paid=${res.result && res.result.paid ? 'yes' : 'no'}`);
     await interaction.update(duelOpts(duel.afterMove(res))).catch((err) => log(`duel update failed: ${err.message}`));
     g.message = interaction.message;
   }
@@ -404,19 +402,6 @@ function createGames({ client, log, slashAllowed }) {
     await interaction.reply(duelOpts(braquage.resultMessage(interaction.user.id, target.id, res))).catch((err) => log(`slash /braquage reply failed: ${err.message}`));
   }
 
-  // ---- /elo (src/elo.js) : l'Elo sur tous les jeux classés ----
-  async function handleEloCommand(interaction) {
-    if (!slashAllowed(interaction)) {
-      await interaction.reply({ content: 'Serveur non autorisé.', flags: 64 }).catch(() => {});
-      return;
-    }
-    const board = interaction.options.getString('classement');
-    const target = interaction.options.getUser('membre') || interaction.user;
-    if (!board && target.bot) { await interaction.reply({ content: 'Les bots ne sont pas classés : seules les parties entre membres comptent.', flags: 64 }).catch(() => {}); return; }
-    const m = board ? elo.leaderboardMessage(board, interaction.user.id) : elo.profileMessage(target.id, target.displayAvatarURL ? target.displayAvatarURL({ size: 128 }) : null);
-    await interaction.reply(duelOpts(m)).catch((err) => log(`slash /elo reply failed: ${err.message}`));
-  }
-
   // ---- échecs, lancés par /duel jeu:Échecs (src/echecs.js, src/echecs_ai.js) ----
   const ECHECS_WHY = {
     gone: 'Cette partie est terminée (ou le bot a redémarré).', not_player: 'Pas touche : tu ne joues pas cette partie.', not_turn: 'Ce n\'est pas ton tour.',
@@ -466,7 +451,7 @@ function createGames({ client, log, slashAllowed }) {
     if (!cd.ok) { await refuse('Doucement, une partie à la fois.'); return null; }
     const res = vsAI
       ? game.startAI({ channelId: interaction.channelId, userId, level: interaction.options.getString('niveau') || 'moyen', color: interaction.options.getString('couleur') || 'w' })
-      : await paying(interaction, 'duel', () => game.challenge({ channelId: interaction.channelId, a: userId, b: target.id, stake, friendly: interaction.options.getBoolean?.('amical') ?? false }));
+      : await paying(interaction, 'duel', () => game.challenge({ channelId: interaction.channelId, a: userId, b: target.id, stake }));
     if (!res.ok) { await refuse(res.reason === 'busy' ? `Toi ou ton adversaire avez déjà une partie ${label} en cours, ici ou sur le site. Finissez-la d'abord.` : stakeText(res)); return null; }
     slash.markCooldown(game.COMMAND_NAME, userId);
     log(`slash /duel ${name} user=${userId} ${vsAI ? `ia=${res.game.level}` : `target=${target.id}`}${stake ? ` stake=${stake}` : ''} channel=${interaction.channelId} id=${res.game.id}`);
@@ -1179,7 +1164,6 @@ function createGames({ client, log, slashAllowed }) {
     [poker.COMMAND_NAME]: handlePokerCommand,
     [reflexe.COMMAND_NAME]: handleReflexeCommand,
     [quiadit.COMMAND_NAME]: handleQuiaditCommand,
-    [elo.COMMAND_NAME]: handleEloCommand,
   };
   // Commande slash d'un jeu : vrai si elle est traitée ici.
   async function command(interaction) {
@@ -1263,7 +1247,7 @@ function createGames({ client, log, slashAllowed }) {
       commandName: name, user: member.user, member, guild: channel.guild, guildId: channel.guildId, channelId: channel.id, channel,
       createdTimestamp: Date.now(), isChatInputCommand: () => true, isModalSubmit: () => false, isButton: () => false,
       options: {
-        getInteger: (k) => values[k] ?? null, getNumber: (k) => values[k] ?? null, getString: (k) => values[k] ?? null, getBoolean: (k) => values[k] ?? null,
+        getInteger: (k) => values[k] ?? null, getNumber: (k) => values[k] ?? null, getString: (k) => values[k] ?? null,
         getUser: (k) => (users[k] ? users[k].user : null), getMember: (k) => (users[k] ? users[k].member : null), getSubcommand: () => sub,
       },
       reply: send, followUp: send, fetchReply: async () => sent,

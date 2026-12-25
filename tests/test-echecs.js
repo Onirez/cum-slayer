@@ -5,8 +5,9 @@ const os = require('os');
 const path = require('path');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'echecs-'));
-process.env.DATA_DIR = path.dirname(path.join(tmp, 'echecs.json'));
-process.env.ECHECS_FILE = path.join(tmp, 'echecs.json');
+process.env.DATA_DIR = tmp;
+process.env.ECONOMY_FILE = path.join(tmp, 'economy.json');
+require('../src/economy').useLocal({ bank: 1_000_000 });
 const { Chess } = require('chess.js');
 const ch = require('../src/echecs');
 const ai = require('../src/echecs_ai');
@@ -74,11 +75,9 @@ const T = (m) => JSON.stringify(m);
   ok(ch.gameMessage(g2).components.length === 0 && T(ch.gameMessage(g2)).includes('PGN'), 'fin : plus de boutons, PGN affiché');
   ok(!ch.busy(A) && !ch.busy(B), 'joueurs libérés après la partie');
 
-  // ---- classement Elo ----
-  ok(g.rating && g.rating.ranked && T(ch.gameMessage(g)).includes('Elo'), 'nulle classée : Elo affiché');
-  ok(g2.rating.ranked && g2.rating.gain > 0 && g2.rating.winner.wins === 1 && T(ch.gameMessage(g2)).includes('🔺') && T(ch.gameMessage(g2)).includes('Elo') && !T(ch.gameMessage(g2)).includes('[Event'), 'mat classé (PGN sans en-têtes) : Elo du vainqueur en hausse');
-  const board = require('../src/duel').load(process.env.ECHECS_FILE);
-  ok(board.players[A].games === 2 && board.players[B].games === 2 && board.players[A].wins === 1 && board.players[B].draws === 1, 'fichier à part : 2 parties chacun, une victoire, une nulle');
+  // ---- ROY ----
+  ok(g.reward && g.reward.paid && g.reward.rewards.w.amount === 40 && T(ch.gameMessage(g)).includes('ROY'), 'nulle : 40 ROY chacun, affichés');
+  ok(g2.reward.paid && g2.reward.rewards.w.amount === 100 && g2.reward.rewards.l.amount === 20 && !T(ch.gameMessage(g2)).includes('Elo') && !T(ch.gameMessage(g2)).includes('[Event'), 'mat (PGN sans en-têtes) : 100 au vainqueur, 20 au perdant');
 
   // ---- promotion, pat, roque (positions de test) ----
   const g3 = ch.challenge({ channelId: '1', a: A, b: B }).game;
@@ -103,7 +102,7 @@ const T = (m) => JSON.stringify(m);
   ok(ch.playText(g6.id, '888888888888888881', 'O-O').ok && g6.chess.get('g1').type === 'k', 'roque');
   ch.resign(g6.id, '888888888888888882');
   ok(g6.result.kind === 'abandon' && g6.result.winner === 'w', 'abandon : victoire de l\'adversaire');
-  ok(g6.rating.short && T(ch.gameMessage(g6)).includes('trop courte') && !require('../src/duel').load(process.env.ECHECS_FILE).players['888888888888888881'], 'partie trop courte : pas classée'); 
+  ok(g6.reward.short && T(ch.gameMessage(g6)).includes('pas de récompense'), 'partie trop courte : pas de récompense');
 
   // ---- délais ----
   const c2 = ch.challenge({ channelId: '5', a: '999999999999999991', b: '999999999999999992' }).game;

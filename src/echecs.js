@@ -62,18 +62,17 @@ const { challenge, accept, refuse, sweep } = table.duelFlow({
 });
 
 const MIN_RANKED_PLIES = 4; // en dessous, l'abandon ou le mat éclair ne compte pas (anti-triche)
-// Classement Elo (src/ranked.js : même système et mêmes rangs que /duel) : parties entre deux membres seulement.
+// ROY (src/ranked.js) : parties entre deux membres seulement.
 function rate(g, winner) {
   if (g.level || !g.w || !g.bl) return null;
-  if (g.friendly) return { ranked: false, friendly: true };
-  if (g.log.length < MIN_RANKED_PLIES) return { ranked: false, short: true };
+  if (g.log.length < MIN_RANKED_PLIES) return { paid: false, short: true };
   const draw = winner === null;
   const wId = draw ? g.w : playerOf(g, winner);
   const lId = draw ? g.bl : playerOf(g, other(winner));
   return ranked.record('echecs', wId, lId, { draw });
 }
 function finish(g, kind, winner) {
-  if (g.state === 'playing') g.rating = rate(g, winner);
+  if (g.state === 'playing') g.reward = rate(g, winner);
   stakes.settle(g, winner ? playerOf(g, winner) : null);
   g.state = 'done'; g.selected = null; g.drawOffer = null; g.thinking = false;
   g.result = { kind, winner };
@@ -364,12 +363,12 @@ function gameMessage(g, rand = Math.random) {
     allowed_mentions: NO_PING,
   };
 }
-// Variation d'Elo des deux joueurs (texte commun à tous les jeux : duel.ratingText).
-function ratingText(g) {
+// ROY des deux joueurs (texte commun à tous les jeux : ranked.rewardText).
+function rewardLine(g) {
   const draw = g.result.winner === null;
   const wId = draw ? g.w : playerOf(g, g.result.winner);
   const lId = draw ? g.bl : playerOf(g, other(g.result.winner));
-  return duel.ratingText(g.rating, wId, lId, 'Partie trop courte (moins de 2 coups chacun)');
+  return ranked.rewardText(g.reward, wId, lId, { shortReason: 'Partie trop courte (moins de 2 coups chacun)' });
 }
 function endMessage(g, head, last, rand) {
   const r = g.result;
@@ -388,8 +387,8 @@ function endMessage(g, head, last, rand) {
   if (last) lines.push(last);
   if (extra) lines.push(`*${extra}*`);
   if (g.stake) lines.push(stakes.result(g, (id) => `<@${id}>`));
-  if (g.level) lines.push('_Partie contre l\'IA : non classée._');
-  else if (g.rating) lines.push(ratingText(g));
+  if (g.level) lines.push('_Partie contre l\'IA : sans ROY._');
+  else if (g.reward) lines.push(rewardLine(g));
   return {
     content: '',
     embeds: [{ color, title: '♟️ Partie terminée', description: lines.join('\n\n'), ...(pgn ? { footer: { text: `${plies} coup${plies > 1 ? 's' : ''}` } } : {}), ...(pgn ? { fields: [{ name: 'Partie (PGN)', value: `\`\`\`\n${pgn}\n\`\`\`` }] } : {}) }],

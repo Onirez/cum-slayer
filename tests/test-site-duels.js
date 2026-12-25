@@ -1,12 +1,12 @@
 'use strict';
-// Échecs, puissance 4 et pierre-feuille-ciseaux du site : mêmes parties que /duel (Elo, mises, délais), jouables depuis le site ou Discord, message Discord
+// Échecs, puissance 4 et pierre-feuille-ciseaux du site : mêmes parties que /duel (récompenses, mises, délais), jouables depuis le site ou Discord, message Discord
 // tenu à jour, et rien qu'un joueur ne puisse faire à la place de l'autre.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-duels-'));
-for (const n of ['ECONOMY', 'ECHECS', 'P4', 'DUEL', 'ELO_GENERAL', 'REWARDS']) process.env[`${n}_FILE`] = path.join(tmp, `${n.toLowerCase()}.json`);
+for (const n of ['ECONOMY', 'REWARDS']) process.env[`${n}_FILE`] = path.join(tmp, `${n.toLowerCase()}.json`);
 process.env.USERMEM_DIR = path.join(tmp, 'users');
 const eco = require('../src/economy');
 eco.useLocal({ bank: 1_000_000 });
@@ -71,8 +71,8 @@ const reset = () => { duel.resetForTests(); echecs.resetForTests(); puissance4.r
   await act(W, 'echecs', 'coup', { id, de: 'g2', vers: 'g4' });
   r = await act(N, 'echecs', 'coup', { id, de: 'd8', vers: 'h4' });
   await wait(5);
-  ok(r.game.state === 'done' && r.game.check && r.game.result.outcome === 'win' && r.game.result.why === 'Échec et mat' && r.game.result.net === 180 && r.game.result.elo.d > 0 && r.game.result.roy === 100, 'mat : gagné, mises moins 5 %, Elo et récompense');
-  ok(r.me.balance === 800 + 380 + 100 && r.rank.wins === 1 && r.rank.place === 1 && r.rank.elo === r.game.result.elo.now, 'solde et classement à jour, les mêmes que /duel');
+  ok(r.game.state === 'done' && r.game.check && r.game.result.outcome === 'win' && r.game.result.why === 'Échec et mat' && r.game.result.net === 180 && r.game.result.roy === 100, 'mat : gagné, mises moins 5 % et récompense');
+  ok(r.me.balance === 800 + 380 + 100 && !r.rank, 'solde à jour, le même que /duel');
   r = await act(W, 'echecs', 'etat');
   ok(r.game.result.outcome === 'lose' && r.game.result.net === -200 && r.me.balance === 820 && casino.state(W, 'echecs', { fresh: true }).game === null, 'l\'autre apprend sa défaite ; page rouverte : plus de partie');
   ok(/Échec et mat/.test(sent[0].edits.at(-1).embeds[0].description) && lines.filter((l) => l.startsWith('site echecs done')).length === 1, 'fin affichée sur Discord, une ligne au journal');
@@ -103,7 +103,7 @@ const reset = () => { duel.resetForTests(); echecs.resetForTests(); puissance4.r
   for (const [who, colonne] of [[R, 0], [J, 1], [R, 0], [J, 1], [R, 0], [J, 1]]) await act(who, 'puissance4', 'coup', { id: p.id, colonne });
   r = await act(R, 'puissance4', 'coup', { id: p.id, colonne: 0 });
   await wait(5);
-  ok(r.game.state === 'done' && r.game.win.length === 4 && r.game.win.includes(21) && r.game.result.why === 'Quatre alignés' && r.game.moves.length === 7 && r.game.result.elo.d > 0, 'puissance 4 : quatre alignés, Elo');
+  ok(r.game.state === 'done' && r.game.win.length === 4 && r.game.win.includes(21) && r.game.result.why === 'Quatre alignés' && r.game.moves.length === 7, 'puissance 4 : quatre alignés');
   ok(/Quatre alignés/.test(JSON.stringify(sent.at(-1).edits.at(-1))), 'puissance 4 : fin affichée sur Discord');
   slash.resetLimitsForTests();
   r = await act(A, 'puissance4', 'jouer', { contre: B.id });
@@ -114,7 +114,7 @@ const reset = () => { duel.resetForTests(); echecs.resetForTests(); puissance4.r
   for (const [i, colonne] of [0, 0, 1, 1, 3, 3, 4, 4, 5, 5].entries()) await act(i % 2 ? J6 : R6, 'puissance4', 'coup', { id: p6.id, colonne });
   const w6 = (await act(R6, 'puissance4', 'coup', { id: p6.id, colonne: 2 })).game;
   const l6 = (await act(J6, 'puissance4', 'etat')).game;
-  ok(w6.win.length === 6 && w6.result.why === 'Six alignés' && w6.result.note === 'Bonus : +10 Elo et +100 ROY.' && w6.result.roy === 200 && l6.result.why === 'Six alignés' && !l6.result.note, 'puissance 4 : six alignés, bonus annoncé au vainqueur');
+  ok(w6.win.length === 6 && w6.result.why === 'Six alignés' && w6.result.note === 'Bonus : +100 ROY.' && w6.result.roy === 200 && l6.result.why === 'Six alignés' && !l6.result.note, 'puissance 4 : six alignés, bonus annoncé au vainqueur');
 
   // ---------- pierre-feuille-ciseaux ----------
   reset();
@@ -137,7 +137,7 @@ const reset = () => { duel.resetForTests(); echecs.resetForTests(); puissance4.r
   duel.move(d, B.id, 'f'); // joué depuis Discord
   r = await act(A, 'pfc', 'coup', { id: d, coup: 'c' });
   await wait(5);
-  ok(r.game.state === 'done' && r.game.result.outcome === 'win' && r.game.result.why === '2 manches à 0' && r.game.result.net === 90 && r.game.result.elo.d > 0 && r.game.result.roy === 100 && r.rank.wins === 1, 'pfc : gagné, mise, Elo et récompense');
+  ok(r.game.state === 'done' && r.game.result.outcome === 'win' && r.game.result.why === '2 manches à 0' && r.game.result.net === 90 && r.game.result.roy === 100, 'pfc : gagné, mise et récompense');
   ok((await act(B, 'pfc', 'etat')).game.result.outcome === 'lose' && /remporte le duel/.test(sent[0].edits.at(-1).embeds[0].title) && sent[0].edits.at(-1).components[0].components[0].custom_id === `duel:again:${d}`, 'pfc : fin affichée des deux côtés');
   ok(casino.state(A, 'pfc', { fresh: true }).game === null && (await act(A, 'pfc', 'etat')).game === null, 'pfc : page rouverte, le vieux résultat ne revient pas');
   slash.resetLimitsForTests();
@@ -163,7 +163,7 @@ const reset = () => { duel.resetForTests(); echecs.resetForTests(); puissance4.r
   r = await act(A, 'puissance4', 'jouer', { contre: 'ia', niveau: 'facile', couleur: 'b' });
   ok(r.ok && r.game.moves.length === 1 && r.game.me === 1 && r.game.players[0].ai && r.game.level === 'facile' && sent.length === 0, 'IA au puissance 4 : elle ouvre, rien sur Discord');
   r = await act(A, 'puissance4', 'abandonner', { id: r.game.id });
-  ok(r.game.result.outcome === 'lose' && /non classée/.test(r.game.result.note) && r.rank.games === 0, 'IA : abandon, hors classement');
+  ok(r.game.result.outcome === 'lose' && /pas de récompense/.test(r.game.result.note) && !r.game.result.roy, 'IA : abandon, sans récompense');
   r = await act(A, 'echecs', 'jouer', { contre: 'ia', niveau: 'nimporte', couleur: 'w' });
   r = await act(A, 'echecs', 'coup', { id: r.game.id, de: 'e2', vers: 'e4' });
   ok(r.game.thinking && r.game.level === 'moyen' && r.game.moves === null, 'IA aux échecs : elle réfléchit, niveau inconnu remplacé');

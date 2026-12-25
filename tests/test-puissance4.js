@@ -1,12 +1,11 @@
 'use strict';
-// Puissance 4 : règles (4 alignés dans les 4 sens, plateau plein), tour de jeu, défi, IA, classement Elo, messages et emojis.
+// Puissance 4 : règles (4 alignés dans les 4 sens, plateau plein), tour de jeu, défi, IA, ROY, messages et emojis.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'p4-'));
 process.env.DATA_DIR = path.dirname(path.join(tmp, 'p4.json'));
-process.env.P4_FILE = path.join(tmp, 'p4.json');
 const p4 = require('../src/puissance4');
 require('../src/economy').useLocal({ bank: 1_000_000 });
 const ai = require('../src/puissance4_ai');
@@ -43,7 +42,7 @@ seq(g, [B, A], [0, 0, 1, 1, 2, 2, 3]);
 ok(g.state === 'done' && g.result.kind === 'align' && g.result.winner === 1 && g.win.length >= 4, 'quatre alignés à l\'horizontale');
 let m = p4.gameMessage(g);
 ok(T(m).includes('Quatre alignés') && m.components.length === 0 && T(m).includes('Victoire des'), 'fin : message de victoire, plus de boutons');
-ok(g.rating && g.rating.ranked && g.rating.gain > 0 && T(m).includes('🔺') && T(m).includes('Elo'), 'classement : Elo affiché pour les deux joueurs');
+ok(g.reward && g.reward.paid && g.reward.rewards.w.amount === 100 && T(m).includes('+100') && !T(m).includes('Elo'), 'ROY affichés pour les deux joueurs');
 ok(!p4.busy(A) && !p4.busy(B), 'joueurs libérés');
 
 // ---- verticale, diagonales ----
@@ -57,18 +56,17 @@ const d2 = duo('555555555555555551', '555555555555555552');
 seq(d2, ['555555555555555551', '555555555555555552'], [3, 2, 2, 1, 1, 0, 1, 0, 0, 6, 0]);
 ok(d2.result && d2.result.kind === 'align' && d2.result.winner === 1, 'quatre alignés en diagonale descendante');
 
-// ---- plus de quatre alignés : bonus d'Elo et de ROY pour le vainqueur ----
+// ---- plus de quatre alignés : bonus de ROY pour le vainqueur ----
 const long = [[5, [0, 0, 1, 1, 3, 3, 4, 4, 2], 'Cinq'], [6, [0, 0, 1, 1, 3, 3, 4, 4, 5, 5, 2], 'Six'], [7, [0, 0, 1, 1, 2, 2, 4, 4, 5, 5, 6, 6, 3], 'Sept']];
 for (const [n, cols, word] of long) {
   const [W, L] = [`12121212121212121${n}`, `13131313131313131${n}`];
   const x = duo(W, L);
   seq(x, [W, L], cols);
-  const e = 5 * (n - 4); const roy = 50 * (n - 4); const t = T(p4.gameMessage(x));
-  ok(x.win.length === n && x.rating.gain === 24 + e && x.rating.general.gain === 24 + e && x.rating.winner.elo === 24 + e && x.rating.loss === 0, `${n} alignés : +${e} Elo de bonus, dans le jeu et le général`);
-  ok(x.rating.rewards.w.amount === 100 + roy && x.rating.rewards.l.amount === 20 && x.rating.bonus.roy === roy, `${n} alignés : +${roy} ROY de bonus, rien de plus pour le perdant`);
-  ok(t.includes(`${word} alignés !`) && t.includes(`bonus de **+${e} Elo** et **+${roy}**`) && !t.includes('Quatre'), `${n} alignés : le message le dit`);
+  const roy = 50 * (n - 4); const t = T(p4.gameMessage(x));
+  ok(x.win.length === n && x.reward.rewards.w.amount === 100 + roy && x.reward.rewards.l.amount === 20 && x.reward.bonus === roy, `${n} alignés : +${roy} ROY de bonus, rien de plus pour le perdant`);
+  ok(t.includes(`${word} alignés !`) && t.includes(`bonus de **+${roy}**`) && !t.includes('Quatre'), `${n} alignés : le message le dit`);
 }
-ok(!g.rating.bonus && !T(p4.gameMessage(g)).includes('bonus') && g.rating.gain === 24, 'quatre alignés : pas de bonus');
+ok(!g.reward.bonus && !T(p4.gameMessage(g)).includes('bonus'), 'quatre alignés : pas de bonus');
 
 // ---- plateau plein ----
 const full = duo('666666666666666661', '666666666666666662');
@@ -97,11 +95,11 @@ ok(p4.gameMessage(pl).components[0].components[0].disabled === true, 'colonne pl
 const dir = path.join(__dirname, '..', 'assets', 'p4-emojis');
 ok(p4.EMOJI_KEYS.length === 16 && p4.EMOJI_KEYS.every((k) => /^[a-z0-9_]{2,32}$/.test(k) && fs.existsSync(path.join(dir, `${k}.png`))), '16 images présentes');
 p4.resign(pl.id, '777777777777777771');
-ok(pl.result.kind === 'abandon' && pl.rating.ranked, 'abandon d\'une partie avancée : classé');
+ok(pl.result.kind === 'abandon' && pl.reward.paid, 'abandon d\'une partie avancée : récompensée');
 const quick = duo('101010101010101011', '101010101010101012');
 p4.play(quick.id, '101010101010101011', 3);
 p4.resign(quick.id, '101010101010101012');
-ok(quick.rating.short && T(p4.gameMessage(quick)).includes('ne compte pas'), 'abandon éclair : pas classé');
+ok(quick.reward.short && T(p4.gameMessage(quick)).includes('pas de récompense'), 'abandon éclair : pas de récompense');
 
 // ---- délais ----
 const e = p4.challenge({ channelId: '2', a: '888888888888888881', b: '888888888888888882' }).game;
@@ -121,7 +119,7 @@ ok(!p4.gameMessage(a).embeds[0].footer.text.includes('undefined') && p4.startAI(
 const second = p4.startAI({ channelId: '3', userId: B, level: 'moyen', color: 'b' }).game;
 ok(second.moves.length === 1 && second.turn === 2 && second.p2 === B, 'IA : ouvre quand elle commence');
 p4.resign(a.id, A);
-ok(T(p4.gameMessage(a)).includes('non classée'), 'IA : jamais classée');
+ok(T(p4.gameMessage(a)).includes('sans ROY'), 'IA : jamais de ROY');
 for (const lv of ['facile', 'moyen', 'difficile']) {
   const g3 = p4.startAI({ channelId: '4', userId: `${lv.length}0000000000000000`.slice(0, 18).padEnd(18, '1'), level: lv }).game;
   let n = 0;
@@ -138,10 +136,6 @@ ok(ai.bestMove(mk(['2.2....', '1.1....'].slice(1)), 1, 'moyen') >= 0, 'moteur : 
 ok(ai.bestMove(mk(['222....']), 1, 'moyen') === 3, 'moteur : bloque l\'alignement adverse');
 ok(ai.bestMove(ai.newBoard(), 1, 'difficile') === 3, 'moteur : ouvre au centre à haut niveau');
 const t0 = Date.now(); ai.bestMove(ai.newBoard(), 1, 'difficile'); ok(Date.now() - t0 < 1000, 'moteur : réponse rapide');
-
-// ---- classement (fichier à part) ----
-const doc = duel.load(process.env.P4_FILE);
-ok(doc.players[B] && doc.players[A] && doc.players[B].wins === 1, 'scores enregistrés dans le fichier du puissance 4');
 
 fs.rmSync(tmp, { recursive: true, force: true });
 if (fail) { console.log(`${fail} échec(s)`); process.exit(1); }
