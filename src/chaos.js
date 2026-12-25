@@ -1,0 +1,368 @@
+'use strict';
+// /chaos mise : jeu de défausse maison entre membres (2 à 6), demandé par le créateur le 25 déc. 2026. Une seule table à la fois,
+// la même sur Discord et sur le site (site/chaos.js). Le premier qui n'a plus de carte empoche les mises, moins 5 % pour la banque.
+//
+// Règles : 7 cartes chacun. On pose une carte de la même famille (Couronne, Slime, Lame, Poison) ou du même symbole que celle du
+// dessus, ou un joker. Plusieurs chiffres identiques peuvent partir d'un coup. Gel : le suivant passe. Retour : le sens change.
+// Gifle (+2) et Bombe (+4, choisit la famille) se cumulent : on en repose une ou on encaisse tout (pas de Gifle sur une Bombe).
+// Joker : choisit la famille. Troc : échange sa main avec un joueur. Rien à poser : on pioche, et la carte piochée peut partir
+// aussitôt. À une carte, le premier clic sur le bouton décide : le joueur crie « Dernière ! », ou un autre le contre (+2).
+//
+// Pas de modèle, pas de Discord hors des messages : slash_games.js les applique.
+const { newId, WEB } = require('./game_table');
+const appEmojis = require('./app_emojis');
+const economy = require('./economy');
+
+const COMMAND_NAME = 'chaos';
+const BUTTON_RE = /^cx:(hand|join|start|quit|shout|play|all|draw|pass):([a-f0-9]{8})(?::([a-z0-9]{2,6}))?(?::([cslp]|\d{1,20}))?$/;
+const MIN_BET = 10;
+const MAX_BET = 10_000;
+const DEFAULT_BET = 100;
+const SEATS = 6;
+const HAND = 7;
+const LOBBY_MS = 90_000;
+const TURN_MS = 45_000;
+const MAX_MISSED = 3; // tours laissés passer de suite : le joueur sort, sa mise reste dans le pot
+const MAX_TURNS = 200; // partie sans fin : le moins de cartes gagne
+const DONE_KEEP_MS = 10 * 60_000;
+const COOLDOWN_MS = 2_000;
+
+const FAMILIES = {
+  c: { name: 'Couronne', fallback: '👑' }, s: { name: 'Slime', fallback: '🩷' }, l: { name: 'Lame', fallback: '🟣' }, p: { name: 'Poison', fallback: '🍀' },
+};
+const NUMBERS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
+const SPECIALS = { gel: { name: 'Gel', fallback: '❄️' }, ret: { name: 'Retour', fallback: '🔁' }, gif: { name: 'Gifle', fallback: '✋' } };
+const WILDS = { joker: { name: 'Joker', fallback: '🌈', copies: 4 }, bombe: { name: 'Bombe', fallback: '💣', copies: 4 }, troc: { name: 'Troc', fallback: '🔄', copies: 2 } };
+const PENALTY = { gif: 2, bombe: 4 };
+
+// Une carte est sa clé : « c5 » (Couronne 5), « sgel » (Gel Slime), « bombe ».
+const familyOf = (card) => (Object.hasOwn(WILDS, card) ? null : card[0]);
+const valueOf = (card) => (Object.hasOwn(WILDS, card) ? card : card.slice(1));
+const isNumber = (card) => NUMBERS.includes(valueOf(card));
+const FACES = [...NUMBERS, ...Object.keys(SPECIALS)];
+const CARD_KEYS = [...Object.keys(FAMILIES).flatMap((f) => FACES.map((v) => f + v)), ...Object.keys(WILDS)];
+const EMOJI_KEYS = [...CARD_KEYS, 'dos'].map((k) => `ch_${k}`);
+const label = (card) => (WILDS[card] ? WILDS[card].name : SPECIALS[valueOf(card)] ? `${SPECIALS[valueOf(card)].name} ${FAMILIES[familyOf(card)].name}` : `${FAMILIES[familyOf(card)].name} ${valueOf(card)}`);
+const fallback = (card) => (WILDS[card] ? WILDS[card].fallback : `${FAMILIES[familyOf(card)].fallback}${SPECIALS[valueOf(card)] ? SPECIALS[valueOf(card)].fallback : `${valueOf(card)}️⃣`}`);
+const icon = (card) => appEmojis.markup(`ch_${card}`, fallback(card));
+const backIcon = () => appEmojis.markup('ch_dos', '🂠');
+const buttonIcon = (card) => appEmojis.button(`ch_${card}`, WILDS[card] ? WILDS[card].fallback : FAMILIES[familyOf(card)].fallback);
+
+function newDeck(rand = Math.random) {
+  const cards = [];
+  for (const f of Object.keys(FAMILIES)) for (const v of FACES) cards.push(f + v, f + v);
+  for (const [k, w] of Object.entries(WILDS)) for (let i = 0; i < w.copies; i++) cards.push(k);
+  return shuffle(cards, rand);
+}
+function shuffle(cards, rand = Math.random) {
+  for (let i = cards.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [cards[i], cards[j]] = [cards[j], cards[i]]; }
+  return cards;
+}
+
+// ---------- table ----------
+const tables = new Map();
+let deckFor = () => newDeck();
+function resetForTests(fn = null) { tables.clear(); deckFor = fn || (() => newDeck()); }
+const get = (id) => tables.get(id) || null;
+const current = () => [...tables.values()].find((g) => g.state !== 'done') || null;
+const holdKey = (g, id) => `${g.id}:${id}`;
+const seatOf = (g, userId) => g.seats.find((p) => p.id === userId) || null;
+const potOf = (g) => g.stake * g.entered.length;
+const note = (g, text) => { g.lastAction = text; g.dirty = true; };
+
+// Ouvre la table, ou s'y assoit. stake : null = celle de la table (ou DEFAULT_BET à l'ouverture), 0 = pour le fun.
+function join({ channelId, userId, stake = null, now = Date.now() }) {
+  const cur = current();
+  if (stake !== null && stake !== 0 && (!Number.isInteger(stake) || stake < MIN_BET || stake > MAX_BET)) return { ok: false, reason: 'stake' };
+  if (cur && seatOf(cur, userId)) return { ok: false, reason: 'seated', game: cur };
+  if (cur && cur.state !== 'wait') return { ok: false, reason: 'started', game: cur };
+  if (cur && stake !== null && stake !== cur.stake) return { ok: false, reason: 'other_stake', game: cur };
+  if (cur && cur.seats.length >= SEATS) return { ok: false, reason: 'full', game: cur };
+  const bet = cur ? cur.stake : stake ?? DEFAULT_BET;
+  if (bet && economy.jailedUntil(userId, now)) return { ok: false, reason: 'jail' };
+  const g = cur || { id: newId(), channelId, stake: bet, state: 'wait', seats: [], entered: [], deck: [], pile: [], family: null, turn: 0, dir: 1, pending: 0, pendingKind: null, drawn: null, shout: null, turns: 0, deadline: now + LOBBY_MS, lastAction: null, result: null, log: [], message: null, dirty: false };
+  if (bet) {
+    const held = economy.hold(userId, holdKey(g, userId), bet, COMMAND_NAME);
+    if (!held.ok) return { ok: false, reason: 'funds', balance: held.balance, need: bet };
+  }
+  if (!cur) tables.set(g.id, g);
+  g.seats.push({ id: userId, web: channelId === WEB, hand: [], missed: 0 });
+  g.entered.push(userId);
+  note(g, `<@${userId}> ${cur ? 'rejoint la table' : 'ouvre la table'}.`);
+  g.log.push(`join user=${userId} stake=${bet}`);
+  g.dirty = Boolean(cur);
+  if (g.seats.length === SEATS) deal(g, now);
+  return { ok: true, game: g, created: !cur };
+}
+function start(id, userId, now = Date.now()) {
+  const g = get(id);
+  if (!g || g.state !== 'wait') return { ok: false, reason: 'gone' };
+  if (g.seats[0].id !== userId) return { ok: false, reason: 'not_host' };
+  if (g.seats.length < 2) return { ok: false, reason: 'alone' };
+  deal(g, now);
+  return { ok: true, game: g };
+}
+function deal(g, now) {
+  g.deck = deckFor();
+  for (const p of g.seats) p.hand = g.deck.splice(-HAND);
+  // La première carte est un chiffre : personne ne subit une carte que personne n'a posée.
+  const at = g.deck.findLastIndex(isNumber);
+  const [first] = g.deck.splice(at, 1);
+  g.pile = [first]; g.family = familyOf(first);
+  g.state = 'play'; g.turn = 0; g.deadline = now + TURN_MS;
+  note(g, `La partie commence sur ${label(first)}.`);
+  g.log.push(`start players=${g.seats.length} stake=${g.stake}`);
+}
+
+const top = (g) => g.pile[g.pile.length - 1];
+function playable(g, card) {
+  if (g.pending) return card === 'bombe' || (valueOf(card) === 'gif' && g.pendingKind === 'gif');
+  return familyOf(card) === null || familyOf(card) === g.family || valueOf(card) === valueOf(top(g));
+}
+// Cartes que ce joueur peut poser maintenant (sans doublon) ; [] hors de son tour.
+function choices(g, userId) {
+  if (g.state !== 'play' || g.seats[g.turn].id !== userId) return [];
+  const hand = g.seats[g.turn].hand;
+  return [...new Set(g.drawn === null ? hand : [g.drawn])].filter((c) => playable(g, c));
+}
+const nextSeat = (g, from, steps = 1) => (((from + g.dir * steps) % g.seats.length) + g.seats.length) % g.seats.length;
+function advance(g, now, steps = 1) {
+  g.turn = nextSeat(g, g.turn, steps);
+  g.drawn = null; g.turns += 1; g.deadline = now + TURN_MS; g.dirty = true;
+  if (g.turns >= MAX_TURNS) {
+    const least = Math.min(...g.seats.map((p) => p.hand.length));
+    const first = g.seats.filter((p) => p.hand.length === least);
+    finish(g, first.length === 1 ? first[0].id : null, 'turns', now);
+  }
+}
+// Pioche n cartes ; la défausse (sauf le dessus) redevient la pioche quand elle est vide.
+function take(g, p, n) {
+  let got = 0;
+  for (; got < n; got++) {
+    if (!g.deck.length && g.pile.length > 1) g.deck = shuffle(g.pile.splice(0, g.pile.length - 1));
+    if (!g.deck.length) break;
+    p.hand.push(g.deck.pop());
+  }
+  return got;
+}
+function turnOf(id, userId) {
+  const g = get(id);
+  if (!g || g.state !== 'play') return { ok: false, reason: 'gone' };
+  const p = seatOf(g, userId);
+  if (!p) return { ok: false, reason: 'not_player' };
+  if (g.seats[g.turn] !== p) return { ok: false, reason: 'not_turn' };
+  return { ok: true, g, p };
+}
+
+// Poser une carte. pick : famille choisie (joker, bombe) ou id du joueur visé (troc) ; all : tous les chiffres identiques d'un coup.
+function play(id, userId, card, { pick = null, all = false } = {}, now = Date.now()) {
+  const t = turnOf(id, userId);
+  if (!t.ok) return t;
+  const { g, p } = t;
+  if (!p.hand.includes(card) || !playable(g, card) || (g.drawn !== null && card !== g.drawn)) return { ok: false, reason: 'card', game: g };
+  if ((card === 'joker' || card === 'bombe') && !Object.hasOwn(FAMILIES, pick || '')) return { ok: false, reason: 'family', game: g };
+  const foe = card === 'troc' && p.hand.length > 1 ? g.seats.find((q) => q.id === pick && q !== p) : null;
+  if (card === 'troc' && p.hand.length > 1 && !foe) return { ok: false, reason: 'target', game: g };
+  g.shout = null; p.missed = 0;
+  p.hand.splice(p.hand.indexOf(card), 1);
+  const same = all && isNumber(card) ? p.hand.filter((c) => valueOf(c) === valueOf(card)) : [];
+  p.hand = p.hand.filter((c) => !same.includes(c));
+  g.pile.push(...same, card); // la carte cliquée reste au-dessus : sa famille compte
+  g.family = familyOf(card) || (card === 'troc' ? g.family : pick);
+  if (PENALTY[valueOf(card)]) { g.pending += PENALTY[valueOf(card)]; g.pendingKind = valueOf(card); }
+  const chosen = card === 'joker' || card === 'bombe' ? `, famille ${FAMILIES[pick].name}` : foe ? ` avec <@${foe.id}>` : '';
+  note(g, `<@${p.id}> pose ${same.length ? `${same.length + 1} × ${valueOf(card)}` : label(card)}${chosen}${g.pending && PENALTY[valueOf(card)] ? ` : +${g.pending} en attente` : ''}.`);
+  g.log.push(`play user=${p.id} card=${card}${same.length ? ` x${same.length + 1}` : ''}`);
+  if (!p.hand.length) { finish(g, p.id, 'empty', now); return { ok: true, game: g }; }
+  if (foe) [p.hand, foe.hand] = [foe.hand, p.hand];
+  const one = [p, foe].find((q) => q && q.hand.length === 1);
+  if (one) g.shout = { id: one.id };
+  if (valueOf(card) === 'ret') g.dir = -g.dir;
+  const skip = valueOf(card) === 'gel' || (valueOf(card) === 'ret' && g.seats.length === 2);
+  advance(g, now, skip ? 2 : 1);
+  return { ok: true, game: g };
+}
+function draw(id, userId, now = Date.now()) {
+  const t = turnOf(id, userId);
+  if (!t.ok) return t;
+  const { g, p } = t;
+  if (g.drawn !== null) return { ok: false, reason: 'drawn', game: g };
+  g.shout = null; p.missed = 0;
+  if (g.pending) {
+    const got = take(g, p, g.pending);
+    note(g, `<@${p.id}> encaisse **+${got}** et passe son tour.`);
+    g.pending = 0; g.pendingKind = null;
+    advance(g, now);
+  } else {
+    const got = take(g, p, 1);
+    const card = p.hand[p.hand.length - 1];
+    note(g, `<@${p.id}> pioche.`);
+    if (got && playable(g, card)) g.drawn = card; else advance(g, now);
+  }
+  return { ok: true, game: g };
+}
+// Garder la carte piochée et laisser la main.
+function pass(id, userId, now = Date.now()) {
+  const t = turnOf(id, userId);
+  if (!t.ok) return t;
+  if (t.g.drawn === null) return { ok: false, reason: 'cant', game: t.g };
+  t.p.missed = 0;
+  advance(t.g, now);
+  return { ok: true, game: t.g };
+}
+// Bouton « Dernière ! » : le joueur à une carte se protège, un autre joueur le contre (+2).
+function shout(id, userId) {
+  const g = get(id);
+  if (!g || g.state !== 'play' || !g.shout) return { ok: false, reason: 'gone' };
+  if (!seatOf(g, userId)) return { ok: false, reason: 'not_player' };
+  const one = seatOf(g, g.shout.id);
+  g.shout = null;
+  if (one.id === userId) note(g, `<@${userId}> : « **Dernière !** »`);
+  else { take(g, one, 2); note(g, `<@${userId}> contre <@${one.id}> : **+2**.`); }
+  g.log.push(`shout user=${userId} target=${one.id}`);
+  return { ok: true, game: g };
+}
+function quit(id, userId, now = Date.now()) {
+  const g = get(id);
+  const p = g && g.state !== 'done' && seatOf(g, userId);
+  if (!p) return { ok: false, reason: 'not_player' };
+  const at = g.seats.indexOf(p);
+  const playing = g.state === 'play';
+  const theirs = playing && g.turn === at;
+  if (!playing) { // avant la donne : la mise est rendue
+    if (g.stake) economy.refund(holdKey(g, p.id));
+    g.entered = g.entered.filter((x) => x !== p.id);
+  } else g.pile.unshift(...p.hand); // sa mise reste dans le pot, ses cartes sous la défausse
+  g.seats.splice(at, 1);
+  note(g, `<@${userId}> quitte la table.`);
+  g.log.push(`quit user=${userId}`);
+  if (!g.seats.length) { g.state = 'done'; g.endedAt = now; return { ok: true, game: g }; }
+  if (!playing) return { ok: true, game: g };
+  if (g.shout?.id === userId) g.shout = null;
+  if (g.seats.length === 1) { finish(g, g.seats[0].id, 'alone', now); return { ok: true, game: g }; }
+  if (at < g.turn) g.turn -= 1;
+  if (theirs) { g.turn = g.dir > 0 ? at % g.seats.length : (at - 1 + g.seats.length) % g.seats.length; g.drawn = null; g.pending = 0; g.pendingKind = null; g.deadline = now + TURN_MS; }
+  return { ok: true, game: g };
+}
+// Fin : winnerId empoche le pot ; null (égalité au dernier tour) : chacun reprend sa mise.
+function finish(g, winnerId, why, now) {
+  const keys = g.entered.map((id) => holdKey(g, id));
+  let paid = null;
+  if (g.stake) {
+    if (winnerId) paid = economy.payPot(winnerId, keys, now, COMMAND_NAME); else for (const k of keys) economy.refund(k);
+    if (winnerId) for (const id of g.entered) economy.recordCasino(id, COMMAND_NAME, g.stake, id === winnerId ? paid.paid : 0);
+  }
+  g.result = { winner: winnerId, why, pot: paid ? paid.paid : 0, fee: paid ? paid.fee : 0, left: g.seats.map((p) => ({ id: p.id, cards: p.hand.length })).sort((a, b) => a.cards - b.cards) };
+  g.state = 'done'; g.endedAt = now; g.shout = null; g.dirty = true;
+  g.log.push(`end winner=${winnerId || 'tie'} why=${why} pot=${g.result.pot} turns=${g.turns}`);
+}
+
+// Minuterie : table qui démarre ou se ferme, tour passé. Renvoie les tables à réafficher.
+function sweep(now = Date.now()) {
+  const out = [];
+  for (const g of [...tables.values()]) {
+    if (g.state === 'done') { if (now - g.endedAt > DONE_KEEP_MS) tables.delete(g.id); else if (g.dirty && (g.message || g.log.length)) out.push(g); continue; }
+    if (now >= g.deadline) {
+      if (g.state === 'wait') {
+        if (g.seats.length >= 2) deal(g, now);
+        else { for (const p of [...g.seats]) quit(g.id, p.id, now); note(g, 'Personne d\'autre : table fermée, mise rendue.'); }
+      } else {
+        const p = g.seats[g.turn];
+        const missed = p.missed + 1;
+        if (g.drawn !== null) pass(g.id, p.id, now); else draw(g.id, p.id, now);
+        if (g.state === 'play' && g.drawn !== null) pass(g.id, p.id, now);
+        p.missed = missed;
+        if (g.state === 'play' && missed >= MAX_MISSED) { quit(g.id, p.id, now); if (g.state === 'play') note(g, `<@${p.id}> ne répond plus et sort de la partie.`); }
+      }
+    }
+    if (g.dirty) out.push(g);
+  }
+  return out;
+}
+const takeLog = (g) => g.log.splice(0);
+
+// ---------- messages ----------
+const NO_PING = { parse: [] };
+const { fmt } = economy;
+const until = (ms) => `<t:${Math.ceil(ms / 1000)}:R>`;
+const row = (...components) => ({ type: 1, components });
+const btn = (g, style, text, emoji, action, rest = '', disabled = false) => ({ type: 2, style, label: text, ...(emoji ? { emoji: typeof emoji === 'string' ? { name: emoji } : emoji } : {}), custom_id: `cx:${action}:${g.id}${rest}`, disabled });
+const stakeText = (g) => (g.stake ? `Mise **${fmt(g.stake)}** ${economy.UNIT} chacun` : 'Partie pour le fun');
+
+function gameMessage(g) {
+  const footer = { text: `${g.stake ? `Le gagnant empoche les mises, moins ${Math.round(economy.DUEL_FEE * 100)} % pour la banque` : 'Sans mise'} · 2 à ${SEATS} joueurs` };
+  const embed = (color, title, lines, components) => ({ content: '', embeds: [{ color, title, description: lines.filter((l) => l !== null).join('\n'), footer }], components, allowed_mentions: NO_PING });
+  const said = g.lastAction ? `*${g.lastAction}*` : null;
+  if (g.state === 'wait') {
+    return embed(0x8b5cf6, '🌪️ Chaos · la table', [
+      `${stakeText(g)}. Videz votre main avant les autres.`, '',
+      ...g.seats.map((p) => `🪑 <@${p.id}>${p.web ? ' 🌐' : ''}`), '',
+      g.seats.length < 2 ? `Il manque un joueur. Fermeture ${until(g.deadline)}.` : `Départ ${until(g.deadline)}, ou dès que <@${g.seats[0].id}> lance.`,
+    ], [row(btn(g, 3, g.stake ? `Rejoindre (${fmt(g.stake)})` : 'Rejoindre', '💺', 'join'), btn(g, 1, 'Lancer', '▶️', 'start', '', g.seats.length < 2), btn(g, 2, 'Quitter', '🚪', 'quit'), ...economy.siteButtons(COMMAND_NAME))]);
+  }
+  if (g.state === 'done') {
+    const r = g.result;
+    if (!r) return embed(0x4f545c, '🌪️ Chaos · table fermée', [said, '-# `/chaos` pour en rouvrir une'], economy.siteRow(COMMAND_NAME));
+    const how = { empty: 'a vidé sa main', alone: 'reste seul à la table', turns: 'a le moins de cartes au bout de 200 tours' }[r.why];
+    return embed(0xfee75c, r.winner ? '🏆 Chaos · partie finie' : '🤝 Chaos · égalité', [
+      said, '',
+      r.winner ? `<@${r.winner}> ${how}${r.pot ? ` et empoche **${fmt(r.pot)}** ${economy.UNIT} (${fmt(r.fee)} pour la banque)` : ''}.` : `Égalité au bout de 200 tours${g.stake ? ' : mises rendues' : ''}.`,
+      ...r.left.filter((x) => x.id !== r.winner).map((x) => `-# <@${x.id}> : ${economy.plural(x.cards, 'carte')}`),
+      '', '-# `/chaos` pour rejouer',
+    ], economy.siteRow(COMMAND_NAME));
+  }
+  const p = g.seats[g.turn];
+  const order = g.seats.map((q) => `${q === p ? '▶️' : '▫️'} <@${q.id}>${q.web ? ' 🌐' : ''} · ${backIcon()} **${q.hand.length}**`);
+  return embed(0x8b5cf6, `🌪️ Chaos${g.stake ? ` · pot ${fmt(potOf(g))}` : ''}`, [
+    `## ${icon(top(g))} ${g.dir > 0 ? '⬇️' : '⬆️'}`,
+    `Famille demandée : **${FAMILIES[g.family].name}** ${FAMILIES[g.family].fallback}${g.pending ? ` · ⚠️ **+${g.pending}** en attente` : ''}`,
+    ...order, '', said,
+    `<@${p.id}>, à toi : ouvre **Mes cartes** · fin du tour ${until(g.deadline)}`,
+    g.shout ? `⚡ <@${g.shout.id}> n'a plus qu'une carte : premier clic sur **Dernière !**` : null,
+  ], [row(btn(g, 1, 'Mes cartes', '🎴', 'hand'), ...(g.shout ? [btn(g, 4, 'Dernière !', '⚡', 'shout')] : []), btn(g, 2, 'Abandonner', '🏳️', 'quit'), ...economy.siteButtons(COMMAND_NAME))]);
+}
+
+const sorted = (hand) => [...hand].sort((a, b) => CARD_KEYS.indexOf(a) - CARD_KEYS.indexOf(b));
+// Main d'un joueur, pour lui seul (réponse éphémère) : ses cartes, et à son tour un bouton par carte jouable.
+// ask : { card } une fois un joker, une bombe ou un troc cliqué, pour choisir la famille ou le joueur (nameOf donne son nom).
+function handMessage(id, userId, { ask = null, nameOf = () => null } = {}) {
+  const g = get(id);
+  const p = g && g.state === 'play' && seatOf(g, userId);
+  if (!p) return null;
+  const mine = g.seats[g.turn] === p;
+  const cards = sorted(p.hand).map(icon).join(' ');
+  const head = `${cards.length > 1800 ? sorted(p.hand).map(label).join(', ') : `## ${cards}`}\nSur la table : ${icon(top(g))} ${label(top(g))} · famille **${FAMILIES[g.family].name}**`;
+  const reply = (text, components) => ({ content: `${head}\n${text}`, embeds: [], components });
+  if (!mine) return reply(`Au tour de <@${g.seats[g.turn].id}>. Ce message se met à jour tout seul.`, []);
+  const can = choices(g, userId);
+  if (ask && can.includes(ask)) {
+    const list = ask === 'troc'
+      ? g.seats.filter((q) => q !== p).map((q) => btn(g, 2, `${(nameOf(q.id) || 'Joueur').slice(0, 30)} (${q.hand.length})`, '🔄', 'play', `:${ask}:${q.id}`))
+      : Object.entries(FAMILIES).map(([f, x]) => btn(g, 2, x.name, x.fallback, 'play', `:${ask}:${f}`));
+    return reply(ask === 'troc' ? '**Troc** : avec qui échanges-tu ta main ?' : `**${label(ask)}** : quelle famille ?`, [row(...list), row(btn(g, 2, 'Retour à mes cartes', '↩️', 'hand'))]);
+  }
+  const plays = sorted(can).flatMap((c) => {
+    const count = isNumber(c) ? p.hand.filter((x) => valueOf(x) === valueOf(c)).length : 1;
+    return [btn(g, 1, label(c), buttonIcon(c), 'play', `:${c}`), ...(count > 1 && g.drawn === null ? [btn(g, 3, `Tous les ${valueOf(c)} (×${count})`, buttonIcon(c), 'all', `:${c}`)] : [])];
+  }).slice(0, 20);
+  const extra = g.drawn !== null ? btn(g, 2, 'Garder et passer', '⏭️', 'pass') : btn(g, 2, g.pending ? `Encaisser +${g.pending}` : 'Piocher', '🃏', 'draw');
+  const rows = [];
+  for (let i = 0; i < plays.length; i += 5) rows.push(row(...plays.slice(i, i + 5)));
+  return reply(`**À toi** (fin du tour ${until(g.deadline)})${g.drawn !== null ? `, tu as pioché ${label(g.drawn)}` : ''}.`, [...rows, row(extra)]);
+}
+
+function commandPayload() {
+  return {
+    name: COMMAND_NAME,
+    description: 'Chaos, le jeu de cartes du Royaume (2 à 6) : ouvre la table ou rejoins-la, le gagnant empoche les mises',
+    dm_permission: false,
+    options: [{ type: 4, name: 'mise', description: `Mise de chacun en ${economy.UNIT} (${MIN_BET} à ${fmt(MAX_BET)}, ${DEFAULT_BET} par défaut, 0 pour le fun)`, required: false, min_value: 0, max_value: MAX_BET }],
+  };
+}
+
+module.exports = {
+  COMMAND_NAME, BUTTON_RE, MIN_BET, MAX_BET, DEFAULT_BET, SEATS, HAND, LOBBY_MS, TURN_MS, MAX_TURNS, COOLDOWN_MS, WEB,
+  FAMILIES, CARD_KEYS, EMOJI_KEYS, familyOf, valueOf, isNumber, label, newDeck,
+  join, start, play, draw, pass, shout, quit, sweep, takeLog, get, current, seatOf, choices, potOf, resetForTests,
+  gameMessage, handMessage, commandPayload,
+};

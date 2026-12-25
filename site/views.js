@@ -64,7 +64,7 @@ function login({ auth, demoMembers = [], destination = '/', error = null }) {
     <p class="lead">Ici c’est chez moi. Connecte-toi avec Discord et je vérifie que tu fais partie du Royaume.</p>
     ${error ? `<p class="warn" role="alert">${esc(errors[error] || 'Erreur bizarre. Réessaie.')}</p>` : ''}
     ${action}
-    <details class="privacy"><summary>Données de connexion</summary><p>Je consulte la liste de tes serveurs pour vérifier ton appartenance au Royaume. Ton identifiant, ton pseudo et ton avatar restent dans le cookie de session pendant 7 jours. Je touche pas à tes DM et je poste rien à ta place, à part les parties à plusieurs que tu lances (défis, crash, casse, roulette, poker) et tes gros gains au casino.</p></details>
+    <details class="privacy"><summary>Données de connexion</summary><p>Je consulte la liste de tes serveurs pour vérifier ton appartenance au Royaume. Ton identifiant, ton pseudo et ton avatar restent dans le cookie de session pendant 7 jours. Je touche pas à tes DM et je poste rien à ta place, à part les parties à plusieurs que tu lances (défis, crash, casse, roulette, poker, Chaos) et tes gros gains au casino.</p></details>
   </div>
 </main></body></html>`;
 }

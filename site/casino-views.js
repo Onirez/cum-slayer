@@ -16,13 +16,14 @@ const TEXTS = {
   pont: ['Dix rangées de deux vitres : une tient, l’autre casse. Chaque rangée traversée double le gain. Encaisse avant la chute, ou va au bout pour ×993,28.'],
   crash: ['Une seule manche pour tout le monde, ici et sur Discord. Après dix secondes d’embarquement, le multiplicateur double toutes les sept secondes, jusqu’au crash. Encaisse avant, à la main ou avec l’encaissement auto.'],
   poker: ['Texas Hold’em sans limite, de deux à six membres, une seule table. Deux cartes chacun, cinq au milieu, la meilleure main de cinq cartes gagne. On suit, on relance, on bluffe ou on se couche.'],
+  chaos: ['Sept cartes chacun, quatre familles. Pose la même famille ou le même symbole que la carte du dessus ; des chiffres identiques partent d’un coup. Gel fait passer, Retour change le sens, Gifle (+2) et Bombe (+4) se cumulent, Joker choisit la famille, Troc échange ta main. À une carte, crie « Dernière ! » avant qu’on te contre. Le premier sans carte gagne.'],
   casse: ['Deux à quatre complices, chacun son rôle et sa mise, une seule équipe à la fois. Trois étapes : choisir une entrée, ouvrir le coffre, semer la police. Puis chacun choisit en secret de partager, de surveiller ou de trahir.'],
   pfc: ['Choisis ton coup : l’autre ne le voit qu’à la fin de la manche. Le premier à deux manches gagne, une égalité se rejoue. Une minute et demie par manche, sinon elle est perdue pour qui n’a pas joué.'],
   echecs: ['Glisse une pièce ou touche-la, puis touche sa case d’arrivée. Toutes les règles y sont : roque, prise en passant, promotion, pat et nulles. Dix minutes par coup, sinon la partie est perdue.', 'moins de deux coups chacun'],
   puissance4: ['Touche une colonne pour y lâcher ton jeton. Le premier qui en aligne quatre, en ligne, en colonne ou en diagonale, a gagné. Entre membres, chaque jeton aligné en plus rapporte 50 ROY de plus. Trois minutes par coup, sinon la partie est perdue.', 'moins de trois coups chacun'],
 };
 const HOUSE = ['blackjack', 'roulette', 'mines', 'pont', 'crash']; // contre la banque ; les autres se jouent entre membres
-const SHARED = ['poker', 'casse', 'pfc', 'echecs', 'puissance4'];
+const SHARED = ['poker', 'chaos', 'casse', 'pfc', 'echecs', 'puissance4'];
 const DUELS = ['pfc', 'echecs', 'puissance4'];
 const lucky = (k) => jackpots.GAMES.includes(k); // jeu où un jackpot peut tomber
 
@@ -107,9 +108,9 @@ function promos(me, salle) {
   const bank = `<a class="promo promo-bank" href="/casino?jeu=casse"><div><span class="promo-tag">La banque</span><h2>${me.bank === null ? 'Coffre fermé' : `<span data-bank-total>${fr(me.bank)}</span> ROY`}</h2>
       <p>${me.bank === null ? 'Le temps de compter les ROY. Il rouvre bientôt.' : 'Dans le coffre du Royaume, là, tout de suite. À deux, ça s’ouvre.'}</p><span class="btn dark">Monter un casse</span></div><img src="/static/deco-banque.webp" alt=""></a>`;
   // La table la plus vivante parmi celles que tout le monde partage.
-  const [k, n] = ['crash', 'poker', 'roulette', 'casse'].map((g) => [g, salle.live[g] || 0]).sort((a, b) => b[1] - a[1])[0];
+  const [k, n] = ['crash', 'poker', 'chaos', 'roulette', 'casse'].map((g) => [g, salle.live[g] || 0]).sort((a, b) => b[1] - a[1])[0];
   const tables = `<a class="promo promo-tables" href="/casino?jeu=${n ? k : 'roulette'}"><div><span class="promo-tag">${n ? 'En direct' : 'Tables communes'}</span><h2>${n ? `${GAMES[k][0]} : ${fr(n)} en jeu` : 'Tous à la même table'}</h2>
-      <p>${n ? 'Il reste de la place. Viens te faire plumer.' : 'Roulette, crash, poker et casse se jouent d’ici et de Discord.'}</p><span class="btn dark">${n ? 'Rejoindre' : 'Ouvrir une table'}</span></div><img src="/static/deco-tables.webp" alt=""></a>`;
+      <p>${n ? 'Il reste de la place. Viens te faire plumer.' : 'Roulette, crash, poker, Chaos et casse se jouent d’ici et de Discord.'}</p><span class="btn dark">${n ? 'Rejoindre' : 'Ouvrir une table'}</span></div><img src="/static/deco-tables.webp" alt=""></a>`;
   return `<div class="promos">${daily}${bank}${tables}</div>`;
 }
 function casinoHome({ user, demo, me, boards, last, salle }) {
@@ -185,7 +186,7 @@ function duelPage({ user, demo, jeu, state, rules, salle }) {
     rule: `${rule} ${jeu === 'pfc' ? 'La' : 'Contre un membre, la'} partie rapporte des ROY aux deux, comme avec /duel${short ? ` (sauf une partie de ${short})` : ''}, et le défi s’affiche aussi sur Discord : chacun joue d’où il veut. Mise facultative de ${minStake} à ${fr(maxStake)} chacun : le gagnant empoche tout, moins ${fee} % pour la banque, et une nulle rend les mises.` });
 }
 
-// Casse, roulette et poker : une seule table, commune à Discord et au site. site/public/<jeu>.js dessine la partie.
+// Casse, roulette, poker et Chaos : une seule table, commune à Discord et au site. site/public/<jeu>.js dessine la partie.
 const ROOMS = {
   casse: (r) => ({
     go: 'Monter le casse', max: r.maxStake, bet: r.minStake, chips: [r.minStake, 1000, 2500, r.maxStake], back: `De ${r.minTeam} à ${r.roles.length} complices`,
@@ -194,6 +195,10 @@ const ROOMS = {
   roulette: (r) => ({
     go: 'Lancer la bille', max: r.maxBet, bet: 100, chips: [0, 50, 100, 500, 1000, 5000], label: 'Valeur du jeton', back: 'Rend 97,3 % des mises',
     more: `Un numéro paie 36 fois la mise, une douzaine ou une colonne 3 fois, le reste 2 fois. Le zéro fait perdre tout ce qui n’est pas le zéro : elle rend 97,3 % des mises en moyenne. ${fr(r.maxBet)} au plus par tour, 0 pour jouer pour le fun. La table s’affiche`,
+  }),
+  chaos: (r) => ({
+    go: 'Ouvrir une table', max: r.maxBet, bet: r.bet, chips: [0, 100, 500, 1000], label: 'Mise, la même pour tous', back: `Banque : ${r.fee} % du pot`,
+    more: `De deux à ${r.seats} joueurs, ${r.turn / 1000} secondes par tour. Mise de ${r.minBet} à ${fr(r.maxBet)}, ou 0 pour le fun : le gagnant empoche les mises, moins ${r.fee} % pour la banque. Abandonner en pleine partie laisse sa mise au pot. La table s’affiche`,
   }),
   poker: (r) => ({
     go: 'Ouvrir une table', max: r.maxCave, bet: r.cave, chips: [500, 1000, 2500, 5000], label: 'Cave, la même pour tous', back: `Banque : ${r.fee} % du pot`,

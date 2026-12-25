@@ -578,6 +578,7 @@ html:has(:is(.context-media-viewer, .finder)[open]) { overflow: hidden; }
 .cs-poster-echecs { --ground: #1d0f18; --glow: #ffb867; }
 .cs-poster-puissance4 { --ground: #0c0f2b; --glow: #7d8bff; }
 .cs-poster-casse { --ground: #171029; --glow: #ffc44d; }
+.cs-poster-chaos { --ground: #150b29; --glow: #ff5fa8; }
 .cs-poster-pfc { --ground: #06181d; --glow: #38d6e6; }
 .cs-poster img { width: 100%; height: auto; }
 .cs-poster-text { position: absolute; inset: auto 0 0; padding: 26cqi 7cqi 5.5cqi; background: linear-gradient(transparent, var(--ground) 72%); }
@@ -1193,6 +1194,40 @@ html:has(:is(.context-media-viewer, .finder)[open]) { overflow: hidden; }
 .cs-roulette .cs-chip:nth-child(6) { --x: 5; }
 .cs-roulette .cs-chip:not(:disabled):hover { background-color: transparent; scale: 1.08; }
 .cs-roulette .cs-chip.on { scale: 1.12; box-shadow: 0 0 0 3px var(--gold); }
+
+/* Chaos : les joueurs en haut, la carte à suivre au milieu, sa main en bas. */
+.cs-chaos .cs-stage { display: flex; flex-direction: column; gap: 14px; background: radial-gradient(ellipse at 50% 0%, #5b2bd166, transparent 66%), linear-gradient(#1d1136, #0f081f); }
+.cx-info { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 0; color: #cdbdf2; font-size: .86rem; font-variant-numeric: tabular-nums; }
+.cx-info b { color: var(--text); font: 800 1.13rem/1.1 var(--font); text-transform: uppercase; }
+.cx-players { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; min-height: 52px; margin: 0; padding: 0; list-style: none; }
+.cx-players li { display: flex; align-items: center; gap: 8px; padding: 6px 12px 6px 6px; border-radius: 999px; background: #0008; border: 2px solid transparent; transition: border-color .2s; }
+.cx-players li.turn { border-color: var(--gold); }
+.cx-players li > span:last-child { display: grid; line-height: 1.2; }
+.cx-players small { color: #cdbdf2; }
+.cx-ring .av { width: 34px; height: 34px; }
+.cx-pile { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 14px; min-height: 130px; }
+.cx-pile .cx-card { width: 96px; }
+.cx-pile p { display: grid; justify-items: start; gap: 4px; margin: 0; color: #cdbdf2; font-size: .86rem; }
+.cx-pile strong { color: var(--gold); font-size: 1.5rem; }
+.cx-card { display: block; width: 72px; aspect-ratio: 1; user-select: none; }
+.cx-pile .cx-card + .cx-card { animation: cx-drop .25s ease-out; }
+@keyframes cx-drop { from { transform: translateY(-14px) scale(1.12); opacity: 0; } }
+.cx-fam.c { color: #ffc62b; } .cx-fam.s { color: #ff5fa8; } .cx-fam.l { color: #a47bff; } .cx-fam.p { color: #2fd39a; }
+.cx-said { min-height: 1.4em; margin: 0; text-align: center; color: #e6dcff; font-size: .92rem; }
+.cx-ask { display: grid; justify-items: center; gap: 8px; }
+.cx-ask[hidden] { display: none; }
+.cx-ask > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.cx-hand { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: 4px; min-height: 92px; margin-top: auto; }
+.cx-slot { display: grid; justify-items: center; gap: 2px; }
+.cx-slot button { padding: 0; border: 0; background: none; cursor: pointer; transition: translate .15s, filter .15s; }
+.cx-slot button:disabled { cursor: default; filter: brightness(.55) saturate(.7); }
+.cx-slot.ok > button:not(:disabled):hover { translate: 0 -8px; }
+.cx-slot.drawn > button { filter: drop-shadow(0 0 8px var(--gold)); }
+.cx-slot .cx-all { padding: 2px 8px; border-radius: 999px; background: var(--hot); color: var(--ink); font-size: .72rem; font-weight: 750; }
+.cx-quit { border: 0; background: none; color: var(--muted); font-size: .8rem; text-decoration: underline; cursor: pointer; }
+.cx-quit[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) { .cx-pile .cx-card + .cx-card { animation: none; } }
+@media (max-width: 720px) { .cx-card { width: 62px; } .cx-pile .cx-card { width: 82px; } }
 
 /* Poker : table sombre au liseré vert, rebord rose, six places. */
 .cs-poker .cs-stage { gap: 8px; background: radial-gradient(ellipse at 50% 0%, #3f6416, transparent 66%), linear-gradient(#18230f, #0b120b); }
