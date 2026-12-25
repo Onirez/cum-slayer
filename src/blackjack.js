@@ -52,6 +52,7 @@ const dealerStands = (hand) => total(hand) > 17 || (total(hand) === 17 && !isSof
 const table = createTable((g) => [g.userId]); // id -> partie (src/game_table.js)
 const games = table.games;
 const { get, busy, of, live } = table;
+economy.onVoid(COMMAND_NAME, (id) => games.delete(id)); // mise finalement refusée par la caisse
 const finished = new Map(); // id -> { userId, channelId, bet, at } : parties terminées qu'on peut rejouer
 function resetForTests() { table.reset(); finished.clear(); shoe.length = 0; }
 const cur = (g) => g.hands[g.active];

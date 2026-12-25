@@ -19,8 +19,13 @@ const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
 const read = (name) => JSON.parse(fs.readFileSync(path.join(tmp, name), 'utf8'));
 const logs = [];
 let eco; let mines; let roy; let braquage; let jackpots;
-// Le pont redémarre : tout ce qui est en mémoire disparaît, les fichiers restent.
+// Le pont redémarre : tout ce qui est en mémoire disparaît, les fichiers restent. L'ancien est vraiment mort : ses réponses en route
+// n'arrivent jamais et il n'envoie plus rien (sans ça, deux ponts écrivent le même fichier, ce qui n'arrive pas en vrai).
+let life = 0; const realFetch = global.fetch; const never = () => new Promise(() => {});
+global.fetch = async (...args) => { const born = life; try { return await realFetch(...args); } finally { if (born !== life) await never(); } };
 function boot() {
+  life++;
+  if (roy) Object.assign(roy, { payment: never, payout: never, transfer: never, player: never, players: never, bank: never });
   for (const k of Object.keys(require.cache)) if (/[\\/]src[\\/]/.test(k)) delete require.cache[k];
   eco = require('../src/economy'); mines = require('../src/mines'); roy = require('../src/roy'); braquage = require('../src/braquage'); jackpots = require('../src/jackpots');
   roy.setLog((l) => logs.push(l)); jackpots.setDraw(() => Infinity); // pas de jackpot par hasard
@@ -160,15 +165,53 @@ const lose = (g) => mines.reveal(g.id, g.userId, [...g.board][0]);
   r = await play(A, 100); api.fail = ['lost']; lose(r.game); await drain();
   ok(api.players.get(A) === a1 - 100 + 1000 && api.moves.map((m) => m.reason).join() === 'Mise aux mines,Petit jackpot aux mines' && api.total() === total, 'jackpot : versé une seule fois par la banque, même si la réponse se perd');
 
+  // ---------- API lente : la partie démarre sans attendre ----------
+  await drain(); mines.resetForTests(); boot(); await eco.refresh();
+  api.players.set(A, 1000); api.players.set(B, 1000); await eco.refresh();
+  let sum0 = api.total(); api.moves.length = 0;
+  api.fail = ['late'];
+  let at = Date.now(); r = await play(A, 100);
+  ok(r.ok && Date.now() - at < 550 && eco.balance(A) === 900 && queue().length === 1, 'API lente : partie lancée avant sa réponse, mise déjà retirée du solde affiché');
+  win(r.game); await wait(20);
+  ok(api.moves.length === 1 && queue().length === 2, 'mise pas encore confirmée : le gain attend');
+  const gain = r.game.result.payout; await wait(700); await drain();
+  ok(api.players.get(A) === 900 + gain && api.moves.map((m) => m.reason).join() === 'Mise aux mines,Gain aux mines' && api.total() === sum0 && eco.balance(A) === 900 + gain, 'mise confirmée : le gain part, rien de créé');
+  for (const end of ['en cours', 'gagnée']) {
+    await eco.refresh(); api.moves.length = 0; api.players.set(B, 10); sum0 = api.total(); // dépensés ailleurs, le bot ne le sait pas encore
+    api.fail = ['late'];
+    r = await play(B, 100);
+    ok(r.ok, `solde dépensé ailleurs : partie lancée sur le solde connu (${end})`);
+    if (end === 'gagnée') win(r.game);
+    await wait(700); await drain();
+    ok(!mines.busy(B) && queue().length === 0 && !Object.keys(eco.load().pending).length && api.moves.length === 0 && api.total() === sum0 && eco.balance(B) === 10, `mise refusée après coup : partie annulée, aucun gain (${end})`);
+    api.players.set(B, 1000); await eco.refresh();
+  }
+  // Doubler pendant que la mise attend : le bot attend d'abord la première, puis prélève la seconde.
+  const blackjack = require('../src/blackjack');
+  const card = (rank) => ({ r: rank, s: '♠' });
+  api.players.set(A, 1000); await eco.refresh(); api.moves.length = 0; api.fail = ['late'];
+  const deck = ['10', '9', '9', '5', '6', '7'].map(card);
+  r = await eco.charge(A, 'blackjack', () => blackjack.start({ userId: A, channelId: 'c', bet: 100, deck: [...deck].reverse() }));
+  ok(r.ok && r.game.state === 'playing', 'blackjack : partie lancée sans attendre');
+  r = await eco.charge(A, 'blackjack', () => blackjack.double(r.game.id, A));
+  ok(r.ok && api.moves.filter((m) => m.path === 'bank/payments').length === 2 && r.game.hands[0].bet === 200, 'double pendant l\'attente : les deux mises prélevées, dans l\'ordre');
+  await wait(20); await drain(); blackjack.resetForTests();
+  api.fail = ['late']; sum0 = api.total();
+  r = await play(A, 100); boot(); eco.open(); await wait(700); await eco.refresh(); await drain();
+  ok(api.total() === sum0 && queue().length === 0 && !Object.keys(eco.load().pending).length, 'redémarrage avant la confirmation : mise payée puis rendue');
+
+  api.bank += total - api.total(); // les soldes forcés ci-dessus changeaient le total
+  await eco.refresh();
+
   // ---------- au hasard : pannes et redémarrages, aucun ROY créé ni perdu ----------
   await drain(); files(); mines.resetForTests(); boot(); await eco.refresh();
   let seed = 11; const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
   const start = Object.fromEntries([A, B, C].map((id) => [id, api.players.get(id)]));
-  const FAULTS = ['drop', 'lost', 500];
+  const FAULTS = ['late', 'late', 'late', 'lost', 'drop', 500];
   let games = 0; let cuts = 0;
   for (let i = 0; i < 260; i++) {
     const id = [A, B, C][Math.floor(rnd() * 3)];
-    while (rnd() < 0.35) { api.fail.push(FAULTS[Math.floor(rnd() * 3)]); cuts++; }
+    while (rnd() < 0.35) { api.fail.push(FAULTS[Math.floor(rnd() * FAULTS.length)]); cuts++; }
     const cur = mines.of(id);
     if (cur) { if (rnd() < 0.5) win(cur); else lose(cur); games++; } else await play(id, 1 + Math.floor(rnd() * 60));
     if (rnd() < 0.04) { await wait(3); boot(); eco.open(); await eco.refresh(); }
