@@ -3,7 +3,7 @@
 /**
  * Échecs, puissance 4 et pierre-feuille-ciseaux du casino du site (demandés par le créateur le 24 déc. 2026).
  *
- * Mêmes moteurs que /duel (src/echecs.js, src/puissance4.js, src/duel.js), donc même Elo, mêmes mises et mêmes délais. Une partie est un seul
+ * Mêmes moteurs que /duel (src/echecs.js, src/puissance4.js, src/duel.js), donc mêmes récompenses, mêmes mises et mêmes délais. Une partie est un seul
  * objet en mémoire : chacun la joue depuis le site ou depuis son message Discord, comme il veut. Un défi lancé ici s'affiche dans
  * le salon du casino (post), où il notifie le défié comme /duel ; un coup joué ici met ce message à jour (sync).
  *
@@ -12,16 +12,15 @@
  */
 
 const duel = require('../src/duel');
+const ranked = require('../src/ranked');
 const echecs = require('../src/echecs');
 const economy = require('../src/economy');
-const games = require('../src/games');
 const { WEB } = require('../src/game_table');
 const puissance4 = require('../src/puissance4');
 const slash = require('../src/slash');
 const stakes = require('../src/duel_stakes');
 
 const ENGINES = { pfc: duel, echecs, puissance4 };
-const scoresOf = (jeu) => games.byKey(jeu === 'pfc' ? 'duel' : jeu).file();
 const own = (o, k) => typeof k === 'string' && Object.hasOwn(o, k);
 
 const WHY = {
@@ -56,15 +55,7 @@ function createDuels({ face, players = () => [], post = () => {}, sync = () => {
   const levelName = (jeu, g) => ENGINES[jeu].LEVELS[g.level].label;
   const nameOf = (id) => face(id).name || 'Ton adversaire';
 
-  function rankOf(jeu, id) {
-    const doc = duel.load(scoresOf(jeu));
-    const p = doc.players[id];
-    if (!p) return { elo: 0, rank: duel.rankFor(0).name, place: null, games: 0, wins: 0, draws: 0, losses: 0 };
-    const place = duel.position(doc, id);
-    return { elo: p.elo, rank: duel.rankFor(p.elo, place).name, place, games: p.games, wins: p.wins, draws: p.draws || 0, losses: p.losses };
-  }
-
-  // Fin de partie vue par ce joueur : ce qui s'est passé, ses ROY, son Elo.
+  // Fin de partie vue par ce joueur : ce qui s'est passé, ses ROY.
   function resultOf(jeu, g, id, me) {
     const { kind } = g.result;
     if (!sides(jeu, g)) {
@@ -80,21 +71,16 @@ function createDuels({ face, players = () => [], post = () => {}, sync = () => {
     const loser = winner === null || g.level ? null : nameOf(sides(jeu, g)[1 - winner]);
     const why = kind === 'abandon' ? (outcome === 'win' ? `${loser} abandonne` : 'Tu abandonnes')
       : kind === 'temps' ? (outcome === 'win' ? `Temps écoulé pour ${loser}` : 'Ton temps est écoulé') : kind === 'align' ? puissance4.alignText(g) : kind === 'manches' ? `${duel.WIN_ROUNDS} manches à ${g.score[sides(jeu, g)[1 - winner]]}` : ENDS[kind];
-    const r = { outcome, why, winner, net: 0, elo: null, roy: 0, note: '' };
+    const r = { outcome, why, winner, net: 0, roy: 0, note: '' };
     const s = g.stake?.done;
     if (s) r.net = !s.winner ? 0 : s.winner === id ? s.pot - g.stake.amount : -g.stake.amount;
-    if (g.level) r.note = 'Partie contre l’IA, non classée.';
-    else if (g.rating?.friendly) r.note = 'Duel amical : l’Elo ne bouge pas.';
-    else if (g.rating?.short) r.note = 'Partie trop courte pour le classement.';
-    else if (g.rating && !g.rating.ranked) r.note = `Déjà ${duel.PAIR_RANKED_PER_DAY} parties classées ensemble aujourd’hui : celle-ci ne compte pas.`;
-    else if (g.rating) {
+    if (g.level) r.note = 'Partie contre l’IA : pas de récompense.';
+    else if (g.reward?.short) r.note = 'Partie trop courte : pas de récompense.';
+    else if (g.reward && !g.reward.paid) r.note = `Déjà ${ranked.PAIR_PER_DAY} parties récompensées ensemble aujourd’hui : pas de récompense.`;
+    else if (g.reward) {
       const first = winner === null ? me === 0 : winner === me; // en cas de nulle, le premier camp est noté « winner » (src/ranked.js)
-      const k = first ? 'w' : 'l';
-      const gain = g.rating.rewards?.[k];
-      r.elo = { d: first ? g.rating.gain : -g.rating.loss, now: (first ? g.rating.winner : g.rating.loser).elo, rank: g.rating.after[k].name };
-      r.roy = gain ? gain.amount + gain.bonus : 0;
-      const b = outcome === 'win' && g.rating.bonus;
-      r.note = [b && `Bonus : +${b.elo} Elo${b.roy ? ` et +${b.roy} ROY` : ''}.`, gain?.bonus && `Nouveau rang : ${g.rating.after[k].name}, +${economy.fmt(gain.bonus)} de bonus.`].filter(Boolean).join(' ');
+      r.roy = g.reward.rewards[first ? 'w' : 'l'].amount;
+      if (outcome === 'win' && g.reward.bonus) r.note = `Bonus : +${g.reward.bonus} ROY.`;
     }
     return r;
   }
@@ -123,7 +109,7 @@ function createDuels({ face, players = () => [], post = () => {}, sync = () => {
     const pair = sides(jeu, g);
     const me = pair ? pair.indexOf(id) : g.a === id ? 0 : 1;
     const base = {
-      id: g.id, state: g.state === 'pending' ? 'challenge' : g.state, me, deadline: g.deadline, stake: g.stake?.amount || 0, friendly: Boolean(g.friendly), level: g.level,
+      id: g.id, state: g.state === 'pending' ? 'challenge' : g.state, me, deadline: g.deadline, stake: g.stake?.amount || 0, level: g.level,
       players: (pair || [g.a, g.b]).map((p) => (p ? { id: p, ...face(p) } : { ai: true, name: 'L’IA', level: levelName(jeu, g).toLowerCase() })),
       ...(g.state === 'done' ? { result: resultOf(jeu, g, id, me) } : {}),
     };
@@ -138,7 +124,7 @@ function createDuels({ face, players = () => [], post = () => {}, sync = () => {
     if (live) seats.set(key, live);
     const g = live || seats.get(key) || null;
     if (fresh && g?.state === 'done') seats.delete(key);
-    return { now: Date.now(), rank: rankOf(jeu, user.id), game: g && !(fresh && g.state === 'done') ? viewOf(jeu, g, user.id) : null };
+    return { now: Date.now(), game: g && !(fresh && g.state === 'done') ? viewOf(jeu, g, user.id) : null };
   }
 
   // Après une action : l'IA répond si c'est à elle, et le message Discord de la partie suit.
@@ -168,7 +154,7 @@ function createDuels({ face, players = () => [], post = () => {}, sync = () => {
       const target = players().find((p) => p.id === b.contre && p.id !== user.id);
       if (!target) return { ok: false, reason: 'who' };
       const stake = b.mise ? economy.parseBet(b.mise, economy.balance(user.id), stakes.MAX) ?? -1 : 0;
-      res = await economy.charge(user.id, 'duel', () => engine.challenge({ channelId: WEB, a: user.id, b: target.id, stake, friendly: b.amical === true }));
+      res = await economy.charge(user.id, 'duel', () => engine.challenge({ channelId: WEB, a: user.id, b: target.id, stake }));
       what = `target=${target.id}${stake ? ` stake=${stake}` : ''}`;
     }
     if (!res.ok) return res.reason === 'busy' ? { ok: false, reason: 'engaged' } : res;

@@ -1,68 +1,53 @@
 'use strict';
-// Résultat d'une partie classée : Elo du jeu, Elo général, ROY gagnés. Tous les jeux classés passent par record().
-// ROY payés par la banque (economy.reward) : victoire 100, nulle 40, défaite 20 (plafond de 600 par jour et par joueur), plus un
-// bonus unique par jeu et par palier atteint (Argent 150, Or 300, Platine 600, Diamant 1200, hors plafond).
+// ROY d'une partie entre deux membres (pierre-feuille-ciseaux, échecs, puissance 4), payés par la banque (economy.reward) :
+// victoire 100, nulle 40, défaite 20 (plafond de 600 par jour et par joueur). Au plus 7 parties récompensées par jour, par jeu et
+// par duo. Ni Elo ni rangs (supprimés à la demande du créateur le 25 déc. 2026).
 const path = require('path');
 const config = require('./config');
 const dataIo = require('./data_io');
 const economy = require('./economy');
-const duel = require('./duel');
-const games = require('./games');
 
 const BASE = { win: 100, draw: 40, loss: 20 };
 const DAILY_CAP = 600;
-const LABEL = 'Partie classée';
-const RANK_BONUS = { Argent: 150, Or: 300, Platine: 600, Diamant: 1200 };
+const PAIR_PER_DAY = 7;
+const LABEL = 'Partie entre membres';
 
 const rewardsFile = () => process.env.REWARDS_FILE || path.join(config.DATA_DIR, 'rewards.json');
 const day = (now) => new Date(now).toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' });
 
 function loadRewards(now) {
   const doc = dataIo.readJson(rewardsFile(), null) || {};
-  return {
-    day: day(now),
-    earned: doc.day === day(now) && doc.earned ? doc.earned : {},
-    claimed: doc.claimed || {}, // paliers déjà récompensés
-  };
+  const today = doc.day === day(now);
+  return { day: day(now), earned: (today && doc.earned) || {}, pairs: (today && doc.pairs) || {} };
 }
 
-// ROY d'un joueur pour cette partie. kind : 'win' | 'draw' | 'loss' ; eloBefore / eloAfter : son Elo du jeu.
-// Renvoie { amount, more : ce qui vient d'extra, compris dans amount, bonus : palier atteint (rank), en plus }.
-// Le palier se lit sur l'Elo seul : un joueur qui entre dans le top 3 (rang Champion) touche quand même le bonus Diamant.
-const tierIndex = (elo) => duel.RANKS.findIndex((r) => elo >= r.min);
-function reward(doc, gameKey, id, kind, eloBefore, eloAfter, extra = 0) {
+// { amount, more : ce qui vient du bonus, compris dans amount }
+function reward(doc, id, kind, extra = 0) {
   const room = Math.max(0, DAILY_CAP - (doc.earned[id] || 0));
   const base = economy.reward(id, Math.min(BASE[kind], room), LABEL);
   const more = economy.reward(id, Math.min(extra, room - base), `${LABEL}, bonus`);
-  const amount = base + more;
-  doc.earned[id] = (doc.earned[id] || 0) + amount;
-  let bonus = 0; let rank = null;
-  const bonusKey = `${gameKey}:${id}`;
-  const claimed = doc.claimed[bonusKey] || [];
-  const tier = duel.RANKS[tierIndex(eloAfter)];
-  if (tierIndex(eloAfter) < tierIndex(eloBefore) && RANK_BONUS[tier.name] && !claimed.includes(tier.name)) {
-    bonus = economy.reward(id, RANK_BONUS[tier.name], `Nouveau rang : ${tier.name}`);
-    if (bonus) { rank = duel.tag(tier); doc.claimed[bonusKey] = [...claimed, tier.name]; }
-  }
-  return { amount, more, bonus, rank };
+  doc.earned[id] = (doc.earned[id] || 0) + base + more;
+  return { amount: base + more, more };
 }
 
-// Enregistre une partie classée. Résultat de duel.recordResult enrichi de `general` (Elo général) et `rewards` (ROY).
-// bonus : { elo, roy } en plus pour le vainqueur ; `r.bonus` dit ce qui a vraiment été versé (les ROY restent sous le plafond du jour).
-function record(gameKey, winnerId, loserId, { now = Date.now(), draw = false, bonus = null } = {}) {
-  const game = games.byKey(gameKey);
-  const r = duel.recordResult(winnerId, loserId, now, game.file(), draw, undefined, bonus?.elo);
-  if (!r.ranked) return r;
-  const gen = duel.recordResult(winnerId, loserId, now, games.GENERAL.file(), draw, Infinity, bonus?.elo);
-  r.general = { gain: gen.gain, loss: gen.loss };
+// Partie jouée jusqu'au bout. En cas de nulle, « winnerId » et « loserId » ne sont que les deux joueurs. bonus : ROY en plus
+// pour le vainqueur ; `r.bonus` dit ce qui a vraiment été versé (le plafond du jour s'applique).
+function record(gameKey, winnerId, loserId, { now = Date.now(), draw = false, bonus = 0 } = {}) {
   const doc = loadRewards(now);
-  r.rewards = {
-    w: reward(doc, gameKey, winnerId, draw ? 'draw' : 'win', r.eloBefore.w, r.winner.elo, bonus?.roy),
-    l: reward(doc, gameKey, loserId, draw ? 'draw' : 'loss', r.eloBefore.l, r.loser.elo),
-  };
-  if (bonus) r.bonus = { elo: bonus.elo, roy: r.rewards.w.more };
+  const key = `${gameKey}:${[winnerId, loserId].sort().join(':')}`;
+  if ((doc.pairs[key] || 0) >= PAIR_PER_DAY) return { paid: false };
+  doc.pairs[key] = (doc.pairs[key] || 0) + 1;
+  const r = { paid: true, rewards: { w: reward(doc, winnerId, draw ? 'draw' : 'win', bonus), l: reward(doc, loserId, draw ? 'draw' : 'loss') } };
+  if (bonus) r.bonus = r.rewards.w.more;
   dataIo.writeJsonAtomic(rewardsFile(), doc, { space: 1 });
   return r;
 }
 
-module.exports = { BASE, DAILY_CAP, RANK_BONUS, record };
+// Ligne de fin de partie. r = résultat de record ou { short: true }.
+function rewardText(r, wId, lId, { name = (id) => `<@${id}>`, shortReason = 'Partie trop courte' } = {}) {
+  if (r.short) return `_${shortReason} : pas de récompense._`;
+  if (!r.paid) return `_Ce duo a déjà fait ${PAIR_PER_DAY} parties récompensées aujourd'hui : pas de récompense pour celle-ci._`;
+  return `${economy.coin()} ${economy.UNIT} : ${name(wId)} **+${r.rewards.w.amount}** · ${name(lId)} **+${r.rewards.l.amount}**`;
+}
+
+module.exports = { BASE, DAILY_CAP, PAIR_PER_DAY, record, rewardText };

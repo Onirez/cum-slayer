@@ -8,7 +8,7 @@
 const jackpots = require('../src/jackpots');
 const { GAMES, COINS, esc, linked, fr, icon, avatar, amount, layout } = require('./shell');
 
-// Règle du jeu, et pour les jeux à Elo la partie trop courte pour compter.
+// Règle du jeu, et pour les duels la partie trop courte pour être récompensée.
 const TEXTS = {
   blackjack: ['Approche-toi de 21 sans dépasser, et bats le croupier. Il tire jusqu’à 16 et sur 17 souple, puis s’arrête. Un blackjack paie 3 pour 2, une égalité rend la mise. On peut doubler sur deux cartes et séparer deux cartes de même valeur, une fois.'],
   roulette: ['Une seule table pour tout le monde. Choisis la valeur de ton jeton et pose-le sur les cases qui te plaisent : la bille part trente secondes après la première mise, ou dès que tous les joueurs l’ont lancée.'],
@@ -19,7 +19,7 @@ const TEXTS = {
   casse: ['Deux à quatre complices, chacun son rôle et sa mise, une seule équipe à la fois. Trois étapes : choisir une entrée, ouvrir le coffre, semer la police. Puis chacun choisit en secret de partager, de surveiller ou de trahir.'],
   pfc: ['Choisis ton coup : l’autre ne le voit qu’à la fin de la manche. Le premier à deux manches gagne, une égalité se rejoue. Une minute et demie par manche, sinon elle est perdue pour qui n’a pas joué.'],
   echecs: ['Glisse une pièce ou touche-la, puis touche sa case d’arrivée. Toutes les règles y sont : roque, prise en passant, promotion, pat et nulles. Dix minutes par coup, sinon la partie est perdue.', 'moins de deux coups chacun'],
-  puissance4: ['Touche une colonne pour y lâcher ton jeton. Le premier qui en aligne quatre, en ligne, en colonne ou en diagonale, a gagné. Entre membres, chaque jeton aligné en plus rapporte +5 Elo et +50 ROY. Trois minutes par coup, sinon la partie est perdue.', 'moins de trois coups chacun'],
+  puissance4: ['Touche une colonne pour y lâcher ton jeton. Le premier qui en aligne quatre, en ligne, en colonne ou en diagonale, a gagné. Entre membres, chaque jeton aligné en plus rapporte 50 ROY de plus. Trois minutes par coup, sinon la partie est perdue.', 'moins de trois coups chacun'],
 };
 const HOUSE = ['blackjack', 'roulette', 'mines', 'pont', 'crash']; // contre la banque ; les autres se jouent entre membres
 const SHARED = ['poker', 'casse', 'pfc', 'echecs', 'puissance4'];
@@ -113,7 +113,7 @@ function promos(me, salle) {
   return `<div class="promos">${daily}${bank}${tables}</div>`;
 }
 function casinoHome({ user, demo, me, boards, last, salle }) {
-  const chips = [['tous', 'Tous les jeux', 'grid'], ['maison', 'Contre la banque', 'bank'], ['potes', 'Entre potes', 'people'], ['duel', 'Duels à l’Elo', 'duel']];
+  const chips = [['tous', 'Tous les jeux', 'grid'], ['maison', 'Contre la banque', 'bank'], ['potes', 'Entre potes', 'people'], ['duel', 'Duels', 'duel']];
   const body = `
 <section class="casino cs-home">
   <h1 class="sr-only">Casino</h1>
@@ -174,7 +174,6 @@ function duelPage({ user, demo, jeu, state, rules, salle }) {
         ${jeu === 'pfc' ? '<input type="hidden" name="contre" value="membre">' : `${seg('contre', 'Adversaire', [['ia', 'L’IA'], ['membre', 'Un membre']], 'ia')}
         <div class="cs-setup" data-ia>${seg('niveau', 'Niveau', [['facile', 'Facile'], ['moyen', 'Moyen'], ['difficile', 'Difficile']], 'moyen')}${seg('couleur', jeu === 'echecs' ? 'Je joue les' : 'Qui commence', colors, 'w')}</div>`}
         <div class="cs-setup" data-membre${jeu === 'pfc' ? '' : ' hidden'}><button type="button" class="cs-foe" data-foe></button>
-          ${seg('classement', 'Partie', [['classe', 'Classée'], ['amical', 'Amicale, sans Elo']], 'classe')}
           ${betField(0)}
           ${chipRow([0, 100, 500, 1000], 'Mises rapides', (n) => (n ? fr(n) : 'Sans'))}</div>
       </div>
@@ -183,7 +182,7 @@ function duelPage({ user, demo, jeu, state, rules, salle }) {
       ${SAY}
       <div class="cs-sheet" data-sheet hidden></div>`;
   return gamePage({ user, demo, jeu, kind: 'duel', attrs: ` data-duel data-rules="${esc(JSON.stringify(rules.duel))}"`, state, panel, salle, back: `Banque : ${fee} % de la mise`,
-    rule: `${rule} ${jeu === 'pfc' ? 'La' : 'Contre un membre, la'} partie compte pour l’Elo, sauf si tu la choisis amicale, comme avec /duel${short ? ` (sauf une partie de ${short})` : ''}, et le défi s’affiche aussi sur Discord : chacun joue d’où il veut. Mise facultative de ${minStake} à ${fr(maxStake)} chacun : le gagnant empoche tout, moins ${fee} % pour la banque, et une nulle rend les mises.` });
+    rule: `${rule} ${jeu === 'pfc' ? 'La' : 'Contre un membre, la'} partie rapporte des ROY aux deux, comme avec /duel${short ? ` (sauf une partie de ${short})` : ''}, et le défi s’affiche aussi sur Discord : chacun joue d’où il veut. Mise facultative de ${minStake} à ${fr(maxStake)} chacun : le gagnant empoche tout, moins ${fee} % pour la banque, et une nulle rend les mises.` });
 }
 
 // Casse, roulette et poker : une seule table, commune à Discord et au site. site/public/<jeu>.js dessine la partie.

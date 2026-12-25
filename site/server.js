@@ -334,7 +334,7 @@ if (require.main === module) {
     demoMembers = demo.members;
     process.env.USERMEM_DIR = path.join(dataDir, 'users');
     // Casino de démo : caisse en mémoire, sans l'API des ROY, et la minuterie que le pont fournit d'habitude.
-    for (const name of ['ECONOMY', 'ECHECS', 'P4', 'DUEL', 'BRAQUAGE', 'ELO_GENERAL', 'REWARDS']) process.env[`${name}_FILE`] = path.join(dataDir, `${name.toLowerCase()}.json`);
+    for (const name of ['ECONOMY', 'BRAQUAGE', 'REWARDS']) process.env[`${name}_FILE`] = path.join(dataDir, `${name.toLowerCase()}.json`);
     require('../src/economy').useLocal({ bank: 135_000, players: demo.balances, luck: require('crypto').randomInt });
     const tables = GAMES.map((name) => require(`../src/${name === 'pfc' ? 'duel' : name}`));
     setInterval(() => { for (const t of tables) t.sweep(); }, 50);

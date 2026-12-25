@@ -409,7 +409,7 @@ function payPot(id, keys, now = Date.now()) {
 }
 
 // ---------- récompenses ----------
-// Quotidien, messages, parties classées, jeux à plusieurs : payés par la banque du Royaume, jamais créés (demandé
+// Quotidien, messages, parties entre membres, jeux à plusieurs : payés par la banque du Royaume, jamais créés (demandé
 // par le créateur le 24 déc. 2026). Sous RICH_BANK, ils baissent en proportion : ils ne peuvent pas la vider.
 const RICH_BANK = 100_000;
 const rewardRate = (doc) => (known() ? Math.min(1, bankOf(doc) / RICH_BANK) : 1);
@@ -886,7 +886,7 @@ function dayLines(b, label) {
   const net = Object.entries(b.net).filter(([id, v]) => v && onServer.here(id)).sort((x, y) => y[1] - x[1]);
   return [
     `**${label}** · encaissé **+${fmt(b.in)}** · payé **-${fmt(b.out)}** · bilan **${signedMoney(b.in - b.out)}**`,
-    b.gifts ? `🎁 Dont récompenses (quotidien, messages, jeux classés) : **-${fmt(b.gifts)}**` : null,
+    b.gifts ? `🎁 Dont récompenses (quotidien, messages, duels) : **-${fmt(b.gifts)}**` : null,
     net.length && net[0][1] > 0 ? `📉 Plus gros perdant du jour : <@${net[0][0]}> (${signedMoney(-net[0][1])})` : null,
     net.length && net[net.length - 1][1] < 0 ? `📈 Plus gros gagnant du jour : <@${net[net.length - 1][0]}> (${signedMoney(-net[net.length - 1][1])})` : null,
   ];

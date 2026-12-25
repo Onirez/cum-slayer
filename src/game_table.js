@@ -31,9 +31,9 @@ function createTable(seats) {
 // finish(g, kind, winner), toMove(g) (camp au trait), other(camp), wait(g) (délai suspendu), challengeMs, moveMs }.
 function duelFlow(o) {
   // stake : mise de chaque joueur (0 = sans mise), débitée tout de suite au défieur.
-  function challenge({ channelId, a, b, now = Date.now(), stake = 0, friendly = false }) {
+  function challenge({ channelId, a, b, now = Date.now(), stake = 0 }) {
     if (o.table.busy(a) || o.table.busy(b)) return { ok: false, reason: 'busy' };
-    const g = o.make({ channelId, state: 'challenge', a, b, friendly, deadline: now + o.challengeMs });
+    const g = o.make({ channelId, state: 'challenge', a, b, deadline: now + o.challengeMs });
     const st = stakes.open(g, stake);
     if (!st.ok) return st;
     return { ok: true, game: o.table.add(g) };
@@ -84,7 +84,7 @@ function challengeMessage(g, { prefix, title, game, text, site }) {
     embeds: [{
       color: ASK_COLOR,
       title,
-      description: `${mention(g.a)} défie ${mention(g.b)} ${game}.\n${text}${g.friendly ? '\n🤝 **Amical** : sans Elo' : ''}${g.stake ? `\n${stakes.line(g)}` : ''}\n\n${mention(g.b)}, tu acceptes ? Réponse <t:${Math.floor(g.deadline / 1000)}:R>`,
+      description: `${mention(g.a)} défie ${mention(g.b)} ${game}.\n${text}${g.stake ? `\n${stakes.line(g)}` : ''}\n\n${mention(g.b)}, tu acceptes ? Réponse <t:${Math.floor(g.deadline / 1000)}:R>`,
     }],
     components: [{ type: 1, components: [
       { type: 2, style: 3, label: 'Accepter', emoji: { name: '✅' }, custom_id: `${prefix}:acc:${g.id}` },

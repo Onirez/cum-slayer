@@ -1,7 +1,7 @@
 'use strict';
 // Puissance 4 (lancé par /duel jeu:Puissance 4) : une partie dans le salon contre un autre membre ou contre l'IA du bot.
 // Plateau 7×6 en emojis d'application (assets/p4-emojis, publiés avec scripts/duel_emojis.js ; repli Unicode), un seul message
-// édité à chaque coup, un bouton par colonne. Classement Elo comme les autres jeux (membres seulement). Contre l'IA le coup de
+// édité à chaque coup, un bouton par colonne. ROY comme les autres jeux (membres seulement). Contre l'IA le coup de
 // l'IA est joué tout de suite : un seul affichage par tour. Parties en mémoire, aucun modèle, aucune modification Discord.
 const duel = require('./duel');
 const ranked = require('./ranked');
@@ -17,7 +17,7 @@ const CHALLENGE_MS = 120_000;
 const MOVE_MS = 3 * 60_000;
 const COOLDOWN_MS = 15_000;
 const MIN_RANKED_MOVES = 6; // en dessous, l'abandon éclair ne compte pas (anti-triche)
-const BONUS = { elo: 5, roy: 50 }; // partie classée, pour chaque jeton aligné au-delà de 4 (7 au plus)
+const BONUS = 50; // ROY du vainqueur en plus, pour chaque jeton aligné au-delà de 4 (7 au plus)
 const { COLS, ROWS } = ai;
 
 // ---------- emojis ----------
@@ -58,17 +58,15 @@ const { challenge, accept, refuse, sweep } = table.duelFlow({
 
 const extraOf = (g) => (g.win ? g.win.length - 4 : 0);
 const alignText = (g) => `${{ 4: 'Quatre', 5: 'Cinq', 6: 'Six', 7: 'Sept' }[g.win.length]} alignés`;
-// Classement Elo (même système que /duel, fichier à part) : parties entre deux membres seulement.
+// ROY (src/ranked.js) : parties entre deux membres seulement.
 function rate(g, winner) {
   if (g.level || !g.p1 || !g.p2) return null;
-  if (g.friendly) return { ranked: false, friendly: true };
-  if (g.moves.length < MIN_RANKED_MOVES) return { ranked: false, short: true };
+  if (g.moves.length < MIN_RANKED_MOVES) return { paid: false, short: true };
   const draw = winner === null;
-  const extra = extraOf(g);
-  return ranked.record('puissance4', draw ? g.p1 : playerOf(g, winner), draw ? g.p2 : playerOf(g, other(winner)), { draw, bonus: extra ? { elo: BONUS.elo * extra, roy: BONUS.roy * extra } : null });
+  return ranked.record('puissance4', draw ? g.p1 : playerOf(g, winner), draw ? g.p2 : playerOf(g, other(winner)), { draw, bonus: BONUS * extraOf(g) });
 }
 function finish(g, kind, winner) {
-  if (g.state === 'playing') g.rating = rate(g, winner);
+  if (g.state === 'playing') g.reward = rate(g, winner);
   stakes.settle(g, winner ? playerOf(g, winner) : null);
   g.state = 'done';
   g.result = { kind, winner };
@@ -212,11 +210,11 @@ function endMessage(g, head, rand) {
   if (last && r.kind === 'align') lines.push(last);
   if (extra) lines.push(`*${extra}*`);
   if (g.stake) lines.push(stakes.result(g, (id) => `<@${id}>`));
-  if (g.level) lines.push('_Partie contre l\'IA : non classée._');
-  else if (g.rating) {
+  if (g.level) lines.push('_Partie contre l\'IA : sans ROY._');
+  else if (g.reward) {
     const draw = r.winner === null;
-    lines.push(duel.ratingText(g.rating, draw ? g.p1 : playerOf(g, r.winner), draw ? g.p2 : playerOf(g, other(r.winner)), 'Partie trop courte (moins de 3 coups chacun)'));
-    if (g.rating.bonus) lines.push(`🎯 **${alignText(g)}** : bonus de **+${g.rating.bonus.elo} Elo**${g.rating.bonus.roy ? ` et **+${g.rating.bonus.roy}** ${economy.UNIT}` : ''}, déjà compté`);
+    lines.push(ranked.rewardText(g.reward, draw ? g.p1 : playerOf(g, r.winner), draw ? g.p2 : playerOf(g, other(r.winner)), { shortReason: 'Partie trop courte (moins de 3 coups chacun)' }));
+    if (g.reward.bonus) lines.push(`🎯 **${alignText(g)}** : bonus de **+${g.reward.bonus}** ${economy.UNIT}, déjà compté`);
   }
   return {
     content: '',

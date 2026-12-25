@@ -17,7 +17,7 @@ Couleurs et dessins de cûm slayer : le rose et le jaune de sa bannière sur un 
 | `/casino` | Accueil du casino : quotidien, banque et tables communes, une affiche par jeu (`site/public/casino-<jeu>.webp`) avec recherche et filtres, puis les dernières parties, les siennes et les classements (plus riches, meilleurs bilans, plus gros gains) |
 | `/?redirect=casino` | Lien utilisé par le site Royaume Games : mène à `/casino`, après la connexion s'il le faut |
 | `/casino?jeu=blackjack\|mines\|pont\|crash` | Casino : les mêmes parties, soldes et banque que sur Discord (voir plus bas) |
-| `/casino?jeu=echecs\|puissance4\|pfc` | Échecs et puissance 4 (contre l'IA ou un membre) et pierre-feuille-ciseaux (contre un membre), avec l'Elo et les mises de `/duel` |
+| `/casino?jeu=echecs\|puissance4\|pfc` | Échecs et puissance 4 (contre l'IA ou un membre) et pierre-feuille-ciseaux (contre un membre), avec les récompenses et les mises de `/duel` |
 | `/casino?jeu=casse` | Casse de la banque en équipe, la même que `/casse` |
 | `/casino?jeu=roulette\|poker` | Roulette et poker entre membres, les mêmes tables que `/roulette` et `/poker` |
 | `/classement?periode=7j\|30j\|tout` | Classement issu de l’historique Discord. Les graphiques d’activité restent basés sur les messages en mémoire. |

@@ -39,13 +39,11 @@ ok(Object.keys(j.payloadFields({ text: 'salut', authorId: A, nameOf, now: NOW })
 const f = j.payloadFields({ text: 'mon solde et mon elo ? et celui de <@222222222222222222>', authorId: A, otherIds: [B, A], nameOf, now: NOW }).games;
 ok(f && /sans inventer/.test(f.note) && /"game"/.test(f.note) && /ne ping personne/.test(f.note), 'consigne : données réelles, pas de ping, champ game');
 ok(f.author.nom === 'Alice' && f.author.roy.solde === eco.balance(A) && f.author.roy.position && /déjà pris/.test(f.author.roy.quotidien) && f.author.roy.gagne_en_parlant_aujourd_hui === `${eco.TALK}/${eco.TALK_DAILY_CAP}`, 'auteur : solde, place, récompense du jour, gains en parlant');
-const pfc = f.author.elo.find((e) => e.jeu === 'Pierre-feuille-ciseaux');
-ok(pfc && pfc.victoires === 1 && pfc.defaites === 0 && pfc.position === 1 && f.author.elo.some((e) => e.jeu === 'Général'), 'auteur : Elo par jeu et général');
 ok(/<t:\d+:R>/.test(f.author.braquage.prochaine_tentative), 'auteur : prochaine tentative de braquage');
 ok(f.others.length === 1 && f.others[0].nom === 'Bob' && /<t:\d+:R>/.test(f.others[0].braquage.a_l_abri_jusqu_a) && !f.others[0].roy.quotidien, 'membre mentionné : ses stats, sans les détails privés du jour');
 const richest = eco.balance(A) > eco.balance(B) ? 'Alice' : 'Bob';
-ok(f.top.roy[0].nom === richest && f.top.roy[0].place === 1 && f.top.roy[0].solde === Math.max(eco.balance(A), eco.balance(B)) && f.top.elo_general[0].nom === 'Alice' && Array.isArray(f.top.elo_echecs), 'classements : ROY, Elo général, par jeu');
-ok(/carte par carte/.test(f.rules.blackjack) && /tire à 16 et sur 17 souple/.test(f.rules.blackjack) && /×993,28/.test(f.rules.pont) && /40 %/.test(f.rules.braquage) && /ne repartent jamais de zéro/.test(f.rules.elo) && !('saison' in f), 'règles des jeux, sans saisons');
+ok(f.top.roy[0].nom === richest && f.top.roy[0].place === 1 && f.top.roy[0].solde === Math.max(eco.balance(A), eco.balance(B)) && !('elo' in f.author) && !Object.keys(f.top).some((k) => k.startsWith('elo')), 'classement des ROY, plus d\'Elo');
+ok(/carte par carte/.test(f.rules.blackjack) && /tire à 16 et sur 17 souple/.test(f.rules.blackjack) && /×993,28/.test(f.rules.pont) && /40 %/.test(f.rules.braquage) && /plus d'Elo/.test(f.rules.duel) && !f.rules.elo && !f.launch.elo && !('saison' in f), 'règles des jeux, sans saisons');
 ok(/\b0 à 10000/.test(f.launch.blackjack.mise) && /pfc \| echecs \| puissance4/.test(f.launch.duel.jeu) && !/donner|retirer/.test(f.launch.roy.sous_commande) && /classement/.test(f.launch.roy.sous_commande) && 'manches' in f.launch['qui-a-dit'], 'options de lancement tirées des commandes');
 ok(f.author.casino && f.author.casino.mines.bilan === 200 && f.author.casino.mines.meilleur_multiplicateur === 3 && !f.others[0].casino, 'bilan casino de l\'auteur');
 ok(/gagnée ou perdue/.test(f.rules.jackpot) && f.jackpots.mega === 1000 && f.jackpots.petit === 100 && j.wantsGames('il est à combien le jackpot ?'), 'jackpots : règle et montants dans le payload');
@@ -86,7 +84,7 @@ ok(!p({ name: 'roy', sous_commande: 'pret' }).ok && !/pret/.test(f.launch.roy.so
 ok(p({ name: 'casse' }).values.mise === 300 && p({ name: 'casse', mise: 1000, role: 'hacker' }).values.role === 'hacker' && /\/casse/.test(f.rules.casse) && /^\d\/5$/.test(f.alarme_banque) && j.wantsGames('on fait un casse ?') && !j.wantsGames('tu me casses les pieds'), 'casse : lancé en parlant, règles et alarme dans le payload');
 ok(!p({ name: 'roy', sous_commande: 'ajouter', montant: 50 }).ok && /Personne n'en crée/.test(f.rules.roy) && /banque du Royaume/i.test(f.rules.roy) && Number.isInteger(f.banque) && f.monnaie === 'ROY' && /monnaie/.test(f.note), 'personne ne crée de ROY ; banque et monnaie dans le payload');
 ok(p({ name: 'jackpot' }).sub === 'jackpot' && p({ name: 'roy', sous_commande: 'jackpot' }).ok, '/roy jackpot lançable en parlant');
-ok(p({ name: 'solde' }).sub === 'solde' && p({ name: 'roy' }).sub === 'solde' && p({ name: 'cum' }).name === 'roy' && p({ name: 'cum' }).sub === 'solde' && p({ name: 'elo', classement: 'Général' }).values.classement === 'general', 'solde, /roy par défaut (et l\'ancien /cum), classement Elo');
+ok(p({ name: 'solde' }).sub === 'solde' && p({ name: 'roy' }).sub === 'solde' && p({ name: 'cum' }).name === 'roy' && p({ name: 'cum' }).sub === 'solde' && !p({ name: 'elo' }).ok, 'solde, /roy par défaut (et l\'ancien /cum) ; plus de /elo');
 ok(p({ name: 'loto' }).ok === false && p(null).ok === false && p({ name: 'duel', jeu: 'tarot' }).ok === false, 'jeu ou choix inconnus refusés');
 
 fs.rmSync(tmp, { recursive: true, force: true });
