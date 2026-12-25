@@ -95,7 +95,7 @@ const WIN_SHARE = 0.25;
 const maxWin = () => Math.floor(bank() * WIN_SHARE);
 
 // Attente au plus d'un appel dont on peut se passer : la réponse à Discord est due en 3 s.
-const within = (p) => Promise.race([p, new Promise((r) => { setTimeout(r, 500).unref(); })]);
+const within = (p, ms = 500) => Promise.race([p, new Promise((r) => { setTimeout(r, ms).unref(); })]);
 // Soldes de ces membres à jour avant d'afficher ou de décider : les autres jeux du Royaume les changent aussi.
 const fresh = (...ids) => within(Promise.all(ids.map((id) => refresh(id))));
 // Relit l'API : un membre, ou tout le monde et la banque. Sans réponse, les derniers soldes connus restent.
@@ -254,7 +254,7 @@ async function transfer(from, to, amount, label) {
   const doc = load();
   const tx = order(doc, { kind: 'transfer', id: from, to, amount, label });
   save(doc);
-  const r = tx ? await send(tx) : { ok: true };
+  const r = tx ? await within(send(tx), 2_000) || { ok: false, reason: 'api' } : { ok: true }; // trop long : il continue sans nous
   return r.ok || r.reason === 'api' ? { ok: true, later: !r.ok } : r;
 }
 

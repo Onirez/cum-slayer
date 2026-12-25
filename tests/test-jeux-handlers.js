@@ -621,6 +621,27 @@ const duel = require('../src/duel');
   assert.ok(chat.reason === 'options' && /roy donner/.test(sentChat[sentChat.length - 1].content) && eco.balance(P) === pBefore, 'chat : /roy donner jamais lancé en parlant');
   assert.ok(logs.some((l) => l.startsWith('chat game /pont user=444444444444444444 channel=c9 message=t1')), 'chat : lancement journalisé');
 
+  // API des ROY lente : accusé de réception avant les 3 s de Discord, puis la suite comme d'habitude.
+  const charge = eco.charge;
+  eco.charge = async (...args) => { await wait(1500); return charge(...args); };
+  const seen = [];
+  const late = (i) => Object.assign(i, {
+    deferReply: async () => { seen.push('deferReply'); }, deferUpdate: async () => { seen.push('deferUpdate'); },
+    editReply: async (r) => { seen.push({ edit: r }); }, deleteReply: async () => { seen.push('delete'); },
+    followUp: async (r) => { seen.push({ follow: r }); return msgObj('f'); },
+  });
+  const slow = async (i) => { seen.length = 0; client.emit('interactionCreate', late(i)); await until(() => seen.length >= 2); await wait(100); };
+  const R = '888888888888888888'; const S = '999999999999999999';
+  await slow({ ...cmd(R, 'mines', { mise: 100, mines: 1 }), message: null });
+  assert.ok(seen[0] === 'deferReply' && seen[1].edit.components.length === 5 && mines.busy(R), 'paiement lent, commande : « réfléchit… » puis la partie');
+  await slow({ ...cmd(S, 'mines', { mise: 9000, mines: 1 }), message: null });
+  assert.ok(seen[0] === 'deferReply' && seen[1] === 'delete' && seen[2].follow.flags === 64 && !mines.busy(S), 'paiement lent, refus d\'une commande : « réfléchit… » retiré, refus privé');
+  const lateGame = mines.of(R);
+  mines.reveal(lateGame.id, R, [...lateGame.board][0]);
+  await slow(button(R, `mn:again:${lateGame.id}`));
+  assert.ok(seen[0] === 'deferUpdate' && seen[1].edit.components.length === 5 && mines.busy(R), 'paiement lent, bouton : le message se met à jour après l\'accusé de réception');
+  eco.charge = charge;
+
   fs.rmSync(tmp, { recursive: true, force: true });
   console.log('ok jeux handlers');
   process.exit(0);
