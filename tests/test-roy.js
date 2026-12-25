@@ -9,6 +9,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'roy-'));
 process.env.ECONOMY_FILE = path.join(tmp, 'economy.json');
 process.env.BRAQUAGE_FILE = path.join(tmp, 'braquage.json');
 delete process.env.ROY_API_KEY;
+process.env.ROY_TRY_MS = '1000'; // plus court que la panne 'slow' de tests/fake-roy.js
 const fake = require('./fake-roy');
 
 let fail = 0;

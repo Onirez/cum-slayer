@@ -45,6 +45,34 @@ function everyoneReads(guild) {
 }
 
 function createGames({ client, log, slashAllowed }) {
+  // ---- paiement d'une mise : l'API des ROY peut traîner, et Discord n'attend que 3 s ----
+  const SLOW_CHARGE_MS = 1_200;
+  // Comme economy.charge ; s'il traîne, on accuse réception en attendant. La suite du code répond comme d'habitude.
+  async function paying(interaction, what, action) {
+    let ack = null;
+    // Une partie lancée en parlant n'a pas de délai à tenir.
+    const late = typeof interaction.deferReply === 'function' ? setTimeout(() => { ack = answerLater(interaction); }, SLOW_CHARGE_MS) : null;
+    try { return await economy.charge(interaction.user.id, what, action); } finally { clearTimeout(late); if (ack) await ack; }
+  }
+  // Accuse réception, puis fait passer reply / update par la réponse différée. Un bouton ou la fenêtre d'un message : rien ne
+  // s'affiche en attendant. Une commande : « réfléchit… », retiré avant un refus pour qu'il reste privé.
+  function answerLater(interaction) {
+    const onMessage = Boolean(interaction.message);
+    const failed = (err) => log(`slow charge ack failed: ${err.message}`);
+    const ack = (onMessage ? interaction.deferUpdate() : interaction.deferReply()).catch(failed);
+    const edit = interaction.editReply.bind(interaction);
+    Object.assign(interaction, {
+      deferUpdate: () => ack,
+      update: edit,
+      reply: async (o) => {
+        if (!onMessage && !(o.flags & 64)) return edit(o);
+        if (!onMessage) await interaction.deleteReply().catch(failed);
+        return interaction.followUp(o);
+      },
+    });
+    return ack;
+  }
+
   // ---- /duel : pierre-feuille-ciseaux classé (src/duel.js) ----
   // Les messages de duel.js sont au format API ; discord.js veut `allowedMentions`.
   const duelOpts = (m) => ({ content: m.content ?? '', embeds: m.embeds || [], components: m.components, allowedMentions: m.allowed_mentions });
@@ -67,7 +95,7 @@ function createGames({ client, log, slashAllowed }) {
     if (!cd.ok) { await refuse('Doucement, laisse-moi respirer entre deux duels.'); return; }
     const names = { [userId]: nameOf(interaction.user, interaction.member), [target.id]: nameOf(target, interaction.options.getMember('membre')) };
     const stake = interaction.options.getInteger('mise') || 0;
-    const res = await economy.charge(userId, 'duel', () => duel.challenge({ channelId: interaction.channelId, a: userId, b: target.id, names, stake }));
+    const res = await paying(interaction, 'duel', () => duel.challenge({ channelId: interaction.channelId, a: userId, b: target.id, names, stake }));
     if (!res.ok) { await refuse(res.reason === 'busy' ? 'Toi ou lui avez déjà un duel en cours. Finissez-le d\'abord.' : stakeText(res)); return; }
     slash.markCooldown(duel.COMMAND_NAME, userId);
     log(`slash /duel pfc user=${userId} target=${target.id}${stake ? ` stake=${stake}` : ''} channel=${interaction.channelId} id=${res.game.id}`);
@@ -85,7 +113,7 @@ function createGames({ client, log, slashAllowed }) {
     if (action === 'again') {
       // « Rejouer » : un nouveau défi dans un nouveau message (pour notifier l'adversaire), le résultat reste affiché sans le bouton.
       if (!slash.checkCooldown(duel.COMMAND_NAME, clicker, duel.COOLDOWN_MS).ok) { await priv('Doucement, laisse-moi respirer entre deux duels.'); return; }
-      const res = await economy.charge(clicker, 'duel', () => duel.rematch(id, clicker));
+      const res = await paying(interaction, 'duel', () => duel.rematch(id, clicker));
       if (!res.ok) {
         await priv({ gone: 'Ce duel est trop vieux : relance avec `/duel`.', not_player: 'Seuls les deux joueurs de ce duel peuvent rejouer.', busy: 'Toi ou ton adversaire avez déjà un duel en cours.' }[res.reason] || stakeText(res));
         return;
@@ -107,7 +135,7 @@ function createGames({ client, log, slashAllowed }) {
     }
     if (action === 'acc' || action === 'ref') {
       if (clicker !== g.b) { await priv('Pas touche : seul le défié peut répondre.'); return; }
-      const res = await economy.charge(clicker, 'duel', () => duel.accept(id, clicker));
+      const res = await paying(interaction, 'duel', () => duel.accept(id, clicker));
       if (!res.ok) { await priv(MONEY.has(res.reason) ? stakeText(res, false) : 'Ce duel est terminé ou expiré.'); return; }
       log(`duel accepted id=${id} a=${g.a} b=${g.b}`);
       // Un seul message pour toute la partie : on le modifie à chaque étape (pas de suppression ni de nouveau message).
@@ -196,7 +224,7 @@ function createGames({ client, log, slashAllowed }) {
       m = economy.shopMessage(interaction.user.id, braquage.stats()[interaction.user.id]);
     } else if (sub === 'titre') {
       // Acheter ou porter un titre : l'argent va à la banque ; refus en privé.
-      const res = await economy.charge(interaction.user.id, 'Titre de la boutique', () => economy.chooseTitle(interaction.user.id, interaction.options.getString('choix'), interaction.options.getString('texte')));
+      const res = await paying(interaction, 'Titre de la boutique', () => economy.chooseTitle(interaction.user.id, interaction.options.getString('choix'), interaction.options.getString('texte')));
       if (economy.moneyWhy(res)) { await priv(interaction, economy.moneyWhy(res)); return; }
       if (!res.ok) {
         const why = {
@@ -213,7 +241,7 @@ function createGames({ client, log, slashAllowed }) {
       m = economy.titleMessage(interaction.user.id, res);
     } else if (sub === 'joker') {
       // Joker de série : l'argent va à la banque ; refus en privé.
-      const res = await economy.charge(interaction.user.id, 'Joker de série', () => economy.buyJoker(interaction.user.id));
+      const res = await paying(interaction, 'Joker de série', () => economy.buyJoker(interaction.user.id));
       if (!res.ok) {
         await interaction.reply({ content: economy.moneyWhy(res) || (res.reason === 'owned' ? 'Tu as déjà un joker de série : il sert la prochaine fois que tu rates un jour.' : `Le joker coûte ${economy.money(economy.JOKER_PRICE, false)} : tu n'as que ${economy.money(res.balance, false)}.`), flags: 64 }).catch(() => {});
         return;
@@ -223,7 +251,7 @@ function createGames({ client, log, slashAllowed }) {
     } else if (sub === 'caution') {
       // Caution : sortir un autre membre de prison, l'argent va à la banque ; refus en privé.
       const target = interaction.options.getUser('membre');
-      const res = await economy.charge(interaction.user.id, 'Caution d\'un membre', () => economy.bail(interaction.user.id, target.id));
+      const res = await paying(interaction, 'Caution d\'un membre', () => economy.bail(interaction.user.id, target.id));
       if (!res.ok) {
         await priv(interaction, economy.moneyWhy(res) || {
           self: 'Payer sa propre caution, ça ne marche pas : demande à un pote.',
@@ -301,7 +329,7 @@ function createGames({ client, log, slashAllowed }) {
     const cd = slash.checkCooldown(blackjack.COMMAND_NAME, userId, blackjack.COOLDOWN_MS);
     if (!cd.ok) { await refuse('Doucement, une partie à la fois.'); return; }
     const bet = interaction.options.getInteger('mise');
-    const res = await economy.charge(userId, blackjack.COMMAND_NAME, () => blackjack.start({ userId, channelId: interaction.channelId, bet }));
+    const res = await paying(interaction, blackjack.COMMAND_NAME, () => blackjack.start({ userId, channelId: interaction.channelId, bet }));
     if (!res.ok) { await refuseGame(interaction, res, BJ_WHY[res.reason]); return; }
     slash.markCooldown(blackjack.COMMAND_NAME, userId);
     log(`slash /blackjack user=${userId} bet=${bet} channel=${interaction.channelId} id=${res.game.id}${res.game.state === 'done' ? ` instant=${res.game.result.outcome}` : ''}`);
@@ -316,7 +344,7 @@ function createGames({ client, log, slashAllowed }) {
   const BJ_WHY = { gone: 'Cette partie est terminée.', not_player: 'Pas touche : ce n\'est pas ta partie.', cant: 'Cette action n\'est pas possible maintenant.', busy: 'Tu as déjà une partie en cours, ici ou sur le site : finis-la d\'abord.', dealer: 'Le croupier joue, patience.', bank: economy.BANK_SHORT, jail: economy.JAIL_TEXT, bet: `Mise entre ${blackjack.MIN_BET} et ${economy.fmt(blackjack.MAX_BET)}.` };
   // « Rejouer » / « Autre mise » : la nouvelle partie remplace le message de fin.
   async function replayBlackjack(interaction, id, bet) {
-    const res = await economy.charge(interaction.user.id, blackjack.COMMAND_NAME, () => blackjack.replay(id, interaction.user.id, bet));
+    const res = await paying(interaction, blackjack.COMMAND_NAME, () => blackjack.replay(id, interaction.user.id, bet));
     if (!res.ok) { await refuseGame(interaction, res, BJ_WHY[res.reason]); return; }
     log(`blackjack replay user=${interaction.user.id} bet=${res.game.baseBet} id=${res.game.id}${res.game.state === 'done' ? ` instant=${res.game.result.outcome}` : ''}`);
     await interaction.update(duelOpts(blackjack.gameMessage(res.game))).catch((err) => log(`blackjack replay update failed: ${err.message}`));
@@ -337,7 +365,7 @@ function createGames({ client, log, slashAllowed }) {
       return;
     }
     const act = { hit: blackjack.hit, std: blackjack.stand, dbl: blackjack.double, spl: blackjack.split }[action];
-    const res = await economy.charge(interaction.user.id, blackjack.COMMAND_NAME, () => act(id, interaction.user.id));
+    const res = await paying(interaction, blackjack.COMMAND_NAME, () => act(id, interaction.user.id));
     if (!res.ok) { await refuseGame(interaction, res, BJ_WHY[res.reason]); return; }
     const g = res.game;
     if (g.state === 'done') { g.logged = true; log(`blackjack done id=${id} outcome=${g.result.outcome} net=${g.result.net}`); }
@@ -437,7 +465,7 @@ function createGames({ client, log, slashAllowed }) {
     if (!cd.ok) { await refuse('Doucement, une partie à la fois.'); return null; }
     const res = vsAI
       ? game.startAI({ channelId: interaction.channelId, userId, level: interaction.options.getString('niveau') || 'moyen', color: interaction.options.getString('couleur') || 'w' })
-      : await economy.charge(userId, 'duel', () => game.challenge({ channelId: interaction.channelId, a: userId, b: target.id, stake }));
+      : await paying(interaction, 'duel', () => game.challenge({ channelId: interaction.channelId, a: userId, b: target.id, stake }));
     if (!res.ok) { await refuse(res.reason === 'busy' ? `Toi ou ton adversaire avez déjà une partie ${label} en cours, ici ou sur le site. Finissez-la d'abord.` : stakeText(res)); return null; }
     slash.markCooldown(game.COMMAND_NAME, userId);
     log(`slash /duel ${name} user=${userId} ${vsAI ? `ia=${res.game.level}` : `target=${target.id}`}${stake ? ` stake=${stake}` : ''} channel=${interaction.channelId} id=${res.game.id}`);
@@ -472,7 +500,7 @@ function createGames({ client, log, slashAllowed }) {
     const user = interaction.user.id;
     const fail = (res) => echecsReply(interaction, MONEY.has(res.reason) ? stakeText(res, false) : ECHECS_WHY[res.reason] || 'Action impossible.');
     let res;
-    if (action === 'acc') res = await economy.charge(user, 'duel', () => echecs.accept(id, user));
+    if (action === 'acc') res = await paying(interaction, 'duel', () => echecs.accept(id, user));
     else if (action === 'ref') res = echecs.refuse(id, user);
     else if (action === 'sel') res = echecs.select(id, user, interaction.values[0]);
     else if (action === 'mv') {
@@ -549,7 +577,7 @@ function createGames({ client, log, slashAllowed }) {
       return;
     }
     let res;
-    if (action === 'acc') res = await economy.charge(user, 'duel', () => puissance4.accept(id, user));
+    if (action === 'acc') res = await paying(interaction, 'duel', () => puissance4.accept(id, user));
     else if (action === 'ref') res = puissance4.refuse(id, user);
     else if (action === 'col') res = puissance4.play(id, user, Number(col));
     else res = puissance4.resign(id, user);
@@ -696,13 +724,13 @@ function createGames({ client, log, slashAllowed }) {
     if (!(await ready(interaction, mines, 'Doucement, une partie à la fois.'))) return;
     const bet = interaction.options.getInteger('mise');
     const count = interaction.options.getInteger('mines') ?? mines.DEFAULT_MINES;
-    const res = await economy.charge(interaction.user.id, mines.COMMAND_NAME, () => mines.start({ userId: interaction.user.id, channelId: interaction.channelId, bet, mines: count }));
+    const res = await paying(interaction, mines.COMMAND_NAME, () => mines.start({ userId: interaction.user.id, channelId: interaction.channelId, bet, mines: count }));
     if (!res.ok) { await refuseGame(interaction, res, MINES_WHY[res.reason]); return; }
     log(`slash /mines user=${interaction.user.id} bet=${bet} mines=${count} channel=${interaction.channelId} id=${res.game.id}`);
     await replyGame(interaction, res.game, mines.gameMessage, mines.COMMAND_NAME);
   }
   async function replayMines(interaction, id, bet, count) {
-    const res = await economy.charge(interaction.user.id, mines.COMMAND_NAME, () => mines.replay(id, interaction.user.id, bet, count));
+    const res = await paying(interaction, mines.COMMAND_NAME, () => mines.replay(id, interaction.user.id, bet, count));
     if (!res.ok) { await refuseGame(interaction, res, MINES_WHY[res.reason]); return; }
     log(`mines replay user=${interaction.user.id} bet=${res.game.bet} mines=${res.game.mines} id=${res.game.id}`);
     await replaceGame(interaction, res.game, mines.gameMessage, 'mines');
@@ -743,13 +771,13 @@ function createGames({ client, log, slashAllowed }) {
   async function handlePontCommand(interaction) {
     if (!(await ready(interaction, pont, 'Doucement, une partie à la fois.'))) return;
     const bet = interaction.options.getInteger('mise');
-    const res = await economy.charge(interaction.user.id, pont.COMMAND_NAME, () => pont.start({ userId: interaction.user.id, channelId: interaction.channelId, bet }));
+    const res = await paying(interaction, pont.COMMAND_NAME, () => pont.start({ userId: interaction.user.id, channelId: interaction.channelId, bet }));
     if (!res.ok) { await refuseGame(interaction, res, PONT_WHY[res.reason]); return; }
     log(`slash /pont user=${interaction.user.id} bet=${bet} channel=${interaction.channelId} id=${res.game.id}`);
     await replyGame(interaction, res.game, pont.gameMessage, pont.COMMAND_NAME);
   }
   async function replayPont(interaction, id, bet) {
-    const res = await economy.charge(interaction.user.id, pont.COMMAND_NAME, () => pont.replay(id, interaction.user.id, bet));
+    const res = await paying(interaction, pont.COMMAND_NAME, () => pont.replay(id, interaction.user.id, bet));
     if (!res.ok) { await refuseGame(interaction, res, PONT_WHY[res.reason]); return; }
     log(`pont replay user=${interaction.user.id} bet=${res.game.bet} id=${res.game.id}`);
     await replaceGame(interaction, res.game, pont.gameMessage, 'pont');
@@ -805,7 +833,7 @@ function createGames({ client, log, slashAllowed }) {
     if (!(await ready(interaction, crash, 'Doucement, laisse la fusée respirer.'))) return;
     const bet = interaction.options.getInteger('mise');
     const auto = interaction.options.getNumber('auto');
-    const res = await economy.charge(interaction.user.id, crash.COMMAND_NAME, () => crash.open({ channelId: interaction.channelId, userId: interaction.user.id, bet, auto }));
+    const res = await paying(interaction, crash.COMMAND_NAME, () => crash.open({ channelId: interaction.channelId, userId: interaction.user.id, bet, auto }));
     if (!res.ok && res.reason === 'joined') { await showHere(interaction, res.game, 'crash'); return; } // déjà à bord : la manche revient ici
     if (!res.ok) { await refuseGame(interaction, res, CRASH_WHY[res.reason]); return; }
     log(`slash /crash user=${interaction.user.id} bet=${bet}${auto ? ` auto=${auto}` : ''} channel=${interaction.channelId} id=${res.game.id}${res.created ? ' new' : ''}`);
@@ -814,7 +842,7 @@ function createGames({ client, log, slashAllowed }) {
   async function handleCrashModal(interaction, id) {
     const bet = crash.parseBet(interaction.fields.getTextInputValue('bet'), economy.balance(interaction.user.id)) ?? -1;
     const auto = crash.parseAuto(interaction.fields.getTextInputValue('auto'));
-    const res = await economy.charge(interaction.user.id, crash.COMMAND_NAME, () => crash.join(id, interaction.user.id, bet, auto));
+    const res = await paying(interaction, crash.COMMAND_NAME, () => crash.join(id, interaction.user.id, bet, auto));
     if (!res.ok) {
       log(`crash join refused user=${interaction.user.id} bet=${bet} reason=${res.reason} from=${id}`);
       await refuseGame(interaction, res, CRASH_WHY[res.reason]);
@@ -858,7 +886,7 @@ function createGames({ client, log, slashAllowed }) {
   }[res.reason]);
   const refuseRoulette = (interaction, res) => refuseGame(interaction, res, rouletteWhy(res));
   const rouletteLog = (interaction, res, bets) => log(`roulette bet user=${interaction.user.id} bets=${bets.map(([k, n]) => `${k}:${n}`).join(',')} channel=${interaction.channelId} id=${res.game.id}${res.created ? ' new' : ''}`);
-  const placeRoulette = (interaction, bets) => economy.charge(interaction.user.id, roulette.COMMAND_NAME, () => roulette.place({ channelId: interaction.channelId, userId: interaction.user.id, bets }));
+  const placeRoulette = (interaction, bets) => paying(interaction, roulette.COMMAND_NAME, () => roulette.place({ channelId: interaction.channelId, userId: interaction.user.id, bets }));
   async function handleRouletteCommand(interaction) {
     if (!(await ready(interaction, roulette, 'Doucement, laisse la bille s\'arrêter.'))) return;
     const bets = [[roulette.spotOf(interaction.options.getString('pari'), interaction.options.getInteger('numero')), interaction.options.getInteger('mise')]];
@@ -884,7 +912,7 @@ function createGames({ client, log, slashAllowed }) {
       await interaction.showModal(modal).catch((err) => log(`roulette modal failed: ${err.message}`));
       return;
     }
-    const res = action === 'again' ? await economy.charge(user, roulette.COMMAND_NAME, () => roulette.again(id, user, { channelId: interaction.channelId })) : action === 'go' ? roulette.ready(id, user) : roulette.clear(id, user);
+    const res = action === 'again' ? await paying(interaction, roulette.COMMAND_NAME, () => roulette.again(id, user, { channelId: interaction.channelId })) : action === 'go' ? roulette.ready(id, user) : roulette.clear(id, user);
     if (!res.ok) { await refuseRoulette(interaction, res); return; }
     if (action === 'again') rouletteLog(interaction, res, [...res.game.players.get(user).bets]);
     await showJoined(interaction, res.game, 'roulette');
@@ -898,7 +926,7 @@ function createGames({ client, log, slashAllowed }) {
     not_turn: 'Ce n\'est plus ton tour.', gone: 'Cette main est terminée.',
   }[res.reason]);
   const refusePoker = (interaction, res) => refuseGame(interaction, res, pokerWhy(res));
-  const sitDown = (interaction, cave = null) => economy.charge(interaction.user.id, poker.COMMAND_NAME, () => poker.sit({ channelId: interaction.channelId, userId: interaction.user.id, cave }));
+  const sitDown = (interaction, cave = null) => paying(interaction, poker.COMMAND_NAME, () => poker.sit({ channelId: interaction.channelId, userId: interaction.user.id, cave }));
   const pokerLog = (g) => { for (const line of poker.takeLog(g)) log(`poker ${line} id=${g.id}`); };
   // Cartes demandées avec « Mes cartes » : le message privé suit la main du joueur tant que Discord laisse le modifier.
   const hands = new Map(); // membre -> { id: table, interaction, until, shown }
@@ -1044,7 +1072,7 @@ function createGames({ client, log, slashAllowed }) {
   }
   // viaBraquage : ouvert avec /braquage sur le bot, le message rappelle la commande /casse, plus rapide.
   async function openCasse(interaction, stake, role, viaBraquage = false) {
-    const res = await economy.charge(interaction.user.id, casse.COMMAND_NAME, () => casse.open({ channelId: interaction.channelId, userId: interaction.user.id, stake, role }));
+    const res = await paying(interaction, casse.COMMAND_NAME, () => casse.open({ channelId: interaction.channelId, userId: interaction.user.id, stake, role }));
     if (!res.ok) { await refuseGame(interaction, res, casseWhy(res)); return; }
     res.game.viaBraquage = viaBraquage;
     log(`slash /casse user=${interaction.user.id} stake=${stake} role=${res.game.players.get(interaction.user.id).role} safe=${res.game.kind} channel=${interaction.channelId} id=${res.game.id}`);
@@ -1052,7 +1080,7 @@ function createGames({ client, log, slashAllowed }) {
   }
   async function handleCasseModal(interaction, id, role) {
     const stake = casse.parseStake(interaction.fields.getTextInputValue('bet'), economy.balance(interaction.user.id)) ?? -1;
-    const res = await economy.charge(interaction.user.id, casse.COMMAND_NAME, () => casse.join(id, interaction.user.id, role, stake));
+    const res = await paying(interaction, casse.COMMAND_NAME, () => casse.join(id, interaction.user.id, role, stake));
     if (!res.ok) { await refuseGame(interaction, res, casseWhy(res)); return; }
     log(`casse join user=${interaction.user.id} role=${role} stake=${stake} id=${id}`);
     await showCasse(interaction, res.game);

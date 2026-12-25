@@ -11,8 +11,8 @@
 //   api      pas de réponse, clé absente ou refusée : le mouvement est peut-être passé, à rejouer avec le même numéro
 const config = require('./config');
 
-const TRY_MS = 1_000;
-const TRIES = 2; // une mise doit être payée dans les 3 s que Discord laisse pour répondre
+const TRY_MS = Number(process.env.ROY_TRY_MS) || 4_000; // raccourci par les tests. Discord ne laisse que 3 s pour répondre : au-delà, src/slash_games.js accuse réception en attendant
+const TRIES = 2;
 
 let log = () => {};
 const setLog = (fn) => { log = fn; };
