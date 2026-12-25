@@ -37,6 +37,10 @@ assert.equal(deck.length, 106);
 assert.deepEqual([...new Set(deck)].sort(), [...chaos.CARD_KEYS].sort());
 for (const key of chaos.EMOJI_KEYS) assert.ok(fs.existsSync(path.join(__dirname, '..', 'assets', 'chaos-emojis', `${key}.png`)) && /^[a-z0-9_]{2,32}$/.test(key), `image ${key}`);
 
+// Les images partent avec le déploiement (png pour les emojis, svg pour le site).
+const ignore = fs.readFileSync(path.join(__dirname, '..', '.dockerignore'), 'utf8');
+for (const ext of ['png', 'svg']) assert.ok(ignore.includes(`!assets/chaos-emojis/*.${ext}`), `.dockerignore laisse passer les ${ext} de Chaos`);
+
 // ---------- table ----------
 reset();
 let r = chaos.join({ channelId: 'c', userId: A, stake: 200, now: NOW });

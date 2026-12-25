@@ -42,6 +42,9 @@ assets/*
 !assets/roulette-emojis
 !assets/roulette-emojis/*.png
 !assets/roulette-emojis/*.gif
+!assets/chaos-emojis
+!assets/chaos-emojis/*.png
+!assets/chaos-emojis/*.svg
 site/demo
 site/bridge
 site/README.md
