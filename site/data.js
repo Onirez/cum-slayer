@@ -25,7 +25,7 @@ const onServer = require('../src/on_server');
 
 const CACHE_MS = Number(process.env.SITE_CACHE_MS || 60_000);
 
-function createData({ dataDir, selfId = BOT_APP_ID, health = null, version = null, demo = false, memberInfo = null, historyRanking = null } = {}) {
+function createData({ dataDir, selfId = BOT_APP_ID, health = null, version = null, demo = false, memberInfo = null, memberIds = null, historyRanking = null } = {}) {
   if (!dataDir) throw new Error('dataDir required');
   process.env.USERMEM_DIR = process.env.USERMEM_DIR || path.join(dataDir, 'users');
   const usermem = require('../src/usermem');
@@ -214,9 +214,15 @@ function createData({ dataDir, selfId = BOT_APP_ID, health = null, version = nul
     return { name: dirName(id, null), avatar: avatarUrl(id) };
   }
 
-  /** Humans one can challenge from the casino pages, most active first. */
+  /** Humans one can challenge from the casino pages: the talkers, most active first, then the members who never wrote, by name. */
   function players() {
-    return memberRows().filter((t) => !t.bot && onServer.here(t.id)).map((t) => ({ id: t.id, name: dirName(t.id, t.name), avatar: avatarUrl(t.id) }));
+    const person = (id, fallback) => ({ id, name: dirName(id, fallback), avatar: avatarUrl(id) });
+    const talkers = memberRows().filter((t) => !t.bot && onServer.here(t.id)).map((t) => person(t.id, t.name));
+    const known = new Set(stats().talkers.map((t) => t.id));
+    const optout = usermem.loadOptoutFresh();
+    const silent = (memberIds?.() || []).filter((id) => !known.has(id) && visible(id, optout) && !infoFor(id).bot && dirName(id, null))
+      .map((id) => person(id)).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+    return [...talkers, ...silent];
   }
 
   /** Reuse the ranking and timestamps from the cached stats scan. */

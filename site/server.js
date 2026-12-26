@@ -99,13 +99,13 @@ function loginUrl(destination, error) {
   return q.size ? `/login?${q}` : '/login';
 }
 
-function createSite({ dataDir, health = null, version = null, memberInfo = null, demoMembers = [], viewerAccess = null,
+function createSite({ dataDir, health = null, version = null, memberInfo = null, memberIds = null, demoMembers = [], viewerAccess = null,
   historyForGuild = null, contextFor = null, isPinnedChannel = null, adminIds = [], readLogs = null, readNames = null, readStats = null, readHealth = null,
   casino: casinoOn = false, discord = {}, log = () => {}, env = process.env } = {}) {
   const admins = new Set(adminIds.map(String));
   const auth = createAuth(env);
   const historyRanking = auth.configured && !auth.demo ? historyForGuild?.(auth.guildId) : null;
-  const data = createData({ dataDir, health, version, memberInfo, historyRanking, demo: auth.demo });
+  const data = createData({ dataDir, health, version, memberInfo, memberIds, historyRanking, demo: auth.demo });
 
   // Seulement dans le processus qui fait tourner les parties et leurs minuteries (le pont, ou la démo).
   const casino = casinoOn ? createCasino({ person: data.person, players: data.players, discord, log }) : null;
