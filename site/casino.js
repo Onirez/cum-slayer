@@ -236,6 +236,11 @@ function createCasino({ person = () => ({}), players = () => [], discord = {}, l
     log(`site quotidien user=${user.id} amount=${res.amount} repaid=${res.repaid}`);
     return { ok: true, note: `Quotidien pris : +${economy.fmt(res.amount)}${res.repaid ? `, dont ${economy.fmt(res.repaid)} repris par la banque pour ton prêt` : ''}. Série de ${economy.plural(res.streak, 'jour')}.` };
   }
+  // Courbe du solde, dans le portefeuille.
+  async function curve(user) {
+    const res = await economy.history(user.id);
+    return res.ok ? { ok: true, extra: { history: res.days } } : res;
+  }
   async function borrow(user) {
     await economy.fresh(user.id);
     const res = economy.borrow(user.id);
@@ -262,6 +267,7 @@ function createCasino({ person = () => ({}), players = () => [], discord = {}, l
     else if (!(b.jeu === 'crash' && b.action === 'encaisser') && tooFast(user.id)) res = { ok: false, reason: 'fast' };
     else if (b.action === 'quotidien') res = await claim(user);
     else if (b.action === 'pret') res = await borrow(user);
+    else if (b.action === 'courbe') res = await curve(user);
     else if (own(rooms, b.jeu)) res = await rooms[b.jeu].act(user, b);
     else if (versusGames.has(b.jeu)) res = await versusGames.act(user, b.jeu, b);
     else if (b.action === 'jouer') res = await play(user, b.jeu, b);

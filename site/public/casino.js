@@ -184,7 +184,29 @@
       const b = e.target.closest?.('[data-claim], [data-loan]');
       if (b) { window.sfx.play('coins'); self.ask({ action: 'claim' in b.dataset ? 'quotidien' : 'pret' }); }
     });
-    el.addEventListener('toggle', () => { if (!el.open) write(say, ''); });
+    // Courbe du solde sur 30 jours, demandée à l'ouverture du panneau (au plus une fois par minute).
+    const curve = el.querySelector('[data-curve]');
+    let curveAt = 0;
+    const day = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+    function drawCurve(days) {
+      const list = days.length > 1 ? days : [days[0], days[0]];
+      const values = list.map((d) => d.balance);
+      const low = Math.min(...values); const high = Math.max(...values);
+      const at = (v, i) => `${((i * 300) / (list.length - 1)).toFixed(1)},${(high === low ? 40 : 4 + ((high - v) * 72) / (high - low)).toFixed(1)}`;
+      const line = values.map(at).join(' ');
+      const diff = values[values.length - 1] - values[0];
+      curve.innerHTML = `<figcaption>Sur ${list.length} jours <b class="${diff < 0 ? 'down' : 'up'}">${diff < 0 ? '−' : '+'}${fmt(Math.abs(diff))}</b></figcaption>
+        <svg viewBox="0 0 300 80" preserveAspectRatio="none" role="img" aria-label="Solde de ${fmt(low)} à ${fmt(high)} ROY"><polygon points="0,80 ${line} 300,80"/><polyline points="${line}"/></svg>
+        <p><span>${day(list[0].day)}</span><span>bas ${fmt(low)} · haut ${fmt(high)}</span><span>${day(list[list.length - 1].day)}</span></p>`;
+      curve.hidden = false;
+    }
+    async function loadCurve() {
+      if (self.me?.closed || Date.now() - curveAt < 60_000) return;
+      curveAt = Date.now();
+      const r = await ask('blackjack', { action: 'courbe' }).catch(() => null);
+      if (r?.history) drawCurve(r.history); else curveAt = 0;
+    }
+    el.addEventListener('toggle', () => { if (el.open) loadCurve(); else write(say, ''); });
     self.draw(JSON.parse(el.dataset.purse));
     return self;
   })();

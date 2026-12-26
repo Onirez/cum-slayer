@@ -111,4 +111,11 @@ async function events(onEvent, onDown) {
   }
 }
 
-module.exports = { setLog, ready, payment, payout, transfer, gift, bank, player, players, join, events };
+// Solde d'un membre à la fin de chacun des derniers jours (heure de Paris), le dernier étant l'actuel.
+const history = (id, days) => read(`players/${id}/balance-history?days=${days}`, (list) => (Array.isArray(list) && list.length && list.every((d) => Number.isInteger(d?.balance))
+  ? { days: list.map((d) => ({ day: String(d.day), balance: d.balance })) } : null));
+// Les derniers dons du Royaume, quel que soit le site qui les a faits.
+const gifts = () => read('gifts?limit=100', (list) => (Array.isArray(list)
+  ? { gifts: list.map((g) => ({ id: String(g.giftID), from: String(g.from?.discordID), to: String(g.to?.discordID), amount: g.amount, at: Date.parse(g.createdAt) })).filter((g) => Number.isInteger(g.amount) && g.at) } : null));
+
+module.exports = { setLog, ready, payment, payout, transfer, gift, bank, player, players, join, events, history, gifts };

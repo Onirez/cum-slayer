@@ -10,7 +10,7 @@ const http = require('http');
 const KEY = 'roy_cle-de-test';
 
 async function start({ bank = 1_000_000, players = {} } = {}) {
-  const api = { key: KEY, bank, players: new Map(Object.entries(players)), members: new Set(), moves: [], fail: [], down: false, calls: 0, asked: [], streams: new Set() };
+  const api = { key: KEY, bank, players: new Map(Object.entries(players)), members: new Set(), moves: [], fail: [], down: false, calls: 0, asked: [], streams: new Set(), gifts: [] };
   const tell = (e) => { for (const res of api.streams) res.write(`data: ${JSON.stringify(e)}\n\n`); };
   const told = (id) => tell(id === 'bank' ? { type: 'bank.changed', balance: api.bank } : { type: 'balance.changed', discordID: id, balance: api.players.get(id) });
   api.change = (id, n) => { api.players.set(id, n); told(id); };
@@ -33,6 +33,7 @@ async function start({ bank = 1_000_000, players = {} } = {}) {
     for (const [k, n] of [[from, -amount], [to, amount]]) if (k === 'bank') api.bank += n; else api.players.set(k, api.players.get(k) + n);
     done.add(transactionID);
     api.moves.push({ path, from, to, amount, reason: b.reason });
+    if (isGift) api.gifts.unshift({ giftID: transactionID, amount, createdAt: new Date().toISOString(), from: { discordID: from }, to: { discordID: to } });
     told(from); told(to);
     return [200, pair ? { status: 'applied', transactionID, fromBalance: api.players.get(from), toBalance: api.players.get(to) }
       : { status: 'applied', transactionID, balance: api.players.get(b.discordID), bankBalance: api.bank }];
@@ -64,7 +65,10 @@ async function start({ bank = 1_000_000, players = {} } = {}) {
       if (req.method === 'GET') {
         const one = /^players\/(\w+)$/.exec(path);
         const face = ([discordID, balance]) => ({ discordID, username: 'u', displayName: 'U', avatarURL: null, balance });
-        if (path === 'bank') send(200, { balance: api.bank });
+        const past = /^players\/(\w+)\/balance-history\?days=(\d+)$/.exec(path);
+        if (path === 'gifts?limit=100') send(200, api.gifts);
+        else if (past && api.players.has(past[1])) send(200, [{ day: '2026-12-25', balance: 10 }, { day: '2026-12-26', balance: api.players.get(past[1]) }]);
+        else if (path === 'bank') send(200, { balance: api.bank });
         else if (path === 'players') send(200, [...api.players].map(face));
         else if (one && api.players.has(one[1])) send(200, face([one[1], api.players.get(one[1])]));
         else send(404, { message: 'Joueur inconnu.' });

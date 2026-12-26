@@ -71,7 +71,7 @@ function giftCards(gifts, { who, player, only }) {
   const rank = (rows, key, head) => table([head, 'Total', 'Dons', 'Plus gros'], rows.map((r) => [c2(r[key]), n(r.total), n(r.count), n(r.max)]));
   const summary = tiles(only ? [['Donné', fr(gifts.given)], ['Reçu', fr(gifts.received)], ['Nombre de dons', fr(gifts.count)], ['Plus gros don', fr(gifts.biggest)]]
     : [['Total donné', fr(gifts.total)], ['Nombre de dons', fr(gifts.count)], ['Don moyen', fr(gifts.avg)], ['Plus gros don', fr(gifts.biggest)]]);
-  return `${card('Dons de ROY', summary, `/roy donner et /pay, depuis le ${clock(gifts.since)}.${player ? ' Ceux de ce joueur, donnés ou reçus.' : ''}`)}
+  return `${card('Dons de ROY', summary, `Dons du Royaume (ici avec /roy donner et /pay, et sur les autres sites), depuis le ${clock(gifts.since)}.${player ? ' Ceux de ce joueur, donnés ou reçus.' : ''}`)}
 <div class="st-grid">${card('Ceux qui donnent le plus', rank(gifts.givers, 'from', 'Donneur'))}${card('Ceux qui reçoivent le plus', rank(gifts.receivers, 'to', 'Receveur'))}
 ${card('De qui à qui', table(['Donneur', 'Receveur', 'Total', 'Dons'], gifts.pairs.map((r) => [c2(r.from), c2(r.to), n(r.total), n(r.count)])))}
 ${card('Derniers dons', table(['Donneur', 'Receveur', 'Montant', 'Quand'], gifts.last.map((g) => [c2(g.from), c2(g.to), n(g.n), c(clock(g.t), g.t)])))}</div>`;

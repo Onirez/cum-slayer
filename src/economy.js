@@ -326,7 +326,54 @@ async function transfer(from, to, amount, label, kind = 'transfer') {
   const tx = order(doc, { kind, id: from, to, amount, label });
   save(doc);
   const r = tx ? await within(send(tx), 2_000) || { ok: false, reason: 'api' } : { ok: true }; // trop long : il continue sans nous
-  return r.ok || r.reason === 'api' ? { ok: true, later: !r.ok } : r;
+  return r.ok || r.reason === 'api' ? { ok: true, later: !r.ok, tx } : r;
+}
+// Dons faits sur les autres sites du Royaume, pour les stats du casino : relus au plus une fois par minute, et gardés ici (l'API
+// ne donne que les 100 derniers).
+let giftsAt = 0;
+async function syncGifts(now = Date.now()) {
+  if (local || !roy.ready() || now - giftsAt < 60_000) return;
+  giftsAt = now;
+  const r = await roy.gifts();
+  if (r.ok) casinoLog.mergeGifts(r.gifts);
+}
+// Solde à la fin de chacun des derniers jours. La démo n'a pas d'historique : son solde du moment, tous les jours.
+const HISTORY_DAYS = 30;
+async function history(id, now = Date.now()) {
+  if (local) return { ok: true, days: Array.from({ length: HISTORY_DAYS }, (_, i) => ({ day: parisDay(now - (HISTORY_DAYS - 1 - i) * 86_400_000), balance: own(id) })) };
+  return roy.history(id, HISTORY_DAYS);
+}
+const CURVE_BUTTON_RE = /^cum:courbe:(\d+)$/;
+const curveButton = (id) => ({ type: 2, style: 2, label: 'Courbe', emoji: { name: '📈' }, custom_id: `cum:courbe:${id}` });
+// La courbe, à la place du solde : l'image (ajoutée par src/slash_games.js), ce que disent les chiffres, et « Retour ».
+const BACK_BUTTON_RE = /^cum:solde:(\d+)$/;
+function curveMessage(userId, days, who) {
+  const values = days.map((d) => d.balance);
+  const now = values[values.length - 1]; const diff = now - values[0];
+  const on = (day) => new Date(`${day}T12:00:00Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  const signed = (n) => `${n > 0 ? '+' : n < 0 ? '-' : ''}${fmt(Math.abs(n))}`;
+  const high = days.reduce((a, d) => (d.balance > a.balance ? d : a)); const low = days.reduce((a, d) => (d.balance < a.balance ? d : a));
+  const moves = days.slice(1).map((d, i) => ({ day: d.day, n: d.balance - values[i] }));
+  const best = moves.reduce((a, m) => (m.n > (a?.n ?? 0) ? m : a), null); const worst = moves.reduce((a, m) => (m.n < (a?.n ?? 0) ? m : a), null);
+  const lines = [
+    `## ${coin()} ${fmt(now)} ${UNIT}`,
+    `-# Le solde à la fin de chaque jour (heure de Paris), sur ${plural(days.length, 'jour')}. Le point doré : maintenant.`,
+    RULE,
+    `${diff > 0 ? '🟢' : diff < 0 ? '🔴' : '⚪'} **Évolution** · ${signed(diff)} depuis le ${on(days[0].day)} (${fmt(values[0])} au départ)`,
+    `⬆️ **Plus haut** · ${fmt(high.balance)} le ${on(high.day)}`,
+    `⬇️ **Plus bas** · ${fmt(low.balance)} le ${on(low.day)}`,
+    `📊 **Moyenne** · ${fmt(Math.round(sum(values.map((amount) => ({ amount }))) / values.length))}`,
+    best ? `🚀 **Meilleur jour** · ${signed(best.n)} le ${on(best.day)}` : null,
+    worst ? `💥 **Pire jour** · ${signed(worst.n)} le ${on(worst.day)}` : null,
+  ];
+  const m = msg({
+    color: 0xd9467a,
+    description: lines.filter(Boolean).join('\n'),
+    author: { name: who.name, ...(who.avatar ? { icon_url: who.avatar } : {}) },
+    title: '📈 Courbe du solde',
+    image: { url: 'attachment://courbe.png' },
+  });
+  return { ...m, components: [{ type: 1, components: [{ type: 2, style: 2, label: 'Retour', emoji: { name: '↩️' }, custom_id: `cum:solde:${userId}` }] }] };
 }
 
 // Au démarrage du pont : les parties en mémoire ont disparu, on rend les mises ; puis les soldes sont suivis en direct (relus chaque
@@ -340,6 +387,7 @@ function open(logger = () => {}) {
   if (roy.ready()) roy.events(hear, () => { link++; live = false; });
   let ticks = 0;
   const tick = () => {
+    if (ticks % SAFETY_TICKS === 0) syncGifts().catch((err) => log(`economy: gifts failed: ${err.message}`));
     if (ticks++ % (live ? SAFETY_TICKS : REFRESH_TICKS) === 0) refresh().catch((err) => log(`economy: refresh failed: ${err.message}`));
     flush().catch((err) => log(`economy: flush failed: ${err.message}`));
   };
@@ -604,7 +652,7 @@ async function give(from, to, amount) {
   if (!Number.isInteger(amount) || amount < 1) return { ok: false, reason: 'amount' };
   if (!hasAccount(to)) return { ok: false, reason: 'noaccount' };
   const r = await transfer(from, to, amount, 'Don entre membres', 'gift');
-  if (r.ok) casinoLog.addGift({ from, to, amount });
+  if (r.ok) casinoLog.addGift({ from, to, amount, id: r.tx });
   return r.ok ? { ok: true, amount, later: r.later, from: balance(from), to: balance(to) } : { ...r, balance: r.balance ?? balance(from) };
 }
 
@@ -900,7 +948,7 @@ function balanceMessage(userId, who = null, now = Date.now(), claimed = null) {
     footer: { text: `Quotidien : ${DAILY} + jusqu'à ${STREAK_MAX} de série, remis à minuit (Paris)` },
   });
   const main = available ? dailyRow(userId)[0].components : loanButtons(userId, 'solde', now);
-  const buttons = [...main, ...siteButtons()];
+  const buttons = [...main, ...(closed ? [] : [curveButton(userId)]), ...siteButtons()];
   return { ...m, components: buttons.length ? [{ type: 1, components: buttons }] : [] };
 }
 // userId : nommé dans le message (sans ping) quand le quotidien est pris avec un bouton, où Discord n'affiche pas qui a cliqué.
@@ -1185,7 +1233,7 @@ function commandPayload() {
 module.exports = {
   COMMAND_NAME, BUTTON_RE, UNIT, DAILY, CHIP, EMOJI_KEYS, TALK, TALK_EVERY_MS, TALK_DAILY_CAP, fmt, money, coin,
   overview, jail, jailedUntil, JAIL_TEXT, BAIL, bail, bailMessage, EARNED, unlockTitle, noteTeamHeist, MEDALS, plural, CASINO, recordCasino, recentGames, casinoOf, summary, nextDailyAt, nextDaily,
-  open, onVoid, useLocal, flush, refresh, fresh, balance, hasAccount, bank, maxWin, charge, hold, refund, settle, settleTable, transfer, reward, noReward, moneyWhy, closedFor,
+  history, syncGifts, curveMessage, CURVE_BUTTON_RE, BACK_BUTTON_RE, open, onVoid, useLocal, flush, refresh, fresh, balance, hasAccount, bank, maxWin, charge, hold, refund, settle, settleTable, transfer, reward, noReward, moneyWhy, closedFor,
   DUEL_FEE, WIN_SHARE, RICH_BANK, payPot, TITLES, NO_TITLE, CUSTOM_TITLE, CUSTOM_MAX, cleanTitle: cleanTitleText, chooseTitle, STREAK_STEP, STREAK_MAX, JOKER_PRICE, buyJoker, jokerMessage, LOAN, LOAN_DUE, LOAN_LATE, LOAN_MAX_DUE, LOAN_UNDER, borrow, loanMessage, LOAN_BUTTON_RE, loanButtons, loanRow, brokeText, RETURNS, statsMessage, PAY_NAME, payPayload, takeBankReport, shopMessage, titleMessage, casinoBoards, casinoBoardMessage, onBigWin, bigWinMessage, jackpotsNow, jackpotWins, onJackpot, jackpotLine, jackpotWonLine, jackpotNewsMessage, jackpotMessage, siteButtons, siteRow, dailyOffer, claimDaily, ladder, load, parseBet, give, talk, resetTalkForTests,
   balanceMessage, dailyMessage, giveMessage, leaderboardMessage, bankMessage, cappedLine, BANK_SHORT, commandPayload,
 };

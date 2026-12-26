@@ -20,6 +20,7 @@ const chaos = require('./chaos');
 const reflexe = require('./reflexe');
 const quiadit = require('./quiadit');
 const braquage = require('./braquage');
+const balanceChart = require('./balance_chart');
 const casse = require('./casse');
 const stakes = require('./duel_stakes');
 const scope = require('./scope');
@@ -316,6 +317,35 @@ function createGames({ client, log, slashAllowed }) {
     if (ownerId === userId) await interaction.update(duelOpts(economy.balanceMessage(userId, whoOf(interaction.user, interaction.member), undefined, res.ok ? res : null))).catch(failed);
     else if (res.ok) await interaction.reply(duelOpts(economy.dailyMessage(res, undefined, userId))).catch(failed);
     else await priv(interaction, `Tu as déjà pris ton quotidien : prochain ${economy.nextDaily()}.`);
+  }
+
+  // « Courbe » sous un solde : le message laisse place aux 30 derniers jours de ce membre, « Retour » le ramène. Seuls ce membre et la
+  // personne qui a demandé le solde changent le message ; les autres le voient en privé.
+  const memberOf = async (interaction, id) => {
+    if (id === interaction.user.id) return whoOf(interaction.user, interaction.member);
+    const user = await client.users?.fetch(id).catch(() => null);
+    return whoOf(user || {}, interaction.guild?.members.cache.get(id)); // Discord muet : « Membre »
+  };
+  const holds = (interaction, ownerId) => [ownerId, interaction.message?.interaction?.user?.id].includes(interaction.user.id);
+  async function handleCurveButton(interaction, ownerId) {
+    if (!(await allowed(interaction))) return;
+    const failed = (err) => log(`roy curve button failed: ${err.message}`);
+    const mine = holds(interaction, ownerId);
+    await (mine ? interaction.deferUpdate() : interaction.deferReply({ flags: 64 })).catch(failed); // l'API et le dessin peuvent dépasser les 3 s
+    const sorry = (content) => (mine ? interaction.followUp({ content, flags: 64 }) : interaction.editReply({ content })).catch(failed);
+    try {
+      const res = await economy.history(ownerId);
+      if (!res.ok) { await sorry(economy.moneyWhy(res) || 'Pas encore d\'historique pour ce membre.'); return; }
+      const m = economy.curveMessage(ownerId, res.days, await memberOf(interaction, ownerId));
+      await interaction.editReply({ embeds: m.embeds, components: mine ? m.components : [], attachments: [], files: [{ attachment: balanceChart.png(res.days), name: 'courbe.png' }] });
+    } catch (err) { failed(err); await sorry('Courbe indisponible pour l\'instant.'); }
+  }
+  async function handleBackButton(interaction, ownerId) {
+    if (!(await allowed(interaction))) return;
+    if (!holds(interaction, ownerId)) { await priv(interaction, 'Ce solde n\'est pas le tien : `/roy solde` pour voir le tien.'); return; }
+    await economy.fresh(ownerId);
+    const who = await memberOf(interaction, ownerId);
+    await interaction.update({ ...duelOpts(economy.balanceMessage(ownerId, who)), attachments: [] }).catch((err) => log(`roy back button failed: ${err.message}`));
   }
 
   // « Emprunter » : comme /roy pret pour qui clique. Sous son solde, le message se met à jour ; à la fin de sa partie, le bouton
@@ -1365,6 +1395,10 @@ function createGames({ client, log, slashAllowed }) {
     if (!interaction.isButton()) return false;
     const dy = economy.BUTTON_RE.exec(id);
     if (dy) { await handleDailyButton(interaction, dy[1]); return true; }
+    const cv = economy.CURVE_BUTTON_RE.exec(id);
+    if (cv) { await handleCurveButton(interaction, cv[1]); return true; }
+    const bk = economy.BACK_BUTTON_RE.exec(id);
+    if (bk) { await handleBackButton(interaction, bk[1]); return true; }
     const ln = economy.LOAN_BUTTON_RE.exec(id);
     if (ln) { await handleLoanButton(interaction, ln[1], ln[2]); return true; }
     const p4 = puissance4.BUTTON_RE.exec(id);

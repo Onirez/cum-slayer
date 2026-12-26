@@ -241,6 +241,20 @@ const lose = (g) => mines.reveal(g.id, g.userId, [...g.board][0]);
   await wait(1300); api.asked.length = 0; await eco.fresh(A);
   ok(api.streams.size >= 1 && api.asked.length === 0, 'flux rouvert tout seul');
 
+  // ---------- courbe et dons du Royaume ----------
+  api.players.set(A, 500); api.players.set(B, 500); await eco.refresh();
+  const h = await eco.history(A);
+  ok(h.ok && h.days.length === 2 && h.days[1].balance === 500 && (await eco.history(X)).reason === 'account', 'historique du solde lu chez l\'API');
+  const chart = require('../src/balance_chart');
+  ok(chart.png(h.days).subarray(1, 4).toString() === 'PNG' && chart.png([h.days[0]]).length > 1000 && !chart.svg([h.days[0]]).includes('NaN'), 'courbe en image, même avec un seul jour');
+  const log = require('../src/casino_log');
+  const before = log.readGifts().length;
+  await eco.give(A, B, 7); // d'ici : noté tout de suite, avec son numéro
+  api.gifts.unshift({ giftID: 'ailleurs', amount: 33, createdAt: new Date().toISOString(), from: { discordID: B }, to: { discordID: C } });
+  await eco.syncGifts(Date.now() + 120_000); await eco.syncGifts(Date.now() + 240_000);
+  const fresh = log.readGifts().slice(before).map((g) => `${g.n}`).sort();
+  ok(log.readGifts().filter((g) => g.id === 'ailleurs').length === 1 && fresh.filter((n) => n === '7').length === 1, 'dons des autres sites ajoutés une fois, ceux d\'ici pas en double');
+
   api.close();
   fs.rmSync(tmp, { recursive: true, force: true });
   if (fail) { console.log(`${fail} échec(s)`); process.exit(1); }
