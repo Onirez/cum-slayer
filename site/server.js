@@ -297,10 +297,13 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
       const jeu = pick('jeu', Stats.STAT_GAMES, null);
       const joueur = /^\d{5,30}$/.test(url.searchParams.get('joueur')) ? url.searchParams.get('joueur') : null;
       const eco = economy.overview();
+      // La page ouverte redemande chaque seconde (site.js) : rien à recalculer tant que rien n'a changé.
+      const rev = casinoLog.revision(eco);
+      if (url.searchParams.get('v') === rev) { res.writeHead(204, { 'Cache-Control': 'no-store', ...SECURITY_HEADERS }); res.end(); return true; }
       const span = Stats.PERIODS[periode][1];
       const stats = casinoStats.compute({ entries: casinoLog.read(), gifts: casinoLog.readGifts(), bilans: eco.bilans, since: span ? Date.now() - span : 0, player: joueur, game: jeu });
       const name = (id) => data.person(id)?.name || 'Membre anonyme';
-      send(res, 200, Stats.casinoStats({ user, demo, stats, money: eco, periode, jeu, joueur, name }));
+      send(res, 200, Stats.casinoStats({ user, demo, stats, money: eco, periode, jeu, joueur, name, rev }));
     } else if (p === '/admin' || p === '/admin/logs' || p === '/admin/logs/feed') {
       if (!user.admin) { send(res, 404, V.notFound({ user, demo })); return true; }
       if (p === '/admin') return redirect(res, '/admin/logs'), true;

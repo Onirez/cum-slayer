@@ -77,7 +77,7 @@ ${card('De qui à qui', table(['Donneur', 'Receveur', 'Total', 'Dons'], gifts.pa
 ${card('Derniers dons', table(['Donneur', 'Receveur', 'Montant', 'Quand'], gifts.last.map((g) => [c2(g.from), c2(g.to), n(g.n), c(clock(g.t), g.t)])))}</div>`;
 }
 
-function casinoStats({ user, demo, stats, money: eco, periode, jeu, joueur, name }) {
+function casinoStats({ user, demo, stats, money: eco, periode, jeu, joueur, name, rev }) {
   const at = { periode, jeu, joueur };
   const who = (id) => `<a href="${esc(href(at, { joueur: id }))}">${esc(name(id))}</a>`;
   const player = (id) => c(who(id), name(id));
@@ -140,7 +140,7 @@ ${card(`Les ${stats.last.length} dernières parties`, list(stats.last))}` : '';
 ${card('Derniers jackpots', table(['Quand', 'Joueur', 'Jeu', 'Montant'], eco.jackpotWins.map((w) => [c(clock(w.at), w.at), player(w.id), c(esc(gameName(w.game))), n(w.amount)]), 'Aucun jackpot tombé.'))}
 ${card('Derniers casses', table(['Quand', 'Chef', 'Équipe', 'Résultat'], eco.heists.map((h) => [c(clock(h.at), h.at), player(h.id), n(h.team), money(h.success ? h.amount : -h.amount)]), 'Aucun casse.'))}</div>`;
 
-  const body = `<div class="st-page">
+  const body = `<div class="st-page" data-rev="${esc(rev)}">
 <header class="st-head"><h1>Stats du casino</h1>${adminTabs('casino')}</header>
 ${periods}${games}
 ${joueur ? `<p class="st-who"><strong>${esc(name(joueur))}</strong> <a href="${esc(href(at, { joueur: null }))}">Voir tout le monde</a></p>` : ''}
