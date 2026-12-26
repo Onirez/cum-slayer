@@ -375,7 +375,7 @@
       store.set('adversaire', JSON.stringify(foe));
       field('contre').value = 'membre';
     }
-    for (const n of ['contre', 'niveau', 'couleur']) {
+    for (const n of ['contre', 'niveau', 'couleur', 'salon']) {
       const kept = store.get(`${jeu}:${n}`);
       if (kept && field(n) instanceof RadioNodeList && [...field(n)].some((i) => i.value === kept)) field(n).value = kept;
     }
@@ -454,7 +454,7 @@
         const mine = g.me === 0;
         veil.replaceChildren(h('div', { class: 'du-vs' }, face(g.players[0], 'big'), h('b', {}, 'VS'), face(g.players[1], 'big')),
           h('p', {}, mine ? `En attente de ${rival.name || 'ton adversaire'}` : `${rival.name || 'Un membre'} te défie`),
-          h('p', { class: 'cs-small' }, g.stake ? `${fmt(g.stake)} en jeu chacun · ` : '', mine ? 'Réponse d’ici ou de Discord dans ' : 'Il te reste ', h('time')));
+          h('p', { class: 'cs-small' }, g.stake ? `${fmt(g.stake)} en jeu chacun · ` : '', !mine ? 'Il te reste ' : g.quiet ? 'Préviens ton adversaire : le défi n’est visible que sur le site. Réponse dans ' : 'Réponse d’ici ou de Discord dans ', h('time')));
       }
       if (live) ribbon.classList.remove('show');
       wallet();
@@ -518,7 +518,7 @@
       if (wait > 0) setTimeout(panel, wait + 20);
       const main = vsAI ? { text: g && g.level ? 'Rejouer contre l’IA' : 'Jouer contre l’IA', run: () => act({ action: 'jouer', contre: 'ia', niveau: field('niveau').value, couleur: field('couleur').value }) }
         : !p ? { text: 'Choisir un adversaire', run: pick }
-          : { text: bad ? 'Mise invalide' : short ? broke(state.me) : `Défier ${p.name}${n ? ` · ${fmt(n)}` : ''}`, off: bad || short, run: () => act({ action: 'jouer', contre: p.id, mise: String(n) }) };
+          : { text: bad ? 'Mise invalide' : short ? broke(state.me) : `Défier ${p.name}${n ? ` · ${fmt(n)}` : ''}`, off: bad || short, run: () => act({ action: 'jouer', contre: p.id, mise: String(n), salon: field('salon').value }) };
       go.textContent = main.text;
       go.disabled = busy || Boolean(main.off) || wait > 0;
       form.onsubmit = (e) => { e.preventDefault(); if (!go.disabled) main.run(); };

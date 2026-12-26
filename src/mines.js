@@ -29,6 +29,13 @@ const table = createTable((g) => [g.userId]);
 const games = table.games;
 const { get, busy, of, live } = table;
 economy.onVoid(COMMAND_NAME, (id) => games.delete(id)); // mise finalement refusée par la caisse
+// Partie jamais affichée (Discord a refusé le message) : mise rendue, comme si elle n'avait pas commencé.
+function abort(id, userId) {
+  const g = games.get(id);
+  if (!g || g.userId !== userId || g.state === 'done') return { ok: false };
+  economy.refund(g.id); games.delete(g.id);
+  return { ok: true };
+}
 const finished = new Map(); // id -> { userId, channelId, bet, mines, at }
 function resetForTests() { table.reset(); finished.clear(); }
 
@@ -229,6 +236,6 @@ function commandPayload() {
 
 module.exports = {
   COMMAND_NAME, BUTTON_RE, MODAL_RE, CELLS, MIN_BET, MAX_BET, MIN_MINES, MAX_MINES, DEFAULT_MINES, MAX_PAYOUT, ACTION_MS, COOLDOWN_MS,
-  multiplier, cashValue, start, get, busy, of, live, reveal, cashOut, replay, parseBet, sweep, resetForTests,
+  multiplier, cashValue, start, abort, get, busy, of, live, reveal, cashOut, replay, parseBet, sweep, resetForTests,
   phrase, gameMessage, resultMessage, betModal, commandPayload,
 };

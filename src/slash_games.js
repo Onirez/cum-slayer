@@ -73,6 +73,21 @@ function createGames({ client, log, slashAllowed }) {
     return ack;
   }
 
+  // ---- partie jamais affichée ----
+  // Discord a refusé le premier message d'une partie : elle est annulée et la mise rendue tout de suite (demandé par le créateur
+  // le 26 déc. 2026). Jamais si la partie a déjà un message ailleurs : les autres la voient et la jouent.
+  const DROP = {
+    blackjack: (id, user) => blackjack.abort(id, user), mines: (id, user) => mines.abort(id, user), pont: (id, user) => pont.abort(id, user),
+    crash: (id, user) => crash.abort(id, user), roulette: (id, user) => roulette.clear(id, user), casse: (id, user) => casse.quit(id, user),
+    poker: (id, user) => poker.quit(id, user), chaos: (id, user) => chaos.quit(id, user),
+    pfc: (id, user) => duel.refuse(id, user), echecs: (id, user) => echecs.refuse(id, user), puissance4: (id, user) => puissance4.refuse(id, user),
+  };
+  async function unseen(interaction, g, name) {
+    if (g.message || g.state === 'done' || !DROP[name](g.id, interaction.user.id).ok) return;
+    log(`${name} unseen game cancelled user=${interaction.user.id} id=${g.id}`);
+    await interaction.reply({ content: 'La partie n’a pas pu s’afficher : elle est annulée et ta mise est rendue.', flags: 64 }).catch(() => {});
+  }
+
   // ---- /duel : pierre-feuille-ciseaux (src/duel.js) ----
   // Les messages de duel.js sont au format API ; discord.js veut `allowedMentions`.
   const duelOpts = (m) => ({ content: m.content ?? '', embeds: m.embeds || [], components: m.components, allowedMentions: m.allowed_mentions });
@@ -101,10 +116,12 @@ function createGames({ client, log, slashAllowed }) {
     log(`slash /duel pfc user=${userId} target=${target.id}${stake ? ` stake=${stake}` : ''} channel=${interaction.channelId} id=${res.game.id}`);
     try {
       await interaction.reply(duelOpts(duel.challengeMessage(res.game)));
-      res.game.message = await interaction.fetchReply();
     } catch (err) {
       log(`slash /duel reply failed: ${err.message}`);
+      await unseen(interaction, res.game, 'pfc');
+      return;
     }
+    res.game.message = await interaction.fetchReply().catch((err) => { log(`slash /duel fetch failed: ${err.message}`); return null; });
   }
 
   async function handleDuelButton(interaction, action, id, moveKey) {
@@ -122,6 +139,7 @@ function createGames({ client, log, slashAllowed }) {
       log(`duel rematch user=${clicker} id=${res.game.id} from=${id}`);
       await interaction.update({ components: [] }).catch((err) => log(`duel rematch update failed: ${err.message}`));
       res.game.message = await interaction.followUp(duelOpts(duel.challengeMessage(res.game))).catch((err) => { log(`duel rematch reply failed: ${err.message}`); return null; });
+      await unseen(interaction, res.game, 'pfc');
       return;
     }
     const g = duel.get(id);
@@ -335,10 +353,12 @@ function createGames({ client, log, slashAllowed }) {
     log(`slash /blackjack user=${userId} bet=${bet} channel=${interaction.channelId} id=${res.game.id}${res.game.state === 'done' ? ` instant=${res.game.result.outcome}` : ''}`);
     try {
       await interaction.reply(duelOpts(blackjack.gameMessage(res.game)));
-      if (res.game.state === 'playing') res.game.message = await interaction.fetchReply();
     } catch (err) {
       log(`slash /blackjack reply failed: ${err.message}`);
+      await unseen(interaction, res.game, 'blackjack');
+      return;
     }
+    if (res.game.state === 'playing') res.game.message = await interaction.fetchReply().catch((err) => { log(`slash /blackjack fetch failed: ${err.message}`); return null; });
   }
 
   const BJ_WHY = { gone: 'Cette partie est terminée.', not_player: 'Pas touche : ce n\'est pas ta partie.', cant: 'Cette action n\'est pas possible maintenant.', busy: 'Tu as déjà une partie en cours, ici ou sur le site : finis-la d\'abord.', dealer: 'Le croupier joue, patience.', bank: economy.BANK_SHORT, jail: economy.JAIL_TEXT, bet: `Mise entre ${blackjack.MIN_BET} et ${economy.fmt(blackjack.MAX_BET)}.` };
@@ -347,7 +367,13 @@ function createGames({ client, log, slashAllowed }) {
     const res = await paying(interaction, blackjack.COMMAND_NAME, () => blackjack.replay(id, interaction.user.id, bet));
     if (!res.ok) { await refuseGame(interaction, res, BJ_WHY[res.reason]); return; }
     log(`blackjack replay user=${interaction.user.id} bet=${res.game.baseBet} id=${res.game.id}${res.game.state === 'done' ? ` instant=${res.game.result.outcome}` : ''}`);
-    await interaction.update(duelOpts(blackjack.gameMessage(res.game))).catch((err) => log(`blackjack replay update failed: ${err.message}`));
+    try {
+      await interaction.update(duelOpts(blackjack.gameMessage(res.game)));
+    } catch (err) {
+      log(`blackjack replay update failed: ${err.message}`);
+      await unseen(interaction, res.game, 'blackjack');
+      return;
+    }
     res.game.message = interaction.message;
   }
   async function handleBlackjackModal(interaction, id) {
@@ -475,9 +501,10 @@ function createGames({ client, log, slashAllowed }) {
     const thinking = echecs.aiToMove(g) ? echecs.aiMove(g.id) : null; // humain aux noirs : l'IA ouvre
     try {
       await interaction.reply(duelOpts(echecs.gameMessage(g)));
-      g.message = await interaction.fetchReply();
+      g.message = await interaction.fetchReply().catch((err) => { log(`slash /duel echecs fetch failed: ${err.message}`); return null; });
     } catch (err) {
       log(`slash /duel echecs reply failed: ${err.message}`);
+      await unseen(interaction, g, 'echecs'); // défi : annulé, mise rendue (contre l'IA, rien n'est en jeu)
     }
     if (g.message) g.shown = echecs.signature(g);
     await echecsFinish(g, thinking);
@@ -549,10 +576,12 @@ function createGames({ client, log, slashAllowed }) {
     if (!g) return;
     try {
       await interaction.reply(duelOpts(puissance4.gameMessage(g)));
-      g.message = await interaction.fetchReply();
     } catch (err) {
       log(`slash /duel puissance4 reply failed: ${err.message}`);
+      await unseen(interaction, g, 'puissance4');
+      return;
     }
+    g.message = await interaction.fetchReply().catch((err) => { log(`slash /duel puissance4 fetch failed: ${err.message}`); return null; });
   }
   async function handlePuissance4Button(interaction, action, id, col) {
     const user = interaction.user.id;
@@ -681,22 +710,34 @@ function createGames({ client, log, slashAllowed }) {
   // Premier message d'une partie : la réponse à la commande.
   async function replyGame(interaction, g, render, name) {
     slash.markCooldown(name, interaction.user.id);
+    const { view } = g;
     try {
-      const body = duelOpts(render(g));
-      const { view } = g;
-      await interaction.reply(body);
+      await interaction.reply(duelOpts(render(g)));
+    } catch (err) {
+      log(`slash /${name} reply failed: ${err.message}`);
+      await unseen(interaction, g, name);
+      return;
+    }
+    try {
       g.message = await interaction.fetchReply();
       g.shownAt = Date.now();
       setRoute(g, interaction); showed(view);
     } catch (err) {
-      log(`slash /${name} reply failed: ${err.message}`);
+      log(`slash /${name} fetch failed: ${err.message}`);
     }
   }
   // « Rejouer » : la nouvelle partie remplace le message de fin.
   async function replaceGame(interaction, g, render, name) {
     const body = duelOpts(render(g));
     const { view } = g;
-    await interaction.update(body).then(() => showed(view)).catch((err) => log(`${name} replay update failed: ${err.message}`));
+    try {
+      await interaction.update(body);
+    } catch (err) {
+      log(`${name} replay update failed: ${err.message}`);
+      await unseen(interaction, g, name);
+      return;
+    }
+    showed(view);
     g.message = interaction.message;
     g.shownAt = Date.now();
     setRoute(g, interaction);

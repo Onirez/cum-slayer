@@ -176,14 +176,15 @@ function duelPage({ user, demo, jeu, state, rules, salle }) {
         <div class="cs-setup" data-ia>${seg('niveau', 'Niveau', [['facile', 'Facile'], ['moyen', 'Moyen'], ['difficile', 'Difficile']], 'moyen')}${seg('couleur', jeu === 'echecs' ? 'Je joue les' : 'Qui commence', colors, 'w')}</div>`}
         <div class="cs-setup" data-membre${jeu === 'pfc' ? '' : ' hidden'}><button type="button" class="cs-foe" data-foe></button>
           ${betField(0)}
-          ${chipRow([0, 100, 500, 1000], 'Mises rapides', (n) => (n ? fr(n) : 'Sans'))}</div>
+          ${chipRow([0, 100, 500, 1000], 'Mises rapides', (n) => (n ? fr(n) : 'Sans'))}
+          ${seg('salon', 'Annoncer le défi sur Discord', [['oui', 'Oui'], ['non', 'Non']], 'oui')}</div>
       </div>
       <button class="cs-go" data-go disabled>Jouer</button>
       <div class="cs-moves" data-moves hidden></div>
       ${SAY}
       <div class="cs-sheet" data-sheet hidden></div>`;
   return gamePage({ user, demo, jeu, kind: 'duel', attrs: ` data-duel data-rules="${esc(JSON.stringify(rules.duel))}"`, state, panel, salle, back: `Banque : ${fee} % de la mise`,
-    rule: `${rule} ${jeu === 'pfc' ? 'La' : 'Contre un membre, la'} partie rapporte des ROY aux deux, comme avec /duel${short ? ` (sauf une partie de ${short})` : ''}, et le défi s’affiche aussi sur Discord : chacun joue d’où il veut. Mise facultative de ${minStake} à ${fr(maxStake)} chacun : le gagnant empoche tout, moins ${fee} % pour la banque, et une nulle rend les mises.` });
+    rule: `${rule} ${jeu === 'pfc' ? 'La' : 'Contre un membre, la'} partie rapporte des ROY aux deux, comme avec /duel${short ? ` (sauf une partie de ${short})` : ''}. Le défi s’affiche aussi sur Discord, sauf si tu choisis « Non » : chacun joue alors sur le site. Mise facultative de ${minStake} à ${fr(maxStake)} chacun : le gagnant empoche tout, moins ${fee} % pour la banque, et une nulle rend les mises.` });
 }
 
 // Casse, roulette, poker et Chaos : une seule table, commune à Discord et au site. site/public/<jeu>.js dessine la partie.

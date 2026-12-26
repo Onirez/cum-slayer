@@ -54,6 +54,20 @@ const reset = () => { duel.resetForTests(); echecs.resetForTests(); puissance4.r
   await wait(5);
   ok(r.ok && r.game.state === 'playing' && r.me.balance === 800 && r.game.fen.startsWith('rnbqkbnr') && sent[0].edits.length === 1, 'accepté sur le site : mise débitée, message Discord mis à jour');
 
+  // ---------- défi sans annonce ----------
+  slash.resetLimitsForTests();
+  const posted = sent.length;
+  const hush = await act(C, 'puissance4', 'jouer', { contre: A.id, mise: '0', salon: 'non' });
+  await wait(5);
+  const alerts = casino.challenges(A);
+  ok(alerts.length === 1 && alerts[0].jeu === 'puissance4' && alerts[0].from === 'Chloé' && !casino.challenges(C).length, 'bandeau : le défié le voit, pas le défieur');
+  ok(hush.ok && hush.game.quiet && sent.length === posted && (await act(A, 'puissance4', 'etat')).game.state === 'challenge', 'défi sans annonce : rien sur Discord, le défié le voit sur le site');
+  r = await act(A, 'puissance4', 'accepter', { id: hush.game.id });
+  await wait(5);
+  ok(r.ok && r.game.state === 'playing' && sent.length === posted, 'accepté et joué sans rien publier');
+  ok(!casino.challenges(A).length, 'bandeau retiré une fois le défi accepté');
+  await act(A, 'puissance4', 'abandonner', { id: hush.game.id });
+
   // ---------- une partie des deux côtés ----------
   const g = echecs.get(id);
   const [W, N] = g.w === A.id ? [A, B] : [B, A];

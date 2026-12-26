@@ -676,6 +676,50 @@ async function pollStats() {
 }
 setInterval(pollStats, 1000);
 
+// Défis reçus : un bandeau sur toutes les pages, sauf sur celle du jeu concerné, où le défi s'affiche déjà.
+const CHALLENGES = { echecs: 'aux échecs', puissance4: 'au puissance 4', pfc: 'à pierre-feuille-ciseaux' };
+const hiddenChallenges = new Set();
+let challengeBox = null;
+async function pollChallenges() {
+  if (document.hidden || !document.querySelector('a[href^="/casino"]')) return;
+  let list;
+  try {
+    const response = await fetch('/casino/api', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'defis' }) });
+    list = (await response.json()).defis;
+  } catch { return; } // hors ligne ou session finie
+  const here = location.pathname === '/casino' ? new URLSearchParams(location.search).get('jeu') : null;
+  const shown = (list || []).filter((c) => c.jeu !== here && !hiddenChallenges.has(c.id));
+  const key = JSON.stringify(shown);
+  if (!challengeBox) {
+    if (!shown.length) return;
+    challengeBox = document.createElement('div');
+    challengeBox.className = 'df-alerts';
+    challengeBox.setAttribute('role', 'status');
+    document.body.append(challengeBox);
+  }
+  if (challengeBox.dataset.key === key) return;
+  challengeBox.dataset.key = key;
+  challengeBox.replaceChildren(...shown.map((c) => {
+    const row = document.createElement('div');
+    const text = document.createElement('p');
+    const who = document.createElement('strong');
+    who.textContent = c.from;
+    text.append(who, ` te défie ${CHALLENGES[c.jeu]}${c.stake ? ` · ${c.stake.toLocaleString('fr-FR')} ROY` : ''}`);
+    const go = document.createElement('a');
+    go.href = `/casino?jeu=${c.jeu}`;
+    go.textContent = 'Voir';
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.setAttribute('aria-label', 'Masquer ce défi');
+    close.textContent = '✕';
+    close.addEventListener('click', () => { hiddenChallenges.add(c.id); row.remove(); });
+    row.append(text, go, close);
+    return row;
+  }));
+}
+setInterval(pollChallenges, 3000);
+pollChallenges();
+
 // Filtres des logs appliqués sur place : la page ne se recharge pas, seules les lignes changent.
 function logFilters() {
   const params = new URLSearchParams(location.search);
