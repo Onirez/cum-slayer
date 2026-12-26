@@ -132,6 +132,14 @@ body[data-rail="mini"] { --rail: 60px; }
 .purse-say { margin: 2px 0 8px; color: var(--green); font-size: .84rem; }
 .purse-say.bad { color: var(--red); }
 .purse-say:empty { display: none; }
+.purse-curve { margin: 0 0 12px; font-size: .74rem; color: var(--muted); }
+.purse-curve figcaption, .purse-curve p { display: flex; justify-content: space-between; gap: 8px; margin: 0; }
+.purse-curve b { font-variant-numeric: tabular-nums; }
+.purse-curve b.up { color: var(--green); }
+.purse-curve b.down { color: var(--red); }
+.purse-curve svg { display: block; width: 100%; height: 80px; margin: 4px 0; }
+.purse-curve polygon { fill: var(--hot); opacity: .16; }
+.purse-curve polyline { fill: none; stroke: var(--hot); stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
 .purse-facts { margin: 6px 0 12px; }
 .purse-facts div { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-top: 1px solid var(--control); font-size: .87rem; }
 .purse-facts dt { color: var(--muted); }

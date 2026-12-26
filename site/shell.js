@@ -73,6 +73,7 @@ function purse(me) {
     <div class="drop-panel purse-panel">
       <div class="purse-top"><img src="/static/roy.png" alt="" width="54" height="54"><div><span class="small">Ton solde</span><b class="purse-total" data-balance>${sum}</b></div></div>
       ${me.closed ? `<p class="purse-say bad">${linked(me.closed)}</p>` : ''}
+      <figure class="purse-curve" data-curve hidden></figure>
       <button type="button" class="btn go" data-claim hidden></button>
       <button type="button" class="btn dark" data-loan hidden></button>
       <p class="purse-say" role="status" data-purse-say></p>

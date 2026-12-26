@@ -23,7 +23,20 @@ function add({ id, game, bet, payout, mult = null, jackpot = 0, at = Date.now() 
   if (!(bet > 0)) return;
   append(file(), { t: at, id, g: game, b: bet, p: payout, ...(mult ? { m: mult } : {}), ...(jackpot ? { j: jackpot } : {}) });
 }
-const addGift = ({ from, to, amount, at = Date.now() }) => append(giftFile(), { t: at, from, to, n: amount });
+const addGift = ({ from, to, amount, id = null, at = Date.now() }) => append(giftFile(), { t: at, from, to, n: amount, ...(id ? { id } : {}) });
+// Ajoute les dons du Royaume pas encore notés ({ id, from, to, amount, at }). Un don d'ici noté sans numéro se reconnaît à ses
+// membres, son montant et son heure.
+const SAME_MS = 10 * 60_000;
+function mergeGifts(list) {
+  const known = readGifts();
+  const ids = new Set(known.map((g) => g.id));
+  const unnamed = known.filter((g) => !g.id);
+  for (const g of [...list].sort((a, b) => a.at - b.at)) {
+    if (ids.has(g.id)) continue;
+    const i = unnamed.findIndex((k) => k.from === g.from && k.to === g.to && k.n === g.amount && Math.abs(k.t - g.at) < SAME_MS);
+    if (i >= 0) unnamed.splice(i, 1); else addGift(g);
+  }
+}
 // Toutes les lignes gardées, dans l'ordre où elles ont été écrites.
 function lines(name) {
   const out = [];
@@ -45,4 +58,4 @@ function revision({ bank, money, pending }) {
 const read = () => lines(file());
 const readGifts = () => lines(giftFile()).sort((a, b) => a.t - b.t);
 
-module.exports = { add, addGift, revision, read, readGifts, file, giftFile, MAX_BYTES };
+module.exports = { add, addGift, mergeGifts, revision, read, readGifts, file, giftFile, MAX_BYTES };

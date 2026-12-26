@@ -302,6 +302,7 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
       const jeu = pick('jeu', Stats.STAT_GAMES, null);
       const joueur = /^\d{5,30}$/.test(url.searchParams.get('joueur')) ? url.searchParams.get('joueur') : null;
       const eco = economy.overview();
+      economy.syncGifts().catch(() => log('site gifts sync failed')); // sans attendre : la page se mettra à jour toute seule
       // La page ouverte redemande chaque seconde (site.js) : rien à recalculer tant que rien n'a changé.
       const rev = casinoLog.revision(eco);
       if (url.searchParams.get('v') === rev) { res.writeHead(204, { 'Cache-Control': 'no-store', ...SECURITY_HEADERS }); res.end(); return true; }

@@ -204,7 +204,7 @@ cash.setBank(299);
 ok(eco.borrow(PR, day(0)).reason === 'bank' && eco.balance(PR) === 40 && eco.bank() === 299, 'prêt : banque à court, refusé, rien ne bouge');
 cash.setBank(200_000);
 ok(eco.balanceMessage(PR, null, day(0)).embeds[0].description.includes('🏦 **Prêt** · 300 possibles, `/roy pret`'), 'solde : prêt proposé à qui est à sec');
-const lb = (m) => m.components.flatMap((r) => r.components.map((b) => b.custom_id)).join();
+const lb = (m) => m.components.flatMap((r) => r.components.map((b) => b.custom_id)).filter((id) => !/^cum:courbe:/.test(id)).join(); // « Courbe » est toujours là
 ok(lb(eco.balanceMessage(PR, null, day(0))) === `cum:pret:solde:${PR}` && eco.LOAN_BUTTON_RE.exec(`cum:pret:jeu:${PR}`)[2] === PR && eco.LOAN_BUTTON_RE.test('cum:pret') && eco.loanRow(PR, null, day(0))[0].components[0].label === 'Emprunter 300', 'solde : bouton « Emprunter » à sec');
 ok(/La banque te prête 300/.test(eco.brokeText(PR, day(0))) && /`\/roy quotidien` t'en donne 500/.test(eco.brokeText(PR, day(1))) && !eco.loanButtons(PR, null, day(1)).length, 'fin de partie à sec : prêt, ou quotidien s\'il est prêt');
 cash.setBank(299);
@@ -215,7 +215,7 @@ ok(loan.ok && loan.balance === 340 && eco.balance(PR) === 340 && eco.bank() === 
 ok(eco.balanceMessage(PR, null, day(0)).embeds[0].description.includes('🏦 **Prêt** · 330 repris au quotidien') && eco.loanMessage(PR, loan, day(0)).allowed_mentions.parse.length === 0, 'prêt affiché dans le solde ; annonce sans ping');
 poor(0);
 ok(eco.borrow(PR, day(0)).reason === 'owed' && eco.bank() === 199_700, 'prêt : un seul à la fois');
-ok(!eco.balanceMessage(PR, null, day(0)).components.length && /Prochain quotidien/.test(eco.brokeText(PR, day(0))) && eco.brokeText(DBL, day(0)) === '', 'prêt en cours : plus de bouton ; rien à dire à qui n\'est pas à sec');
+ok(!lb(eco.balanceMessage(PR, null, day(0))) && /Prochain quotidien/.test(eco.brokeText(PR, day(0))) && eco.brokeText(DBL, day(0)) === '', 'prêt en cours : plus de bouton ; rien à dire à qui n\'est pas à sec');
 const repay = eco.claimDaily(PR, day(1));
 ok(repay.amount === 550 && repay.repaid === 330 && repay.balance === 220 && eco.balance(PR) === 220 && eco.bank() === 199_700 - 220 && !eco.summary(PR, day(1)).loan, 'prêt repris sur le quotidien suivant, banque remboursée');
 ok(/Prêt remboursé : \*\*-330\*\*/.test(T(eco.dailyMessage(repay, day(1)))) && !eco.load().bankDay.net[PR], 'remboursement affiché ; un prêt n\'est ni un gain ni une perte au relevé');
@@ -234,7 +234,7 @@ cash.setBank(200_000);
 
 // Bouton du quotidien : sous le solde quand il est prêt, retiré une fois pris.
 const DB = '232323232323232323';
-const bid = (m) => (m.components[0] ? m.components[0].components[0].custom_id : null);
+const bid = (m) => lb(m).split(',')[0] || null;
 ok(bid(eco.balanceMessage(DB, null, day(0))) === `cum:quotidien:${DB}` && eco.BUTTON_RE.exec(`cum:quotidien:${DB}`)[1] === DB && eco.BUTTON_RE.test('cum:quotidien'), 'solde : bouton du quotidien quand il est prêt');
 const dc = eco.claimDaily(DB, day(0));
 const after = eco.balanceMessage(DB, null, day(0), dc);
