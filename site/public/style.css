@@ -774,6 +774,8 @@ html:has(:is(.context-media-viewer, .finder)[open]) { overflow: hidden; }
 .cs-cup text { fill: #fff; font: 800 7.6px var(--font); text-anchor: middle; }
 .cs-cup.hit rect { fill: #ffd75e; }
 .cs-cup.hit text { fill: #1a1330; }
+[data-sound] .icon:last-child, .muted [data-sound] .icon:first-child { display: none; }
+.muted [data-sound] .icon:last-child { display: inline-block; }
 .cs-mines-board { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 9px; width: min(100%, 500px); margin: auto; }
 .cs-tile {
   display: grid;

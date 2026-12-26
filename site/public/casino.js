@@ -182,7 +182,7 @@
     }
     document.addEventListener('click', (e) => {
       const b = e.target.closest?.('[data-claim], [data-loan]');
-      if (b) self.ask({ action: 'claim' in b.dataset ? 'quotidien' : 'pret' });
+      if (b) { window.sfx.play('coins'); self.ask({ action: 'claim' in b.dataset ? 'quotidien' : 'pret' }); }
     });
     el.addEventListener('toggle', () => { if (!el.open) write(say, ''); });
     self.draw(JSON.parse(el.dataset.purse));
@@ -371,6 +371,7 @@
     async function act(body) {
       if (busy) return;
       busy = true;
+      if (body.action === 'jouer') window.sfx.play('chip');
       panel();
       // La partie finie s'efface dès le clic, sans attendre la banque.
       const reset = body.action === 'jouer' && jeu !== 'crash' && state.game?.state === 'done';
@@ -416,9 +417,21 @@
       if (before && before.state !== 'done' && !state.game) tell('Le bot a redémarré : partie annulée, ta mise est rendue.', true);
       else tell(error || note || '', !ok);
       if (state.game?.state === 'done' && before?.state !== 'done') { ctx.rest(700); party(ctx.stage, state.game.result.jackpots); }
+      ended(before, state.game);
       draw();
     }
-    const tell = (text, bad) => write(say, text, bad);
+    const tell = (text, bad) => { if (bad && text && text !== say.textContent) window.sfx.play('error'); write(say, text, bad); };
+    // Son de fin, une fois par partie (le crash a les siens).
+    let sounded = null;
+    function ended(before, g) {
+      if (jeu === 'crash' || g?.state !== 'done' || sounded === g.id || (before?.id === g.id && before.state === 'done')) return;
+      sounded = g.id;
+      const { outcome, net, jackpots } = g.result;
+      if (outcome === 'boom') window.sfx.play('boom');
+      else if (outcome === 'fall') window.sfx.play('shatter');
+      else if (['cash', 'cap', 'clear', 'cross'].includes(outcome) && net > 0 && !jackpots) window.sfx.play('cash');
+      else window.sfx.result(net, g.bet, { at: jeu === 'blackjack' ? 0.35 : 0, lost: ['lose', 'bust'].includes(outcome) || net < 0, jackpot: Boolean(jackpots) });
+    }
     const money = purse(state.me, act);
 
     function wallet() {
@@ -536,6 +549,7 @@
         const g = ctx.game();
         if (!g || g.state !== 'playing' || g.picks.includes(n)) return;
         tiles[n].classList.add('wait');
+        window.sfx.play('tap');
         ctx.later({ action: 'case', id: g.id, n }, tiles[n]);
       },
     }));
@@ -549,6 +563,7 @@
       top.set(times(ctx.rules.mines.first[n - 1]), `dès la première case, avec ${n} mine${n > 1 ? 's' : ''} sur ${tiles.length}`);
     };
     let last = null;
+    let found = 0;
     return {
       option() { if (!ctx.game() || ctx.game().state === 'done') idle(); },
       draw(g) {
@@ -568,6 +583,8 @@
           tile.setAttribute('aria-label', `Case ${n + 1}${open ? ', sûre' : mine ? ', mine' : ''}`);
         });
         board.classList.toggle('over', Boolean(over));
+        if (g && !over && last === g.id && g.picks.length > found) window.sfx.play('gem', { n: g.picks.length });
+        found = g ? g.picks.length : 0;
         last = g?.id;
         ctx.form.querySelector('[data-mines-out]').textContent = g && !over ? g.mines : count.value;
         if (!g) idle();
@@ -645,6 +662,8 @@
             if (next) frames.push({ transform: `translate(${(x + next[0]) / 2}px, ${y - 4}px)`, easing: 'ease-in' });
           });
           const fall = ball.animate(frames, { duration: 2200, fill: 'forwards' });
+          g.path.forEach((_, r) => window.sfx.play('pin', { at: (r * 2.2) / g.path.length, n: Math.abs(2 * g.path.slice(0, r).reduce((a, b) => a + b, 0) - r) }));
+          window.sfx.play('land', { at: 2.15 });
           await Promise.race([fall.finished, new Promise((r) => setTimeout(r, 2600))]).catch(() => {});
           place(...end);
           fall.cancel();
@@ -681,8 +700,11 @@
     const bridge = h('div', { class: 'cs-bridge' }, ...rows.map((r) => r.el));
     ctx.stage.replaceChildren(top.el, bridge);
     const TITLES = { cash: 'Encaissé', cross: 'Pont traversé', cap: 'Plafond atteint', fall: 'Crac', refund: 'Mise rendue' };
+    let crossed = null; // { id, n } : rangées déjà entendues
     return {
       draw(g) {
+        if (g && g.state === 'playing' && crossed?.id === g.id && g.steps.length > crossed.n) window.sfx.play('glass', { n: g.steps.length });
+        crossed = g ? { id: g.id, n: g.steps.length } : null;
         const over = g?.state === 'done';
         const at = g ? g.steps.length : -1;
         rows.forEach(({ panes, el }, i) => {
@@ -745,6 +767,7 @@
         const turns = had[i] === '?' || (k === '?' && had[i] !== undefined); // un dos qui se découvre, ou une carte qu'on retourne
         node.classList.add(turns ? 'flip' : 'deal');
         node.style.animationDelay = turns ? '0s' : `${delay + (had.length ? 0 : i * 0.16)}s`;
+        window.sfx.play(turns ? 'flip' : 'card', { at: turns ? 0 : delay + (had.length ? 0 : i * 0.16) });
         if (box.children[i]) box.children[i].replaceWith(node); else box.append(node);
       });
       // La rangée reste centrée : les cartes déjà là glissent à leur nouvelle place au lieu de sauter.
@@ -824,6 +847,7 @@
     let bits = [];
     let boomAt = 0;
     let drawn = 1; // multiplicateur affiché, celui qu'on paie au clic
+    let counted = 0; // dernière seconde d'embarquement entendue
     let seen = null; // manche déjà rendue en liste
     let sent = null; // clic parti, pas encore confirmé : { id, vu }
     const clock = () => performance.now() + skew;
@@ -843,6 +867,18 @@
       const g = d.game;
       ctx.take(d);
       showPast(d.past);
+      if (before && g && before.id === g.id) {
+        if (before.state === 'boarding' && g.state === 'flying') window.sfx.play('launch');
+        if (g.players.length > before.players.length) window.sfx.play('join');
+        // Quelqu'un d'autre vient d'encaisser.
+        if (g.state === 'flying' && g.players.some((p) => p.id !== ctx.user && p.cashed !== null && before.players.find((q) => q.id === p.id)?.cashed === null)) window.sfx.play('pop');
+      }
+      if (g?.state === 'done' && before && before.id === g.id && before.state !== 'done') {
+        window.sfx.engine(null);
+        window.sfx.play('boom', { vol: 0.8 });
+        const p = mineIn(g);
+        if (p) window.sfx.result(p.payout - p.bet, p.bet, { at: 0.45, lost: p.cashed === null });
+      }
       if (g?.state === 'done' && before && before.id === g.id && before.state !== 'done') {
         ctx.rest(1200);
         if (!g.result.early && g.result.crash < 100) explode();
@@ -927,6 +963,10 @@
       if (g?.state === 'boarding') {
         const left = Math.max(0, g.launchAt - clock());
         big.textContent = `${Math.ceil(left / 1000)} s`;
+        const s = Math.ceil(left / 1000);
+        if (s !== counted && s <= 3 && s > 0 && mineIn(g)) window.sfx.play('tick');
+        counted = s;
+        window.sfx.engine(null);
         small.textContent = 'avant le décollage';
         sky.dataset.kind = 'board';
         paint(0);
@@ -934,6 +974,7 @@
         const t = Math.max(0, clock() - g.flyAt);
         drawn = Math.min(100, multAt(t));
         big.textContent = times(drawn);
+        window.sfx.engine(drawn);
         const p = mineIn(g);
         small.textContent = p ? (p.cashed !== null ? `Encaissé à ${times(p.cashed)}` : p.auto ? `Encaissement auto à ${times(p.auto)}` : 'Encaisse avant le crash') : 'En vol';
         sky.dataset.kind = p && p.cashed !== null ? 'out' : 'fly';
@@ -988,11 +1029,12 @@
           if (sent?.id === g.id) return;
           const click = { id: g.id, vu: drawn };
           sent = click;
+          window.sfx.play('cash');
           ctx.crashCash(drawn).finally(() => { if (sent === click) { sent = null; ctx.refresh(); } });
           ctx.refresh();
         } };
       },
-      close() { source?.close(); clearTimeout(retry); cancelAnimationFrame(raf); resize.disconnect(); },
+      close() { window.sfx.engine(null); source?.close(); clearTimeout(retry); cancelAnimationFrame(raf); resize.disconnect(); },
     };
   }
 

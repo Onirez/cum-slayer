@@ -75,6 +75,14 @@
       if (b?.state === 'spin' && a?.state !== 'spin' && innerWidth <= 720) scrollTo({ top: 0, behavior: calm.matches ? 'auto' : 'smooth' });
       if (mineIn(b)) again = mineIn(b).bets;
       if (b?.state === 'done' && a?.state !== 'done') party($('[data-stage]'), mineIn(b)?.jackpots);
+      // Sons : les jetons des autres, les jeux faits, puis le résultat.
+      if (a?.state === 'bets' && b?.state === 'bets' && others(b) > others(a)) window.sfx.play('chip', { vol: 0.6 });
+      if (b?.state === 'spin' && a?.state !== 'spin') window.sfx.play('bell');
+      if (a && b?.state === 'done' && a.state !== 'done') {
+        const me = mineIn(b);
+        if (!me) window.sfx.play('bell');
+        else window.sfx.result(me.payout - me.stake, me.stake, { lost: !me.bets.some(([k]) => covers(k, b.n)), jackpot: Boolean(me.jackpots) });
+      }
     }
     function lay(key) {
       const g = room.state.game;
@@ -83,6 +91,7 @@
       if (n === null) { write(say, `Valeur du jeton entre 0 et ${fmt(rules.maxBet)}.`, true); return; }
       if (n > room.state.me.balance - total(queue) - total(sent)) { write(say, 'Pas assez de ROY pour ce jeton.', true); return; }
       queue.push([key, n]);
+      window.sfx.play('chip');
       draw();
       send();
     }
@@ -98,8 +107,11 @@
       if (!room.closed) { draw(); send(); }
     }
 
+    const others = (g) => g.players.filter((p) => p.id !== user).reduce((t, p) => t + total(p.bets), 0);
+
     // ---------- roue ----------
     let raf = 0;
+    let pocket = null; // case que la bille survole, pour son cliquetis
     function frame() {
       const { game: g, past: list } = room.state;
       const now = room.clock();
@@ -112,6 +124,9 @@
         const p = g?.state === 'spin' && !calm.matches ? Math.min(1, Math.max(0, (now - g.spinAt) / (rules.spin - REST_MS))) : 1;
         const q = Math.max(0, (p - 0.6) / 0.4); // la bille quitte la piste, rebondit, puis se cale dans sa case
         ball.style.rotate = `${turn + home - 1980 * (1 - p) ** 2}deg`;
+        const at = p < 1 ? Math.floor(((home - 1980 * (1 - p) ** 2) * 37) / 360 / 2) : null; // une case sur deux : un cliquetis net qui ralentit
+        if (at !== null && at !== pocket) window.sfx.play('ball', { vol: 0.5 + p * 0.5 });
+        pocket = at;
         ball.style.setProperty('--r', POCKET + (TRACK - POCKET) * (1 - q) ** 1.6 * (q ? 0.3 + 0.7 * Math.abs(Math.cos(q * 8.6)) : 1));
       }
       if (!calm.matches && !room.closed) raf = requestAnimationFrame(frame);
@@ -123,7 +138,7 @@
       const g = room.state.game;
       if (g?.state !== 'bets') return;
       const left = Math.max(0, Math.ceil((g.deadline - room.clock()) / 1000));
-      if (fresh(big, 'bets', left)) big.textContent = `0:${String(left).padStart(2, '0')}`;
+      if (fresh(big, 'bets', left)) { big.textContent = `0:${String(left).padStart(2, '0')}`; if (left <= 5 && left > 0 && mineIn(g)) window.sfx.play('tick'); }
     }
     const ticking = setInterval(tick, 250);
 
@@ -197,7 +212,7 @@
       go.disabled = room.busy || Boolean(main.off);
       form.onsubmit = (e) => { e.preventDefault(); if (!go.disabled) main.run(); };
       moves.hidden = !(betting && me && !waiting);
-      if (!moves.hidden && fresh(moves, g.id, room.busy)) moves.replaceChildren(h('button', { type: 'button', class: 'cs-move wide', disabled: room.busy, on: () => act({ action: 'reprendre', id: g.id }) }, 'Reprendre mes mises'));
+      if (!moves.hidden && fresh(moves, g.id, room.busy)) moves.replaceChildren(h('button', { type: 'button', class: 'cs-move wide', disabled: room.busy, on: () => { window.sfx.play('coins'); act({ action: 'reprendre', id: g.id }); } }, 'Reprendre mes mises'));
     }
 
     draw();
