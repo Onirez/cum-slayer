@@ -284,45 +284,23 @@ const mm = T(bj.gameMessage(r4.game));
 stand(r4.game.id, U);
 ok(mm.includes('<:c_10_s:123456789012345678>') && mm.includes('<:c_back:223456789012345678>'), 'avec emojis d\'application : cartes et dos');
 am.set([]);
-ok(bj.EMOJI_KEYS.length === 54 && bj.EMOJI_KEYS.every((k) => fs.existsSync(require('path').join(__dirname, '..', 'assets', 'cards', `${k}.png`))), '54 images de cartes présentes');
+ok(bj.EMOJI_KEYS.length === 53 && bj.EMOJI_KEYS.every((k) => fs.existsSync(require('path').join(__dirname, '..', 'assets', 'cards', `${k}.png`))), '53 images de cartes présentes');
 const ids = bj.gameMessage(play(10, ['10♠', '9♥', 'K♦', '7♣']).game).components[0].components.map((x) => x.custom_id);
 ok(ids.length === 3 && ids.every((x) => bj.BUTTON_RE.test(x)), 'identifiants de boutons conformes');
 const cmd = bj.commandPayload();
 ok(cmd.name === 'blackjack' && cmd.dm_permission === false && cmd.options[0].min_value === 0, 'commande de salon, mise de 0 permise');
 
-// ---- Sabot partagé ----
+// ---- Sabot neuf à chaque partie : rien à compter ----
 bj.resetForTests();
 const s1 = bj.start({ userId: U, channelId: '1', bet: 10 });
-ok(s1.ok && s1.game.reshuffled && s1.game.deck.length <= 48, 'sabot : mélangé au premier tirage');
 if (s1.game.state === 'playing') stand(s1.game.id, U);
-const left = s1.game.deck.length;
 const s2 = bj.start({ userId: U, channelId: '1', bet: 10 });
-ok(s2.ok && s2.game.deck === s1.game.deck && !s2.game.reshuffled && s2.game.deck.length < left + 1, 'sabot : même jeu d\'une partie à l\'autre, sans remélange');
-ok(JSON.stringify(bj.gameMessage(s2.game).embeds[0].footer).includes('Sabot : ') && JSON.stringify(bj.gameMessage(s2.game).embeds[0].footer).includes('/52'), 'sabot : cartes restantes affichées');
-if (s2.game.state === 'playing') stand(s2.game.id, U);
-s2.game.deck.length = 5;
-const s3 = bj.start({ userId: U, channelId: '1', bet: 10 });
-ok(s3.game.reshuffled && JSON.stringify(bj.gameMessage(s3.game).embeds[0].footer).includes('remélangé'), 'sabot : remélangé quand il reste peu de cartes');
-if (s3.game.state === 'playing') stand(s3.game.id, U);
-const s4 = bj.start({ userId: U, channelId: '1', bet: 10 });
-ok(!JSON.stringify(bj.gameMessage(s4.game)).includes('Carte rouge'), 'carte rouge : rien tant que le sabot est plein');
-if (s4.game.state === 'playing') stand(s4.game.id, U);
-// Remélange pendant une autre partie : les cartes encore sur la table ne reviennent pas dans le sabot.
-let reshuffles = 0; let leaked = 0;
-for (let t = 0; t < 200; t++) {
-  bj.resetForTests();
-  const a = bj.start({ userId: `a${t}`, channelId: '1', bet: 10 });
-  if (a.game.state !== 'playing') continue;
-  a.game.deck.length = 5;
-  const b = bj.start({ userId: `b${t}`, channelId: '1', bet: 10 });
-  const onTable = new Set([...a.game.dealer, ...a.game.hands[0].cards].map((c) => c.r + c.s));
-  reshuffles += b.game.reshuffled ? 1 : 0;
-  leaked += [...b.game.deck, ...b.game.dealer, ...b.game.hands[0].cards].filter((c) => onTable.has(c.r + c.s)).length;
-}
+const cardsOf = (g) => [...g.deck, ...g.dealer, ...g.hands.flatMap((h) => h.cards)];
+const counts = {};
+for (const c of cardsOf(s2.game)) counts[c.r + c.s] = (counts[c.r + c.s] || 0) + 1;
+ok(s2.game.deck !== s1.game.deck && Object.keys(counts).length === 52 && Object.values(counts).every((n) => n === bj.DECKS), 'sabot : 4 paquets complets, neufs à chaque partie');
+ok(!/Sabot|Carte rouge/.test(JSON.stringify(bj.gameMessage(s2.game))) && /4 paquets remélangés/.test(JSON.stringify(bj.gameMessage(s2.game).embeds[0].footer || '')) === (s2.game.state !== 'done'), 'sabot : ni cartes restantes ni carte rouge');
 bj.resetForTests();
-ok(reshuffles > 100 && leaked === 0, 'sabot remélangé : les cartes encore sur la table n\'y reviennent pas');
-const s5 = bj.start({ userId: U, channelId: '1', bet: 10, deck: bj.newDeck().slice(0, 18) });
-ok(JSON.stringify(bj.gameMessage(s5.game)).includes('Carte rouge'), 'carte rouge : annoncée sous le seuil');
 
 // Bilan casino : une victoire 1:1 puis un blackjack.
 reset();

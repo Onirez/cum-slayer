@@ -28,9 +28,9 @@ const SUITS = ['♠', '♥', '♦', '♣'];
 const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
 
 // ---------- cartes ----------
-function newDeck(randomInt = crypto.randomInt) {
+function newDeck(randomInt = crypto.randomInt, decks = 1) {
   const deck = [];
-  for (const s of SUITS) for (const r of RANKS) deck.push({ r, s });
+  for (let n = 0; n < decks; n++) for (const s of SUITS) for (const r of RANKS) deck.push({ r, s });
   for (let i = deck.length - 1; i > 0; i--) { const j = randomInt(i + 1); [deck[i], deck[j]] = [deck[j], deck[i]]; }
   return deck;
 }
@@ -61,20 +61,14 @@ function abort(id, userId) {
   return { ok: true };
 }
 const finished = new Map(); // id -> { userId, channelId, bet, at } : parties terminées qu'on peut rejouer
-function resetForTests() { table.reset(); finished.clear(); shoe.length = 0; }
+function resetForTests() { table.reset(); finished.clear(); }
 const cur = (g) => g.hands[g.active];
 const totalBet = (g) => g.hands.reduce((s, h) => s + h.bet, 0);
 
-// Sabot : un vrai jeu de 52 cartes partagé entre les parties, remélangé quand il reste moins de RESHUFFLE_AT cartes.
-// Comme à une vraie table, les cartes encore devant les joueurs des parties en cours ne reviennent pas dans le sabot remélangé.
-const RESHUFFLE_AT = 20;
-const shoe = [];
-function freshShoe() {
-  const inPlay = new Set();
-  for (const g of games.values()) for (const c of [...g.dealer, ...g.hands.flatMap((h) => h.cards)]) inPlay.add(c.r + c.s);
-  return newDeck().filter((c) => !inPlay.has(c.r + c.s));
-}
-const draw = (deck) => { if (!deck.length) deck.push(...freshShoe()); return deck.pop(); };
+// Sabot neuf à chaque partie : DECKS paquets mélangés, jamais réutilisés, pour qu'on ne puisse pas compter les cartes
+// (demandé par le créateur le 26 déc. 2026). Pas un seul paquet : la stratégie de base y récupérerait 99,9 % des mises.
+const DECKS = 4;
+const draw = (deck) => deck.pop();
 function start({ userId, channelId, bet, now = Date.now(), deck = null }) {
   if (!Number.isInteger(bet) || bet < MIN_BET || bet > MAX_BET) return { ok: false, reason: 'bet' };
   if (bet > 0 && economy.jailedUntil(userId, now)) return { ok: false, reason: 'jail' };
@@ -84,12 +78,8 @@ function start({ userId, channelId, bet, now = Date.now(), deck = null }) {
   const id = newId();
   const held = economy.hold(userId, id, bet, COMMAND_NAME);
   if (!held.ok) return { ok: false, reason: 'funds', balance: held.balance, need: bet };
-  let reshuffled = false;
-  if (!deck) {
-    if (shoe.length < RESHUFFLE_AT) { shoe.length = 0; shoe.push(...freshShoe()); reshuffled = true; }
-    deck = shoe;
-  }
-  const g = { id, userId, channelId, deck, baseBet: bet, hands: [{ cards: [draw(deck), draw(deck)], bet, doubled: false, locked: false }], active: 0, dealer: [draw(deck), draw(deck)], reshuffled, state: 'playing', deadline: now + ACTION_MS, message: null, result: null };
+  deck = deck || newDeck(crypto.randomInt, DECKS);
+  const g = { id, userId, channelId, deck, baseBet: bet, hands: [{ cards: [draw(deck), draw(deck)], bet, doubled: false, locked: false }], active: 0, dealer: [draw(deck), draw(deck)], state: 'playing', deadline: now + ACTION_MS, message: null, result: null };
   games.set(id, g);
   if (isBlackjack(g.hands[0].cards) || isBlackjack(g.dealer)) settle(g);
   return { ok: true, game: g };
@@ -229,7 +219,7 @@ function sweep(now = Date.now()) {
 // Les cartes (assets/cards/<clé>.png) sont publiées avec scripts/duel_emojis.js ; sans elles, texte `A♠`.
 const SUIT_KEY = { '♠': 's', '♥': 'h', '♦': 'd', '♣': 'c' };
 const cardKey = (c) => `c_${c.r.toLowerCase()}_${SUIT_KEY[c.s]}`;
-const EMOJI_KEYS = ['c_back', 'c_rouge', ...SUITS.flatMap((s) => RANKS.map((r) => cardKey({ r, s })))];
+const EMOJI_KEYS = ['c_back', ...SUITS.flatMap((s) => RANKS.map((r) => cardKey({ r, s })))];
 const cardIcon = (c) => appEmojis.markup(cardKey(c), `\`${c.r}${c.s}\``);
 const backIcon = () => appEmojis.markup('c_back', '`?`');
 const chip = economy.coin;
@@ -251,10 +241,6 @@ const TITLE = { win: '🏆 Gagné', blackjack: '🃏 BLACKJACK', push: '🤝 Ég
 const HAND_END = { win: '🏆', blackjack: '🃏', push: '🤝', lose: '💀', bust: '💥' };
 const signed = (n) => (n > 0 ? `+${fmt(n)}` : n < 0 ? `-${fmt(-n)}` : '±0');
 const score = (hand) => `${total(hand)}${isSoft(hand) ? ' *(souple)*' : ''}`;
-
-// Carte rouge : sous le seuil, la prochaine partie remélange le sabot.
-const redCard = (g) => (g.deck.length < RESHUFFLE_AT ? `${appEmojis.markup('c_rouge', '🟥')} **Carte rouge !** Le sabot sera remélangé à la prochaine partie.` : null);
-const sabot = (g) => `🂠 Sabot : ${g.deck.length}/52 cartes${g.reshuffled ? ' (remélangé)' : ''}`;
 
 function dealerLine(g, hidden) {
   return hidden
@@ -318,10 +304,9 @@ function gameMessage(g, rand = Math.random) {
         dealerLine(g, !(dealing && g.revealed)),
         playerLines(g, false),
         `${chip()} Mise **${fmt(totalBet(g))}** · Solde **${fmt(bal)}**`,
-        redCard(g),
         turn,
       ].filter(Boolean).join('\n\n'),
-      footer: { text: `${sabot(g)} · blackjack payé 3:2 · le croupier tire à 16 et sur 17 souple` },
+      footer: { text: `${DECKS} paquets remélangés à chaque partie · blackjack payé 3:2 · le croupier tire à 16 et sur 17 souple` },
     }],
     components: buttons(g, bal),
     allowed_mentions: NO_PING,
@@ -343,12 +328,10 @@ function resultMessage(g, rand = Math.random) {
         dealerLine(g, false),
         playerLines(g, true),
         `*${phrase(g, rand)}*`,
-        redCard(g),
         `${chip()} Mise **${fmt(totalBet(g))}**${doubled ? ' (doublée)' : ''} → **${signed(r.net)}** · Solde **${fmt(r.balance)}**`,
         economy.brokeText(g.userId),
         r.due ? economy.cappedLine(r.due, r.payout) : null,
       ].filter(Boolean).join('\n\n'),
-      footer: { text: sabot(g) },
     }],
     components: replayButtons(g),
     allowed_mentions: NO_PING,
@@ -379,7 +362,7 @@ function commandPayload() {
 }
 
 module.exports = {
-  COMMAND_NAME, BUTTON_RE, MODAL_RE, MIN_BET, MAX_BET, COOLDOWN_MS, ACTION_MS, DEALER_STEP_MS, EMOJI_KEYS,
+  COMMAND_NAME, BUTTON_RE, MODAL_RE, MIN_BET, MAX_BET, DECKS, COOLDOWN_MS, ACTION_MS, DEALER_STEP_MS, EMOJI_KEYS,
   newDeck, total, isSoft, isBlackjack, totalBet, canDouble, canSplit, start, abort, get, busy, of, live, hit, stand, double, split, dealerStep, replay, parseBet, sweep, resetForTests,
   cardIcon, backIcon, phrase, gameMessage, resultMessage, betModal, commandPayload,
 };

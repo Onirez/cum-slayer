@@ -154,7 +154,7 @@ const lose = (g) => mines.reveal(g.id, g.userId, [...g.board][0]);
   ok((await braquage.rob({ thiefId: A, targetId: B, rand: () => 0 })).reason === 'broke' && !braquage.status(A).next_try, 'braquage : soldes relus avant, tentative gardée si c\'est refusé');
   api.players.set(B, b0); await eco.refresh(B);
   r = await braquage.rob({ thiefId: A, targetId: B, rand: () => 0 });
-  ok(r.success && r.amount === Math.floor(b0 / 10) && api.players.get(A) === a0 + r.amount && /Braquage/.test(api.moves.at(-1).reason), 'braquage : un transfert entre les deux membres');
+  ok(r.success && r.amount === Math.min(braquage.MAX_STAKE, Math.floor(Math.min(a0, b0) / 10)) && api.players.get(A) === a0 + r.amount && /Braquage/.test(api.moves.at(-1).reason), 'braquage : un transfert entre les deux membres');
   const bank0 = api.bank; const c0 = api.players.get(C);
   r = eco.claimDaily(C); await drain();
   ok(r.amount === 500 && api.players.get(C) === c0 + 500 && api.bank === bank0 - 500 && api.total() === total && eco.claimDaily(X).reason === 'account', 'quotidien : payé par la banque ; pas sans compte ROY');

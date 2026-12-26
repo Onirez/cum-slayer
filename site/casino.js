@@ -97,7 +97,7 @@ const VIEWS = {
     return {
       dealer: { ...hand(shown), hidden: g.dealer.length - shown.length },
       hands: g.hands.map((h, i) => ({ ...hand(h.cards), bet: h.bet, ...(done(g) ? { outcome: g.result.hands[i].outcome, net: g.result.hands[i].net } : {}) })),
-      active: g.active, total: blackjack.totalBet(g), deadline: g.deadline, left: g.deck.length,
+      active: g.active, total: blackjack.totalBet(g), deadline: g.deadline,
       canDouble: playing && blackjack.canDouble(g), canSplit: playing && blackjack.canSplit(g),
     };
   },

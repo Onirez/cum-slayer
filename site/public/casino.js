@@ -642,9 +642,8 @@
     const dealer = h('div', { class: 'cs-cards' });
     const dealerTotal = h('span', { class: 'cs-total' });
     const mine = h('div', { class: 'cs-hands' });
-    const shoe = h('span', { class: 'cs-shoe' });
     ctx.stage.replaceChildren(
-      h('div', { class: 'cs-seat' }, h('span', { class: 'cs-who' }, 'Croupier', dealerTotal), dealer, shoe),
+      h('div', { class: 'cs-seat' }, h('span', { class: 'cs-who' }, 'Croupier', dealerTotal), dealer),
       top.el,
       h('div', { class: 'cs-seat you' }, mine),
     );
@@ -687,14 +686,12 @@
           box.classList.remove('active', 'idle');
           box.lastChild.replaceChildren();
           dealerTotal.textContent = '';
-          shoe.textContent = '';
           top.set('21', 'Blackjack payé 3 pour 2. Le croupier tire sur 17 souple.');
           return;
         }
         const over = g.state === 'done';
         deal(dealer, g.dealer.cards, g.dealer.hidden, 0.1);
         dealerTotal.textContent = total(g.dealer);
-        shoe.textContent = `Sabot ${g.left}/52`;
         while (mine.children.length > g.hands.length) mine.lastChild.remove();
         g.hands.forEach((hand, i) => {
           let box = mine.children[i];
