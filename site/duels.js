@@ -5,7 +5,7 @@
  *
  * Mêmes moteurs que /duel (src/echecs.js, src/puissance4.js, src/duel.js), donc mêmes récompenses, mêmes mises et mêmes délais. Une partie est un seul
  * objet en mémoire : chacun la joue depuis le site ou depuis son message Discord, comme il veut. Un défi lancé ici s'affiche dans
- * le salon du casino (post), où il notifie le défié comme /duel ; un coup joué ici met ce message à jour (sync).
+ * le salon du casino (post), sauf choix contraire sur la page, et il y notifie le défié comme /duel ; un coup joué ici met ce message à jour (sync).
  *
  * La page n'envoie que des intentions. Le serveur vérifie tout, ne donne les coups possibles qu'au joueur au trait, et ne montre le
  * coup de l'autre à pierre-feuille-ciseaux qu'une fois la manche finie.
@@ -109,7 +109,7 @@ function createDuels({ face, players = () => [], post = () => {}, sync = () => {
     const pair = sides(jeu, g);
     const me = pair ? pair.indexOf(id) : g.a === id ? 0 : 1;
     const base = {
-      id: g.id, state: g.state === 'pending' ? 'challenge' : g.state, me, deadline: g.deadline, stake: g.stake?.amount || 0, level: g.level,
+      id: g.id, state: g.state === 'pending' ? 'challenge' : g.state, me, deadline: g.deadline, stake: g.stake?.amount || 0, level: g.level, quiet: Boolean(g.quiet),
       players: (pair || [g.a, g.b]).map((p) => (p ? { id: p, ...face(p) } : { ai: true, name: 'L’IA', level: levelName(jeu, g).toLowerCase() })),
       ...(g.state === 'done' ? { result: resultOf(jeu, g, id, me) } : {}),
     };
@@ -155,12 +155,14 @@ function createDuels({ face, players = () => [], post = () => {}, sync = () => {
       if (!target) return { ok: false, reason: 'who' };
       const stake = b.mise ? economy.parseBet(b.mise, economy.balance(user.id), stakes.MAX) ?? -1 : 0;
       res = await economy.charge(user.id, 'duel', () => engine.challenge({ channelId: WEB, a: user.id, b: target.id, stake }));
-      what = `target=${target.id}${stake ? ` stake=${stake}` : ''}`;
+      // Sans annonce (choix sur la page) : aucun message Discord, ni notification ; le défi ne se voit que sur le site.
+      if (res.ok && b.salon === 'non') res.game.quiet = true;
+      what = `target=${target.id}${stake ? ` stake=${stake}` : ''}${b.salon === 'non' ? ' quiet' : ''}`;
     }
     if (!res.ok) return res.reason === 'busy' ? { ok: false, reason: 'engaged' } : res;
     slash.markCooldown(engine.COMMAND_NAME, user.id);
     log(`site /${jeu} user=${user.id} ${what} id=${res.game.id}`);
-    if (b.contre === 'ia') settle(jeu, res.game); else post(jeu, res.game);
+    if (b.contre === 'ia') settle(jeu, res.game); else if (!res.game.quiet) post(jeu, res.game);
     return res;
   }
 
@@ -189,7 +191,14 @@ function createDuels({ face, players = () => [], post = () => {}, sync = () => {
     return res;
   }
 
-  return { has, state, act };
+  // Défis qui attendent sa réponse, lancés d'ici ou de Discord : le bandeau de toutes les pages (public/site.js).
+  function pending(id) {
+    return Object.entries(ENGINES).map(([jeu, engine]) => [jeu, engine.of(id)])
+      .filter(([jeu, g]) => g && g.b === id && !sides(jeu, g))
+      .map(([jeu, g]) => ({ jeu, id: g.id, from: face(g.a).name || 'Un membre', stake: g.stake?.amount || 0 }));
+  }
+
+  return { has, state, act, pending };
 }
 
 const RULES = { minStake: stakes.MIN, maxStake: stakes.MAX, fee: Math.round(economy.DUEL_FEE * 100) };

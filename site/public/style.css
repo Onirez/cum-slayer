@@ -145,6 +145,12 @@ main:focus, [tabindex="-1"]:focus { outline: none; }
 .page-progress::after { content: ""; display: block; width: 35%; height: 100%; background: var(--gold); }
 .veil { position: fixed; inset: 0; z-index: 11; background: #050913b3; }
 .dock { display: none; }
+/* Défis reçus (site.js) : au-dessus de tout, sans pousser la page. */
+.df-alerts { position: fixed; z-index: 29; right: 12px; bottom: 12px; display: grid; gap: 8px; width: min(380px, calc(100vw - 24px)); }
+.df-alerts > div { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; border: 2px solid var(--pink); border-radius: 12px; background: var(--card); box-shadow: 0 12px 34px #000a; animation: enter .22s var(--ease); }
+.df-alerts p { flex: 1; min-width: 0; margin: 0; font-size: .9rem; overflow-wrap: anywhere; }
+.df-alerts a { display: grid; place-items: center; min-height: 40px; padding: 0 16px; border-radius: 8px; background: var(--hot); color: #fff; font-weight: 700; text-decoration: none; }
+.df-alerts button { min-width: 40px; min-height: 40px; border: 0; border-radius: 8px; background: none; color: var(--muted); }
 
 /* ---------- recherche ---------- */
 .field { display: flex; align-items: center; gap: 9px; min-width: 0; min-height: 44px; padding: 0 5px 0 14px; border: 2px solid var(--control); border-radius: 8px; background: var(--rail-bg); color: var(--muted); transition: border-color .15s; }
@@ -1611,6 +1617,7 @@ html:has(:is(.context-media-viewer, .finder)[open]) { overflow: hidden; }
   .purse { position: static; }
   .purse-panel { left: 12px; right: 12px; width: auto; translate: none; }
   .dock { position: fixed; z-index: 13; inset: auto 0 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); padding-bottom: env(safe-area-inset-bottom); background: var(--rail-bg); box-shadow: 0 -4px 12px #05091380; }
+  .df-alerts { right: 12px; bottom: calc(var(--dock) + env(safe-area-inset-bottom) + 10px); }
   .dock > * { display: grid; justify-items: center; align-content: center; gap: 3px; min-height: var(--dock); padding: 0; border: 0; border-top: 3px solid transparent; background: none; color: var(--muted); font-size: .7rem; font-weight: 600; text-decoration: none; }
   .dock .icon { width: 20px; height: 20px; }
   .dock [aria-current], .dock [aria-expanded="true"] { border-top-color: var(--gold); color: var(--text); }

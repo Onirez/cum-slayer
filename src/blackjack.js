@@ -53,6 +53,13 @@ const table = createTable((g) => [g.userId]); // id -> partie (src/game_table.js
 const games = table.games;
 const { get, busy, of, live } = table;
 economy.onVoid(COMMAND_NAME, (id) => games.delete(id)); // mise finalement refusée par la caisse
+// Partie jamais affichée (Discord a refusé le message) : mise rendue, comme si elle n'avait pas commencé.
+function abort(id, userId) {
+  const g = games.get(id);
+  if (!g || g.userId !== userId || g.state === 'done') return { ok: false };
+  economy.refund(g.id); games.delete(g.id);
+  return { ok: true };
+}
 const finished = new Map(); // id -> { userId, channelId, bet, at } : parties terminées qu'on peut rejouer
 function resetForTests() { table.reset(); finished.clear(); shoe.length = 0; }
 const cur = (g) => g.hands[g.active];
@@ -373,6 +380,6 @@ function commandPayload() {
 
 module.exports = {
   COMMAND_NAME, BUTTON_RE, MODAL_RE, MIN_BET, MAX_BET, COOLDOWN_MS, ACTION_MS, DEALER_STEP_MS, EMOJI_KEYS,
-  newDeck, total, isSoft, isBlackjack, totalBet, canDouble, canSplit, start, get, busy, of, live, hit, stand, double, split, dealerStep, replay, parseBet, sweep, resetForTests,
+  newDeck, total, isSoft, isBlackjack, totalBet, canDouble, canSplit, start, abort, get, busy, of, live, hit, stand, double, split, dealerStep, replay, parseBet, sweep, resetForTests,
   cardIcon, backIcon, phrase, gameMessage, resultMessage, betModal, commandPayload,
 };

@@ -216,6 +216,10 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
         sendJson(res, 200, { ok: true, live: salle.live, bank: salle.bank, jackpots: salle.jackpots, ...V.casinoFeed(salle) });
         return true;
       }
+      if (body?.action === 'defis') { // bandeau des défis reçus, relu par toutes les pages
+        sendJson(res, 200, { ok: true, defis: casino.challenges(user) });
+        return true;
+      }
       const result = await casino.act(user, body);
       sendJson(res, result ? 200 : 400, result || { ok: false, error: 'Demande illisible.' });
       return true;

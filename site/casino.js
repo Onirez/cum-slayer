@@ -306,7 +306,7 @@ function createCasino({ person = () => ({}), players = () => [], discord = {}, l
     };
   }
 
-  return { act, state, stream, lobby, salle, wallet, fresh: economy.fresh };
+  return { act, state, stream, lobby, salle, wallet, challenges: (user) => versusGames.pending(user.id), fresh: economy.fresh };
 }
 
 const RULES = {

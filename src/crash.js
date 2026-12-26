@@ -141,6 +141,15 @@ function join(id, userId, bet, auto = null, now = Date.now()) {
   return open({ channelId: g.channelId, userId, bet, auto, now });
 }
 
+// Manche jamais affichée (Discord a refusé le message) : on descend avant le décollage, mise rendue.
+function abort(id, userId) {
+  const g = get(id);
+  if (!g || g.state !== 'boarding' || !g.players.has(userId)) return { ok: false };
+  economy.refund(holdKey(g, userId)); g.players.delete(userId); changed(g);
+  if (!g.players.size) { rounds.delete(g.id); if (byChannel.get(g.channelId) === g.id) byChannel.delete(g.channelId); }
+  return { ok: true };
+}
+
 // La banque encaisse la mise et paie (au plus ce qu'elle a) ; due : ce qui était dû, si elle n'avait pas tout.
 function pay(g, p, mult) {
   p.cashed = mult;
@@ -395,6 +404,6 @@ function commandPayload() {
 
 module.exports = {
   COMMAND_NAME, BUTTON_RE, MODAL_RE, MIN_BET, MAX_BET, BOARD_MS, MAX_MULT, MIN_AUTO, MAX_PLAYERS, COOLDOWN_MS,
-  FRAME_MS, SLOW_FRAME_MS, SEEN_MS, LATE_MS, CLOSE_MS, HANG_MS, STATS_MS, multAt, msFor, crashPoint, fmtMult: x, open, join, cash, cashWeb, watch, publish, viewing, isViewing, WEB, WEB_SEEN_MS, WEB_LATE_MS, sweep, nextEvent, get, busy, of, parseBet, parseAuto, resetForTests,
+  FRAME_MS, SLOW_FRAME_MS, SEEN_MS, LATE_MS, CLOSE_MS, HANG_MS, STATS_MS, multAt, msFor, crashPoint, fmtMult: x, open, join, abort, cash, cashWeb, watch, publish, viewing, isViewing, WEB, WEB_SEEN_MS, WEB_LATE_MS, sweep, nextEvent, get, busy, of, parseBet, parseAuto, resetForTests,
   phrase, render, gameMessage, resultMessage, betModal, commandPayload,
 };
