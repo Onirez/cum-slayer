@@ -25,7 +25,7 @@ let life = 0; const realFetch = global.fetch; const never = () => new Promise(()
 global.fetch = async (...args) => { const born = life; try { return await realFetch(...args); } finally { if (born !== life) await never(); } };
 function boot() {
   life++;
-  if (roy) Object.assign(roy, { payment: never, payout: never, transfer: never, player: never, players: never, bank: never });
+  if (roy) Object.assign(roy, { payment: never, payout: never, transfer: never, gift: never, player: never, players: never, bank: never, join: never });
   for (const k of Object.keys(require.cache)) if (/[\\/]src[\\/]/.test(k)) delete require.cache[k];
   eco = require('../src/economy'); mines = require('../src/mines'); roy = require('../src/roy'); braquage = require('../src/braquage'); jackpots = require('../src/jackpots');
   roy.setLog((l) => logs.push(l)); jackpots.setDraw(() => Infinity); // pas de jackpot par hasard
@@ -144,17 +144,18 @@ const lose = (g) => mines.reveal(g.id, g.userId, [...g.board][0]);
   // ---------- don, braquage, récompenses ----------
   await eco.refresh();
   r = await eco.give(A, B, 40);
-  ok(r.ok && api.players.get(A) === a0 - 40 && api.players.get(B) === b0 + 40 && r.to === b0 + 40 && (await eco.give(A, X, 5)).reason === 'noaccount' && (await eco.give(C, A, 5)).reason === 'funds', 'don : un transfert ; refusé vers un membre sans compte ou au-delà du solde');
+  ok(r.ok && api.players.get(A) === a0 - 40 && api.players.get(B) === b0 + 40 && r.to === b0 + 40 && (await eco.give(A, X, 5)).reason === 'noaccount' && (await eco.give(C, A, 5)).reason === 'funds', 'don : un don chez l\'API ; refusé vers un membre sans compte ou au-delà du solde');
+  ok(api.moves.at(-1).path === 'gifts', 'don : par la route des dons');
   api.down = true;
   r = await eco.give(B, A, 40);
   ok(r.ok && r.later && /partira dès/.test(eco.giveMessage(B, A, r).embeds[0].description), 'don pendant une panne : il partira plus tard');
   api.down = false; await drain();
   ok(api.players.get(A) === a0 && api.players.get(B) === b0, 'don arrivé');
-  api.players.set(B, 40); await eco.refresh(B); // solde vidé ailleurs
+  api.change(B, 40); await wait(30); await eco.refresh(B); // solde vidé ailleurs, annoncé par le flux comme avec la vraie API
   ok((await braquage.rob({ thiefId: A, targetId: B, rand: () => 0 })).reason === 'broke' && !braquage.status(A).next_try, 'braquage : soldes relus avant, tentative gardée si c\'est refusé');
-  api.players.set(B, b0); await eco.refresh(B);
+  api.change(B, b0); await wait(30); await eco.refresh(B);
   r = await braquage.rob({ thiefId: A, targetId: B, rand: () => 0 });
-  ok(r.success && r.amount === Math.min(braquage.MAX_STAKE, Math.floor(Math.min(a0, b0) / 10)) && api.players.get(A) === a0 + r.amount && /Braquage/.test(api.moves.at(-1).reason), 'braquage : un transfert entre les deux membres');
+  ok(r.success && r.amount === Math.min(braquage.MAX_STAKE, Math.floor(Math.min(a0, b0) / 10)) && api.players.get(A) === a0 + r.amount && /Braquage/.test(api.moves.at(-1).reason), `braquage : un transfert entre les deux membres ${JSON.stringify([r, a0, b0, api.players.get(A), eco.balance(A), eco.balance(B)])}`);
   const bank0 = api.bank; const c0 = api.players.get(C);
   r = eco.claimDaily(C); await drain();
   ok(r.amount === 500 && api.players.get(C) === c0 + 500 && api.bank === bank0 - 500 && api.total() === total && eco.claimDaily(X).reason === 'account', 'quotidien : payé par la banque ; pas sans compte ROY');
@@ -220,6 +221,25 @@ const lose = (g) => mines.reveal(g.id, g.userId, [...g.board][0]);
   const net = (id) => (eco.casinoOf(id).mines || { net: 0 }).net;
   ok(api.total() === total && queue().length === 0 && [A, B, C].every((id) => api.players.get(id) === start[id] + net(id) && eco.balance(id) === api.players.get(id)), `au hasard (${games} parties, ${cuts} pannes) : chaque solde suit exactement les parties jouées`);
   ok(!fs.readFileSync(process.env.ECONOMY_FILE, 'utf8').includes(api.key) && !logs.some((l) => l.includes(api.key)), 'la clé n\'est ni dans le fichier ni au journal');
+
+  // ---------- flux des soldes et ouverture de compte ----------
+  files(); boot(); eco.open(); await wait(100);
+  api.asked.length = 0;
+  api.change(A, 4321); await wait(30);
+  ok(eco.balance(A) === 4321 && api.asked.length === 0, 'solde changé par un autre site : reçu en direct, sans rien demander');
+  await eco.fresh(A, null);
+  ok(api.asked.length === 0, 'flux ouvert : pas de relecture avant d\'afficher');
+  const D = '4'.repeat(18); api.members.add(D);
+  await eco.fresh(D);
+  ok(eco.hasAccount(D) && api.asked.join() === 'GET players/:id,POST players', 'membre qui n\'a jamais joué : son compte est ouvert');
+  const E = '5'.repeat(18); api.members.add(E); api.players.set(B, 1000);
+  r = await eco.charge(E, 'mines', () => mines.start({ userId: E, channelId: 'c', bet: 10, mines: 3 }));
+  ok(api.players.has(E) && r.reason === 'funds', 'première mise sans compte : ouvert avant de refuser');
+  for (const s of api.streams) s.destroy();
+  await wait(30); api.asked.length = 0; await eco.fresh(A);
+  ok(api.asked.join() === 'GET players/:id', 'flux coupé : on relit de nouveau avant d\'afficher');
+  await wait(1300); api.asked.length = 0; await eco.fresh(A);
+  ok(api.streams.size >= 1 && api.asked.length === 0, 'flux rouvert tout seul');
 
   api.close();
   fs.rmSync(tmp, { recursive: true, force: true });

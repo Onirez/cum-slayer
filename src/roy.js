@@ -13,6 +13,8 @@ const config = require('./config');
 
 const TRY_MS = Number(process.env.ROY_TRY_MS) || 4_000; // raccourci par les tests. Discord ne laisse que 3 s pour répondre : au-delà, src/slash_games.js accuse réception en attendant
 const TRIES = 2;
+const RETRY_MS = 1000; // flux des soldes coupé : rouvert après ce délai, doublé à chaque échec, jusqu'à RETRY_MAX
+const RETRY_MAX = 60_000;
 
 let log = () => {};
 const setLog = (fn) => { log = fn; };
@@ -39,8 +41,8 @@ async function call(path, body = null) {
 }
 const REFUSED = { 400: 'refused', 404: 'account' };
 
-async function move(path, tx, body) {
-  const { status, data } = await call(path, { transactionID: tx, ...body });
+async function move(path, body) {
+  const { status, data } = await call(path, body);
   if (status === 200 && data.status === 'applied') return { ok: true, ...data };
   if (status === 200 && data.status === 'duplicate') return { ok: true, duplicate: true };
   if (status === 422 && data.status === 'insufficient_funds') return { ok: false, reason: 'funds', balance: data.balance };
@@ -51,12 +53,12 @@ async function move(path, tx, body) {
 const reasonOf = (label) => String(label).slice(0, 200);
 const withBank = (r) => (r.ok && !r.duplicate ? { ok: true, balance: r.balance, bank: r.bankBalance } : r);
 // Un membre paie la banque (mise, achat), la banque paie un membre (gain, récompense), un membre paie un autre membre.
-const payment = async (tx, { id, amount, label }) => withBank(await move('bank/payments', tx, { discordID: id, amount, reason: reasonOf(label) }));
-const payout = async (tx, { id, amount, label }) => withBank(await move('bank/payouts', tx, { discordID: id, amount, reason: reasonOf(label) }));
-async function transfer(tx, { id, to, amount, label }) {
-  const r = await move('transfers', tx, { fromDiscordID: id, toDiscordID: to, amount, reason: reasonOf(label) });
-  return r.ok && !r.duplicate ? { ok: true, balance: r.fromBalance, toBalance: r.toBalance } : r;
-}
+const payment = async (tx, { id, amount, label }) => withBank(await move('bank/payments', { transactionID: tx, discordID: id, amount, reason: reasonOf(label) }));
+const payout = async (tx, { id, amount, label }) => withBank(await move('bank/payouts', { transactionID: tx, discordID: id, amount, reason: reasonOf(label) }));
+const withBoth = (r) => (r.ok && !r.duplicate ? { ok: true, balance: r.fromBalance, toBalance: r.toBalance } : r);
+const transfer = async (tx, { id, to, amount, label }) => withBoth(await move('transfers', { transactionID: tx, fromDiscordID: id, toDiscordID: to, amount, reason: reasonOf(label) }));
+// Don voulu par un membre : il rejoint l'historique des dons du Royaume. Jamais pour les ROY d'un jeu (transfer).
+const gift = async (tx, { id, to, amount }) => withBoth(await move('gifts', { giftID: tx, fromDiscordID: id, toDiscordID: to, amount }));
 
 async function read(path, pick) {
   const { status, data } = await call(path);
@@ -68,4 +70,45 @@ const bank = () => read('bank', amountOf);
 const player = (id) => read(`players/${id}`, amountOf);
 const players = () => read('players', (list) => (Array.isArray(list) ? { players: list.filter((p) => Number.isInteger(p?.balance)).map((p) => ({ id: String(p.discordID), balance: p.balance })) } : null));
 
-module.exports = { setLog, ready, payment, payout, transfer, bank, player, players };
+// Ouvre le compte d'un membre du serveur qui n'a jamais joué. 'account' : ce n'est pas un membre.
+async function join(id) {
+  const { status, data } = await call('players', { discordID: id });
+  return status === 200 && Number.isInteger(data.balance) ? { ok: true, balance: data.balance } : { ok: false, reason: REFUSED[status] || 'api' };
+}
+// Changements de solde en direct (GET /events). onEvent reçoit chaque objet, à commencer par resync à chaque connexion ; onDown quand
+// elle tombe. Elle est rouverte tant que le pont tourne. Sans rien pendant 5 min, Node la coupe de lui-même : une connexion morte en
+// silence ne dure pas plus.
+async function events(onEvent, onDown) {
+  let wait = RETRY_MS;
+  for (;;) {
+    const opening = new AbortController();
+    const timer = setTimeout(() => opening.abort(), TRY_MS);
+    let reason = 'closed';
+    try {
+      const res = await fetch(`${config.royApiUrl()}/events`, {
+        headers: { Authorization: `Bearer ${config.royApiKey()}` }, redirect: 'error', signal: opening.signal,
+      });
+      clearTimeout(timer);
+      if (!res.ok) throw new Error(`http_${res.status}`);
+      let text = '';
+      for await (const chunk of res.body.pipeThrough(new TextDecoderStream())) {
+        const lines = (text + chunk).split('\n');
+        text = lines.pop();
+        for (const line of lines) {
+          if (!line.startsWith('data:')) continue;
+          onEvent(JSON.parse(line.slice(5)));
+          wait = RETRY_MS;
+        }
+      }
+    } catch (err) {
+      reason = err.name === 'AbortError' ? 'timeout' : err.cause?.code || err.message;
+    }
+    clearTimeout(timer);
+    onDown();
+    log(`roy events closed ${reason}`);
+    await new Promise((r) => { setTimeout(r, wait).unref(); });
+    wait = Math.min(wait * 2, RETRY_MAX);
+  }
+}
+
+module.exports = { setLog, ready, payment, payout, transfer, gift, bank, player, players, join, events };
