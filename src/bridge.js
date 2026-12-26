@@ -1610,6 +1610,7 @@ function createSiteSafe() {
       log,
       health: () => ({ ready: GATEWAY_OFF || client.isReady(), gateway: GATEWAY_OFF ? 'off' : 'on' }),
       version: process.env.SITE_BOT_VERSION || null,
+      memberIds: () => [...new Set([...allowedGuilds].flatMap((gid) => [...(client.guilds.cache.get(gid)?.members?.cache?.keys() || [])]))],
       memberInfo: (id) => {
         for (const gid of allowedGuilds) {
           const m = client.guilds.cache.get(gid)?.members?.cache?.get(String(id));

@@ -193,6 +193,12 @@ const reset = () => { duel.resetForTests(); echecs.resetForTests(); puissance4.r
   r = await act(A, 'echecs', 'etat');
   ok(r.game.state === 'challenge' && !JSON.stringify(r).includes('Chloé'), 'membre en opt-out : jamais nommé sur le site');
 
+  // ---------- liste des adversaires : aussi les membres qui n'ont jamais écrit ----------
+  const { createData } = require('../site/data');
+  const guild = { '700000000000000001': { name: 'Zoé' }, '700000000000000002': { name: 'Abel' }, '700000000000000003': { name: 'Robot', bot: true }, [C.id]: { name: 'Chloé' } };
+  const people2 = createData({ dataDir: tmp, memberInfo: (id) => guild[id] || null, memberIds: () => Object.keys(guild) }).players();
+  ok(people2.map((p) => p.name).join() === 'Abel,Zoé', 'adversaires : les membres sans message aussi, sans les bots ni les opt-out');
+
   fs.rmSync(tmp, { recursive: true, force: true });
   console.log(fail ? `${fail} échec(s)` : 'ok échecs, puissance 4 et pierre-feuille-ciseaux du site');
   process.exit(fail ? 1 : 0);
