@@ -239,7 +239,7 @@ function createCasino({ person = () => ({}), players = () => [], discord = {}, l
   // Courbe du solde, dans le portefeuille.
   async function curve(user) {
     const res = await economy.history(user.id);
-    return res.ok ? { ok: true, extra: { history: res.days } } : res;
+    return res.ok ? { ok: true, extra: { history: res.points } } : res;
   }
   async function borrow(user) {
     await economy.fresh(user.id);

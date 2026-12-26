@@ -246,7 +246,12 @@ const lose = (g) => mines.reveal(g.id, g.userId, [...g.board][0]);
   const h = await eco.history(A);
   ok(h.ok && h.days.length === 2 && h.days[1].balance === 500 && (await eco.history(X)).reason === 'account', 'historique du solde lu chez l\'API');
   const chart = require('../src/balance_chart');
-  ok(chart.png(h.days).subarray(1, 4).toString() === 'PNG' && chart.png([h.days[0]]).length > 1000 && !chart.svg([h.days[0]]).includes('NaN'), 'courbe en image, même avec un seul jour');
+  ok(chart.png(h.points).subarray(1, 4).toString() === 'PNG' && chart.png([h.points[0]]).length > 1000 && !chart.svg([h.points[0]]).includes('NaN'), 'courbe en image, même avec un seul point');
+  eco.open(); await wait(100);
+  for (const n of [900, 120, 640]) { api.change(A, n); await wait(20); }
+  const all = await eco.history(A);
+  ok(all.points.filter((p) => p.step).map((p) => p.balance).join().includes('900,120,640') && all.changes >= 4 && all.points[0].balance === 10 && !all.points[0].step, 'courbe : chaque changement de solde, après les jours d\'avant');
+  api.change(A, 500); await wait(20); await eco.refresh();
   const log = require('../src/casino_log');
   const before = log.readGifts().length;
   await eco.give(A, B, 7); // d'ici : noté tout de suite, avec son numéro

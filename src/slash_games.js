@@ -336,8 +336,8 @@ function createGames({ client, log, slashAllowed }) {
     try {
       const res = await economy.history(ownerId);
       if (!res.ok) { await sorry(economy.moneyWhy(res) || 'Pas encore d\'historique pour ce membre.'); return; }
-      const m = economy.curveMessage(ownerId, res.days, await memberOf(interaction, ownerId));
-      await interaction.editReply({ embeds: m.embeds, components: mine ? m.components : [], attachments: [], files: [{ attachment: balanceChart.png(res.days), name: 'courbe.png' }] });
+      const m = economy.curveMessage(ownerId, res, await memberOf(interaction, ownerId));
+      await interaction.editReply({ embeds: m.embeds, components: mine ? m.components : [], attachments: [], files: [{ attachment: balanceChart.png(res.points), name: 'courbe.png' }] });
     } catch (err) { failed(err); await sorry('Courbe indisponible pour l\'instant.'); }
   }
   async function handleBackButton(interaction, ownerId) {

@@ -37,6 +37,10 @@ function mergeGifts(list) {
     if (i >= 0) unnamed.splice(i, 1); else addGift(g);
   }
 }
+// Chaque changement de solde vu par le bot (flux des ROY et relectures), pour la courbe.
+const balanceFile = () => beside('casino_balances.jsonl');
+const addBalance = (id, balance, at = Date.now()) => append(balanceFile(), { t: at, id, s: balance });
+const readBalances = (id) => lines(balanceFile()).filter((r) => r.id === id);
 // Toutes les lignes gardées, dans l'ordre où elles ont été écrites.
 function lines(name) {
   const out = [];
@@ -58,4 +62,4 @@ function revision({ bank, money, pending }) {
 const read = () => lines(file());
 const readGifts = () => lines(giftFile()).sort((a, b) => a.t - b.t);
 
-module.exports = { add, addGift, mergeGifts, revision, read, readGifts, file, giftFile, MAX_BYTES };
+module.exports = { add, addGift, mergeGifts, addBalance, readBalances, balanceFile, revision, read, readGifts, file, giftFile, MAX_BYTES };

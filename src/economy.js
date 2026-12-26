@@ -115,9 +115,16 @@ const within = (p, ms = 500) => Promise.race([p, new Promise((r) => { setTimeout
 let live = false;
 let link = 0; // connexion du flux en cours
 const fresh = (...ids) => within(Promise.all(ids.filter((id) => !live || (id && !accounts.has(id))).map((id) => refresh(id))));
+// Note les changements de solde, tous sites confondus : l'API n'en garde qu'un par jour, la courbe les veut tous.
+const noted = new Map(); // membre -> dernier solde noté
+function note(id, value) {
+  if (noted.get(id) === value) return;
+  noted.set(id, value);
+  casinoLog.addBalance(id, value);
+}
 // Ce que dit le flux des soldes. resync, à chaque connexion : des changements ont pu nous échapper, on relit tout.
 function hear(e) {
-  if (e.type === 'balance.changed' && Number.isInteger(e.balance)) learn(e.discordID, e.balance);
+  if (e.type === 'balance.changed' && Number.isInteger(e.balance)) { learn(e.discordID, e.balance); note(e.discordID, e.balance); }
   if (e.type === 'bank.changed' && Number.isInteger(e.balance)) learn('bank', e.balance);
   if (e.type !== 'resync') return;
   const mine = link;
@@ -131,7 +138,7 @@ async function refresh(id = null) {
   if (id) {
     let r = await roy.player(id);
     if (r.reason === 'account') r = await roy.join(id);
-    if (r.ok && !older(id)) accounts.set(id, r.balance);
+    if (r.ok && !older(id)) { accounts.set(id, r.balance); note(id, r.balance); }
     if (r.reason === 'account') accounts.delete(id);
     return r;
   }
@@ -140,7 +147,7 @@ async function refresh(id = null) {
   if (list.ok) {
     const ids = new Set(list.players.map((p) => p.id));
     for (const k of [...accounts.keys()]) if (!ids.has(k)) accounts.delete(k);
-    for (const p of list.players) if (!older(p.id)) accounts.set(p.id, p.balance);
+    for (const p of list.players) if (!older(p.id)) { accounts.set(p.id, p.balance); note(p.id, p.balance); }
     if (safe.ok) synced = true;
   }
   return list.ok ? safe : list;
@@ -337,34 +344,48 @@ async function syncGifts(now = Date.now()) {
   const r = await roy.gifts();
   if (r.ok) casinoLog.mergeGifts(r.gifts);
 }
-// Solde à la fin de chacun des derniers jours. La démo n'a pas d'historique : son solde du moment, tous les jours.
+// La courbe des 30 derniers jours. days : le solde à la fin de chaque jour, donné par l'API. points : { t, balance, step } pour le tracé,
+// un par jour tant que le bot ne notait rien, puis chaque changement (step : le solde reste le même jusqu'au suivant). La démo n'a
+// pas d'historique : son solde du moment, tous les jours.
 const HISTORY_DAYS = 30;
 async function history(id, now = Date.now()) {
-  if (local) return { ok: true, days: Array.from({ length: HISTORY_DAYS }, (_, i) => ({ day: parisDay(now - (HISTORY_DAYS - 1 - i) * 86_400_000), balance: own(id) })) };
-  return roy.history(id, HISTORY_DAYS);
+  const r = local ? { ok: true, days: Array.from({ length: HISTORY_DAYS }, (_, i) => ({ day: parisDay(now - (HISTORY_DAYS - 1 - i) * 86_400_000), balance: own(id) })) }
+    : await roy.history(id, HISTORY_DAYS);
+  if (!r.ok) return r;
+  const seen = casinoLog.readBalances(id).filter((p) => p.t >= now - HISTORY_DAYS * 86_400_000 && p.t <= now)
+    .filter((p, i, all) => !i || p.s !== all[i - 1].s); // après un redémarrage, le même solde est noté de nouveau
+  const from = seen.length ? parisDay(seen[0].t) : null;
+  const points = [
+    ...r.days.filter((d) => !from || d.day < from).map((d) => ({ t: Math.min(now, Date.parse(`${d.day}T22:59:00Z`)), balance: d.balance })),
+    ...seen.map((p) => ({ t: p.t, balance: p.s, step: true })),
+  ];
+  const last = r.days[r.days.length - 1].balance; // le solde de l'instant
+  if (!points.length || points[points.length - 1].t < now) points.push({ t: now, balance: last, step: seen.length > 0 });
+  return { ok: true, days: r.days, points, changes: seen.length };
 }
 const CURVE_BUTTON_RE = /^cum:courbe:(\d+)$/;
 const curveButton = (id) => ({ type: 2, style: 2, label: 'Courbe', emoji: { name: '📈' }, custom_id: `cum:courbe:${id}` });
 // La courbe, à la place du solde : l'image (ajoutée par src/slash_games.js), ce que disent les chiffres, et « Retour ».
 const BACK_BUTTON_RE = /^cum:solde:(\d+)$/;
-function curveMessage(userId, days, who) {
-  const values = days.map((d) => d.balance);
-  const now = values[values.length - 1]; const diff = now - values[0];
-  const on = (day) => new Date(`${day}T12:00:00Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+function curveMessage(userId, { days, points, changes }, who) {
+  const closes = days.map((d) => d.balance); // fin de chaque jour
+  const now = points[points.length - 1].balance; const diff = now - points[0].balance;
+  const on = (t) => new Date(t).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', timeZone: 'Europe/Paris' });
+  const onDay = (day) => on(`${day}T12:00:00Z`);
   const signed = (n) => `${n > 0 ? '+' : n < 0 ? '-' : ''}${fmt(Math.abs(n))}`;
-  const high = days.reduce((a, d) => (d.balance > a.balance ? d : a)); const low = days.reduce((a, d) => (d.balance < a.balance ? d : a));
-  const moves = days.slice(1).map((d, i) => ({ day: d.day, n: d.balance - values[i] }));
+  const high = points.reduce((a, p) => (p.balance > a.balance ? p : a)); const low = points.reduce((a, p) => (p.balance < a.balance ? p : a));
+  const moves = days.slice(1).map((d, i) => ({ day: d.day, n: d.balance - closes[i] }));
   const best = moves.reduce((a, m) => (m.n > (a?.n ?? 0) ? m : a), null); const worst = moves.reduce((a, m) => (m.n < (a?.n ?? 0) ? m : a), null);
   const lines = [
     `## ${coin()} ${fmt(now)} ${UNIT}`,
-    `-# Le solde à la fin de chaque jour (heure de Paris), sur ${plural(days.length, 'jour')}. Le point doré : maintenant.`,
+    `-# ${changes ? `Chaque changement de solde (${fmt(changes)} notés)` : 'Un point par jour pour l\'instant'}, sur ${plural(days.length, 'jour')}. Le point doré : maintenant.`,
     RULE,
-    `${diff > 0 ? '🟢' : diff < 0 ? '🔴' : '⚪'} **Évolution** · ${signed(diff)} depuis le ${on(days[0].day)} (${fmt(values[0])} au départ)`,
-    `⬆️ **Plus haut** · ${fmt(high.balance)} le ${on(high.day)}`,
-    `⬇️ **Plus bas** · ${fmt(low.balance)} le ${on(low.day)}`,
-    `📊 **Moyenne** · ${fmt(Math.round(sum(values.map((amount) => ({ amount }))) / values.length))}`,
-    best ? `🚀 **Meilleur jour** · ${signed(best.n)} le ${on(best.day)}` : null,
-    worst ? `💥 **Pire jour** · ${signed(worst.n)} le ${on(worst.day)}` : null,
+    `${diff > 0 ? '🟢' : diff < 0 ? '🔴' : '⚪'} **Évolution** · ${signed(diff)} depuis le ${on(points[0].t)} (${fmt(points[0].balance)} au départ)`,
+    `⬆️ **Plus haut** · ${fmt(high.balance)} le ${on(high.t)}`,
+    `⬇️ **Plus bas** · ${fmt(low.balance)} le ${on(low.t)}`,
+    `📊 **Moyenne** · ${fmt(Math.round(sum(closes.map((amount) => ({ amount }))) / closes.length))} en fin de journée`,
+    best ? `🚀 **Meilleur jour** · ${signed(best.n)} le ${onDay(best.day)}` : null,
+    worst ? `💥 **Pire jour** · ${signed(worst.n)} le ${onDay(worst.day)}` : null,
   ];
   const m = msg({
     color: 0xd9467a,
