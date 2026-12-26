@@ -1,6 +1,6 @@
 'use strict';
-// Braquage : réussite (10 % du solde de la victime, 2 000 au plus) et échec (amende de 10 %, 1 000 au plus), une tentative
-// par heure, victime à l'abri une heure, refus (soi-même, soldes trop maigres), membres protégés braquables, message qui ne notifie que la victime.
+// Braquage : enjeu de 10 % du plus petit des deux soldes (1 000 au plus), volé ou payé en amende, une tentative
+// par heure, victime à l'abri 24 h, refus (soi-même, soldes trop maigres), membres protégés braquables, message qui ne notifie que la victime.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -28,33 +28,38 @@ const Q = '555555555555555555';
 const rp = await braquage.rob({ thiefId: Q, targetId: P, now: NOW, rand: win });
 ok(rp.ok && rp.success && eco.balance(P) === 900, 'un membre protégé peut être braqué');
 
-// Réussite : 10 % du solde de la victime.
+// Réussite : 10 % du plus petit des deux soldes.
 let r = await braquage.rob({ thiefId: A, targetId: B, now: NOW, rand: win });
 ok(r.ok && r.success && r.amount === 100 && eco.balance(A) === 1100 && eco.balance(B) === 900, 'réussi : 100 volés sur 1000');
 ok((await braquage.rob({ thiefId: A, targetId: C, now: NOW + H - 1 })).reason === 'cooldown', 'une tentative par heure');
 const sh = await braquage.rob({ thiefId: C, targetId: B, now: NOW + 10 * 60_000, rand: win });
-ok(sh.reason === 'shield' && sh.until === NOW + H, 'victime à l\'abri une heure');
+ok(sh.reason === 'shield' && sh.until === NOW + 24 * H, 'victime à l\'abri 24 h');
 
-// Échec : amende de 10 % de son propre solde, versée à la victime.
+// Échec : on paie autant qu'on aurait pris.
 r = await braquage.rob({ thiefId: C, targetId: A, now: NOW, rand: lose });
 ok(r.ok && !r.success && r.amount === 100 && eco.balance(C) === 900 && eco.balance(A) === 1200, 'raté : 100 d\'amende versés à la victime');
 ok((await braquage.rob({ thiefId: B, targetId: A, now: NOW + 5 * 60_000, rand: win })).ok, 'un braquage raté ne protège pas la victime');
 
-// Plafonds : 2 000 volés, 1 000 d'amende au plus.
+// Plus riche que soi : l'enjeu suit le plus petit solde, la boucle ne rapporte plus.
 cash.credit(B, 50_000);
-r = await braquage.rob({ thiefId: A, targetId: B, now: NOW + H, rand: win });
-ok(r.amount === braquage.MAX_STEAL, 'vol plafonné à 2 000');
-const [a0, c0] = [eco.balance(A), eco.balance(C)];
-r = await braquage.rob({ thiefId: A, targetId: C, now: NOW + 2 * H, rand: lose });
-ok(r.amount === Math.floor(a0 / 10) && eco.balance(A) === a0 - r.amount && eco.balance(C) === c0 + r.amount, 'amende de 10 % du solde du braqueur');
+const small = Math.floor(eco.balance(A) / 10);
+r = await braquage.rob({ thiefId: A, targetId: B, now: NOW + 25 * H, rand: win });
+ok(r.amount === small, 'plus riche : on ne prend que 10 % de son propre solde');
+// Plafond, dans les deux sens.
 cash.credit(A, 50_000);
-r = await braquage.rob({ thiefId: A, targetId: C, now: NOW + 3 * H, rand: lose });
-ok(r.amount === braquage.MAX_FINE, 'amende plafonnée à 1 000');
+r = await braquage.rob({ thiefId: B, targetId: A, now: NOW + 26 * H, rand: win });
+ok(r.amount === braquage.MAX_STAKE, 'vol plafonné à 1 000');
+const [a0, c0] = [eco.balance(A), eco.balance(C)];
+r = await braquage.rob({ thiefId: A, targetId: C, now: NOW + 27 * H, rand: lose });
+ok(r.amount === Math.min(braquage.MAX_STAKE, Math.floor(Math.min(a0, c0) / 10)) && eco.balance(A) === a0 - r.amount && eco.balance(C) === c0 + r.amount, 'amende : 10 % du plus petit solde');
+cash.credit(C, 50_000);
+r = await braquage.rob({ thiefId: A, targetId: C, now: NOW + 28 * H, rand: lose });
+ok(r.amount === braquage.MAX_STAKE, 'amende plafonnée à 1 000');
 
 // Soldes trop maigres
 cash.credit(C, -(eco.balance(C) - 50));
-ok((await braquage.rob({ thiefId: C, targetId: B, now: NOW + 9 * H })).reason === 'poor', 'braqueur sous 100 : refus');
-ok((await braquage.rob({ thiefId: B, targetId: C, now: NOW + 9 * H })).reason === 'broke', 'victime sous 100 : refus');
+ok((await braquage.rob({ thiefId: C, targetId: B, now: NOW + 60 * H })).reason === 'poor', 'braqueur sous 100 : refus');
+ok((await braquage.rob({ thiefId: B, targetId: C, now: NOW + 60 * H })).reason === 'broke', 'victime sous 100 : refus');
 
 // Message : public, seule la victime est notifiée.
 const m = braquage.resultMessage(A, B, { success: true, amount: 100, thief: 1100, target: 900 }, () => 0);
@@ -66,7 +71,7 @@ const doc = JSON.parse(fs.readFileSync(process.env.BRAQUAGE_FILE, 'utf8'));
 ok(Object.keys(doc.tries).length <= 3, 'seuls les délais encore utiles restent dans le fichier');
 
 // Banque : abri de 2 h et alarme après un casse réussi (src/casse.js), classement des braqueurs.
-const LATER = NOW + 10 * H;
+const LATER = NOW + 70 * H;
 const [T1, T2] = ['666666666666666661', '666666666666666662'];
 braquage.teamStart([T1, T2], LATER);
 ok((await braquage.rob({ thiefId: T1, targetId: B, now: LATER + 30 * 60_000 })).reason === 'cooldown', 'un casse compte comme la tentative de l\'heure');

@@ -1,6 +1,7 @@
 'use strict';
-// /braquage membre : tenter de voler des ROY à un membre. 40 % de réussite : tu lui prends 10 % de son solde (2 000 au plus),
-// et il est à l'abri des braquages pendant une heure. Raté : tu lui paies une amende de 10 % de ton solde (1 000 au plus).
+// /braquage membre : tenter de voler des ROY à un membre. L'enjeu est de 10 % du plus petit des deux soldes (1 000 au plus) :
+// 40 % de réussite, tu le lui prends et il est à l'abri 24 h ; raté, tu le lui paies en amende. On risque donc autant qu'on peut
+// prendre, et braquer plus riche que soi en boucle ne rapporte plus (demandé par le créateur le 26 déc. 2026).
 // Une tentative par heure et par braqueur. Refusés : soi-même, les bots et les soldes sous 100 (des deux côtés) ; les membres
 // protégés (/protection) peuvent être braqués (demandé par le créateur le 22 déc. 2026). Délais dans data/braquage.json.
 // Braquer la banque du Royaume, c'est en équipe : /casse (src/casse.js), que /braquage sur le bot ouvre aussi (demandé par le
@@ -15,11 +16,10 @@ const onServer = require('./on_server');
 const COMMAND_NAME = 'braquage';
 const SUCCESS = 0.4;
 const SHARE = 0.1;
-const MAX_STEAL = 2000;
-const MAX_FINE = 1000;
+const MAX_STAKE = 1000;
 const MIN_BALANCE = 100;
 const COOLDOWN_MS = 60 * 60_000; // entre deux tentatives d'un même braqueur
-const SHIELD_MS = 60 * 60_000; // un membre braqué avec succès est tranquille une heure
+const SHIELD_MS = 24 * 60 * 60_000; // un membre braqué avec succès est tranquille un jour
 const BANK = 'bank'; // clé de la banque dans les abris
 const BANK_SHIELD_MS = 2 * 60 * 60_000; // ramené de 6 h le 23 déc. 2026 : un casse réussi bloquait tout le serveur
 // Alarme (demandée par le créateur le 23 déc. 2026) : +1 à chaque casse réussi, -1 toutes les
@@ -76,7 +76,7 @@ async function rob({ thiefId, targetId, now = Date.now(), rand = Math.random }) 
   if (mine < MIN_BALANCE) return { ok: false, reason: 'poor' };
   if (theirs < MIN_BALANCE) return { ok: false, reason: 'broke' };
   const success = rand() < SUCCESS;
-  const amount = success ? Math.min(MAX_STEAL, Math.floor(theirs * SHARE)) : Math.min(MAX_FINE, Math.floor(mine * SHARE));
+  const amount = Math.min(MAX_STAKE, Math.floor(Math.min(mine, theirs) * SHARE)); // le même, gagné ou perdu
   // Tentative notée avant le transfert : deux commandes à la suite ne font pas deux braquages.
   st.tries[thiefId] = now; save(st, now);
   const moved = success ? await economy.transfer(targetId, thiefId, amount, 'Braquage réussi') : await economy.transfer(thiefId, targetId, amount, 'Amende d\'un braquage raté');
@@ -117,7 +117,7 @@ function resultMessage(thiefId, targetId, res, rand = Math.random) {
       color: res.success ? 0x57f287 : 0xed4245,
       title: res.success ? '🔫 Braquage réussi' : '🚨 Braquage raté',
       description: `${description}\n*${pick(res.success ? PHRASES.win : PHRASES.lose, rand)}*\n\nSoldes : <@${thiefId}> ${economy.money(res.thief)} · <@${targetId}> ${economy.money(res.target)}`,
-      footer: { text: `${Math.round(SUCCESS * 100)} % de réussite · une tentative par heure` },
+      footer: { text: `${Math.round(SUCCESS * 100)} % de réussite · raté, tu paies autant · une tentative par heure` },
     }],
     components: [],
     allowed_mentions: { parse: [], users: [targetId] },
@@ -146,10 +146,10 @@ function boardMessage() {
 function commandPayload() {
   return {
     name: COMMAND_NAME,
-    description: `Braquer un membre (40 % de chances) : vole des ${economy.UNIT}, sinon amende. Sur le bot : casse en équipe`,
+    description: `Braquer un membre (40 %) : vole des ${economy.UNIT}, raté tu paies autant. Sur le bot : casse`,
     dm_permission: false,
     options: [{ type: 6, name: 'membre', description: 'Ta victime (le bot : casse de la banque en équipe)', required: true }],
   };
 }
 
-module.exports = { COMMAND_NAME, SUCCESS, SHARE, MAX_STEAL, MAX_FINE, MIN_BALANCE, COOLDOWN_MS, SHIELD_MS, BANK_SHIELD_MS, BANK, ALARM_MAX, ALARM_RISK, ALARM_DECAY_MS, alarm, alarmText, teamStart, teamEnd, stats, boardMessage, rob, status, resultMessage, commandPayload };
+module.exports = { COMMAND_NAME, SUCCESS, SHARE, MAX_STAKE, MIN_BALANCE, COOLDOWN_MS, SHIELD_MS, BANK_SHIELD_MS, BANK, ALARM_MAX, ALARM_RISK, ALARM_DECAY_MS, alarm, alarmText, teamStart, teamEnd, stats, boardMessage, rob, status, resultMessage, commandPayload };

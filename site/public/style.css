@@ -833,7 +833,6 @@ html:has(:is(.context-media-viewer, .finder)[open]) { overflow: hidden; }
 .cs-who { display: inline-flex; align-items: center; gap: 8px; min-height: 25px; font-size: .84rem; font-weight: 650; }
 .cs-total { padding: 2px 9px; border-radius: 999px; background: #0a201acc; color: var(--text); font-weight: 750; font-variant-numeric: tabular-nums; }
 .cs-total:empty { display: none; }
-.cs-shoe { position: absolute; inset: 3px 0 auto auto; color: #c4e2d3; font-size: .72rem; }
 .cs-cards { display: flex; justify-content: center; }
 .cs-card {
   position: relative;
