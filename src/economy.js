@@ -73,7 +73,7 @@ const nextDailyAt = (now = Date.now()) => now + msUntilNextParisMidnight(now);
 const nextDaily = (now = Date.now()) => `<t:${Math.floor(nextDailyAt(now) / 1000)}:R>`;
 
 // ---------- soldes et banque ----------
-// Derniers soldes donnés par l'API : relus chaque minute (open), et mis à jour par la réponse de chaque mouvement.
+// Derniers soldes donnés par l'API : suivis en direct (open), et mis à jour par la réponse de chaque mouvement.
 const accounts = new Map(); // membre -> solde ; absent : pas de compte ROY
 let vault = 0; // banque du Royaume
 let synced = false; // l'API a déjà tout donné une fois
@@ -88,7 +88,18 @@ const waiting = (doc, id) => Object.values(doc.queue).reduce((t, e) => t + (e.ki
 const balance = (id, doc = load()) => own(id) + waiting(doc, id);
 const hasAccount = (id) => Boolean(local) || accounts.has(id) || !known();
 // Pourquoi ce membre ne peut rien recevoir : 'api' (pas de clé) ou 'account' ; null si tout va bien.
-const accountRefusal = (id) => (!local && !roy.ready() ? 'api' : hasAccount(id) ? null : 'account');
+function accountRefusal(id) {
+  if (!local && !roy.ready()) return 'api';
+  if (hasAccount(id)) return null;
+  knock(id); // la prochaine fois, son compte sera ouvert
+  return 'account';
+}
+const knocked = new Map(); // membre -> dernière demande
+function knock(id) {
+  if (Date.now() - (knocked.get(id) || 0) < KNOCK_MS) return;
+  knocked.set(id, Date.now());
+  refresh(id).catch((err) => log(`economy: refresh failed: ${err.message}`));
+}
 const sum = (list) => list.reduce((t, x) => t + x.amount, 0);
 // Ce que la banque peut payer : les mises en jeu y sont déjà, mais ne lui appartiennent pas encore.
 const bankOf = (doc) => Math.max(0, vault - sum(Object.values(doc.pending)) - sum(Object.values(doc.queue).filter((e) => e.kind === 'payout')) - (paid ? paid.amount : 0));
@@ -99,15 +110,27 @@ const maxWin = () => Math.floor(bank() * WIN_SHARE);
 
 // Attente au plus d'un appel dont on peut se passer : la réponse à Discord est due en 3 s.
 const within = (p, ms = 500) => Promise.race([p, new Promise((r) => { setTimeout(r, ms).unref(); })]);
-// Soldes de ces membres à jour avant d'afficher ou de décider : les autres jeux du Royaume les changent aussi.
-const fresh = (...ids) => within(Promise.all(ids.map((id) => refresh(id))));
-// Relit l'API : un membre, ou tout le monde et la banque. Sans réponse, les derniers soldes connus restent.
+// Soldes de ces membres à jour avant d'afficher ou de décider : les autres jeux du Royaume les changent aussi. Quand le flux des soldes
+// est ouvert, ils le sont déjà : on ne demande que les comptes pas encore connus.
+let live = false;
+let link = 0; // connexion du flux en cours
+const fresh = (...ids) => within(Promise.all(ids.filter((id) => !live || (id && !accounts.has(id))).map((id) => refresh(id))));
+// Ce que dit le flux des soldes. resync, à chaque connexion : des changements ont pu nous échapper, on relit tout.
+function hear(e) {
+  if (e.type === 'balance.changed' && Number.isInteger(e.balance)) learn(e.discordID, e.balance);
+  if (e.type === 'bank.changed' && Number.isInteger(e.balance)) learn('bank', e.balance);
+  if (e.type !== 'resync') return;
+  const mine = link;
+  refresh().then((r) => { if (r.ok && mine === link) live = true; }).catch((err) => log(`economy: refresh failed: ${err.message}`));
+}
+// Relit l'API : un membre (son compte est ouvert s'il n'en a pas), ou tout le monde et la banque. Sans réponse, les derniers soldes connus restent.
 async function refresh(id = null) {
   if (local) return { ok: true };
   const at = Date.now();
   const older = (key) => (moved.get(key) || 0) >= at;
   if (id) {
-    const r = await roy.player(id);
+    let r = await roy.player(id);
+    if (r.reason === 'account') r = await roy.join(id);
     if (r.ok && !older(id)) accounts.set(id, r.balance);
     if (r.reason === 'account') accounts.delete(id);
     return r;
@@ -129,14 +152,16 @@ async function learnMove(e, r) {
   if (r.duplicate) await refresh();
   if (!r.ok || r.duplicate) return;
   learn(e.id, r.balance);
-  if (e.kind === 'transfer') learn(e.to, r.toBalance); else learn('bank', r.bank);
+  if (e.to) learn(e.to, r.toBalance); else learn('bank', r.bank);
 }
 
 // ---------- mouvements ----------
 // Motifs lus par les admins des ROY : « Mise au blackjack », « Gain à la roulette ».
 const WHERE = { blackjack: 'au blackjack', mines: 'aux mines', pont: 'au pont de verre', crash: 'au crash', cascade: 'à la cascade', roulette: 'à la roulette', poker: 'au poker', chaos: 'au Chaos', casse: 'au casse', duel: 'en duel' };
 const TICK_MS = 10_000;
-const REFRESH_TICKS = 6; // soldes et banque relus une fois par minute
+const REFRESH_TICKS = 6; // sans le flux des soldes : soldes et banque relus une fois par minute
+const SAFETY_TICKS = 60; // avec lui : une relecture de contrôle toutes les 10 min
+const KNOCK_MS = 60_000; // membre sans compte : pas plus d'une demande d'ouverture par minute
 const LOST_MS = 3 * 24 * 60 * 60_000; // versement que l'API refuse toujours (compte introuvable) : abandonné au bout de ce temps
 
 // Versement de la banque (payout) ou d'un membre à un autre (transfer) : ajouté à la file de doc, que l'appelant enregistre, et envoyé
@@ -144,7 +169,7 @@ const LOST_MS = 3 * 24 * 60 * 60_000; // versement que l'API refuse toujours (co
 function order(doc, e) {
   if (!(e.amount > 0)) return null;
   if (local) {
-    if (e.kind === 'transfer') accounts.set(e.id, own(e.id) - e.amount); else vault -= e.amount;
+    if (e.to) accounts.set(e.id, own(e.id) - e.amount); else vault -= e.amount;
     const to = e.to || e.id;
     accounts.set(to, own(to) + e.amount);
     return null;
@@ -253,6 +278,7 @@ async function charge(id, what, action) {
   turns.set(id, mine);
   try {
     await before;
+    if (known() && !accounts.has(id) && roy.ready()) await within(refresh(id), 1_500); // jamais joué : son compte s'ouvre
     let res = action();
     if (res.reason === 'funds' && unconfirmed(load(), id).length) { // sa mise précédente d'abord (elle peut annuler sa partie)
       await Promise.all(unconfirmed(load(), id).map(send));
@@ -292,28 +318,29 @@ function take(doc, id, amount, key = null) {
   paid = null;
   return true;
 }
-// D'un membre à un autre (don, braquage). later : l'API n'a pas répondu, le transfert partira dès qu'elle répondra.
-async function transfer(from, to, amount, label) {
+// D'un membre à un autre (don : kind 'gift' ; braquage). later : l'API n'a pas répondu, il partira dès qu'elle répondra.
+async function transfer(from, to, amount, label, kind = 'transfer') {
   if (local && own(from) < amount) return { ok: false, reason: 'funds', balance: own(from) };
   if (!local && !roy.ready()) return { ok: false, reason: 'api' };
   const doc = load();
-  const tx = order(doc, { kind: 'transfer', id: from, to, amount, label });
+  const tx = order(doc, { kind, id: from, to, amount, label });
   save(doc);
   const r = tx ? await within(send(tx), 2_000) || { ok: false, reason: 'api' } : { ok: true }; // trop long : il continue sans nous
   return r.ok || r.reason === 'api' ? { ok: true, later: !r.ok } : r;
 }
 
-// Au démarrage du pont : les parties en mémoire ont disparu, on rend les mises ; puis les soldes sont relus chaque minute et la file
-// renvoyée toutes les TICK_MS. Renvoie le nombre de mises rendues.
+// Au démarrage du pont : les parties en mémoire ont disparu, on rend les mises ; puis les soldes sont suivis en direct (relus chaque
+// minute si le flux est coupé) et la file renvoyée toutes les TICK_MS. Renvoie le nombre de mises rendues.
 function open(logger = () => {}) {
   log = logger; roy.setLog(logger);
   const doc = load(); const keys = Object.keys(doc.pending);
   for (const key of keys) giveBack(doc, key);
   if (keys.length) save(doc);
   if (local) return keys.length;
+  if (roy.ready()) roy.events(hear, () => { link++; live = false; });
   let ticks = 0;
   const tick = () => {
-    if (ticks++ % REFRESH_TICKS === 0) refresh().catch((err) => log(`economy: refresh failed: ${err.message}`));
+    if (ticks++ % (live ? SAFETY_TICKS : REFRESH_TICKS) === 0) refresh().catch((err) => log(`economy: refresh failed: ${err.message}`));
     flush().catch((err) => log(`economy: flush failed: ${err.message}`));
   };
   tick();
@@ -576,7 +603,7 @@ async function give(from, to, amount) {
   if (from === to) return { ok: false, reason: 'self' };
   if (!Number.isInteger(amount) || amount < 1) return { ok: false, reason: 'amount' };
   if (!hasAccount(to)) return { ok: false, reason: 'noaccount' };
-  const r = await transfer(from, to, amount, 'Don entre membres');
+  const r = await transfer(from, to, amount, 'Don entre membres', 'gift');
   if (r.ok) casinoLog.addGift({ from, to, amount });
   return r.ok ? { ok: true, amount, later: r.later, from: balance(from), to: balance(to) } : { ...r, balance: r.balance ?? balance(from) };
 }
