@@ -35,9 +35,9 @@ ok((await braquage.rob({ thiefId: A, targetId: C, now: NOW + H - 1 })).reason ==
 const sh = await braquage.rob({ thiefId: C, targetId: B, now: NOW + 10 * 60_000, rand: win });
 ok(sh.reason === 'shield' && sh.until === NOW + 24 * H, 'victime à l\'abri 24 h');
 
-// Échec : on paie autant qu'on aurait pris.
+// Échec : on paie la moitié de ce qu'on aurait pris.
 r = await braquage.rob({ thiefId: C, targetId: A, now: NOW, rand: lose });
-ok(r.ok && !r.success && r.amount === 100 && eco.balance(C) === 900 && eco.balance(A) === 1200, 'raté : 100 d\'amende versés à la victime');
+ok(r.ok && !r.success && r.amount === 50 && eco.balance(C) === 950 && eco.balance(A) === 1150, 'raté : 50 d\'amende (la moitié des 100 en jeu) versés à la victime');
 ok((await braquage.rob({ thiefId: B, targetId: A, now: NOW + 5 * 60_000, rand: win })).ok, 'un braquage raté ne protège pas la victime');
 
 // Plus riche que soi : l'enjeu suit le plus petit solde, la boucle ne rapporte plus.
@@ -51,10 +51,10 @@ r = await braquage.rob({ thiefId: B, targetId: A, now: NOW + 26 * H, rand: win }
 ok(r.amount === braquage.MAX_STAKE, 'vol plafonné à 1 000');
 const [a0, c0] = [eco.balance(A), eco.balance(C)];
 r = await braquage.rob({ thiefId: A, targetId: C, now: NOW + 27 * H, rand: lose });
-ok(r.amount === Math.min(braquage.MAX_STAKE, Math.floor(Math.min(a0, c0) / 10)) && eco.balance(A) === a0 - r.amount && eco.balance(C) === c0 + r.amount, 'amende : 10 % du plus petit solde');
+ok(r.amount === Math.floor(Math.min(braquage.MAX_STAKE, Math.floor(Math.min(a0, c0) / 10)) / 2) && eco.balance(A) === a0 - r.amount && eco.balance(C) === c0 + r.amount, 'amende : la moitié de 10 % du plus petit solde');
 cash.credit(C, 50_000);
 r = await braquage.rob({ thiefId: A, targetId: C, now: NOW + 28 * H, rand: lose });
-ok(r.amount === braquage.MAX_STAKE, 'amende plafonnée à 1 000');
+ok(r.amount === braquage.MAX_STAKE / 2, 'amende plafonnée à 500');
 
 // Soldes trop maigres
 cash.credit(C, -(eco.balance(C) - 50));
