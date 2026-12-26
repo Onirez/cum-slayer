@@ -378,7 +378,7 @@ function curveMessage(userId, { days, points, changes }, who) {
   const best = moves.reduce((a, m) => (m.n > (a?.n ?? 0) ? m : a), null); const worst = moves.reduce((a, m) => (m.n < (a?.n ?? 0) ? m : a), null);
   const lines = [
     `## ${coin()} ${fmt(now)} ${UNIT}`,
-    `-# ${changes ? `Chaque changement de solde (${fmt(changes)} notés)` : 'Un point par jour pour l\'instant'}, sur ${plural(days.length, 'jour')}. Le point doré : maintenant.`,
+    `-# ${changes ? 'Chaque changement de solde' : 'Un point par jour pour l\'instant'}, sur ${plural(days.length, 'jour')}. Le point doré : maintenant.`,
     RULE,
     `${diff > 0 ? '🟢' : diff < 0 ? '🔴' : '⚪'} **Évolution** · ${signed(diff)} depuis le ${on(points[0].t)} (${fmt(points[0].balance)} au départ)`,
     `⬆️ **Plus haut** · ${fmt(high.balance)} le ${on(high.t)}`,
