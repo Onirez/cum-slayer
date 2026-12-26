@@ -26,6 +26,7 @@ function table(hands, { top = 'j5', stake = 0, ids = [A, B, C].slice(0, hands.le
   for (const id of ids.slice(1)) chaos.join({ channelId: 'c', userId: id, now: NOW });
   chaos.start(g.id, ids[0], NOW);
   g.seats.forEach((p, i) => { p.hand = [...hands[i]]; });
+  g.lastAction = null; // la carte de départ, tirée au hasard, ne doit pas passer pour une carte d'une main
   g.pile = [top]; g.family = chaos.familyOf(top); g.deck = ['r1', 'r2', 'r3', 'r4', 'r6', 'r7', 'r8', 'r9'];
   return g;
 }
