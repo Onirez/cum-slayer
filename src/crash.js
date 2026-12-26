@@ -53,6 +53,9 @@ const rounds = new Map(); // id -> manche
 const byChannel = new Map(); // salon -> id de la manche en embarquement ou en vol
 const lastBet = new Map(); // joueur -> dernière mise (pré-remplit « Miser »)
 const lastAuto = new Map(); // joueur -> dernier encaissement auto
+const PAST = 12; // derniers crashs affichés
+const past = []; // points de crash des manches finies, le plus récent d'abord
+const history = () => [...past];
 let watcher = null; // prévenu à chaque changement d'une manche du site (site/casino.js)
 const watch = (fn) => { watcher = fn; };
 const viewers = new Map(); // membre -> pages du casino ouvertes sur le crash
@@ -62,7 +65,7 @@ function viewing(userId, on) {
 }
 const isViewing = (userId) => viewers.has(userId);
 const changed = (g) => { g.dirty = true; if (g.web && watcher) watcher(g); };
-function resetForTests() { rounds.clear(); byChannel.clear(); lastBet.clear(); lastAuto.clear(); viewers.clear(); }
+function resetForTests() { rounds.clear(); byChannel.clear(); lastBet.clear(); lastAuto.clear(); viewers.clear(); past.length = 0; }
 
 const multAt = (ms) => Math.floor(100 * 2 ** (Math.max(0, ms) / DOUBLE_MS) + 1e-9) / 100;
 const msFor = (mult) => DOUBLE_MS * Math.log2(mult);
@@ -191,6 +194,7 @@ function settle(g, now = Date.now()) {
   if (g.closed && g.web) record(g);
   byChannel.delete(g.channelId);
   g.result = { crash: g.crash, early: now < g.crashAt };
+  past.unshift(g.crash); past.length = Math.min(past.length, PAST);
   changed(g);
   return g;
 }
@@ -312,6 +316,8 @@ const players = (g) => [...g.players.values()];
 const siteTag = (p) => (p.web ? ' 🌐' : ''); // monté à bord depuis le site
 const autoTag = (p) => `${p.auto !== null ? ` · auto ${x(p.auto)}` : ''}${p.limit !== null && p.limit < (p.auto ?? Infinity) ? ` · 🏦 max ${x(p.limit)}` : ''}`;
 
+const pastText = () => (past.length ? `Derniers : ${past.map(x).join(' · ')}` : null);
+
 function gameMessage(g, now = Date.now(), rand = Math.random) {
   if (g.state === 'done' || g.over) return resultMessage(g, rand);
   if (g.state === 'boarding') {
@@ -324,7 +330,8 @@ function gameMessage(g, now = Date.now(), rand = Math.random) {
           `Décollage <t:${Math.ceil(g.launchAt / 1000)}:R> · monte à bord avec \`/crash\` ou le bouton.`,
           `**Passagers (${g.players.size})**\n${list(players(g).map((p) => `<@${p.id}>${siteTag(p)} · ${fmt(p.bet)}${autoTag(p)}`))}`,
           'Le multiplicateur double toutes les 7 s. Encaisse avant le crash (ou d\'office avec l\'encaissement auto), sinon ta mise part en fumée.',
-        ].join('\n\n'),
+          pastText(),
+        ].filter(Boolean).join('\n\n'),
         footer: { text: `${MIN_BET} à ${fmt(MAX_BET)} ${economy.UNIT} · ×${MAX_MULT} maximum` },
       }],
       components: [{ type: 1, components: [{ type: 2, style: 1, label: 'Miser', emoji: { name: '🎟️' }, custom_id: `cr:bet:${g.id}`, disabled: g.players.size >= MAX_PLAYERS }] }],
@@ -360,7 +367,7 @@ function resultMessage(g, rand = Math.random) {
     embeds: [{
       color: r.crash >= MAX_MULT ? 0xfee75c : 0xed4245,
       title: r.early ? `🛬 Tout le monde a encaissé · ça allait crasher à ${x(r.crash)}` : r.crash >= MAX_MULT ? `🏆 ${x(MAX_MULT)} atteint` : `💥 Crash à ${x(r.crash)}`,
-      description: `${list(lines)}\n\n*${phrase(g, rand)}*${banked.length ? `\n\n🏦 Encaissé d'office au maximum que la banque pouvait payer : ${banked.map((p) => `<@${p.id}>`).join(', ')}.` : ''}${capped.length ? `\n\n🏦 La banque n'avait pas assez : gain plafonné pour ${capped.map((p) => `<@${p.id}>`).join(', ')}.` : ''}`,
+      description: `${list(lines)}\n\n*${phrase(g, rand)}*${banked.length ? `\n\n🏦 Encaissé d'office au maximum que la banque pouvait payer : ${banked.map((p) => `<@${p.id}>`).join(', ')}.` : ''}${capped.length ? `\n\n🏦 La banque n'avait pas assez : gain plafonné pour ${capped.map((p) => `<@${p.id}>`).join(', ')}.` : ''}${past.length ? `\n\n-# ${pastText()}` : ''}`,
     }],
     // Juste après le crash : « Encaisser » passe en second, à l'écart du doigt, pour que les clics déjà partis arrivent, et
     // « Nouvelle manche » attend (sinon un clic pour encaisser ouvrait la fenêtre de mise).
@@ -404,6 +411,6 @@ function commandPayload() {
 
 module.exports = {
   COMMAND_NAME, BUTTON_RE, MODAL_RE, MIN_BET, MAX_BET, BOARD_MS, MAX_MULT, MIN_AUTO, MAX_PLAYERS, COOLDOWN_MS,
-  FRAME_MS, SLOW_FRAME_MS, SEEN_MS, LATE_MS, CLOSE_MS, HANG_MS, STATS_MS, multAt, msFor, crashPoint, fmtMult: x, open, join, abort, cash, cashWeb, watch, publish, viewing, isViewing, WEB, WEB_SEEN_MS, WEB_LATE_MS, sweep, nextEvent, get, busy, of, parseBet, parseAuto, resetForTests,
+  FRAME_MS, SLOW_FRAME_MS, SEEN_MS, LATE_MS, CLOSE_MS, HANG_MS, STATS_MS, multAt, msFor, crashPoint, history, fmtMult: x, open, join, abort, cash, cashWeb, watch, publish, viewing, isViewing, WEB, WEB_SEEN_MS, WEB_LATE_MS, sweep, nextEvent, get, busy, of, parseBet, parseAuto, resetForTests,
   phrase, render, gameMessage, resultMessage, betModal, commandPayload,
 };

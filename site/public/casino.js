@@ -379,6 +379,7 @@
       try {
         const r = await send(body);
         ok = Boolean(r?.ok);
+        if (ok && game.drop && !closed) await game.drop(r.game); // la bille tombe avant que le solde bouge
         if (r) apply(r);
         else if (reset) game.draw(state.game);
       } catch {
@@ -450,7 +451,7 @@
       let main = state.elsewhere ? { text: jeu === 'crash' ? 'Tu es dans une autre manche sur Discord' : 'Partie en cours sur Discord', off: true } : game.main?.(state.game);
       if (!main) {
         const n = parse();
-        const again = state.game?.state === 'done' && jeu !== 'crash' ? 'Rejouer' : jeu === 'crash' ? 'Embarquer' : 'Jouer';
+        const again = game.verb || (state.game?.state === 'done' && jeu !== 'crash' ? 'Rejouer' : jeu === 'crash' ? 'Embarquer' : 'Jouer');
         const short = n !== null && n > state.me.balance;
         main = {
           text: n === null || n > rules.maxBet ? 'Mise invalide' : short ? broke(state.me) : n === 0 ? `${again} pour le fun` : `${again} · ${fmt(n)}`,
@@ -469,6 +470,8 @@
       const count = form.elements.namedItem('mines');
       const auto = form.elements.namedItem('auto');
       if (count) body.mines = Number(count.value);
+      const risk = form.elements.namedItem('risque');
+      if (risk) body.risque = risk.value;
       if (auto) body.auto = auto.value;
       act(body);
     }
@@ -576,6 +579,87 @@
         if (!g.picks.length) return { text: 'Choisis une case', off: true };
         return { text: g.bet ? `Encaisser ${fmt(g.cash)}` : 'Encaisser', cash: true, run: () => ctx.act({ action: 'encaisser', id: g.id }) };
       },
+    };
+  }
+
+  // ---------- Cascade ----------
+  // Dessin en 260 × 236 : après r rangées, dont k rebonds à droite, la bille est en (130 + (2k − r) × 10, 18 + r × 16).
+  function cascadeGame(ctx) {
+    const top = hud(ctx);
+    const { rows, slots, labels } = ctx.rules.cascade;
+    const radios = ctx.form.elements.namedItem('risque');
+    const svg = (tag, attrs, ...kids) => {
+      const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+      for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+      el.append(...kids);
+      return el;
+    };
+    const at = (r, k) => [130 + (2 * k - r) * 10, 18 + r * 16];
+    const pins = [];
+    for (let r = 0; r < rows; r++) {
+      for (let k = 0; k <= r; k++) { const [x, y] = at(r, k); pins.push(svg('circle', { class: 'cs-pin', cx: x, cy: y + 5, r: 2.2 })); }
+    }
+    const cups = slots[ctx.rules.cascade.risk].map((m, k) => {
+      const [x, y] = at(rows, k);
+      const text = svg('text', { x, y: y + 9 });
+      return { text, el: svg('g', { class: 'cs-cup', style: `--heat: ${Math.abs(k - rows / 2) / (rows / 2)}` }, svg('rect', { x: x - 9.3, y: y - 1, width: 18.6, height: 15, rx: 3 }), text) };
+    });
+    const ball = svg('circle', { class: 'cs-ball', r: 4.6, cx: 0, cy: 0 });
+    const board = svg('svg', { class: 'cs-cascade-board', viewBox: '0 0 260 230', role: 'img', 'aria-label': 'Clous et cases' }, ...pins, ...cups.map((c) => c.el), ball);
+    ctx.stage.replaceChildren(top.el, board);
+    let dropping = false;
+    const place = (x, y) => { ball.style.transform = `translate(${x}px, ${y}px)`; };
+    const rest = (slot) => { const [x, y] = at(rows, slot); return [x, y - 7]; }; // posée sur sa case, sans cacher le montant
+    const paint = (risk) => cups.forEach(({ text }, k) => { text.textContent = slots[risk][k].toLocaleString('fr-FR'); });
+    const light = (slot) => cups.forEach(({ el }, k) => el.classList.toggle('hit', k === slot));
+    const idle = () => {
+      paint(radios.value);
+      light(-1);
+      place(...at(0, 0));
+      ball.classList.remove('gone');
+      top.set(`jusqu’à ${times(slots[radios.value][0])}`, `risque ${labels[radios.value].toLowerCase()} : les bords paient le plus`);
+    };
+    radios.value = store.get('risque') && slots[store.get('risque')] ? store.get('risque') : radios.value;
+    ctx.form.addEventListener('change', (e) => { if (e.target.name === 'risque' && !dropping) { store.set('risque', radios.value); idle(); } });
+    idle();
+    return {
+      verb: 'Lâcher',
+      locked: () => dropping,
+      async drop(g) {
+        dropping = true;
+        ctx.refresh();
+        paint(g.risk);
+        light(-1);
+        top.set('…', 'La bille tombe');
+        let k = 0;
+        const points = [at(0, 0)];
+        g.path.forEach((step, r) => { k += step; points.push(at(r + 1, k)); });
+        const end = rest(k);
+        points[points.length - 1] = end;
+        if (!calm.matches) {
+          // Un petit rebond entre deux clous : on remonte avant de tomber.
+          const frames = [];
+          points.forEach(([x, y], i) => {
+            frames.push({ transform: `translate(${x}px, ${y}px)`, easing: 'ease-out' });
+            const next = points[i + 1];
+            if (next) frames.push({ transform: `translate(${(x + next[0]) / 2}px, ${y - 4}px)`, easing: 'ease-in' });
+          });
+          const fall = ball.animate(frames, { duration: 2200, fill: 'forwards' });
+          await Promise.race([fall.finished, new Promise((r) => setTimeout(r, 2600))]).catch(() => {});
+          place(...end);
+          fall.cancel();
+        }
+        dropping = false;
+      },
+      draw(g) {
+        if (dropping) return;
+        if (!g || g.state !== 'done') { idle(); return; }
+        paint(g.risk);
+        light(g.slot);
+        place(...rest(g.slot));
+        top.result(g, times(g.result.mult));
+      },
+      main: () => null,
     };
   }
 
@@ -725,8 +809,10 @@
     const big = h('b', { class: 'cs-fly' });
     const small = h('span', { class: 'cs-small' });
     const list = h('ul', { class: 'cs-crew' });
+    const past = h('ol', { class: 'cs-past', 'aria-label': 'Derniers crashs' });
+    const showPast = (all = []) => past.replaceChildren(...all.map((m) => h('li', { class: m >= 2 ? 'high' : null }, times(m))));
     const sky = h('div', { class: 'cs-flight' }, canvas, h('div', { class: 'cs-readout' }, big, small));
-    ctx.stage.replaceChildren(sky, list);
+    ctx.stage.replaceChildren(past, sky, list);
     const pen = canvas.getContext('2d');
     const coin = img('cum.png');
     const drop = img('roy.png');
@@ -756,6 +842,7 @@
       const before = ctx.game();
       const g = d.game;
       ctx.take(d);
+      showPast(d.past);
       if (g?.state === 'done' && before && before.id === g.id && before.state !== 'done') {
         ctx.rest(1200);
         if (!g.result.early && g.result.crash < 100) explode();
@@ -909,5 +996,5 @@
     };
   }
 
-  const GAMES = { mines: minesGame, pont: pontGame, blackjack: blackjackGame, crash: crashGame };
+  const GAMES = { cascade: cascadeGame, mines: minesGame, pont: pontGame, blackjack: blackjackGame, crash: crashGame };
 })();

@@ -13,7 +13,7 @@ const { newDeck, cardIcon, backIcon } = require('./blackjack');
 const economy = require('./economy');
 
 const COMMAND_NAME = 'poker';
-const BUTTON_RE = /^pk:(fold|call|raise|allin|cards|sit|quit):([a-f0-9]{8})$/;
+const BUTTON_RE = /^pk:(fold|call|raise|pot|allin|cards|sit|quit):([a-f0-9]{8})$/;
 const MODAL_RE = /^pk:mod:([a-f0-9]{8})$/;
 const MIN_CAVE = 100;
 const MAX_CAVE = 10_000;
@@ -194,7 +194,7 @@ function options(g, p) {
   const raise = !p.acted && foes && top > g.toMatch ? { min: Math.min(g.toMatch + g.step, top), max: top } : null;
   return { call, raise };
 }
-// action : fold, call (parole ou suivre), raise (monter sa mise du tour à `to`), allin.
+// action : fold, call (parole ou suivre), raise (monter sa mise du tour à `to`), pot (relancer de la taille du pot), allin.
 function act(id, userId, action, to = null, now = Date.now()) {
   const g = get(id);
   if (!g || g.state !== 'play') return { ok: false, reason: 'gone' };
@@ -202,6 +202,7 @@ function act(id, userId, action, to = null, now = Date.now()) {
   if (!p) return { ok: false, reason: 'not_player' };
   if (g.turn !== p.seat) return { ok: false, reason: 'not_turn' };
   const o = options(g, p);
+  if (action === 'pot') { if (!o.raise) return { ok: false, reason: 'no_raise' }; action = 'raise'; to = parseRaise(id, 'pot'); }
   if (action === 'allin') { if (o.raise) { action = 'raise'; to = o.raise.max; } else action = 'call'; }
   if (action === 'raise') {
     if (!o.raise) return { ok: false, reason: 'no_raise' };
@@ -310,7 +311,7 @@ function tableButtons(g) {
   const o = p && options(g, p);
   const free = g.seats.includes(null) || seated(g).some((q) => !q.stack && !q.cards);
   return [
-    ...(p ? [row(btn(g, 4, 'Se coucher', '✖️', 'fold'), btn(g, 3, o.call ? `Suivre ${fmt(o.call)}` : 'Parole', '✋', 'call'), btn(g, 1, 'Relancer', '⬆️', 'raise', !o.raise), btn(g, 2, 'Tapis', '🔥', 'allin', !o.raise && o.call < p.stack))] : []),
+    ...(p ? [row(btn(g, 4, 'Se coucher', '✖️', 'fold'), btn(g, 3, o.call ? `Suivre ${fmt(o.call)}` : 'Parole', '✋', 'call'), btn(g, 1, 'Relancer', '⬆️', 'raise', !o.raise), btn(g, 1, 'Pot', '💰', 'pot', !o.raise), btn(g, 2, 'Tapis', '🔥', 'allin', !o.raise && o.call < p.stack))] : []),
     row(...(playing(g) ? [btn(g, 1, 'Mes cartes', '🎴', 'cards')] : []), btn(g, playing(g) ? 2 : 3, `S'asseoir (${fmt(g.cave)})`, '💺', 'sit', !free), btn(g, 2, 'Quitter', '🚪', 'quit'), ...economy.siteButtons(COMMAND_NAME)),
   ];
 }

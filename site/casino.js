@@ -17,6 +17,7 @@
 const economy = require('../src/economy');
 const blackjack = require('../src/blackjack');
 const mines = require('../src/mines');
+const cascade = require('../src/cascade');
 const pont = require('../src/pont');
 const crash = require('../src/crash');
 const pfc = require('../src/duel');
@@ -34,7 +35,7 @@ const cards = require('./poker');
 const shed = require('./chaos');
 
 const { WEB } = crash;
-const ENGINES = { blackjack, mines, pont, crash };
+const ENGINES = { blackjack, mines, cascade, pont, crash };
 // Une seule table chacun, commune à Discord et au site.
 const ROOMS = { casse: heist.createCasse, roulette: wheel.createRoulette, poker: cards.createPoker, chaos: shed.createChaos };
 const GAMES = [...Object.keys(ENGINES), ...Object.keys(ROOMS), ...duels.GAMES];
@@ -79,6 +80,7 @@ const said = (jeu, g) => { if (!g.said) g.said = ENGINES[jeu].phrase(g); return 
 // Ce que la page a le droit de voir d'une partie. Le reste n'arrive qu'à la fin (state « done »).
 const done = (g) => g.state === 'done';
 const VIEWS = {
+  cascade: (g) => ({ risk: g.risk, path: g.result.path, slot: g.result.slot }), // réglée d'un coup : rien à cacher
   mines: (g) => ({
     mines: g.mines, picks: g.picks, cash: mines.cashValue(g), deadline: g.deadline,
     mult: g.picks.length ? mines.multiplier(g.mines, g.picks.length) : 1,
@@ -114,6 +116,7 @@ function viewOf(jeu, g) {
 }
 
 const MOVES = {
+  cascade: {}, // une mise, une bille : rien d'autre à faire
   mines: { case: (id, user, b) => mines.reveal(id, user, int(b.n)), encaisser: (id, user) => mines.cashOut(id, user) },
   pont: { pas: (id, user, b) => pont.step(id, user, b.cote === 'L' ? 'L' : b.cote === 'R' ? 'R' : ''), encaisser: (id, user) => pont.cashOut(id, user) },
   blackjack: {
@@ -146,8 +149,8 @@ function createCasino({ person = () => ({}), players = () => [], discord = {}, l
   // ---------- crash : une manche commune avec Discord, poussée à toutes les pages ouvertes ----------
   function roundView() {
     const g = round;
-    if (!g) return { now: Date.now(), game: null };
-    return { now: Date.now(), game: {
+    if (!g) return { now: Date.now(), past: crash.history(), game: null };
+    return { now: Date.now(), past: crash.history(), game: {
       id: g.id, state: g.state, launchAt: g.launchAt, flyAt: g.flyAt,
       players: [...g.players.values()].map((p) => ({
         id: p.id, ...face(p.id), bet: p.bet, auto: p.auto, limit: p.limit, cashed: p.cashed, payout: p.payout, due: p.due || null,
@@ -196,7 +199,7 @@ function createCasino({ person = () => ({}), players = () => [], discord = {}, l
   function state(user, jeu, { fresh = false } = {}) {
     if (own(rooms, jeu)) return { me: wallet(user.id, jeu), ...rooms[jeu].state(user, { fresh }) };
     if (versusGames.has(jeu)) return { me: wallet(user.id, jeu), ...versusGames.state(user, jeu, { fresh }) };
-    const live = ENGINES[jeu].of(user.id);
+    const live = ENGINES[jeu].of?.(user.id); // Cascade : jamais de partie en cours
     const elsewhere = Boolean(live && (jeu === 'crash' ? !live.web : live.channelId !== WEB));
     if (jeu === 'crash') return { me: wallet(user.id, jeu), elsewhere, ...roundView() };
     const g = live && !elsewhere ? live : seats.get(`${jeu}:${user.id}`);
@@ -207,7 +210,8 @@ function createCasino({ person = () => ({}), players = () => [], discord = {}, l
     const bet = economy.parseBet(b.mise, economy.balance(user.id), blackjack.MAX_BET) ?? -1;
     const base = { userId: user.id, channelId: WEB, bet };
     const res = await economy.charge(user.id, jeu, () => (jeu === 'crash' ? crash.open({ ...base, auto: crash.parseAuto(b.auto) })
-      : ENGINES[jeu].start(jeu === 'mines' ? { ...base, mines: int(b.mines) } : base)));
+      : ENGINES[jeu].start(jeu === 'mines' ? { ...base, mines: int(b.mines) } : jeu === 'cascade' ? { ...base, risk: String(b.risque) } : base)));
+    if (res.reason === 'bank' && res.max > 0) return { ...res, error: `À ce risque, la banque ne suit pas plus de ${economy.fmt(res.max)} de mise en ce moment : mise moins, baisse le risque, ou joue avec 0.` };
     if (res.ok) {
       if (jeu !== 'crash') seats.set(`${jeu}:${user.id}`, res.game);
       else if (res.created) discord.post?.('crash', res.game); // publiée dans le salon du casino : on y monte aussi à bord
@@ -311,6 +315,7 @@ function createCasino({ person = () => ({}), players = () => [], discord = {}, l
 
 const RULES = {
   minBet: blackjack.MIN_BET, maxBet: blackjack.MAX_BET,
+  cascade: { rows: cascade.ROWS, risk: cascade.DEFAULT_RISK, slots: Object.fromEntries(Object.keys(cascade.RISKS).map((k) => [k, cascade.slots(k)])), labels: Object.fromEntries(Object.entries(cascade.RISKS).map(([k, r]) => [k, r.label])) },
   mines: { cells: mines.CELLS, min: mines.MIN_MINES, max: mines.MAX_MINES, start: mines.DEFAULT_MINES, first: Array.from({ length: mines.MAX_MINES }, (_, i) => mines.multiplier(i + 1, 1)) },
   pont: { mults: Array.from({ length: pont.STEPS }, (_, i) => pont.multiplier(i + 1)) },
   duel: duels.RULES,

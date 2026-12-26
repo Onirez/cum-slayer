@@ -7,6 +7,7 @@
 // Braquer la banque du Royaume, c'est en équipe : /casse (src/casse.js), que /braquage sur le bot ouvre aussi (demandé par le
 // créateur le 23 déc. 2026, à la place du braquage en solo). Ici : son abri, son alarme et le classement des braqueurs.
 // Pas de modèle, pas de Discord ici : slash_games.js applique les messages.
+const crypto = require('crypto');
 const path = require('path');
 const config = require('./config');
 const dataIo = require('./data_io');
@@ -63,7 +64,7 @@ function teamEnd(rows, success, now = Date.now()) {
   return st.stats;
 }
 
-async function rob({ thiefId, targetId, now = Date.now(), rand = Math.random }) {
+async function rob({ thiefId, targetId, now = Date.now(), rand = () => crypto.randomInt(1e9) / 1e9 }) {
   if (thiefId === targetId) return { ok: false, reason: 'self' };
   if (economy.jailedUntil(thiefId, now)) return { ok: false, reason: 'jail' };
   await economy.fresh(thiefId, targetId);

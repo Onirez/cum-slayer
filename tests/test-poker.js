@@ -56,6 +56,11 @@ table(stack('Ap Ac Kp Kc 2p 7c 9k Jt 3p'));
 ok(g.cave === 1000 && g.small === 10 && g.big === 20 && eco.balance(A) === 0 && g.state === 'pause' && g.deadline === NOW + poker.FIRST_MS, 'deux joueurs : caves débitées, première main bientôt');
 ok(poker.sit({ channelId: '5', userId: A }).reason === 'seated' && poker.sit({ channelId: '5', userId: C, cave: 500 }).reason === 'other_cave', 'déjà assis, ou une autre cave que celle de la table');
 
+// ---------- bouton Pot ----------
+next();
+ok(act(A, 'pot').ok && g.toMatch === 60 && poker.BUTTON_RE.test(`pk:pot:${g.id}`), 'pot : la petite blinde relance à la taille du pot (20 + pot de 30 + 10 à suivre)');
+table(stack('Ap Ac Kp Kc 2p 7c 9k Jt 3p'));
+
 // ---------- tête-à-tête ----------
 next();
 ok(g.state === 'play' && g.button === 0 && g.smallSeat === 0 && turn() === A && stackOf(A) === 990 && stackOf(B) === 980 && poker.potOf(g) === 30, 'tête-à-tête : le bouton paie la petite blinde et parle en premier');

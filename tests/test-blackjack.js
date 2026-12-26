@@ -309,6 +309,48 @@ play(100, ['A♠', 'K♥', '9♦', '7♣']);
 const cb = eco.casinoOf(U).blackjack;
 ok(cb.games === 2 && cb.bet === 200 && cb.net === 250 && cb.best === 150 && cb.mult === 0, 'bilan casino du blackjack');
 
+// Le rendement affiché suit les règles du jeu : stratégie de base sur 2 millions de mains jouées avec le moteur, cartes d'un tirage
+// reproductible (un changement de règle ou de nombre de paquets non reporté dans RETURNS fait échouer le test).
+{
+  let seed = 7;
+  const rnd = (n) => { seed = (seed * 48271) % 2147483647; return seed % n; };
+  const base = bj.newDeck(() => 0, bj.DECKS);
+  const value = (c) => (c.r === 'A' ? 11 : ['J', 'Q', 'K'].includes(c.r) ? 10 : Number(c.r));
+  const act = (g) => {
+    const h = g.hands[g.active].cards; const u = value(g.dealer[0]); const t = bj.total(h); const two = h.length === 2;
+    if (bj.canSplit(g)) { const v = value(h[0]); if (v === 11 || v === 8 || (v === 9 && u !== 7 && u < 10) || ([2, 3, 7].includes(v) && u <= 7) || (v === 6 && u <= 6) || (v === 4 && (u === 5 || u === 6))) return bj.split; }
+    const dbl = (yes, other) => (yes ? (two ? bj.double : other) : null);
+    if (bj.isSoft(h)) {
+      if (t >= 19) return dbl(t === 19 && u === 6, bj.stand) || bj.stand;
+      if (t === 18) return dbl(u <= 6, bj.stand) || (u <= 8 ? bj.stand : bj.hit);
+      return dbl(u <= 6 && u >= (t === 17 ? 3 : t >= 15 ? 4 : 5), bj.hit) || bj.hit;
+    }
+    if (t >= 17 || (t >= 13 && u <= 6) || (t === 12 && u >= 4 && u <= 6)) return bj.stand;
+    if (t >= 12) return bj.hit;
+    return dbl(t === 11 || (t === 10 && u <= 9) || (t === 9 && u >= 3 && u <= 6), bj.hit) || bj.hit;
+  };
+  const N = 2_000_000; let net = 0;
+  const deck = [...base];
+  // Sans la caisse (ni fichier) : seules les règles comptent.
+  const real = { ...eco };
+  Object.assign(eco, { hold: () => ({ ok: true }), settle: (id, key, due) => ({ payout: due, balance: 0, capped: false }), recordCasino: () => [], maxWin: () => 1e12, jailedUntil: () => 0, balance: () => 0 });
+  for (let i = 0; i < N; i++) {
+    bj.resetForTests();
+    const cards = [];
+    for (let k = 0; k < 24; k++) { const j = rnd(deck.length - k); const last = deck.length - 1 - k; [deck[j], deck[last]] = [deck[last], deck[j]]; cards.unshift(deck[last]); }
+    const g = bj.start({ userId: 'sim', channelId: '1', bet: 0, deck: cards.reverse() }).game;
+    while (g.state === 'playing') act(g)(g.id, 'sim');
+    while (g.state === 'dealer') bj.dealerStep(g);
+    g.hands.forEach((h, k) => { const o = g.result.hands[k].outcome; net += (o === 'blackjack' ? 1.5 : o === 'win' ? 1 : o === 'push' ? 0 : -1) * (h.doubled ? 2 : 1); });
+  }
+  Object.assign(eco, real);
+  bj.resetForTests();
+  const rtp = 100 * (1 + net / N);
+  ok(Math.abs(rtp - eco.RETURNS.blackjack) < 0.15, `rendement affiché du blackjack (${eco.RETURNS.blackjack} %) : ${rtp.toFixed(2)} % simulé`);
+  const views = fs.readFileSync(require('path').join(__dirname, '..', 'site', 'casino-views.js'), 'utf8');
+  ok(views.includes(`blackjack: '${eco.RETURNS.blackjack.toLocaleString('fr-FR')} %'`), 'le site affiche le même rendement');
+}
+
 fs.rmSync(tmp, { recursive: true, force: true });
 if (fail) { console.log(`${fail} échec(s)`); process.exit(1); }
 console.log('blackjack: ok');

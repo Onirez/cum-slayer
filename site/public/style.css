@@ -579,6 +579,7 @@ html:has(:is(.context-media-viewer, .finder)[open]) { overflow: hidden; }
 .cs-poster-roulette { --ground: #1d0709; --glow: #ff6a4d; }
 .cs-poster-poker { --ground: #0b120b; --glow: #b6ec4f; }
 .cs-poster-mines { --ground: #1c0717; --glow: #ff4f7d; }
+.cs-poster-cascade { --ground: #061a1f; --glow: #3fd6c4; }
 .cs-poster-pont { --ground: #090d22; --glow: #64a8ff; }
 .cs-poster-crash { --ground: #140823; --glow: #b46bff; }
 .cs-poster-echecs { --ground: #1d0f18; --glow: #ffb867; }
@@ -765,6 +766,14 @@ html:has(:is(.context-media-viewer, .finder)[open]) { overflow: hidden; }
 /* ---------- casino : les jeux ---------- */
 .cs-mines .cs-stage { background: radial-gradient(ellipse at 50% 45%, #22315a, transparent 72%), var(--rail-bg); }
 /* Mines */
+.cs-cascade .cs-stage { background: radial-gradient(ellipse at 50% 30%, #173d4f, transparent 70%), var(--rail-bg); }
+.cs-cascade-board { display: block; width: min(100%, 540px); height: auto; margin: auto; overflow: visible; }
+.cs-pin { fill: #8ea4d8; }
+.cs-ball { fill: var(--hot); stroke: #fff; stroke-width: 1.4; }
+.cs-cup rect { fill: color-mix(in srgb, var(--hot) calc(var(--heat) * 85%), #2b3a66); }
+.cs-cup text { fill: #fff; font: 800 7.6px var(--font); text-anchor: middle; }
+.cs-cup.hit rect { fill: #ffd75e; }
+.cs-cup.hit text { fill: #1a1330; }
 .cs-mines-board { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 9px; width: min(100%, 500px); margin: auto; }
 .cs-tile {
   display: grid;
@@ -861,6 +870,9 @@ html:has(:is(.context-media-viewer, .finder)[open]) { overflow: hidden; }
 
 /* Crash */
 .cs-crash .cs-stage { padding: 0; gap: 0; background: radial-gradient(ellipse at 78% 0%, #3f3f9c, transparent 62%), linear-gradient(#171d4a, #0e1330); }
+.cs-past { display: flex; gap: 6px; min-height: 40px; margin: 0; padding: 8px 12px; overflow-x: auto; list-style: none; font-size: .76rem; font-variant-numeric: tabular-nums; scrollbar-width: none; }
+.cs-past li { flex: none; padding: 3px 9px; border-radius: 999px; background: #ffffff12; color: var(--muted); font-weight: 700; }
+.cs-past li.high { color: var(--green); }
 .cs-flight { position: relative; flex: 1; min-height: 372px; }
 .cs-sky { position: absolute; inset: 0; width: 100%; height: 100%; }
 .cs-readout { position: absolute; inset: 24px 20px auto 60px; display: grid; justify-items: start; gap: 4px; pointer-events: none; }

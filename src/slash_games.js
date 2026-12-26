@@ -11,6 +11,7 @@ const blackjack = require('./blackjack');
 const echecs = require('./echecs');
 const puissance4 = require('./puissance4');
 const mines = require('./mines');
+const cascade = require('./cascade');
 const pont = require('./pont');
 const crash = require('./crash');
 const roulette = require('./roulette');
@@ -784,6 +785,37 @@ function createGames({ client, log, slashAllowed }) {
     await interaction.update(duelOpts(mines.gameMessage(g))).catch((err) => log(`mines update failed: ${err.message}`));
     g.message = interaction.message;
   }
+  // ---- /cascade (src/cascade.js) ----
+  const cascadeWhy = (res) => (res.reason === 'bank' && res.max > 0
+    ? `🏦 À ce risque, la banque du Royaume ne suit pas plus de ${economy.fmt(res.max)} de mise en ce moment : mise moins, baisse le risque, ou joue pour le fun avec 0.`
+    : { gone: 'Cette partie est trop vieille : relance avec `/cascade`.', not_player: 'Seul le joueur de cette partie peut la rejouer. Lance la tienne avec `/cascade`.', bank: economy.BANK_SHORT, jail: economy.JAIL_TEXT, bet: `Mise entre ${cascade.MIN_BET} et ${economy.fmt(cascade.MAX_BET)}.`, risk: 'Risque : faible, moyen ou élevé.' }[res.reason]);
+  async function handleCascadeCommand(interaction) {
+    if (!(await ready(interaction, cascade, 'Doucement, une bille à la fois.'))) return;
+    const bet = interaction.options.getInteger('mise');
+    const risk = interaction.options.getString('risque') || cascade.DEFAULT_RISK;
+    const res = await paying(interaction, cascade.COMMAND_NAME, () => cascade.start({ userId: interaction.user.id, channelId: interaction.channelId, bet, risk }));
+    if (!res.ok) { await refuseGame(interaction, res, cascadeWhy(res)); return; }
+    log(`slash /cascade user=${interaction.user.id} bet=${bet} risk=${risk} channel=${interaction.channelId} id=${res.game.id} net=${res.game.result.net}`);
+    await replyGame(interaction, res.game, cascade.gameMessage, cascade.COMMAND_NAME);
+  }
+  async function replayCascade(interaction, id, bet, risk) {
+    const res = await paying(interaction, cascade.COMMAND_NAME, () => cascade.replay(id, interaction.user.id, bet, risk));
+    if (!res.ok) { await refuseGame(interaction, res, cascadeWhy(res)); return; }
+    log(`cascade replay user=${interaction.user.id} bet=${res.game.bet} risk=${res.game.risk} id=${res.game.id} net=${res.game.result.net}`);
+    await replaceGame(interaction, res.game, cascade.gameMessage, 'cascade');
+  }
+  async function handleCascadeModal(interaction, id) {
+    const bet = cascade.parseBet(interaction.fields.getTextInputValue('bet'), economy.balance(interaction.user.id));
+    const risk = cascade.parseRisk(interaction.fields.getTextInputValue('risk'));
+    await replayCascade(interaction, id, bet ?? -1, risk ?? '');
+  }
+  async function handleCascadeButton(interaction, action, id) {
+    if (action === 'again') { await replayCascade(interaction, id, null, null); return; }
+    const modal = cascade.betModal(id, interaction.user.id);
+    if (!modal) { await priv(interaction, cascadeWhy({ reason: 'not_player' })); return; }
+    await interaction.showModal(modal).catch((err) => log(`cascade modal failed: ${err.message}`));
+  }
+
   function sweepMines() {
     for (const g of mines.sweep()) {
       log(`mines timeout id=${g.id} outcome=${g.result.outcome} net=${g.result.net}`);
@@ -1272,7 +1304,7 @@ function createGames({ client, log, slashAllowed }) {
   let ticks = 0;
   setInterval(() => {
     ticks += 1;
-    for (const job of [sweepDuel, sweepCrash, sweepReflexe, sweepQuiadit, sweepBlackjack, sweepCasse, sweepRoulette, sweepPoker, sweepChaos, ...(ticks % 2 ? [] : [sweepEchecs, sweepPuissance4, sweepMines, sweepPont])]) {
+    for (const job of [cascade.sweep, sweepDuel, sweepCrash, sweepReflexe, sweepQuiadit, sweepBlackjack, sweepCasse, sweepRoulette, sweepPoker, sweepChaos, ...(ticks % 2 ? [] : [sweepEchecs, sweepPuissance4, sweepMines, sweepPont])]) {
       try { job(); } catch (err) { log(`${job.name} error: ${err.message}`); }
     }
   }, 500).unref();
@@ -1285,6 +1317,7 @@ function createGames({ client, log, slashAllowed }) {
     [casse.COMMAND_NAME]: handleCasseCommand,
     [blackjack.COMMAND_NAME]: handleBlackjackCommand,
     [mines.COMMAND_NAME]: handleMinesCommand,
+    [cascade.COMMAND_NAME]: handleCascadeCommand,
     [pont.COMMAND_NAME]: handlePontCommand,
     [crash.COMMAND_NAME]: handleCrashCommand,
     [roulette.COMMAND_NAME]: handleRouletteCommand,
@@ -1308,6 +1341,8 @@ function createGames({ client, log, slashAllowed }) {
       if (bm) { await handleBlackjackModal(interaction, bm[1]); return true; }
       const em = echecs.MODAL_RE.exec(id);
       if (em) { await handleEchecsModal(interaction, em[1]); return true; }
+      const cam = cascade.MODAL_RE.exec(id);
+      if (cam) { await handleCascadeModal(interaction, cam[1]); return true; }
       const mm = mines.MODAL_RE.exec(id);
       if (mm) { await handleMinesModal(interaction, mm[1]); return true; }
       const pm = pont.MODAL_RE.exec(id);
@@ -1336,6 +1371,8 @@ function createGames({ client, log, slashAllowed }) {
     if (p4) { await handlePuissance4Button(interaction, p4[1], p4[2], p4[3]); return true; }
     const bj = blackjack.BUTTON_RE.exec(id);
     if (bj) { await handleBlackjackButton(interaction, bj[1], bj[2]); return true; }
+    const cd = cascade.BUTTON_RE.exec(id);
+    if (cd) { await handleCascadeButton(interaction, cd[1], cd[2]); return true; }
     const mn = mines.BUTTON_RE.exec(id);
     if (mn) { await handleMinesButton(interaction, mn[1], mn[2], mn[3]); return true; }
     const pt = pont.BUTTON_RE.exec(id);
