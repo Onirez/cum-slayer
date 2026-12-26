@@ -62,6 +62,7 @@ r = crash.cash(g.id, B, g.crashAt + crash.LATE_MS);
 ok(!r.ok && r.reason === 'crashed' && g.state === 'done' && eco.balance(B) === 800, 'crash affiché depuis LATE_MS : trop tard, mise perdue');
 ok(crash.nextEvent() === g.crashAt + crash.CLOSE_MS, 'prochain événement : la fin des clics tardifs');
 ok(g.result.crash === 3 && !g.result.early && Object.keys(eco.load().pending).length === 0, 'manche réglée, mises libérées');
+ok(crash.history()[0] === 3 && crash.gameMessage(g, LAUNCH, () => 0).embeds[0].description.includes('Derniers : ×3,00'), 'historique : le crash de la manche finie');
 let m = crash.gameMessage(g, LAUNCH, () => 0);
 let bt = m.components[0].components;
 ok(bt[0].disabled && bt[0].custom_id === `cr:bet:${g.id}` && bt[1].custom_id === `cr:cash:${g.id}` && !bt[1].disabled, 'juste après le crash : « Encaisser » reste là, en second, « Nouvelle manche » attend');

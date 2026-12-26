@@ -71,6 +71,9 @@ function start({ userId, channelId, bet, mines = DEFAULT_MINES, now = Date.now()
   return { ok: true, game: g };
 }
 
+// Multiplicateur de la case suivante tel qu'il sera payé : jamais au-dessus du plafond de la partie.
+const shownMult = (g, m) => (g.bet ? Math.min(m, g.cap / g.bet) : m);
+
 // Fin de partie : outcome 'cash' (encaissé), 'clear' (toutes les cases sûres), 'cap' (plafond), 'boom' (mine), 'refund'
 // (délai dépassé sans case jouée : mise rendue).
 function settle(g, outcome, { hit = null, timeout = false } = {}) {
@@ -167,7 +170,7 @@ function gameMessage(g, rand = Math.random) {
         `Partie de <@${g.userId}> · ${g.mines} mine${g.mines > 1 ? 's' : ''} cachée${g.mines > 1 ? 's' : ''} dans ${CELLS} cases`,
         `💎 ${picks} case${picks > 1 ? 's' : ''} sûre${picks > 1 ? 's' : ''} · mise ${economy.coin()} ${economy.money(g.bet)}`,
         picks ? `💰 Encaisser maintenant : **${fmt(now)}** (${x(multiplier(g.mines, picks))})` : '💰 Choisis une première case.',
-        `➡️ Case suivante : **${fmt(next)}** (${x(multiplier(g.mines, picks + 1))}) · risque ${Math.round((g.mines / (CELLS - picks)) * 100)} %`,
+        `➡️ Case suivante : **${fmt(next)}** (${x(shownMult(g, multiplier(g.mines, picks + 1)))}) · risque ${(Math.floor((g.mines * 1000) / (CELLS - picks)) / 10).toLocaleString('fr-FR')} %`,
         `⏱️ Fin du tour <t:${Math.floor(g.deadline / 1000)}:R>`,
         economy.jackpotLine(g.bet),
       ].filter(Boolean).join('\n'),
@@ -194,7 +197,7 @@ function resultMessage(g, rand = Math.random) {
         economy.jackpotWonLine(r.jackpots),
         `Partie de <@${g.userId}> · ${g.mines} mine${g.mines > 1 ? 's' : ''} · 💎 ${g.picks.length} case${g.picks.length > 1 ? 's' : ''} sûre${g.picks.length > 1 ? 's' : ''}${r.outcome === 'boom' || r.outcome === 'refund' ? '' : ` (${x(r.mult)})`}`,
         `*${phrase(g, rand)}*`,
-        `${economy.coin()} Mise **${fmt(g.bet)}** → **${signed(r.net)}** · Solde ${economy.money(r.balance)}${broke ? `\n${broke}` : ''}${r.due ? `\n${economy.cappedLine(r.due, r.payout)}` : ''}`,
+        `${economy.coin()} Mise **${fmt(g.bet)}** → **${signed(r.net)}**${r.jackpots.length ? ` · avec le jackpot **${signed(r.net + r.jackpots.reduce((t, j) => t + j.amount, 0))}**` : ''} · Solde ${economy.money(r.balance)}${broke ? `\n${broke}` : ''}${r.due ? `\n${economy.cappedLine(r.due, r.payout)}` : ''}`,
         economy.jackpotLine(g.bet),
       ].filter(Boolean).join('\n\n'),
     }],

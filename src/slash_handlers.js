@@ -78,7 +78,7 @@ function createSlash(deps) {
     return allowedGuilds.has(interaction.guildId);
   }
 
-  // Jeux (/duel, /roy, /braquage, /casse, /blackjack, /mines, /pont, /crash, /roulette, /poker, /chaos, /reflexe, /qui-a-dit) : src/slash_games.js.
+  // Jeux (/duel, /roy, /braquage, /casse, /blackjack, /mines, /cascade, /pont, /crash, /roulette, /poker, /chaos, /reflexe, /qui-a-dit) : src/slash_games.js.
   const games = createGames({ client, log, slashAllowed });
 
   let statsRendering = false;

@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Pages du casino (gabarits) : l'accueil et les dix jeux, dans l'ossature de site/shell.js. La page donne la structure et l'état de
+ * Pages du casino (gabarits) : l'accueil et les onze jeux, dans l'ossature de site/shell.js. La page donne la structure et l'état de
  * départ ; site/public/*.js dessine les parties et parle à /casino/api (site/casino.js).
  */
 
@@ -13,6 +13,7 @@ const TEXTS = {
   blackjack: ['Approche-toi de 21 sans dépasser, et bats le croupier. Il tire jusqu’à 16 et sur 17 souple, puis s’arrête. Un blackjack paie 3 pour 2, une égalité rend la mise. On peut doubler sur deux cartes et séparer deux cartes de même valeur, une fois.'],
   roulette: ['Une seule table pour tout le monde. Choisis la valeur de ton jeton et pose-le sur les cases qui te plaisent : la bille part trente secondes après la première mise, ou dès que tous les joueurs l’ont lancée.'],
   mines: ['Vingt cases, et des mines cachées dedans. Chaque case sûre fait monter le gain, une mine fait tout perdre. Encaisse quand tu veux. Plus il y a de mines, plus ça monte vite.'],
+  cascade: ['Lâche une bille en haut des clous : à chaque rangée elle part à gauche ou à droite, puis tombe dans une case qui multiplie ta mise. Les bords paient gros et tombent rarement, le milieu rend moins que la mise. Plus le risque est haut, plus l’écart est grand.'],
   pont: ['Dix rangées de deux vitres : une tient, l’autre casse. Chaque rangée traversée double le gain. Encaisse avant la chute, ou va au bout pour ×993,28.'],
   crash: ['Une seule manche pour tout le monde, ici et sur Discord. Après dix secondes d’embarquement, le multiplicateur double toutes les sept secondes, jusqu’au crash. Encaisse avant, à la main ou avec l’encaissement auto.'],
   poker: ['Texas Hold’em sans limite, de deux à six membres, une seule table. Deux cartes chacun, cinq au milieu, la meilleure main de cinq cartes gagne. On suit, on relance, on bluffe ou on se couche.'],
@@ -22,7 +23,7 @@ const TEXTS = {
   echecs: ['Glisse une pièce ou touche-la, puis touche sa case d’arrivée. Toutes les règles y sont : roque, prise en passant, promotion, pat et nulles. Dix minutes par coup, sinon la partie est perdue.', 'moins de deux coups chacun'],
   puissance4: ['Touche une colonne pour y lâcher ton jeton. Le premier qui en aligne quatre, en ligne, en colonne ou en diagonale, a gagné. Entre membres, chaque jeton aligné en plus rapporte 50 ROY de plus. Trois minutes par coup, sinon la partie est perdue.', 'moins de trois coups chacun'],
 };
-const HOUSE = ['blackjack', 'roulette', 'mines', 'pont', 'crash']; // contre la banque ; les autres se jouent entre membres
+const HOUSE = ['blackjack', 'roulette', 'mines', 'cascade', 'pont', 'crash']; // contre la banque ; les autres se jouent entre membres
 const SHARED = ['poker', 'chaos', 'casse', 'pfc', 'echecs', 'puissance4'];
 const DUELS = ['pfc', 'echecs', 'puissance4'];
 const lucky = (k) => jackpots.GAMES.includes(k); // jeu où un jackpot peut tomber
@@ -219,8 +220,8 @@ function roomPage({ user, demo, jeu, state, rules, salle }) {
   return gamePage({ user, demo, jeu, attrs: ` data-room data-rules="${esc(JSON.stringify(rules[jeu]))}"`, state, panel, back, salle, rule: `${TEXTS[jeu][0]} ${more} aussi sur Discord : chacun joue d’où il veut, comme avec /${jeu}.` });
 }
 
-// Blackjack, mines, pont et crash : contre la banque.
-const RETURNS = { blackjack: '99,7 %', mines: '97 %', pont: '97 %', crash: '97 %' };
+// Blackjack, mines, cascade, pont et crash : contre la banque.
+const RETURNS = { blackjack: '99,4 %', mines: '97 %', cascade: '97 %', pont: '97 %', crash: '97 %' };
 function casino(page) {
   const { jeu, rules } = page;
   if (Object.hasOwn(ROOMS, jeu)) return roomPage(page);
@@ -228,7 +229,8 @@ function casino(page) {
   const option = jeu === 'mines' ? `<label class="cs-option"><span>Mines <output data-mines-out>${rules.mines.start}</output></span>
       <input type="range" name="mines" min="${rules.mines.min}" max="${rules.mines.max}" value="${rules.mines.start}"></label>`
     : jeu === 'crash' ? `<label class="cs-option cs-auto"><span>Encaissement auto <small>facultatif</small></span>
-      <span class="cs-field"><input name="auto" inputmode="decimal" autocomplete="off" maxlength="6" placeholder="à la main"><b aria-hidden="true">×</b></span></label>` : '';
+      <span class="cs-field"><input name="auto" inputmode="decimal" autocomplete="off" maxlength="6" placeholder="à la main"><b aria-hidden="true">×</b></span></label>`
+    : jeu === 'cascade' ? `<fieldset class="cs-seg"><legend>Risque</legend><div>${Object.entries(rules.cascade.labels).map(([v, label]) => `<label><input type="radio" name="risque" value="${v}"${v === rules.cascade.risk ? ' checked' : ''}><span>${label}</span></label>`).join('')}</div></fieldset>` : '';
   const panel = `
       ${betField(rules.maxBet)}
       ${chipRow([100, 500, 1000, 5000], 'Mises rapides', fr)}

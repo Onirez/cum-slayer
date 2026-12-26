@@ -70,6 +70,7 @@ ok(eco.balance(A) === 5900 && g.result.balance === 5900 && eco.bank() === 100_00
 ok(eco.load().jackpots.petit === 0 && eco.load().jackpots.mega === 60_100, 'le petit repart, le méga continue');
 let m = mines.resultMessage(g);
 ok(T(m).includes('## 🎰 Petit jackpot : +1 000 ROY') && /BOUM · -100/.test(m.embeds[0].title) && T(m).includes('Jackpots : méga **1 300** · petit **100**') && m.allowed_mentions.parse.length === 0, 'fin de partie : jackpot en grand, résultat de la partie à part, sans ping');
+ok(T(m).includes('avec le jackpot **+900**'), 'ligne du solde : le total avec le jackpot');
 const s = eco.casinoOf(A).mines;
 ok(s.games === 1 && s.net === 900 && s.best === 900 && s.wins === 1 && eco.recentGames()[0].payout === 1000 && eco.recentGames()[0].jackpot === true, 'compté dans le bilan et les dernières parties');
 ok(news.length === 1 && news[0].id === A && news[0].game === 'mines' && news[0].won[0].key === 'petit', 'annoncé');

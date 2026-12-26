@@ -45,6 +45,7 @@ function load() {
     bankDay: obj(doc.bankDay),
     bankPrev: obj(doc.bankPrev),
     bankReported: typeof doc.bankReported === 'string' ? doc.bankReported : null,
+    bankTrend: Array.isArray(doc.bankTrend) ? doc.bankTrend : [], // son solde aux derniers rapports de minuit
     heists: Array.isArray(doc.heists) ? doc.heists : [],
     recent: Array.isArray(doc.recent) ? doc.recent : [],
     jackpots: obj(doc.jackpots) || {}, // mises depuis que chacun est tombé (src/jackpots.js)
@@ -133,7 +134,7 @@ async function learnMove(e, r) {
 
 // ---------- mouvements ----------
 // Motifs lus par les admins des ROY : « Mise au blackjack », « Gain à la roulette ».
-const WHERE = { blackjack: 'au blackjack', mines: 'aux mines', pont: 'au pont de verre', crash: 'au crash', roulette: 'à la roulette', poker: 'au poker', chaos: 'au Chaos', casse: 'au casse', duel: 'en duel' };
+const WHERE = { blackjack: 'au blackjack', mines: 'aux mines', pont: 'au pont de verre', crash: 'au crash', cascade: 'à la cascade', roulette: 'à la roulette', poker: 'au poker', chaos: 'au Chaos', casse: 'au casse', duel: 'en duel' };
 const TICK_MS = 10_000;
 const REFRESH_TICKS = 6; // soldes et banque relus une fois par minute
 const LOST_MS = 3 * 24 * 60 * 60_000; // versement que l'API refuse toujours (compte introuvable) : abandonné au bout de ce temps
@@ -602,9 +603,9 @@ function resetTalkForTests() { talkAt.clear(); }
 // seen, wins, won, lost (demandés par le créateur le 23 déc. 2026, /roy stats) : parties dont l'issue est comptée, gagnées, total
 // des gains et des pertes ; seen peut être sous games pour les parties d'avant ces compteurs.
 // Poker : une ligne par main, ce qu'on a mis dans le pot et ce qu'on en a tiré.
-const CASINO = { blackjack: '♠️ Blackjack', mines: '💣 Mines', pont: '🌉 Pont de verre', crash: '🚀 Crash', roulette: '🎡 Roulette', poker: '🃏 Poker', chaos: '🌪️ Chaos' };
+const CASINO = { blackjack: '♠️ Blackjack', mines: '💣 Mines', pont: '🌉 Pont de verre', crash: '🚀 Crash', cascade: '🔻 Cascade', roulette: '🎡 Roulette', poker: '🃏 Poker', chaos: '🌪️ Chaos' };
 const RECENT_MAX = 40;
-const MULT_GAMES = new Set(['mines', 'pont', 'crash', 'roulette']);
+const MULT_GAMES = new Set(['mines', 'pont', 'crash', 'roulette', 'cascade']);
 // Dans les messages, l'as de pique des cartes du bot (fond blanc) : le ♠️ de Discord, presque noir, ne se voit pas en thème sombre.
 const gameIcon = (k) => (k === 'blackjack' ? appEmojis.markup('c_a_s', '♠️') : CASINO[k].split(' ')[0]);
 const gameName = (k) => CASINO[k].slice(CASINO[k].indexOf(' ') + 1);
@@ -826,7 +827,7 @@ const money = (n, bold = true) => (bold ? `**${fmt(n)}** ${UNIT}` : `${fmt(n)} $
 const MEDALS = ['🥇', '🥈', '🥉'];
 const GAMES = ['/blackjack', '/mines', '/pont', '/crash'];
 const CHALLENGES = ['/duel', '/braquage', '/casse'];
-const CARDS = ['/poker', '/chaos'];
+const CARDS = ['/poker', '/chaos', '/cascade'];
 // Bouton « Prendre mon quotidien » (demandé par le créateur le 23 déc. 2026) : sous /roy solde quand la récompense est prête, et
 // sous le rapport de minuit. Il sert à qui clique ; ownerId = le membre du solde affiché, dont le message est mis à jour.
 const BUTTON_RE = /^cum:quotidien(?::(\d+))?$/;
@@ -932,6 +933,16 @@ function bankMessage(now = Date.now(), extra = []) {
   return msg({ color: 0xfee75c, title: '🏦 Banque du Royaume', description: lines.filter(Boolean).join('\n\n') });
 }
 
+// Alerte (demandée par le créateur le 26 déc. 2026) : la banque, relevée à chaque rapport de minuit, a baissé BANK_FALL_DAYS
+// jours de suite. { from, to }, sinon null.
+const BANK_FALL_DAYS = 3;
+function bankFalls(doc, day) {
+  if (!known()) return null;
+  doc.bankTrend = [...doc.bankTrend, { day, balance: bankOf(doc) }].slice(-(BANK_FALL_DAYS + 1));
+  const t = doc.bankTrend;
+  const fell = t.length > BANK_FALL_DAYS && t.every((r, i) => !i || (t[i - 1].day === prevDay(r.day) && r.balance < t[i - 1].balance));
+  return fell ? { from: t[0].balance, to: t[t.length - 1].balance } : null;
+}
 // Rapport de minuit (demandé par le créateur le 23 déc. 2026) : le bilan de la veille, une seule fois (bankReported), posté par
 // le pont dans le salon du casino. null s'il n'y a rien à poster (déjà fait, ou aucun mouvement la veille).
 function takeBankReport(now = Date.now()) {
@@ -939,7 +950,9 @@ function takeBankReport(now = Date.now()) {
   const yesterday = prevDay(parisDay(now));
   const b = [doc.bankDay, doc.bankPrev].find((d) => d && d.day === yesterday);
   if (!b || doc.bankReported === yesterday) return null;
-  doc.bankReported = yesterday; save(doc);
+  doc.bankReported = yesterday;
+  const falling = bankFalls(doc, yesterday);
+  save(doc);
   if (!b.in && !b.out) return null;
   const [y, m, d] = yesterday.split('-').map(Number);
   const date = new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
@@ -947,6 +960,7 @@ function takeBankReport(now = Date.now()) {
   const won = heists.filter((h) => h.success).length;
   const lines = [
     ...dayLines(b, 'Bilan'),
+    falling ? `⚠️ **La banque baisse depuis ${BANK_FALL_DAYS} jours** : ${money(falling.from)} → ${money(falling.to)}.` : null,
     heists.length ? `🔫 Braquages de la banque : ${won} réussi${won > 1 ? 's' : ''}, ${heists.length - won} raté${heists.length - won > 1 ? 's' : ''}` : null,
     known() ? `🏦 Dans le coffre : ${money(bankOf(doc))}` : null,
   ];
@@ -1077,7 +1091,7 @@ function casinoBoardMessage(game = null) {
 // /roy stats (demandé par le créateur le 23 déc. 2026) : par jeu de casino, parties gagnées, gains, pertes et part des mises
 // rendue, pour tout le serveur ou un membre. RETURNS : part rendue en moyenne sur la durée (0,97 dans les gains de mines, pont et
 // crash ; blackjack joué parfaitement, simulé).
-const RETURNS = { blackjack: 99.7, roulette: 97.3, mines: 97, pont: 97, crash: 97 };
+const RETURNS = { blackjack: 99.4, roulette: 97.3, mines: 97, pont: 97, crash: 97, cascade: 97 };
 const percent = (n) => `${n.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %`;
 function statsMessage(userId = null, who = null) {
   const all = userId ? [casinoOf(userId)] : Object.values(load().players).map((p) => p.casino || {});
@@ -1094,7 +1108,7 @@ function statsMessage(userId = null, who = null) {
   }).filter(Boolean);
   return msg({
     color: 0x5865f2, title: `📊 Stats du casino${userId ? '' : ' · tout le serveur'}`,
-    description: fields.length ? `Sur la durée, le blackjack bien joué rend ${percent(RETURNS.blackjack)} des mises, la roulette ${percent(RETURNS.roulette)}, mines, pont et crash ${percent(RETURNS.mines)}. Les jackpots rendent ${percent(jackpots.COST * 100)} de plus aux mines, au pont et à la roulette. Au poker et au Chaos, on joue entre membres.` : 'Aucune partie de casino pour le moment.',
+    description: fields.length ? `Sur la durée, le blackjack bien joué rend ${percent(RETURNS.blackjack)} des mises, la roulette ${percent(RETURNS.roulette)}, mines, pont, crash et cascade ${percent(RETURNS.mines)}. Les jackpots rendent ${percent(jackpots.COST * 100)} de plus aux mines, au pont et à la roulette. Au poker et au Chaos, on joue entre membres.` : 'Aucune partie de casino pour le moment.',
     ...(fields.length ? { fields } : {}),
     ...(who ? { author: { name: who.name, ...(who.avatar ? { icon_url: who.avatar } : {}) } } : {}),
     footer: { text: userId ? 'Parties à 0 non comptées' : 'Parties à 0 non comptées · un seul membre : option membre' },

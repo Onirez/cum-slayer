@@ -54,6 +54,17 @@ g = mines.of(A.id);
 r = await act(A, 'mines', 'case', { id: g.id, n: [...g.board][0] });
 ok(r.game.state === 'done' && r.game.result.outcome === 'boom' && r.game.hit === [...g.board][0] && r.me.stats.games === 1, 'mines : partie pour le fun, hors bilan');
 
+// ---------- cascade ----------
+r = await act(B, 'cascade', 'etat');
+ok(r.ok && r.game === null && !r.elsewhere, 'cascade : page ouverte, rien en cours');
+cash.credit(B.id, 500 - eco.balance(B.id));
+r = await act(B, 'cascade', 'jouer', { mise: '100', risque: 'eleve' });
+ok(r.ok && r.game.state === 'done' && r.game.path.length === 12 && r.game.slot === r.game.path.reduce((a, b) => a + b, 0) && r.game.risk === 'eleve' && r.me.balance === 400 + r.game.result.payout && r.game.result.phrase, 'cascade : réglée d\'un coup, chemin, case et solde');
+ok(!(await act(B, 'cascade', 'jouer', { mise: '1', risque: 'constructor' })).ok && !(await act(B, 'cascade', 'encaisser', { id: r.game.id })).ok, 'cascade : risque ou action inconnue refusée');
+cash.setBank(10_000);
+ok(/pas plus de 23/.test((await act(B, 'cascade', 'jouer', { mise: '100', risque: 'eleve' })).error), 'cascade : mise que la banque ne suit pas, maximum donné');
+cash.setBank(BANK); cash.credit(B.id, 1000 - eco.balance(B.id));
+
 // ---------- refus ----------
 ok(/reste 1\s140/.test((await act(A, 'mines', 'jouer', { mise: '5000', mines: 3 })).error), 'mise au-dessus du solde refusée, solde rappelé');
 ok(/Mise entre/.test((await act(A, 'pont', 'jouer', { mise: 'abc' })).error) && !(await act(A, 'pont', 'jouer', { mise: '-5' })).ok && !(await act(A, 'pont', 'jouer', {})).ok && !(await act(A, 'pont', 'jouer', { mise: '20000' })).ok, 'mise illisible ou hors limites refusée');
@@ -96,7 +107,8 @@ ok(r.game.state === 'done' && r.game.result.outcome === 'fall' && r.game.fell ==
 reset();
 for (let i = 0; i < 50; i++) { r = await act(B, 'blackjack', 'jouer', { mise: '0' }); if (r.game.state === 'playing') break; }
 g = blackjack.of(B.id);
-ok(r.game.dealer.cards.length === 1 && r.game.dealer.hidden === 1 && !text(r.game).includes(JSON.stringify(g.dealer[1])), 'blackjack : la carte cachée du croupier n\'est pas envoyée');
+// Une seule carte du croupier envoyée, la première (avec 4 paquets, la cachée peut avoir un double visible ailleurs).
+ok(JSON.stringify(r.game.dealer.cards) === JSON.stringify([g.dealer[0]]) && r.game.dealer.hidden === 1, 'blackjack : la carte cachée du croupier n\'est pas envoyée');
 r = await act(B, 'blackjack', 'rester', { id: g.id });
 ok(r.ok && r.game.state === 'dealer' && r.game.dealer.hidden === 1 && !(await act(B, 'blackjack', 'tirer', { id: g.id })).ok, 'blackjack : on reste, le croupier joue');
 for (let t = Date.now(); g.state === 'dealer'; t += 1000) blackjack.sweep(t + 1000);
@@ -208,9 +220,9 @@ crash.resetForTests();
   fs.mkdirSync(process.env.USERMEM_DIR, { recursive: true });
   fs.writeFileSync(path.join(process.env.USERMEM_DIR, '_optout.json'), JSON.stringify({ ids: [HIDDEN] }));
   html = await page('/casino');
-  ok(!html.includes('data-jeu=') && ['blackjack', 'roulette', 'mines', 'pont', 'crash', 'poker', 'chaos', 'casse', 'pfc', 'echecs', 'puissance4'].every((g) => html.includes(`href="/casino?jeu=${g}"`)) && html.includes('href="/casino" aria-current="page"') && !/<script(?![^>]*src=)/.test(html), 'accueil : une affiche par jeu');
+  ok(!html.includes('data-jeu=') && ['blackjack', 'roulette', 'mines', 'cascade', 'pont', 'crash', 'poker', 'chaos', 'casse', 'pfc', 'echecs', 'puissance4'].every((g) => html.includes(`href="/casino?jeu=${g}"`)) && html.includes('href="/casino" aria-current="page"') && !/<script(?![^>]*src=)/.test(html), 'accueil : une affiche par jeu');
   const art = await Promise.all([...html.matchAll(/src="(\/static\/casino-[a-z0-9]+\.webp)"/g)].map((m) => fetch(base + m[1])));
-  ok(art.length === 11 && art.every((r) => r.status === 200 && r.headers.get('content-type') === 'image/webp'), 'accueil : une illustration servie par jeu');
+  ok(art.length === 12 && art.every((r) => r.status === 200 && r.headers.get('content-type') === 'image/webp'), 'accueil : une illustration servie par jeu');
   ok(/Les plus riches/.test(html) && html.includes(`href="/membres/${HIDDEN}"`) === false && html.includes('href="/membres/100000000000000011"') && html.includes('7 850'.replace(' ', '\u202f')), 'accueil : classements, sans les membres en opt-out');
   // Jackpots : le bandeau de l'accueil, les compteurs des trois jeux concernés.
   const digits = (h, key) => [...new RegExp(`data-jackpot="${key}".*?</p>`, 's').exec(h)[0].matchAll(/<i>(\d)<\/i>/g)].map((m) => m[1]).join('');

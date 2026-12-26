@@ -311,6 +311,10 @@ const rt = T(rep);
 ok(rep && /Rapport de la banque/.test(rep.embeds[0].title) && /Plus gros perdant du jour : <@141414141414141414> \(-400\)/.test(rt) && /1 réussi, 1 raté/.test(rt) && /Dans le coffre/.test(rt) && bid(rep) === 'cum:quotidien' && rep.allowed_mentions.parse.length === 0, 'rapport de la veille : bilan, braquages, coffre, sans ping');
 ok(eco.takeBankReport(TOMORROW + 60_000) === null && eco.load().bankReported === eco.load().bankPrev.day, 'rapport : une seule fois');
 ok(eco.takeBankReport(TOMORROW + 2 * 86_400_000) === null, 'rapport : rien si la veille n\'a rien bougé');
+// Alerte : trois jours de baisse de suite, relevés au rapport de minuit.
+const falls = [];
+for (let d = 4; d <= 8; d++) { cash.credit(L1, 1000); eco.hold(L1, `f${d}`, 1000, 'duel'); eco.payPot(L1, [`f${d}`], NOWB + (d - 1) * 86_400_000); cash.setBank(500_000 - d * 1000); falls.push(T(eco.takeBankReport(NOWB + d * 86_400_000))); }
+ok(!falls[0].includes('baisse depuis') && falls[4].includes('La banque baisse depuis 3 jours'), 'rapport : alerte après trois jours de baisse');
 
 // Classement casino : meilleurs bilans, gros gains, multiplicateurs, pertes ; membres partis exclus ; par jeu.
 const CA = '161616161616161616'; const CB = '171717171717171717';

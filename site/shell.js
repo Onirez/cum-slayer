@@ -36,6 +36,7 @@ const GAMES = {
   blackjack: ['Blackjack', 'Bats le croupier à 21'],
   roulette: ['Roulette', 'Rouge, noir, ou le 17'],
   mines: ['Mines', 'Un clic de trop, boum'],
+  cascade: ['Cascade', 'Lâche la bille'],
   pont: ['Pont', 'Gauche ou droite ?'],
   crash: ['Crash', 'Encaisse à temps'],
   poker: ['Poker', 'Bluffe tes potes'],

@@ -9,6 +9,7 @@
 // aussitôt. À une carte, le premier clic sur le bouton décide : le joueur crie « Dernière ! », ou un autre le contre (+2).
 //
 // Pas de modèle, pas de Discord hors des messages : slash_games.js les applique.
+const crypto = require('crypto');
 const { newId, WEB } = require('./game_table');
 const appEmojis = require('./app_emojis');
 const config = require('./config');
@@ -52,13 +53,15 @@ const backIcon = () => appEmojis.markup('ch_dos', '🂠');
 const backIconButton = () => appEmojis.button('ch_dos', '🃏');
 const buttonIcon = (card) => appEmojis.button(`ch_${card}`, WILDS[card] ? WILDS[card].fallback : FAMILIES[familyOf(card)].fallback);
 
-function newDeck(rand = Math.random) {
+// Pioche et mélange tirés par crypto, comme les autres jeux à mise.
+const random = () => crypto.randomInt(1e9) / 1e9;
+function newDeck(rand = random) {
   const cards = [];
   for (const f of Object.keys(FAMILIES)) for (const v of FACES) cards.push(f + v, f + v);
   for (const [k, w] of Object.entries(WILDS)) for (let i = 0; i < w.copies; i++) cards.push(k);
   return shuffle(cards, rand);
 }
-function shuffle(cards, rand = Math.random) {
+function shuffle(cards, rand = random) {
   for (let i = cards.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [cards[i], cards[j]] = [cards[j], cards[i]]; }
   return cards;
 }
