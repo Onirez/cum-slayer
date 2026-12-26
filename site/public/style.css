@@ -1268,7 +1268,22 @@ html:has(:is(.context-media-viewer, .finder)[open]) { overflow: hidden; }
 @keyframes cx-drop { from { translate: 0 -18px; scale: 1.15; opacity: 0; } }
 @keyframes cx-call { 50% { scale: 1.06; } }
 @media (prefers-reduced-motion: reduce) { .cx-discard .cx-card:last-child, .cx-deck.go .cx-card, .cx-cry, .cx-said.end, .cx-box { animation: none; } }
-@media (max-width: 720px) { .cx-info b { font-size: .95rem; } .cx-card { width: 66px; } .cx-deck .cx-card { width: 76px; } .cx-discard { width: 92px; } .cx-pile { gap: 16px; } .cx-slot { flex-basis: 68px; } .cx-hand.many .cx-slot { flex-basis: 40px; } .cx-backs { display: none; } .cx-hand { padding-inline: 4px; } }
+@media (max-width: 720px) { .cx-info b { font-size: .95rem; } .cx-card { width: 66px; } .cx-deck .cx-card { width: 76px; } .cx-discard { width: 92px; } .cx-pile { gap: 16px; } .cx-backs { display: none; } }
+/* Au téléphone, la main est à plat : des cartes entières côte à côte, sans éventail ni filtre (Safari en coupait et en effaçait). */
+@media (max-width: 720px) {
+  .cx-hand, .cx-hand.many { flex-wrap: wrap; align-content: flex-end; gap: 14px 8px; padding: 14px 0 2px; }
+  .cx-hand .cx-slot, .cx-hand.many .cx-slot { flex: 0 0 calc(25% - 6px); max-width: 82px; rotate: none; translate: none; }
+  .cx-hand.many .cx-slot { flex-basis: calc(20% - 7px); max-width: 66px; }
+  .cx-hand .cx-slot > button:first-child, .cx-hand .cx-slot > button:first-child:disabled, .cx-hand .cx-slot.ok > button:first-child { width: 100%; translate: none; filter: none; border-radius: 10px; }
+  .cx-hand .cx-card { width: 100%; filter: none; }
+  .cx-hand .cx-slot > button:disabled { opacity: .45; }
+  .cx-hand .cx-slot.ok > button:first-child { box-shadow: 0 0 0 3px var(--gold); }
+  .cx-hand .cx-slot.drawn > button:first-child { box-shadow: 0 0 0 3px var(--gold), 0 0 14px var(--gold); }
+  .cx-hand .cx-all { top: -11px; }
+  .cs-chaos .cs-stage { flex-shrink: 0; } /* la table prend la hauteur de la main, jamais moins */
+  .cs-chaos .cs-moves { position: static; } /* « Piocher » ne cache pas la main */
+  .cs-chaos .cx-pile { min-height: 0; }
+}
 
 /* Poker : table sombre au liseré vert, rebord rose, six places. */
 .cs-poker .cs-stage { gap: 8px; background: radial-gradient(ellipse at 50% 0%, #3f6416, transparent 66%), linear-gradient(#18230f, #0b120b); }

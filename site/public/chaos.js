@@ -7,7 +7,7 @@
   const SPECIALS = { gel: 'Gel', ret: 'Retour', gif: 'Gifle', joker: 'Joker', bombe: 'Bombe', troc: 'Troc' };
   const wild = (c) => c === 'joker' || c === 'bombe' || c === 'troc';
   const label = (c) => (wild(c) ? SPECIALS[c] : `${SPECIALS[c.slice(1)] || c.slice(1)} ${FAMILIES[c[0]]}`);
-  const art = (c) => h('img', { class: 'cx-card', src: `/static/chaos/${c}.svg`, alt: c === 'dos' ? 'Carte cachée' : label(c), draggable: 'false' });
+  const art = (c) => h('img', { class: 'cx-card', src: `/static/chaos/${c}.svg?v=2`, alt: c === 'dos' ? 'Carte cachée' : label(c), draggable: 'false' });
 
   window.openChaos = (el) => {
     const $ = (s) => el.querySelector(s);
