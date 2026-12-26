@@ -101,6 +101,7 @@ async function main() {
   const demo = build(fs.mkdtempSync(path.join(os.tmpdir(), 'cs-admin-site-')));
   const logStore = createLogStore({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'cs-admin-logs-')), flushMs: 60_000 });
   logStore.write('webhook POST route=full reason=special#12 match=ban status=200\nevent-loop stall 700ms gc_ms=0\n<script>alert(1)</script> error boom\n');
+  process.env.ECONOMY_FILE = path.join(demo.dir, 'economy.json'); // le journal des dons s'écrit à côté, pas dans data/
   const creatorId = '100000000000000001';
   const otherId = '100000000000000002';
   const env = { DISCORD_CLIENT_ID: 'x', DISCORD_CLIENT_SECRET: 'y', SITE_BASE_URL: 'https://example.test', SESSION_SECRET: 'z'.repeat(32) };
@@ -168,7 +169,13 @@ async function main() {
     ok(sample.rows.includes('<mark>a.b</mark>') && sample.rows.includes('<mark>&lt;b&gt;</mark>') && !sample.rows.includes('<b>x'), 'filter terms are highlighted and escaped');
     ok(sample.rows.includes('<span class="k">route=</span>fast') && sample.rows.includes('<span class="l lv-bad"><span class="m">'), 'keys are dimmed and lines without a date still render');
     const statsRes = await get('/admin/casino?periode=7j&jeu=mines', creatorId);
-    ok(statsRes.status === 200 && (await statsRes.text()).includes('Stats du casino'), 'creator sees the casino stats');
+    const statsHtml = await statsRes.text();
+    ok(statsRes.status === 200 && statsHtml.includes('Stats du casino'), 'creator sees the casino stats');
+    const rev = /data-rev="([^"]+)"/.exec(statsHtml)[1];
+    const same = `/admin/casino?v=${encodeURIComponent(rev)}`;
+    ok((await get(same, creatorId)).status === 204 && (await get(same, otherId)).status === 404, 'an unchanged stats page answers 204, to admins only');
+    require('../src/casino_log').addGift({ from: otherId, to: creatorId, amount: 5 });
+    ok((await get(same, creatorId)).status === 200, 'a new gift makes the open stats page reload');
     ok((await get('/admin/casino', otherId)).status === 404 && (await get('/admin/casino')).status === 302, 'casino stats are admin-only');
     const redirect = await get('/admin', creatorId);
     ok(redirect.status === 302 && redirect.headers.get('location') === '/admin/logs', '/admin redirects to the logs');

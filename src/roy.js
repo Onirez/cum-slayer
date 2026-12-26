@@ -1,5 +1,5 @@
 'use strict';
-// API des ROY (https://royaume-games.camilledugas.me/api/docs) : la seule source des soldes et de la banque du Royaume (demandé par
+// API des ROY (https://roy.leroyaume.fun/) : la seule source des soldes et de la banque du Royaume (demandé par
 // le créateur le 24 déc. 2026). Ici, seulement les appels ; src/economy.js décide quoi payer et garde ce qui reste à confirmer.
 //
 // Chaque mouvement porte un numéro (tx) : renvoyé avec le même, l'API ne l'applique qu'une fois, on peut donc réessayer sans risque.
@@ -23,7 +23,7 @@ async function call(path, body = null) {
     const at = Date.now();
     let why;
     try {
-      const res = await fetch(`${config.royApiUrl()}/api/${path}`, {
+      const res = await fetch(`${config.royApiUrl()}/${path}`, {
         method: body ? 'POST' : 'GET', redirect: 'error', signal: AbortSignal.timeout(TRY_MS),
         headers: { Authorization: `Bearer ${config.royApiKey()}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
         ...(body ? { body: JSON.stringify(body) } : {}),

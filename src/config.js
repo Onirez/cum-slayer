@@ -77,7 +77,7 @@ const config = {
   // Salon du casino (🎰┃casino-cum, dans AGENTS) : rapport de la banque à minuit.
   CASINO_CHANNEL_ID: env('CASINO_CHANNEL_ID', '1584972239554478100'),
   // API des ROY, la monnaie du Royaume (src/roy.js). Sans clé, pas de mises ni de récompenses.
-  royApiUrl: () => (process.env.ROY_API_URL || 'https://royaume-games.camilledugas.me').replace(/\/+$/, ''),
+  royApiUrl: () => (process.env.ROY_API_URL || 'https://roy.leroyaume.fun').replace(/\/+$/, ''),
   royApiKey: () => (process.env.ROY_API_KEY || '').trim(),
   // Site web (site/) : adresse publique, et s'il est servi par le pont (sinon aucun lien vers lui dans les messages).
   siteBaseUrl: () => String(process.env.SITE_BASE_URL || 'https://cum-slayer-bridge.fly.dev').replace(/\/$/, ''),

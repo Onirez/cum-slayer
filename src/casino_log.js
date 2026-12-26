@@ -37,7 +37,12 @@ function lines(name) {
   }
   return out;
 }
+// Change dès qu'une partie, un don, economy.json ou un montant du Royaume change : la page ouverte des stats s'y fie.
+function revision({ bank, money, pending }) {
+  const stamp = (f) => { try { const s = fs.statSync(f); return `${s.mtimeMs}:${s.size}`; } catch { return '0'; } };
+  return [...[file(), giftFile(), process.env.ECONOMY_FILE || beside('economy.json')].map(stamp), bank, money, pending].join('_');
+}
 const read = () => lines(file());
 const readGifts = () => lines(giftFile()).sort((a, b) => a.t - b.t);
 
-module.exports = { add, addGift, read, readGifts, file, giftFile, MAX_BYTES };
+module.exports = { add, addGift, revision, read, readGifts, file, giftFile, MAX_BYTES };

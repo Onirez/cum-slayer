@@ -631,7 +631,9 @@ document.addEventListener('click', (event) => {
 document.addEventListener('click', (event) => {
   const th = event.target.closest?.('table[data-sortable] th');
   if (!th) return;
-  const order = th.getAttribute('aria-sort') === 'descending' ? 'ascending' : 'descending';
+  sortTable(th, th.getAttribute('aria-sort') === 'descending' ? 'ascending' : 'descending');
+});
+function sortTable(th, order) {
   for (const other of th.parentElement.children) other.removeAttribute('aria-sort');
   th.setAttribute('aria-sort', order);
   const body = th.closest('table').tBodies[0];
@@ -642,7 +644,37 @@ document.addEventListener('click', (event) => {
     return order === 'ascending' ? diff : -diff;
   });
   body.append(...rows);
-});
+}
+
+// Stats du casino en direct : la page redemande chaque seconde, le serveur répond 204 tant que rien n'a changé. Le tri choisi
+// et le défilement des tables sont gardés.
+let statsBusy = false;
+async function pollStats() {
+  const page = document.querySelector('.st-page[data-rev]');
+  if (!page || statsBusy || document.hidden) return;
+  statsBusy = true;
+  try {
+    const url = new URL(location.href);
+    url.searchParams.set('v', page.dataset.rev);
+    const response = await fetch(url, { cache: 'no-store', credentials: 'same-origin' });
+    if (response.status !== 200) return;
+    const next = new DOMParser().parseFromString(await response.text(), 'text/html').querySelector('.st-page[data-rev]');
+    if (!next || !page.isConnected) return; // session finie, ou autre page ouverte entre-temps
+    const sorted = [...page.querySelectorAll('table')].map((table) => table.querySelector('th[aria-sort]'))
+      .map((th) => th && [th.closest('table').closest('section')?.querySelector('h2').textContent, th.cellIndex, th.getAttribute('aria-sort')]).filter(Boolean);
+    const scrolls = [...page.querySelectorAll('.st-scroll')].map((box) => [box.closest('section')?.querySelector('h2').textContent, box.scrollLeft, box.scrollTop]);
+    page.replaceWith(next);
+    const inCard = (title, selector) => [...next.querySelectorAll('section')].find((s) => s.querySelector('h2').textContent === title)?.querySelector(selector);
+    for (const [title, column, order] of sorted) {
+      const th = inCard(title, 'table[data-sortable]')?.tHead.rows[0].cells[column];
+      if (th) sortTable(th, order);
+    }
+    for (const [title, left, top] of scrolls) inCard(title, '.st-scroll')?.scrollTo(left, top);
+  } catch { /* hors ligne : on réessaie */ } finally {
+    statsBusy = false;
+  }
+}
+setInterval(pollStats, 1000);
 
 // Filtres des logs appliqués sur place : la page ne se recharge pas, seules les lignes changent.
 function logFilters() {

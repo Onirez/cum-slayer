@@ -1,5 +1,5 @@
 'use strict';
-// Faux serveur de l'API des ROY (https://royaume-games.camilledugas.me/api/docs), en mémoire : mêmes routes, mêmes réponses. Pour les tests seulement.
+// Faux serveur de l'API des ROY (https://roy.leroyaume.fun/), en mémoire : mêmes routes, mêmes réponses. Pour les tests seulement.
 //
 // api.fail : pannes des prochains mouvements, une par demande : 'drop' (coupé avant d'être appliqué), 'lost' (appliqué, réponse perdue),
 // 'slow' (appliqué, réponse trop tardive), 'late' (réponse tardive mais à temps : 600 ms) ou un code HTTP (rien n'est appliqué). api.down : plus rien ne répond.
@@ -38,7 +38,7 @@ async function start({ bank = 1_000_000, players = {} } = {}) {
       if (api.down) { req.socket.destroy(); return; }
       const send = (code, body) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
       if (req.headers.authorization !== `Bearer ${KEY}`) { send(401, { message: 'Clé absente ou désactivée.' }); return; }
-      const path = req.url.replace(/^\/api\//, '');
+      const path = req.url.slice(1);
       if (req.method === 'GET') {
         const one = /^players\/(\w+)$/.exec(path);
         const face = ([discordID, balance]) => ({ discordID, username: 'u', displayName: 'U', avatarURL: null, balance });

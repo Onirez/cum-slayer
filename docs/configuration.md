@@ -10,7 +10,7 @@ Tous les réglages passent par l’environnement. `src/config.js` lit ces variab
 | `ROUTINE_WEBHOOK_URL` | URL du webhook qui réveille la routine IA. |
 | `ROUTINE_WEBHOOK_KEY` | Jeton `Bearer` envoyé avec ce webhook. |
 | `ACT_SHARED_SECRET` | Auth de `POST /act` et `POST /run` (Fly). |
-| `ROY_API_KEY` | Clé de l’[API des ROY](https://royaume-games.camilledugas.me/api/docs), qui tient les soldes et la banque du Royaume. Côté serveur seulement, jamais dans une page. |
+| `ROY_API_KEY` | Clé de l’[API des ROY](https://roy.leroyaume.fun/), qui tient les soldes et la banque du Royaume. Côté serveur seulement, jamais dans une page. |
 
 Sans les deux variables de webhook, le pont se connecte quand même à Discord, journalise les déclencheurs, mais n’appelle pas la routine. Sans `ROY_API_KEY`, le casino est fermé : seules les parties à 0 restent possibles. `ROY_API_URL` change l’adresse de l’API (tests).
 
