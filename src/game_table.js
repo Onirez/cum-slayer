@@ -3,11 +3,11 @@
 // Pour les jeux à deux avec défi (échecs, puissance 4) : défi accepter / refuser, délais et messages de défi.
 // Chaque jeu garde ses règles et son affichage. Mise en ROY facultative entre les deux joueurs (src/duel_stakes.js) : le jeu
 // règle la mise dans son finish (stakes.settle).
+const crypto = require('crypto');
 const stakes = require('./duel_stakes');
 const economy = require('./economy');
 
-let seq = 0;
-const newId = () => (Date.now().toString(16) + (seq++).toString(16)).slice(-8).padStart(8, '0');
+const newId = () => crypto.randomBytes(4).toString('hex'); // au hasard : l'identifiant d'une autre partie ne se devine pas
 const WEB = 'web'; // « salon » d'une partie jouée sur le site (site/casino.js), sans message sur Discord
 const DONE_KEEP_MS = 10 * 60_000; // une partie finie reste en mémoire 10 min (clics tardifs sur le message)
 
@@ -18,7 +18,7 @@ function createTable(seats) {
     games,
     get: (id) => games.get(id) || null,
     add(g) { games.set(g.id, g); return g; },
-    reset() { games.clear(); seq = 0; },
+    reset() { games.clear(); },
     busy: (userId) => [...games.values()].some((g) => g.state !== 'done' && seats(g).includes(userId)),
     // Partie en cours d'un joueur (le site la reprend après un rechargement de page).
     of: (userId) => [...games.values()].find((g) => g.state !== 'done' && seats(g).includes(userId)) || null,
@@ -39,7 +39,7 @@ function duelFlow(o) {
     return { ok: true, game: o.table.add(g) };
   }
   // Le défié accepte : qui commence est tiré au sort.
-  function accept(id, userId, now = Date.now(), rand = Math.random) {
+  function accept(id, userId, now = Date.now(), rand = () => crypto.randomInt(2) / 2) {
     const g = o.table.get(id);
     if (!g || g.state !== 'challenge') return { ok: false, reason: 'gone' };
     if (g.b !== userId) return { ok: false, reason: 'not_target' };
