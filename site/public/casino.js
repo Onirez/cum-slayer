@@ -187,17 +187,19 @@
     // Courbe du solde sur 30 jours, demandée à l'ouverture du panneau (au plus une fois par minute).
     const curve = el.querySelector('[data-curve]');
     let curveAt = 0;
-    const day = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', timeZone: 'UTC' });
-    function drawCurve(days) {
-      const list = days.length > 1 ? days : [days[0], days[0]];
-      const values = list.map((d) => d.balance);
-      const low = Math.min(...values); const high = Math.max(...values);
-      const at = (v, i) => `${((i * 300) / (list.length - 1)).toFixed(1)},${(high === low ? 40 : 4 + ((high - v) * 72) / (high - low)).toFixed(1)}`;
-      const line = values.map(at).join(' ');
+    function drawCurve(points) {
+      const list = points.length > 1 ? points : [points[0], points[0]];
+      const values = list.map((p) => p.balance);
+      const low = values.reduce((a, v) => Math.min(a, v)); const high = values.reduce((a, v) => Math.max(a, v));
+      const start = list[0].t; const span = list[list.length - 1].t - start || 1;
+      const at = (t, v) => `${(((t - start) * 300) / span).toFixed(1)},${(high === low ? 40 : 4 + ((high - v) * 72) / (high - low)).toFixed(1)}`;
+      // step : le solde est resté le même jusqu'à ce point, tracé en escalier.
+      const line = list.flatMap((p, i) => (p.step && i ? [at(p.t, list[i - 1].balance), at(p.t, p.balance)] : [at(p.t, p.balance)])).join(' ');
       const diff = values[values.length - 1] - values[0];
-      curve.innerHTML = `<figcaption>Sur ${list.length} jours <b class="${diff < 0 ? 'down' : 'up'}">${diff < 0 ? '−' : '+'}${fmt(Math.abs(diff))}</b></figcaption>
+      const day = (t) => new Date(t).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+      curve.innerHTML = `<figcaption>Depuis le ${day(start)} <b class="${diff < 0 ? 'down' : 'up'}">${diff < 0 ? '−' : '+'}${fmt(Math.abs(diff))}</b></figcaption>
         <svg viewBox="0 0 300 80" preserveAspectRatio="none" role="img" aria-label="Solde de ${fmt(low)} à ${fmt(high)} ROY"><polygon points="0,80 ${line} 300,80"/><polyline points="${line}"/></svg>
-        <p><span>${day(list[0].day)}</span><span>bas ${fmt(low)} · haut ${fmt(high)}</span><span>${day(list[list.length - 1].day)}</span></p>`;
+        <p><span>${day(start)}</span><span>bas ${fmt(low)} · haut ${fmt(high)}</span><span>${day(start + span)}</span></p>`;
       curve.hidden = false;
     }
     async function loadCurve() {

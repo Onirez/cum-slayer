@@ -617,7 +617,8 @@ html:has(:is(.context-media-viewer, .finder)[open]) { overflow: hidden; }
 .shelf-nav button:disabled { opacity: .45; cursor: default; }
 
 /* Jackpots : le fronton de la machine à sous, ses ampoules et ses compteurs à volets. */
-.jk { container-type: inline-size; --rim: 15px; --bulb: radial-gradient(circle, #fff8dc 0 2.3px, #ffd84d 3px, #ffd84d33 4px, transparent 6px); position: relative; padding: var(--rim); border-radius: 16px; background: linear-gradient(#f64f95, #c42b70); }
+.jk { container-type: inline-size; --rim: 15px; --bulb: radial-gradient(circle, #fff8dc 0 2.3px, #ffd84d 3px, #ffd84d33 4px, transparent 6px); position: relative; padding: var(--rim); border-radius: 16px; background: linear-gradient(#f64f95, #c42b70); overflow-x: clip; }
+/* overflow-x : la 2e rangée d'ampoules dépasse à droite, et 2 px suffisaient à faire glisser toute la page sur iPhone. */
 .jk::before, .jk::after { content: ""; position: absolute; inset: 0 var(--rim); background: var(--bulb) 0 0 / 52px var(--rim), var(--bulb) 0 100% / 52px var(--rim); background-repeat: round no-repeat; pointer-events: none; }
 .jk::after { inset-inline: calc(var(--rim) + 26px) calc(var(--rim) - 26px); }
 .jk[hidden] { display: none; }
