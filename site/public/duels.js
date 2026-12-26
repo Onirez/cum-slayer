@@ -86,6 +86,7 @@
       next.set(to, promotion ? pos.get(from)[0] + promotion : pos.get(from));
       next.delete(from);
       picked = null; moves = null; last = { from, to }; check = null;
+      window.sfx.play(pos.has(to) ? 'capture' : 'move');
       sync(next, from);
       paint();
       play({ de: from, vers: to, promotion });
@@ -103,6 +104,7 @@
     function tap(sq, again) {
       if (picked && (moves[picked] || []).includes(sq)) { go(picked, sq); return; }
       picked = moves[sq] && !again ? sq : null;
+      if (picked) window.sfx.play('tap');
       paint();
     }
     el.addEventListener('click', (e) => { const cell = e.target.closest('.ch-sq'); if (cell && moves && e.detail === 0) tap(cell.dataset.sq, picked === cell.dataset.sq); });
@@ -191,6 +193,7 @@
       node.style.setProperty('--r', 5 - row);
       node.style.animationDelay = `${wait}s`;
       discs.push({ node, at: row * 7 + c });
+      if (!still) window.sfx.play('disc', { at: wait + 0.28 });
       layer.append(node);
     }
     function paint(win = null) {
@@ -227,7 +230,7 @@
     const note = h('p', { class: 'pf-note', role: 'status' });
     const dots = [h('span', { class: 'pf-dots own' }), h('span', { class: 'pf-dots foe' })];
     const past = h('ol', { class: 'pf-past', 'aria-label': 'Manches jouées' });
-    const picks = Object.entries(SIGNS).map(([k, name]) => h('button', { type: 'button', class: 'pf-pick', 'data-pick': k, on: () => { if (open) { chosen = k; open = false; paint(); play({ coup: k }); } } }, hand('up', k), h('b', {}, name)));
+    const picks = Object.entries(SIGNS).map(([k, name]) => h('button', { type: 'button', class: 'pf-pick', 'data-pick': k, on: () => { if (open) { chosen = k; open = false; window.sfx.play('tap'); paint(); play({ coup: k }); } } }, hand('up', k), h('b', {}, name)));
     const arena = h('div', { class: 'pf-arena' }, dots[0], dots[1], mine, h('span', { class: 'pf-burst' }), his, note);
     const el = h('div', { class: 'du-board pf' }, arena, h('div', { class: 'pf-picks', role: 'group', 'aria-label': 'Ton coup' }, ...picks), past);
     let g = null;
@@ -270,7 +273,13 @@
         const n = next?.history?.length || 0;
         if (id !== (next?.id || null)) { id = next?.id || null; rounds = n; until = 0; chosen = null; } // partie ouverte en cours de route : rien à rejouer
         g = next;
-        if (n > rounds) { rounds = n; chosen = null; until = performance.now() + (calm.matches ? SHOW_MS - SHAKE_MS : SHOW_MS); }
+        if (n > rounds) {
+          rounds = n; chosen = null; until = performance.now() + (calm.matches ? SHOW_MS - SHAKE_MS : SHOW_MS);
+          const shake = calm.matches ? 0 : SHAKE_MS / 1000;
+          for (let i = 0; i < 3 && shake; i++) window.sfx.play('thump', { at: (i * shake) / 3 });
+          const winner = next.history[n - 1].winner;
+          window.sfx.play(winner === null ? 'push' : winner === next.me ? 'gem' : 'thump', { at: shake, n: 7 });
+        }
         if (g?.pick) chosen = null;
         paint();
       },
@@ -294,6 +303,7 @@
     let sure = false; // « Abandonner » demandé une fois
     let timer = null;
     let rest = 0;
+    let counted = 0; // dernière seconde entendue quand le temps presse
     let foe = null;
     try { foe = JSON.parse(store.get('adversaire')); } catch { /* rien d'enregistré */ }
 
@@ -338,10 +348,22 @@
       else if (mine) write(say, r.error || r.note || '', !r.ok);
       if (before?.id !== g?.id || g?.state === 'done') sure = false;
       if (g?.state === 'done' && before?.id === g.id && before.state !== 'done') over(g);
+      if (g) sounds(before, g);
       const starts = g && g.state !== 'done' && before?.id !== g.id;
       draw();
       if (starts && innerWidth <= 720) scrollTo({ top: 0 }); // sur téléphone, le plateau remonte au-dessus des réglages
     }
+    // Sons : défi reçu, partie lancée, et le coup de l'autre aux échecs (le sien sonne dès qu'il le pose).
+    function sounds(a, g) {
+      const same = a?.id === g.id;
+      if (g.state === 'challenge' && !same && g.me === 1) window.sfx.play('alert');
+      else if (g.state === 'playing' && (!same || a.state === 'challenge')) window.sfx.play('join');
+      if (jeu === 'echecs' && same && (g.log?.length || 0) > (a.log?.length || 0) && (g.turn === g.me || g.state === 'done')) {
+        const san = g.log[g.log.length - 1];
+        window.sfx.play(/[+#]/.test(san) ? 'check' : san.includes('x') ? 'capture' : 'move', { at: 0.05 });
+      }
+    }
+
     // Rythme de relecture : court quand on attend l'autre, long quand c'est à soi (il peut abandonner ou proposer nulle).
     function plan() {
       clearTimeout(timer);
@@ -360,6 +382,7 @@
       const rival = g.players[1 - g.me];
       if (rival.id) choose(rival);
       if (g.result.outcome === 'void') return;
+      window.sfx.play({ win: g.stake ? 'cash' : 'win', lose: 'lose', draw: 'push' }[g.result.outcome], { at: jeu === 'pfc' ? 1.5 : 0.8 });
       ribbon.textContent = g.result.why;
       ribbon.dataset.kind = g.result.outcome;
       ribbon.classList.remove('show'); void ribbon.offsetWidth; ribbon.classList.add('show');
@@ -415,6 +438,9 @@
       const left = Math.max(0, Math.ceil((g.deadline - clock()) / 1000));
       const text = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
       if (g.state === 'challenge') { const t = veil.querySelector('time'); if (t) t.textContent = text; return; }
+      const mine = g.played ? !g.played[g.me] : g.turn === g.me;
+      if (mine && left <= 10 && left > 0 && left !== counted) window.sfx.play('tick');
+      counted = left;
       seats.forEach((s, i) => {
         const his = g.played ? !g.played[i ? g.me : 1 - g.me] : (i === 1) === (g.turn === g.me);
         s.clock.textContent = his && !g.thinking ? text : '';

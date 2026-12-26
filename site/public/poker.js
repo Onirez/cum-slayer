@@ -45,6 +45,28 @@
       if (a && a.state !== 'done' && !b && seatOf(a)) write(say, 'Le bot a redémarré : table fermée, ton tapis est rendu.', true);
       const turn = (g) => g?.turn !== null && g?.seats[g.turn]?.id === user;
       if (turn(b) && !turn(a) && innerWidth <= 720) $('[data-stage]').scrollIntoView({ block: 'start' }); // table et boutons sur le même écran
+      if (a && b) sounds(a, b);
+    }
+
+    // Sons : distribution, mises, couchés, parole, cartes du milieu, gagnant et son tour.
+    function sounds(a, g) {
+      const taken = (t) => t.seats.filter(Boolean).length;
+      const laid = (t) => t.seats.reduce((s, p) => s + (p?.bet || 0), 0);
+      const folded = (t) => t.seats.filter((p) => p?.folded).length;
+      const fresh5 = (g.board?.length || 0) - (a.hands === g.hands ? a.board?.length || 0 : 0);
+      if (taken(g) > taken(a)) window.sfx.play('join');
+      if (g.hands > a.hands) window.sfx.play('shuffle');
+      else if (folded(g) > folded(a)) window.sfx.play('fold');
+      else if (laid(g) > laid(a) || g.pot > a.pot) window.sfx.play('chip');
+      else if (a.state === 'play' && a.turn !== g.turn && g.said) window.sfx.play('knock');
+      for (let i = 0; i < fresh5; i++) window.sfx.play('card', { at: 0.15 + i * 0.12 });
+      if (a.state !== 'pause' && g.state === 'pause' && g.last) {
+        const mine = g.last.rows.find((r) => r.id === user);
+        if (mine?.won) window.sfx.play('cash', { at: 0.6 });
+        else if (mine && mine.net < 0 && g.last.showdown) window.sfx.play('lose', { at: 0.6 });
+        else window.sfx.play('coins', { at: 0.6, vol: 0.6 });
+      }
+      if (g.turn !== null && g.seats[g.turn]?.id === user && !(a.turn !== null && a.seats[a.turn]?.id === user)) window.sfx.play('turn', { at: 0.3 });
     }
 
     // ---------- table ----------
@@ -177,10 +199,10 @@
         main = { text: !ok ? `Entre ${fmt(min)} et ${fmt(max)}` : to === max ? `Tapis · ${fmt(to)}` : `${m.toMatch ? 'Relancer à' : 'Miser'} ${fmt(to)}`, off: !ok, run: play('relancer', { montant: to }) };
       } else if (!g) {
         const n = cave();
-        main = { text: n === null ? `Cave entre ${fmt(rules.minCave)} et ${fmt(rules.maxCave)}` : n > room.state.me.balance ? broke(room.state.me) : `Ouvrir une table · ${fmt(n)}`, off: n === null || n > room.state.me.balance, run: () => act({ action: 'jouer', mise: String(n) }) };
+        main = { text: n === null ? `Cave entre ${fmt(rules.minCave)} et ${fmt(rules.maxCave)}` : n > room.state.me.balance ? broke(room.state.me) : `Ouvrir une table · ${fmt(n)}`, off: n === null || n > room.state.me.balance, run: () => { window.sfx.play('chip'); act({ action: 'jouer', mise: String(n) }); } };
       } else {
         const full = !me && !g.seats.includes(null);
-        main = { text: full ? 'La table est complète' : g.cave > room.state.me.balance ? `Il te faut ${fmt(g.cave)}` : `${dry ? 'Reprendre une cave' : 'S’asseoir'} · ${fmt(g.cave)}`, off: full || g.cave > room.state.me.balance, run: () => act({ action: 'jouer' }) };
+        main = { text: full ? 'La table est complète' : g.cave > room.state.me.balance ? `Il te faut ${fmt(g.cave)}` : `${dry ? 'Reprendre une cave' : 'S’asseoir'} · ${fmt(g.cave)}`, off: full || g.cave > room.state.me.balance, run: () => { window.sfx.play('chip'); act({ action: 'jouer' }); } };
       }
       go.textContent = main.text;
       go.classList.toggle('raise', Boolean(m?.raise));

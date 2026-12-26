@@ -48,6 +48,31 @@
       if (before && before.state !== 'done' && !g) write(say, before.inside ? 'Le bot a redémarré : casse annulé, ta mise est rendue.' : '', true);
       if (g?.state === 'done' && before?.state !== 'done') rest = performance.now() + 900;
       if (g?.inside && before?.state !== g.state && innerWidth <= 720) scrollTo({ top: 0 });
+      if (g && before) sounds(before, g);
+    }
+
+    // Sons : ce qui vient de changer dans le casse, pour l'équipe et pour ceux qui regardent.
+    function sounds(a, g) {
+      if (g.team.length > a.team.length) window.sfx.play('join');
+      const steps = g.steps.slice(a.steps.length);
+      if (g.state === 'coffre' && a.state === 'coffre') {
+        if ((g.entry?.length || 0) > (a.entry?.length || 0)) window.sfx.play('key', { n: g.entry.length * 2 });
+        if (g.tries.length > a.tries.length) {
+          const t = g.tries[g.tries.length - 1];
+          window.sfx.play(g.kind === 'code' ? 'unlock' : 'drill');
+          if (g.kind !== 'code' && t.value !== null) window.sfx.play(t.hint ? 'gem' : 'thump', { at: 0.4, n: 5 });
+        }
+      }
+      if (steps.length) window.sfx.play(steps.every((s) => s.ok) ? 'unlock' : 'alarm');
+      if (g.state !== a.state) {
+        if (g.state === 'done') {
+          const mine = g.result.rows.find((r) => r.id === user);
+          if (g.result.outcome === 'fail') window.sfx.play('alarm');
+          else if (mine) window.sfx.play(mine.net > 0 ? 'cash' : mine.net < 0 ? 'lose' : 'push', { at: 0.5 });
+        } else if (g.state === 'imprevu') window.sfx.play('alert');
+        else if (a.state === 'lobby') window.sfx.play('launch');
+      }
+      if (g.turn === user && a.turn !== user) window.sfx.play('turn', { at: 0.5 });
     }
 
     // ---------- étapes ----------
@@ -56,7 +81,7 @@
     const voters = (ids) => (ids.length ? h('span', { class: 'ca-votes', title: ids.map(nameOf).join(', ') }, ...ids.map((id) => face(member(id)))) : null);
     // Une carte à choisir : dessin, nom, détail, votes.
     function card({ pic, name, text, votes = [], on = votes.includes(user), off, run, cls = '' }) {
-      return h('button', { type: 'button', class: `ca-card ${cls}${on ? ' on' : ''}`, disabled: Boolean(off), 'aria-pressed': on ? 'true' : null, on: run }, icon(pic), h('b', {}, name), text ? h('small', {}, text) : null, voters(votes));
+      return h('button', { type: 'button', class: `ca-card ${cls}${on ? ' on' : ''}`, disabled: Boolean(off), 'aria-pressed': on ? 'true' : null, on: () => { window.sfx.play('tap'); run(); } }, icon(pic), h('b', {}, name), text ? h('small', {}, text) : null, voters(votes));
     }
     const cards = (list, cls = '') => h('div', { class: `ca-cards ${cls}` }, ...list);
     const head = (title, text) => h('header', { class: 'ca-head' }, h('h2', {}, title), text ? h('p', {}, text) : null);
@@ -89,7 +114,7 @@
         ? card({ pic: 'garde', name: rules.doors[n], text: 'Garde repéré', off: true, cls: 'bad' })
         : card({ pic: DOORS[n], name: rules.doors[n], votes, off: !g.inside, run: play('porte', { n }) }))), 'five')],
       imprevu: (g) => [h('div', { class: 'ca-event' }, icon(g.event), head(g.name, `${g.text} Votez.`)),
-        h('div', { class: 'ca-choices' }, ...g.options.map((o, n) => h('button', { type: 'button', class: `ca-choice${o.votes.includes(user) ? ' on' : ''}`, disabled: !g.inside, on: play('reaction', { n }) }, h('b', {}, o.name), h('small', {}, o.effect), voters(o.votes))))],
+        h('div', { class: 'ca-choices' }, ...g.options.map((o, n) => h('button', { type: 'button', class: `ca-choice${o.votes.includes(user) ? ' on' : ''}`, disabled: !g.inside, on: () => { window.sfx.play('tap'); play('reaction', { n })(); } }, h('b', {}, o.name), h('small', {}, o.effect), voters(o.votes))))],
       coffre: (g) => {
         const mine = g.turn === user;
         const left = g.max - g.tries.length;
@@ -185,7 +210,7 @@
       go.disabled = room.busy || Boolean(off || state.no) || wait > 0;
       const no = (!inside && state.no) || '';
       if (no !== refusal) { if (say.textContent === refusal) write(say, no, true); refusal = no; }
-      form.onsubmit = (e) => { e.preventDefault(); if (!go.disabled) act({ action: 'jouer', mise: String(n), role }); };
+      form.onsubmit = (e) => { e.preventDefault(); if (!go.disabled) { window.sfx.play('chip'); act({ action: 'jouer', mise: String(n), role }); } };
     }
     draw();
     room.plan();

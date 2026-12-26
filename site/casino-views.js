@@ -151,7 +151,7 @@ function gamePage({ user, demo, jeu, kind = '', attrs = '', state, panel, back, 
       <section class="jk jk-side" data-jackpots aria-label="Jackpots"${state.me.jackpots.mega ? '' : ' hidden'}><div class="jk-in">${counters(state.me.jackpots)}</div></section>` : ''}</form>
       <div class="cs-stage" data-stage><noscript>Le casino a besoin de JavaScript.</noscript></div>
     </div>
-    <div class="cs-bar"><div><button type="button" class="cs-tool" data-theatre aria-pressed="false" aria-label="Mode théâtre" title="Mode théâtre">${icon('theatre')}</button><a class="cs-tool" href="#regles" aria-label="Règles du jeu" title="Règles du jeu">${icon('info')}</a></div><b aria-hidden="true">cûm slayer</b><span>${back}${lucky(jeu) ? ', plus les jackpots' : ''}</span></div>
+    <div class="cs-bar"><div><button type="button" class="cs-tool" data-theatre aria-pressed="false" aria-label="Mode théâtre" title="Mode théâtre">${icon('theatre')}</button><button type="button" class="cs-tool" data-sound aria-pressed="true" aria-label="Son" title="Son">${icon('sound')}${icon('mute')}</button><a class="cs-tool" href="#regles" aria-label="Règles du jeu" title="Règles du jeu">${icon('info')}</a></div><b aria-hidden="true">cûm slayer</b><span>${back}${lucky(jeu) ? ', plus les jackpots' : ''}</span></div>
   </div>
   <div class="cs-about" id="regles" tabindex="-1">
     <i class="cs-thumb cs-poster-${jeu}" style="background-image:url(/static/casino-${jeu}.webp)" aria-hidden="true"></i>

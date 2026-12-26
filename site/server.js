@@ -42,6 +42,7 @@ function demoAvatarSvg(id, name) {
 const ROOT = path.join(__dirname, '..');
 const STATIC = {
   '/static/style.css': [path.join(__dirname, 'public', 'style.css'), 'text/css; charset=utf-8'],
+  '/static/sounds.js': [path.join(__dirname, 'public', 'sounds.js'), 'text/javascript; charset=utf-8'],
   '/static/casino.js': [path.join(__dirname, 'public', 'casino.js'), 'text/javascript; charset=utf-8'],
   '/static/duels.js': [path.join(__dirname, 'public', 'duels.js'), 'text/javascript; charset=utf-8'],
   '/static/casse.js': [path.join(__dirname, 'public', 'casse.js'), 'text/javascript; charset=utf-8'],

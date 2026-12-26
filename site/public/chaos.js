@@ -33,7 +33,7 @@
     const quit = h('button', { type: 'button', class: 'cx-quit', hidden: true });
     say.after(quit);
 
-    const room = follow(el, 'chaos', { draw, panel, pace: (g) => (!g ? 3000 : g.seats.some((p) => p.id === user) ? 900 : 1500) });
+    const room = follow(el, 'chaos', { draw, panel, took, pace: (g) => (!g ? 3000 : g.seats.some((p) => p.id === user) ? 900 : 1500) });
     const { act } = room;
     const money = purse(room.state.me, act);
     const bet = betBox(form, 'chaos', () => ({ min: 0, max: rules.maxBet, balance: room.state.me.balance }), () => { write(say, ''); panel(); });
@@ -42,7 +42,32 @@
     const me = (g) => g?.seats.find((p) => p.id === user) || null;
     let asked = null; // joker, bombe ou troc en attente d'un choix
 
-    const send = (action, more = {}) => { asked = null; return act({ action, id: game().id, ...more }); };
+    const send = (action, more = {}) => {
+      asked = null;
+      window.sfx.play(action === 'poser' ? 'card' : action === 'crier' ? 'cry' : 'tap');
+      return act({ action, id: game().id, ...more });
+    };
+    // Sons : la carte posée (chaque spéciale a le sien), la pioche, le cri, son tour et la fin.
+    const SPECIAL = { gel: 'freeze', ret: 'swap', gif: 'slap', bombe: 'boom', joker: 'magic', troc: 'swap' };
+    function took(was) {
+      const [a, g] = [was.game, room.state.game];
+      if (!a || !g) return;
+      if (g.seats.length > a.seats.length) window.sfx.play('join');
+      if (a.state === 'wait' && g.state === 'play') window.sfx.play('shuffle');
+      if (a.state === 'play') {
+        if (JSON.stringify([a.top, a.under]) !== JSON.stringify([g.top, g.under]) && g.top) {
+          window.sfx.play('flip');
+          const sound = SPECIAL[wild(g.top) ? g.top : g.top.slice(1)];
+          if (sound) window.sfx.play(sound, { at: 0.1, vol: sound === 'boom' ? 0.6 : 1 });
+        }
+        const drawn = (g.hand?.length || 0) - (a.hand?.length || 0);
+        for (let i = 0; i < Math.min(drawn, 6); i++) window.sfx.play('card', { at: 0.1 + i * 0.09 });
+        if (drawn <= 0 && g.seats.some((p) => p.id !== user && p.cards > (a.seats.find((q) => q.id === p.id)?.cards ?? p.cards))) window.sfx.play('card', { at: 0.2, vol: 0.5 });
+      }
+      if (g.shout && !a.shout) window.sfx.play('alert', { at: 0.3 });
+      if (g.state === 'play' && me(g)?.turn && !me(a)?.turn) window.sfx.play('turn', { at: 0.35 });
+      if (g.result && !a.result && me(g)) window.sfx.play(g.result.winner?.id === user ? 'jackpot' : g.result.winner ? 'lose' : 'push', { at: 0.4 });
+    }
     function playCard(card, all = false) {
       const g = game();
       if (wild(card) && !(card === 'troc' && g.hand.length === 1)) { asked = card; draw(); return; }
@@ -141,7 +166,7 @@
       let main = null;
       if (!g) {
         const n = bet();
-        main = { text: n === null ? `Mise de ${rules.minBet} à ${fmt(rules.maxBet)}, ou 0` : n > room.state.me.balance ? broke(room.state.me) : `Ouvrir une table · ${n ? fmt(n) : 'fun'}`, off: n === null || n > room.state.me.balance, run: () => act({ action: 'jouer', mise: String(n) }) };
+        main = { text: n === null ? `Mise de ${rules.minBet} à ${fmt(rules.maxBet)}, ou 0` : n > room.state.me.balance ? broke(room.state.me) : `Ouvrir une table · ${n ? fmt(n) : 'fun'}`, off: n === null || n > room.state.me.balance, run: () => { window.sfx.play('chip'); act({ action: 'jouer', mise: String(n) }); } };
       } else if (!seat) {
         const no = g.state !== 'wait' ? 'Partie en cours' : g.seats.length >= rules.seats ? 'La table est complète' : g.stake > room.state.me.balance ? `Il te faut ${fmt(g.stake)}` : '';
         main = { text: no || `Rejoindre · ${g.stake ? fmt(g.stake) : 'fun'}`, off: Boolean(no), run: () => act({ action: 'jouer' }) };
