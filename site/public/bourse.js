@@ -63,7 +63,7 @@
     function draw() {
       const { market: m, position: p, top: best, me, life: l } = room.state;
       money.draw(me);
-      now.textContent = `${price(m.price)} ROY`;
+      now.replaceChildren(h('small', {}, '1 CûmCoin = '), `${price(m.price)} ROY`);
       change.replaceChildren(h('span', { class: way(flat(m.hour)) }, `1 h ${pct(m.hour)}`), h('span', { class: way(flat(m.day)) }, `24 h ${pct(m.day)}`), h('span', {}, `Marché ${m.mood}`));
       for (const b of tabs.children) b.setAttribute('aria-pressed', String(b.dataset.span === span));
       if (fresh(chart, span, m.series[span])) curve(m.series[span]);
@@ -83,12 +83,12 @@
       }
       if (fresh(mine, p)) {
         mine.replaceChildren(...[
-          ['Tu détiens', p.units ? `${fmt(p.value)} ROY` : 'Rien pour l’instant'],
+          ['Tu détiens', p.units ? [p.units.toLocaleString('fr-FR', { maximumFractionDigits: 4 }), h('small', {}, 'CûmCoin'), h('small', {}, `= ${fmt(p.value)} ROY`)] : 'Rien pour l’instant'],
           ['En cours', p.units ? signed(p.latent) : '—', way(p.latent)],
           ['Déjà encaissé', signed(p.realized), way(p.realized)],
           ['Vente auto', p.take ? `à ${price(p.take)}` : '—'],
           ['Stop', p.stop ? `à ${price(p.stop)}` : '—'],
-        ].map(([k, v, c]) => h('div', {}, h('dt', {}, k), h('dd', { class: c }, v))));
+        ].map(([k, v, c]) => h('div', {}, h('dt', {}, k), h('dd', { class: c }, ...[v].flat()))));
       }
       if (fresh(news, m.news)) {
         news.replaceChildren(...(m.news.length ? m.news.map((n) => h('li', {}, h('span', {}, n.text), h('b', { class: way(n.pct) }, pct(n.pct)),
