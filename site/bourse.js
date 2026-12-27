@@ -9,11 +9,20 @@ const bourse = require('../src/bourse');
 const economy = require('../src/economy');
 
 const POINTS = 150; // points d'une courbe envoyée à la page
-// Une courbe allégée, à pas de temps égal (les points récents sont plus serrés), qui garde le dernier point : le cours du moment.
+// Une courbe allégée, à pas de temps égal (les points récents sont plus serrés) : de chaque tranche le plus bas et le plus haut,
+// pour ne rater aucun pic, plus le premier point et le cours du moment.
 const thin = (list) => {
-  const step = (list[list.length - 1].t - list[0].t) / POINTS || 1;
-  const slot = (p) => Math.floor((p.t - list[0].t) / step);
-  return list.filter((p, i) => !i || i === list.length - 1 || slot(p) !== slot(list[i - 1]));
+  if (list.length <= POINTS) return list;
+  const step = (list[list.length - 1].t - list[0].t) / (POINTS / 2) || 1;
+  const slots = new Map();
+  for (const p of list) {
+    const k = Math.floor((p.t - list[0].t) / step);
+    const s = slots.get(k) || slots.set(k, [p, p]).get(k);
+    if (p.balance < s[0].balance) s[0] = p;
+    if (p.balance > s[1].balance) s[1] = p;
+  }
+  const keep = new Set([list[0], list[list.length - 1], ...[...slots.values()].flat()]);
+  return list.filter((p) => keep.has(p));
 };
 const RULES = { minTrade: bourse.MIN_TRADE, maxTrade: bourse.MAX_TRADE, maxHeld: bourse.MAX_HELD, fee: bourse.FEE * 100 };
 
@@ -51,4 +60,4 @@ function createBourse({ face }) {
   return { state, act };
 }
 
-module.exports = { createBourse, RULES };
+module.exports = { createBourse, RULES, thin, POINTS };

@@ -1969,6 +1969,13 @@ html:has(:is(.context-media-viewer, .finder)[open]) { overflow: hidden; }
 .bo-chart polygon { fill: var(--green); opacity: .12; }
 .bo-chart.down polyline { stroke: var(--red); }
 .bo-chart.down polygon { fill: var(--red); }
+.bo-plot { position: relative; touch-action: pan-y; cursor: crosshair; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.bo-chart line { stroke: var(--gold, #f5b400); stroke-width: 1.5; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; }
+.bo-even { position: absolute; right: 0; transform: translateY(-115%); padding: 0 5px; border-radius: 4px; background: var(--bg); color: var(--gold, #f5b400); font-weight: 700; pointer-events: none; }
+.bo-cursor { position: absolute; top: 0; bottom: 0; width: 1px; background: #fff8; pointer-events: none; }
+.bo-cursor::after { content: ''; position: absolute; top: var(--y); left: -4px; width: 9px; height: 9px; margin-top: -4px; border-radius: 50%; background: #fff; }
+.bo-cursor b { position: absolute; top: 0; left: 0; padding: 3px 8px; border-radius: 4px; background: var(--control); color: #fff; font-style: normal; white-space: nowrap; }
+.bo-cursor[hidden] { display: none; }
 .bo-chart p { display: flex; justify-content: space-between; gap: 8px; margin: 6px 0 0; }
 .bo-mine { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
 .bo-mine > div { flex: 1 0 110px; padding: 8px 12px; border-radius: 6px; background: var(--bg); }
