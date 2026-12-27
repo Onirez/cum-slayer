@@ -238,6 +238,10 @@ const fresh = (rand) => { fs.rmSync(path.join(tmp, 'bourse.json'), { force: true
   ok(lean.length <= POINTS + 4 && lean.some((p) => p.balance === 2000) && lean.some((p) => p.balance === 10) && lean[0] === long[0] && lean.at(-1) === long.at(-1)
     && lean.every((p, i) => !i || p.t > lean[i - 1].t), 'site : la courbe allégée garde les pics');
 
+  // Les images doivent partir avec le déploiement : .dockerignore n'envoie que les dossiers d'assets listés.
+  const sent = fs.readFileSync(path.join(__dirname, '..', '.dockerignore'), 'utf8').split(/\r?\n/);
+  ok(['', '/*.png', '/*.svg'].every((end) => sent.includes(`!assets/bourse-emojis${end}`)), 'images du baromètre envoyées au serveur');
+
   console.log(fail ? `${fail} échec(s)` : 'OK');
   process.exit(fail ? 1 : 0);
 })();

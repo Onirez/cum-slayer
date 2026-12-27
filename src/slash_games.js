@@ -497,7 +497,7 @@ function createGames({ client, log, slashAllowed }) {
       await refuse(economy.moneyWhy(res) || {
         self: 'Te braquer toi-même ? Même toi tu vaux mieux que ça.',
         cooldown: `Tu sors d'un braquage. Prochaine tentative ${res.until ? at(res.until) : 'dans un moment'}.`,
-        shield: `Cette personne vient de se faire braquer : laisse-la souffler, retente ${res.until ? at(res.until) : 'plus tard'}.`,
+        shield: res.until && braquage.shieldText(res.until),
         jail: `🚔 Tu es en prison : pas de braquage avant ta sortie ${at(economy.jailedUntil(interaction.user.id) || Date.now())}.`,
         poor: `Il te faut au moins ${economy.money(braquage.MIN_BALANCE, false)} pour payer l'amende si ça rate.`,
         broke: `Ce membre a moins de ${economy.money(braquage.MIN_BALANCE, false)} : rien à voler.`,

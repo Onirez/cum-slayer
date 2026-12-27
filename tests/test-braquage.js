@@ -32,6 +32,10 @@ ok(rp.ok && rp.success && eco.balance(P) === 900, 'un membre protégé peut êtr
 let r = await braquage.rob({ thiefId: A, targetId: B, now: NOW, rand: win });
 ok(r.ok && r.success && r.amount === 100 && eco.balance(A) === 1100 && eco.balance(B) === 900, 'réussi : 100 volés sur 1000');
 ok((await braquage.rob({ thiefId: A, targetId: C, now: NOW + H - 1 })).reason === 'cooldown', 'une tentative par heure');
+ok((await braquage.rob({ thiefId: A, targetId: B, now: NOW + H - 1 })).reason === 'shield', 'victime à l\'abri : son délai passe avant le sien');
+const solde = (id, at) => eco.balanceMessage(id, null, at).embeds[0].description;
+ok(solde(B, NOW + 30 * 60_000).includes('à l\'abri encore 23 h 30') && solde(B, NOW + 24 * H).includes('braquable maintenant'), 'solde : temps d\'abri restant, puis braquable');
+ok(braquage.left(1) === '1 min' && braquage.left(59 * 60_000) === '59 min' && braquage.left(5 * H + 23 * 60_000) === '5 h 23' && braquage.left(2 * H + 60_000) === '2 h 01' && braquage.shieldText(NOW + 5 * H, NOW).includes('encore **5 h 00**'), 'temps restant à la minute');
 const sh = await braquage.rob({ thiefId: C, targetId: B, now: NOW + 10 * 60_000, rand: win });
 ok(sh.reason === 'shield' && sh.until === NOW + 24 * H, 'victime à l\'abri 24 h');
 
