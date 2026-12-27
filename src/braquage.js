@@ -72,9 +72,10 @@ async function rob({ thiefId, targetId, now = Date.now(), rand = () => crypto.ra
   if (economy.jailedUntil(thiefId, now)) return { ok: false, reason: 'jail' };
   await economy.fresh(thiefId, targetId);
   const st = load();
+  // L'abri d'abord : même en attente de sa prochaine tentative, on apprend quand la victime redevient braquable.
+  if (now < (st.shield[targetId] || 0)) return { ok: false, reason: 'shield', until: st.shield[targetId] };
   const next = (st.tries[thiefId] || 0) + COOLDOWN_MS;
   if (now < next) return { ok: false, reason: 'cooldown', until: next };
-  if (now < (st.shield[targetId] || 0)) return { ok: false, reason: 'shield', until: st.shield[targetId] };
   const mine = economy.balance(thiefId);
   const theirs = economy.balance(targetId);
   if (mine < MIN_BALANCE) return { ok: false, reason: 'poor' };
@@ -106,6 +107,19 @@ function status(id, now = Date.now()) {
 }
 
 // ---------- messages ----------
+// Temps qu'il reste, à la minute près (Discord arrondit à l'heure) : « 5 h 23 » ou « 12 min ».
+function left(ms) {
+  const min = Math.max(1, Math.ceil(ms / 60_000));
+  return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')}`;
+}
+const shieldText = (until, now = Date.now()) => `Cette personne vient de se faire braquer : à l'abri encore **${left(until - now)}**, braquable à <t:${Math.ceil(until / 1000)}:t>.`;
+// Sous son /roy solde (demandé par le créateur le 27 déc. 2026) : braquable ou non, et dans combien de temps.
+function profileLine(id, now = Date.now()) {
+  const { shielded_until: until } = status(id, now);
+  if (until) return `🛡️ **Braquage** · à l'abri encore ${left(until - now)} (jusqu'à <t:${Math.ceil(until / 1000)}:t>)`;
+  if (economy.closedFor(id)) return null;
+  return `🔫 **Braquage** · ${economy.balance(id) < MIN_BALANCE ? 'à sec, rien à voler' : 'braquable maintenant'}`;
+}
 const pick = (list, rand = Math.random) => list[Math.floor(rand() * list.length)];
 const PHRASES = {
   win: ['Cagoule, sac de sport, et hop. Propre.', 'Il ne fallait pas laisser traîner son portefeuille.', 'Un braquage digne d\'un film. Un mauvais film, mais quand même.'],
@@ -158,4 +172,6 @@ function commandPayload() {
   };
 }
 
-module.exports = { COMMAND_NAME, SUCCESS, SHARE, FINE, MAX_STAKE, MIN_BALANCE, COOLDOWN_MS, SHIELD_MS, BANK_SHIELD_MS, BANK, ALARM_MAX, ALARM_RISK, ALARM_DECAY_MS, alarm, alarmText, teamStart, teamEnd, stats, boardMessage, rob, status, resultMessage, commandPayload };
+economy.balanceExtra(profileLine);
+
+module.exports = { COMMAND_NAME, SUCCESS, SHARE, FINE, MAX_STAKE, MIN_BALANCE, COOLDOWN_MS, SHIELD_MS, BANK_SHIELD_MS, BANK, ALARM_MAX, ALARM_RISK, ALARM_DECAY_MS, alarm, alarmText, left, shieldText, profileLine, teamStart, teamEnd, stats, boardMessage, rob, status, resultMessage, commandPayload };

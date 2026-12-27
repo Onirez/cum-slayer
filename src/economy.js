@@ -903,11 +903,11 @@ function divest(id, amount, now = Date.now()) {
   bankMove(doc, null, -amount, now); save(doc);
   return { ok: true };
 }
-// Branchés par la bourse, qui dépend de ce module : parties de casino réglées, et sa ligne sous /roy solde.
+// Branchés par les modules qui dépendent de celui-ci : parties de casino réglées (bourse), et leurs lignes sous /roy solde.
 let casinoNews = null;
 const onCasino = (fn) => { casinoNews = fn; };
-let extraLine = () => null;
-const balanceExtra = (fn) => { extraLine = fn; };
+const extraLines = [];
+const balanceExtra = (fn) => { extraLines.push(fn); };
 
 // Classement : seulement les membres encore sur le serveur (src/on_server.js).
 function ladder(doc = load()) {
@@ -978,7 +978,7 @@ function balanceMessage(userId, who = null, now = Date.now(), claimed = null) {
     p.joker ? '🃏 **Joker** · prêt, il sauve ta série une fois' : null,
     p.loan ? `🏦 **Prêt** · ${fmt(loanDue(p, parisDay(now)))} repris au quotidien` : !loanRefusal(doc, userId, now) ? `🏦 **Prêt** · ${fmt(LOAN)} possibles, \`/roy pret\`` : null,
     closed ? null : `💬 **En parlant** · ${fmt(talked)} / ${fmt(TALK_DAILY_CAP)} aujourd'hui`,
-    extraLine(userId),
+    ...extraLines.map((line) => line(userId, now)),
     casino ? RULE : null, // sans casino, le séparateur des commandes suffit
   ];
   const m = msg({

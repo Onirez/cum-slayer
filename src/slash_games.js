@@ -365,18 +365,16 @@ function createGames({ client, log, slashAllowed }) {
     if (!(await allowed(interaction))) return;
     const userId = interaction.user.id;
     if (ownerId && ownerId !== userId) { await priv(interaction, 'Ce portefeuille n\'est pas le tien : « Retour », puis « Mon portefeuille ».'); return; }
-    // « Fermer » ouvre la fenêtre qui va avec les positions de qui clique.
-    const kind = action === 'sell' ? bourse.closeKind(userId) : { part: 'sell', spart: 'cover' }[action] || (['buy', 'short', 'orders', 'sorders'].includes(action) ? action : null);
-    if (action === 'sell' && !kind) { await priv(interaction, 'Tu n\'as aucune position à fermer.'); return; }
+    // « Fermer » ouvre la fenêtre qui va avec les positions de qui clique. half, all… : boutons des portefeuilles déjà affichés.
+    const closing = ['sell', 'part', 'spart', 'half', 'all', 'shalf', 'sall'].includes(action);
+    const kind = closing ? bourse.closeKind(userId) : ['buy', 'short', 'orders', 'sorders'].includes(action) ? action : null;
+    if (closing && !kind) { await priv(interaction, 'Tu n\'as aucune position à fermer.'); return; }
     if (kind) { await interaction.showModal(bourse.modal(kind)).catch((err) => log(`bourse modal ${kind} failed: ${err.message}`)); return; }
     if (action === 'refresh') { await show(interaction, marketOpts()); return; }
     if (action === 'life') { await show(interaction, { ...duelOpts(bourse.lifeMessage()), files: chartFile('tout') }); return; }
     if (action === 'top') { await show(interaction, duelOpts(bourse.topMessage())); return; }
     await economy.fresh(userId, null);
-    if (action === 'me') { await showWallet(interaction); return; }
-    const res = bourse.sell(userId, action === 'all' || action === 'sall' ? 1 : 0.5, Date.now(), null, action[0] === 's');
-    if (!res.ok) { await priv(interaction, bourse.whyText(res)); return; }
-    await showWallet(interaction, bourse.soldText(res));
+    if (action === 'me') await showWallet(interaction);
   }
   async function handleBourseModal(interaction, kind) {
     if (!(await allowed(interaction))) return;
@@ -497,7 +495,7 @@ function createGames({ client, log, slashAllowed }) {
       await refuse(economy.moneyWhy(res) || {
         self: 'Te braquer toi-même ? Même toi tu vaux mieux que ça.',
         cooldown: `Tu sors d'un braquage. Prochaine tentative ${res.until ? at(res.until) : 'dans un moment'}.`,
-        shield: `Cette personne vient de se faire braquer : laisse-la souffler, retente ${res.until ? at(res.until) : 'plus tard'}.`,
+        shield: res.until && braquage.shieldText(res.until),
         jail: `🚔 Tu es en prison : pas de braquage avant ta sortie ${at(economy.jailedUntil(interaction.user.id) || Date.now())}.`,
         poor: `Il te faut au moins ${economy.money(braquage.MIN_BALANCE, false)} pour payer l'amende si ça rate.`,
         broke: `Ce membre a moins de ${economy.money(braquage.MIN_BALANCE, false)} : rien à voler.`,

@@ -325,7 +325,8 @@ const onlyCurve = (m) => m.components.flatMap((r) => r.components).every((b) => 
   assert.ok(!last().reply.flags && /Braquage/.test(last().reply.embeds[0].title) && last().reply.allowedMentions.users.join() === B, '/braquage : résultat public, seule la victime notifiée');
   client.emit('interactionCreate', sub(A, 'braquage', null, { id: B, bot: false }));
   await wait();
-  assert.ok(last().reply.flags === 64 && /Prochaine tentative/.test(last().reply.content), '/braquage : une tentative par heure');
+  // Premier vol réussi (au hasard) : la victime est à l'abri, et ce délai-là passe avant celui du braqueur.
+  assert.ok(last().reply.flags === 64 && /Prochaine tentative|à l'abri encore/.test(last().reply.content), '/braquage : pas deux fois de suite');
 
   // /roy donner
   const give = (user, target, amount) => ({ ...cmd(user, 'roy'), options: { getSubcommand: () => 'donner', getUser: () => target, getMember: () => ({}), getInteger: () => amount, getString: () => null } });

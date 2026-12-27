@@ -449,9 +449,14 @@ function walletMessage(id, { name = null, note = null } = {}) {
     ] : []),
     `${dot(p.realized)} **Déjà encaissé** · ${signed(p.realized)}`,
   ];
+  // Peu de boutons (demandé par le créateur le 27 déc. 2026) : « Fermer » ouvre la fenêtre où l'on choisit la part de chaque côté.
+  const both = p.units && short.units;
+  const autos = [
+    ...(p.units ? [btn(`orders:${id}`, both ? 'Auto long' : 'Ordres auto', 2, '🤖')] : []),
+    ...(short.units ? [btn(`sorders:${id}`, both ? 'Auto short' : 'Ordres auto', 2, '🤖')] : []),
+  ];
   const rows = [
-    ...(p.units ? [[btn(`half:${id}`, 'Vendre ½', 2, '➗'), btn(`all:${id}`, 'Tout vendre', 4, '💰'), btn(`part:${id}`, 'Vendre … %', 2, '✂️'), btn(`orders:${id}`, 'Ordres du long', 2, '🤖')]] : []),
-    ...(short.units ? [[btn(`shalf:${id}`, 'Fermer ½ short', 2, '➗'), btn(`sall:${id}`, 'Fermer le short', 4, '💰'), btn(`spart:${id}`, 'Fermer … % short', 2, '✂️'), btn(`sorders:${id}`, 'Ordres du short', 2, '🤖')]] : []),
+    ...(open ? [[btn(`part:${id}`, 'Fermer', 4, '💰'), ...autos]] : []),
     [btn('buy', 'Long', 3, '📈'), btn('short', 'Short', 4, '📉'), BACK],
   ];
   return {
@@ -475,7 +480,7 @@ function topMessage() {
     allowed_mentions: NO_PING,
   };
 }
-const input = (id, label, placeholder, required) => ({ type: 1, components: [{ type: 4, custom_id: id, label, style: 1, placeholder, required, max_length: 10 }] });
+const input = (id, label, placeholder, required, value) => ({ type: 1, components: [{ type: 4, custom_id: id, label, style: 1, placeholder, required, max_length: 10, ...(value ? { value } : {}) }] });
 const ORDER_INPUTS = [input('take', 'Vendre tout seul à +… % (facultatif)', 'ex. 10', false), input('stop', 'Vendre tout seul à -… % (facultatif)', 'ex. 5', false)];
 const SHORT_INPUTS = [input('take', 'Gain auto si le cours baisse de … %', 'ex. 10', false), input('stop', 'Stop auto si le cours monte de … %', 'ex. 5', false)];
 const AMOUNT = input('amount', `Montant en ROY (${MIN_TRADE} à ${MAX_TRADE})`, '500, 2k, max', true);
@@ -483,8 +488,8 @@ const MODALS = {
   buy: { title: `Long : acheter du ${NAME}`, components: [AMOUNT, ...ORDER_INPUTS] },
   short: { title: `Short : parier sur la baisse`, components: [AMOUNT, ...SHORT_INPUTS] },
   sorders: { title: 'Ordres automatiques du short', components: SHORT_INPUTS },
-  sell: { title: 'Fermer le long', components: [input('part', 'Part à fermer, en % (100 = tout)', 'ex. 30', true)] },
-  cover: { title: 'Fermer le short', components: [input('part', 'Part à fermer, en % (100 = tout)', 'ex. 30', true)] },
+  sell: { title: 'Fermer le long', components: [input('part', 'Part à fermer, en % (100 = tout)', 'ex. 30', true, '100')] },
+  cover: { title: 'Fermer le short', components: [input('part', 'Part à fermer, en % (100 = tout)', 'ex. 30', true, '100')] },
   // Long et short à la fois : une case chacun, vide : on n'y touche pas.
   close: { title: 'Fermer mes positions', components: [input('long', 'Long : % à fermer (vide : on garde)', 'ex. 50', false), input('short', 'Short : % à fermer (vide : on garde)', 'ex. 100', false)] },
   orders: { title: 'Ordres automatiques', components: ORDER_INPUTS },
