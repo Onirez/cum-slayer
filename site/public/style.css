@@ -1955,6 +1955,8 @@ html:has(:is(.context-media-viewer, .finder)[open]) { overflow: hidden; }
 .cs-bourse .cs-stage { background: radial-gradient(ellipse at 70% 0%, #1d3f55, transparent 66%), var(--rail-bg); }
 .bo-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px; }
 .bo-price { display: block; font: 800 2.3rem/1.1 var(--font); font-variant-numeric: tabular-nums; }
+.bo-price small { color: var(--muted); font-size: .55em; }
+.bo-mine dd small { display: block; color: var(--muted); font-size: .78rem; font-weight: 600; }
 .bo-change { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 4px 0 0; color: var(--muted); font-size: .86rem; font-weight: 600; }
 .cs-bourse .cs-stage .up { color: var(--green); }
 .cs-bourse .cs-stage .down { color: var(--red); }
