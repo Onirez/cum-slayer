@@ -35,9 +35,17 @@
     const mine = h('dl', { class: 'bo-mine' });
     const life = h('dl', { class: 'bo-mine bo-life' }); // avec « Tout »
     const news = h('ul', { class: 'bo-news' });
+    // Historique des nouvelles : la page 1 suit le direct, les autres sont demandées au serveur.
+    let page = 1; let older = null;
+    const turn = (to) => { window.sfx.play('tap'); page = to; if (to > 1) room.act({ action: 'nouvelles', page: to }); else draw(); };
+    const step = (label, name, to) => h('button', { type: 'button', 'aria-label': name, on: () => turn(to()) }, label);
+    const where = h('span', {});
+    const pager = h('nav', { class: 'bo-pager', 'aria-label': 'Pages des nouvelles' },
+      step('«', 'Les plus récentes', () => 1), step('‹', 'Page plus récente', () => page - 1), where,
+      step('›', 'Page plus ancienne', () => page + 1), step('»', 'Les plus anciennes', () => room.state.news.pages));
     const top = h('ol', { class: 'bo-top' });
     stage.replaceChildren(h('div', { class: 'bo-head' }, h('div', {}, now, change), tabs), chart, gauge, life, mine,
-      h('div', { class: 'bo-lists' }, h('section', {}, h('h3', {}, 'Nouvelles'), news), h('section', {}, h('h3', {}, 'Meilleurs traders'), top)));
+      h('div', { class: 'bo-lists' }, h('section', {}, h('h3', {}, 'Nouvelles'), news, pager), h('section', {}, h('h3', {}, 'Meilleurs traders'), top)));
 
     const room = follow(el, 'bourse', { draw, panel, pace: () => 4000 });
     const { act } = room;
@@ -177,10 +185,21 @@
           ['Déjà encaissé', signed(p.realized), way(p.realized)],
         ].map(([k, v, c]) => h('div', { class: c === 'bo-side' ? c : null }, h('dt', {}, k), h('dd', { class: c === 'bo-side' ? null : c }, ...[v].flat()))));
       }
-      if (fresh(news, m.news)) {
-        news.replaceChildren(...(m.news.length ? m.news.map((n) => h('li', {}, h('span', {}, n.text), h('b', { class: way(n.pct) }, pct(n.pct)),
-          h('time', {}, new Date(n.at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })))) : [h('li', {}, 'Calme plat pour l’instant.')]));
+      if (room.state.older) older = room.state.older;
+      const total = room.state.news.pages;
+      page = Math.min(page, total);
+      const view = page === 1 ? room.state.news : older?.page === page ? older : null;
+      if (view && fresh(news, view.rows, page)) {
+        const today = new Date().toDateString();
+        const when = (t) => new Date(t).toLocaleString('fr-FR', new Date(t).toDateString() === today ? { hour: '2-digit', minute: '2-digit' } : { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+        news.replaceChildren(...(view.rows.length ? view.rows.map((n) => h('li', {}, h('span', {}, n.text), h('b', { class: way(n.pct) }, pct(n.pct)),
+          h('time', {}, when(n.at)))) : [h('li', {}, 'Calme plat pour l’instant.')]));
       }
+      where.textContent = `${page} / ${total}`;
+      pager.hidden = total < 2;
+      const [first, previous, , next, last] = pager.children;
+      first.disabled = previous.disabled = room.busy || page <= 1;
+      next.disabled = last.disabled = room.busy || page >= total;
       if (fresh(top, best)) top.replaceChildren(...(best.length ? best.map((r) => h('li', {}, face(r), h('span', {}, r.name || 'Quelqu’un'), h('b', { class: way(r.total) }, signed(r.total)))) : [h('li', {}, 'Personne n’a encore investi.')]));
       if (fresh(stats, p.cost, short.cost)) stats.replaceChildren(...[['Investi en cours', p.cost + short.cost ? fmt(p.cost + short.cost) : '—'], [`Frais`, `${rules.fee} %`], ['Au plus par membre', fmt(rules.maxHeld)]].map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v))));
       panel();

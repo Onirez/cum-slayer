@@ -49,7 +49,8 @@ const SWING_NEWS = 0.0025; // à partir de là, c'est une nouvelle
 const ALERT = 0.07; // variation sur 1 h qui mérite une alerte dans le salon : environ une par jour
 const ALERT_EVERY_MS = 3_600_000;
 const DAY = 86_400_000;
-const NEWS_KEPT = 10;
+const NEWS_KEPT = 2000; // l'historique que le site feuillette : des mois, sans laisser grossir bourse.json sans fin
+const NEWS_SHOWN = 8; // sur le message Discord, et par page sur le site
 const TOP = 10;
 
 let rand = () => crypto.randomInt(2 ** 32) / 2 ** 32;
@@ -140,8 +141,8 @@ function alert(now) {
 }
 
 const RUMORS = {
-  1: ['Une baleine achète en silence', 'Un influenceur du Royaume en dit du bien', 'La banque laisse fuiter de bons chiffres', 'Tout le monde en veut, personne ne sait pourquoi'],
-  [-1]: ['Une baleine vide son sac', 'Rumeur de piratage, jamais confirmée', 'Un influenceur du Royaume retourne sa veste', 'Vent de panique sans raison connue'],
+  1: ['Une baleine achète en silence', 'Un influenceur en dit du bien', 'De bons chiffres ont fuité', 'Tout le monde en veut'],
+  [-1]: ['Une baleine vide son sac', 'Rumeur de piratage', 'Un influenceur retourne sa veste', 'Panique sans raison'],
 };
 // Minuterie du pont : un pas par minute. Pont arrêté : le cours reprend où il en était, sans rattraper.
 function sweep(now = Date.now()) {
@@ -290,6 +291,13 @@ function quote(now = Date.now()) {
     high: Math.max(...prices), low: Math.min(...prices), mood: mood(heat(now)), news: d.news.slice(0, 5),
   };
 }
+// Une page de l'historique des nouvelles, la plus récente d'abord ; page hors limites : la plus proche.
+function newsPage(page = 1) {
+  const { news } = state();
+  const pages = Math.max(1, Math.ceil(news.length / NEWS_SHOWN));
+  const at = Math.min(pages, Math.max(1, Math.trunc(page) || 1));
+  return { rows: news.slice((at - 1) * NEWS_SHOWN, at * NEWS_SHOWN), page: at, pages, total: news.length };
+}
 // Depuis l'ouverture, au plus fin qu'on ait gardé : à la minute pour les dernières 24 h, à l'heure sur 30 jours, au jour avant.
 function whole(d) {
   const before = (list, next) => (next.length ? list.filter((p) => p[0] < next[0][0]) : list);
@@ -360,6 +368,10 @@ const COINS_FMT = (u) => u.toLocaleString('fr-FR', { maximumFractionDigits: 4 })
 // Le cours en gros : on lit ce que vaut un coin.
 const priceLine = (price) => `## 1 ${NAME} = ${economy.coin()} ${economy.fmt(Math.round(price))} ${economy.UNIT}`;
 
+// Sur le marché (demandé par le créateur le 27 déc. 2026, pour l'alléger) : les dernières nouvelles dans l'ordre, la plus récente en
+// haut, une ligne courte en petit chacune, sans heure (Discord l'encadre et la fait passer à la ligne).
+const RULE = '━'.repeat(16);
+const newsLines = (news) => news.slice(0, NEWS_SHOWN).map((n) => `-# ${dot(n.pct)} **${pct(n.pct)}** · ${n.text}`).join('\n');
 // Le marché : public, avec la courbe des 24 h (ajoutée en image par src/slash_games.js).
 function marketMessage(now = Date.now()) {
   const q = quote(now);
@@ -373,8 +385,9 @@ function marketMessage(now = Date.now()) {
         `${moveDot(q.hour)} **1 h** ${pct(q.hour)} · ${moveDot(q.day)} **24 h** ${pct(q.day)}`,
         `⬆️ ${economy.fmt(Math.round(q.high))} · ⬇️ ${economy.fmt(Math.round(q.low))} · marché ${q.mood}`,
       ].join('\n'),
-      fields: [{ name: 'Baromètre des traders', value: barometer() },
-        ...(q.news.length ? [{ name: 'Nouvelles', value: q.news.map((n) => `${dot(n.pct)} ${n.text} · **${pct(n.pct)}** <t:${Math.floor(n.at / 1000)}:R>`).join('\n') }] : [])],
+      // Un trait au-dessus de chaque bloc : le cours, les traders, les nouvelles se lisent à part.
+      fields: [{ name: RULE, value: `**Baromètre des traders**\n${barometer()}` },
+        ...(q.news.length ? [{ name: RULE, value: `**Dernières nouvelles**\n${newsLines(state().news)}` }] : [])],
       image: { url: 'attachment://bourse.png' },
       footer: { text: `Long : tu gagnes s'il monte · short : s'il baisse · 50/50 en moyenne · frais ${FEE * 100} % à l'entrée et à la sortie` },
     }],
@@ -530,8 +543,8 @@ function commandPayload() {
 }
 
 module.exports = {
-  ALERT, onAlert, COMMAND_NAME, NAME, START, FEE, MIN_TRADE, MAX_TRADE, MAX_HELD, MARKET_SHARE, SHORT_STOP, TICK_MS, SWING, SWING_MAX, BUTTON_RE, MODAL_RE,
-  setLog, resetForTests, setVoiceCount, pulse, heat, move, sweep, heist, casino, buy, sell, setOrders, position, marketValue, quote, series, lifetime, ranking,
+  ALERT, NEWS_SHOWN, onAlert, COMMAND_NAME, NAME, START, FEE, MIN_TRADE, MAX_TRADE, MAX_HELD, MARKET_SHARE, SHORT_STOP, TICK_MS, SWING, SWING_MAX, BUTTON_RE, MODAL_RE,
+  setLog, resetForTests, setVoiceCount, pulse, heat, move, sweep, heist, casino, buy, sell, setOrders, position, marketValue, quote, newsPage, series, lifetime, ranking,
   marketMessage, lifeMessage, walletMessage, topMessage, modal, closeKind, closeBoth, sentiment, barometer, EMOJI_KEYS, parsePct, parsePart, whyText, boughtText, soldText, commandPayload,
 };
 
