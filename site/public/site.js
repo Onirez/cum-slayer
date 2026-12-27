@@ -329,7 +329,7 @@ function enableShell() {
     for (const drop of document.querySelectorAll('details.drop[open]')) if (!drop.contains(event.target)) drop.open = false;
     if (hit('[data-menu]')) setMenu(!document.body.classList.contains('menu-open'));
     else if (hit('[data-veil]')) setMenu(false);
-    else if (hit('[data-rail]')) {
+    else if (hit('button[data-rail]')) { // pas [data-rail] seul : <body> le porte aussi, tout clic basculerait le menu
       if (document.body.classList.contains('menu-open')) { setMenu(false); return; }
       const mini = document.querySelector('.rail').offsetWidth > 100; // une fenêtre étroite le réduit d'elle-même
       document.body.dataset.rail = mini ? 'mini' : 'full';
