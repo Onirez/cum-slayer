@@ -1,6 +1,6 @@
 'use strict';
-// Commandes et boutons des jeux : /duel (pierre-feuille-ciseaux, échecs, puissance 4), /roy, /braquage, /casse, /blackjack, /mines, /pont, /crash, /roulette,
-// /poker, /chaos, /reflexe, /qui-a-dit, avec une minuterie commune pour les délais. Extrait de slash_handlers.js ;
+// Commandes et boutons des jeux : /duel (pierre-feuille-ciseaux, échecs, puissance 4), /roy, /braquage, /casse, /blackjack, /mines, /pont, /hilo, /crash, /roulette,
+// /baccarat, /poker, /chaos, /reflexe, /qui-a-dit, avec une minuterie commune pour les délais. Extrait de slash_handlers.js ;
 // le pont fournit client, log et slashAllowed. Aucun modèle, aucune modification Discord. chatGame lance aussi ces commandes
 // depuis la conversation (src/jeux_chat.js).
 const { ChannelType, PermissionFlagsBits } = require('discord.js');
@@ -13,6 +13,8 @@ const puissance4 = require('./puissance4');
 const mines = require('./mines');
 const cascade = require('./cascade');
 const pont = require('./pont');
+const hilo = require('./hilo');
+const baccarat = require('./baccarat');
 const crash = require('./crash');
 const roulette = require('./roulette');
 const poker = require('./poker');
@@ -81,6 +83,7 @@ function createGames({ client, log, slashAllowed }) {
   // le 26 déc. 2026). Jamais si la partie a déjà un message ailleurs : les autres la voient et la jouent.
   const DROP = {
     blackjack: (id, user) => blackjack.abort(id, user), mines: (id, user) => mines.abort(id, user), pont: (id, user) => pont.abort(id, user),
+    hilo: (id, user) => hilo.abort(id, user), baccarat: (id, user) => baccarat.clear(id, user),
     crash: (id, user) => crash.abort(id, user), roulette: (id, user) => roulette.clear(id, user), casse: (id, user) => casse.quit(id, user),
     poker: (id, user) => poker.quit(id, user), chaos: (id, user) => chaos.quit(id, user),
     pfc: (id, user) => duel.refuse(id, user), echecs: (id, user) => echecs.refuse(id, user), puissance4: (id, user) => puissance4.refuse(id, user),
@@ -695,10 +698,10 @@ function createGames({ client, log, slashAllowed }) {
 
   // ---- jeux à plusieurs joués depuis le site (site/) : même partie, même message dans le salon ----
   // Tout jeu à plusieurs lancé sur le site est publié dans le salon du casino (demandé par le créateur le 24 déc. 2026) : défis (seul
-  // le défié est notifié, comme avec /duel), manches de crash, casses, tours de roulette, tables de poker et de Chaos, avec leurs boutons. post : ce premier message, envoyé par
+  // le défié est notifié, comme avec /duel), manches de crash, casses, tours de roulette et de baccarat, tables de poker et de Chaos, avec leurs boutons. post : ce premier message, envoyé par
   // send(corps, message à reprendre). sync : une action faite sur le site met à jour le message, s'il y en a un.
   const pfcMessage = (g) => ({ pending: duel.challengeMessage, playing: duel.roundMessage }[g.state]?.(g) || g.end);
-  const RENDER = { echecs: echecs.gameMessage, puissance4: puissance4.gameMessage, pfc: pfcMessage, crash: crash.render, casse: casse.gameMessage, roulette: roulette.gameMessage, poker: poker.gameMessage, chaos: chaos.gameMessage };
+  const RENDER = { echecs: echecs.gameMessage, puissance4: puissance4.gameMessage, pfc: pfcMessage, crash: crash.render, casse: casse.gameMessage, roulette: roulette.gameMessage, baccarat: baccarat.gameMessage, poker: poker.gameMessage, chaos: chaos.gameMessage };
   function syncSite(name, g, res = {}) {
     if (name === 'casse') casseLog(g);
     if (name === 'poker') { pokerLog(g); showHands(g); }
@@ -710,7 +713,7 @@ function createGames({ client, log, slashAllowed }) {
     else pushLive(g, RENDER[name], name);
   }
   const memberName = (id) => { for (const guild of client.guilds?.cache?.values() || []) { const m = guild.members.cache.get(id); if (m) return nameOf(m.user, m); } return null; };
-  const siteLast = { crash: null, roulette: null }; // message de la dernière manche de ces jeux lancée sur le site
+  const siteLast = { crash: null, roulette: null, baccarat: null }; // message de la dernière manche de ces jeux lancée sur le site
   async function postSite(name, g, send) {
     const { state } = g;
     if (name === 'pfc') g.names = { [g.a]: memberName(g.a), [g.b]: memberName(g.b) };
@@ -723,7 +726,7 @@ function createGames({ client, log, slashAllowed }) {
       if (name in siteLast) siteLast[name] = taken ? null : m;
       if (taken) { await m.delete().catch(() => {}); return; } // affichée entre-temps par quelqu'un avec la commande
       g.message = m;
-      if (name === 'crash') { g.shownAt = Date.now(); showed(view, m); } else if (['casse', 'roulette', 'poker', 'chaos'].includes(name)) g.channelId = m.channelId;
+      if (name === 'crash') { g.shownAt = Date.now(); showed(view, m); } else if (['casse', 'roulette', 'baccarat', 'poker', 'chaos'].includes(name)) g.channelId = m.channelId;
       log(`site ${name} posted id=${g.id} channel=${m.channelId}`);
       if (g.state !== state) syncSite(name, g); // accepté, retiré ou décollé pendant l'envoi
     } catch (err) {
@@ -939,6 +942,47 @@ function createGames({ client, log, slashAllowed }) {
     for (const g of pont.sweep()) {
       log(`pont timeout id=${g.id} outcome=${g.result.outcome} net=${g.result.net}`);
       if (g.message) g.message.edit(duelOpts(pont.gameMessage(g))).catch((err) => log(`pont sweep edit failed: ${err.message}`));
+    }
+  }
+
+  // ---- /hilo (src/hilo.js) : la carte suivante, plus haute ou plus basse ----
+  const hiloWhy = (res) => ({
+    gone: 'Cette partie est terminée depuis trop longtemps : relance avec `/hilo`.', not_player: 'Seul le joueur de cette partie peut jouer. Lance la tienne avec `/hilo`.',
+    busy: 'Tu as déjà une partie de « plus haut ou plus bas », ici ou sur le site : finis-la d\'abord.', bet: `Mise entre ${hilo.MIN_BET} et ${economy.fmt(hilo.MAX_BET)}.`,
+    cant: 'Devine au moins une carte avant d\'encaisser.', bank: economy.BANK_SHORT, jail: economy.JAIL_TEXT,
+  }[res.reason]);
+  async function handleHiloCommand(interaction) {
+    if (!(await ready(interaction, hilo, 'Doucement, une partie à la fois.'))) return;
+    const bet = interaction.options.getInteger('mise');
+    const res = await paying(interaction, hilo.COMMAND_NAME, () => hilo.start({ userId: interaction.user.id, channelId: interaction.channelId, bet }));
+    if (!res.ok) { await refuseGame(interaction, res, hiloWhy(res)); return; }
+    log(`slash /hilo user=${interaction.user.id} bet=${bet} channel=${interaction.channelId} id=${res.game.id}`);
+    await replyGame(interaction, res.game, hilo.gameMessage, hilo.COMMAND_NAME);
+  }
+  async function replayHilo(interaction, id, bet) {
+    const res = await paying(interaction, hilo.COMMAND_NAME, () => hilo.replay(id, interaction.user.id, bet));
+    if (!res.ok) { await refuseGame(interaction, res, hiloWhy(res)); return; }
+    log(`hilo replay user=${interaction.user.id} bet=${res.game.bet} id=${res.game.id}`);
+    await replaceGame(interaction, res.game, hilo.gameMessage, 'hilo');
+  }
+  async function handleHiloButton(interaction, action, id) {
+    if (action === 'again') { await replayHilo(interaction, id, null); return; }
+    if (action === 'other') {
+      const modal = hilo.betModal(id, interaction.user.id);
+      if (!modal) { await priv(interaction, hiloWhy({ reason: 'gone' })); return; }
+      await interaction.showModal(modal).catch((err) => log(`hilo modal failed: ${err.message}`));
+      return;
+    }
+    const res = action === 'cash' ? hilo.cashOut(id, interaction.user.id) : hilo.guess(id, interaction.user.id, action);
+    if (!res.ok) { await priv(interaction, hiloWhy(res)); return; }
+    const g = res.game;
+    if (g.state === 'done') log(`hilo done id=${id} outcome=${g.result.outcome} steps=${g.picks.length} net=${g.result.net}`);
+    await interaction.update(duelOpts(hilo.gameMessage(g))).catch((err) => log(`hilo update failed: ${err.message}`));
+  }
+  function sweepHilo() {
+    for (const g of hilo.sweep()) {
+      log(`hilo timeout id=${g.id} outcome=${g.result.outcome} net=${g.result.net}`);
+      if (g.message) g.message.edit(duelOpts(hilo.gameMessage(g))).catch((err) => log(`hilo sweep edit failed: ${err.message}`));
     }
   }
 
@@ -1373,6 +1417,50 @@ function createGames({ client, log, slashAllowed }) {
     return g.result.cancelled ? 'cancelled' : `n=${g.n} players=${all.length} bet=${all.reduce((t, p) => t + p.stake, 0)} paid=${all.reduce((t, p) => t + p.payout, 0)} ${editStats(g)}`;
   }));
   function sweepRoulette() { rouletteClock(); }
+  // ---- /baccarat (src/baccarat.js) : une seule table, les cartes sortent une à une ----
+  const baccaratWhy = (res) => ({
+    spot: 'Choisis sur qui tu mises : joueur, banque ou égalité.', bet: `Mise entre ${baccarat.MIN_BET} et ${economy.fmt(baccarat.MAX_BET)}.`,
+    max: `${economy.fmt(baccarat.MAX_BET)} au plus par tour, toutes tes mises réunies : il te reste ${economy.fmt(res.left)}.`,
+    bank: res.room > 0 ? `La banque du Royaume ne pourrait pas payer : ${economy.fmt(res.room)} au plus sur ce camp.` : economy.BANK_SHORT,
+    dealing: 'Les cartes sortent : attends la fin du coup.', full: `La table est pleine (${baccarat.MAX_PLAYERS} joueurs).`, jail: economy.JAIL_TEXT,
+    gone: 'Ce tour est fini depuis trop longtemps : relance avec `/baccarat`.', not_player: 'Tu n\'as pas misé sur ce tour.',
+  }[res.reason]);
+  const refuseBaccarat = (interaction, res) => refuseGame(interaction, res, baccaratWhy(res));
+  const baccaratLog = (interaction, res, bets) => log(`baccarat bet user=${interaction.user.id} bets=${bets.map(([k, n]) => `${k}:${n}`).join(',')} channel=${interaction.channelId} id=${res.game.id}${res.created ? ' new' : ''}`);
+  const placeBaccarat = (interaction, bets) => paying(interaction, baccarat.COMMAND_NAME, () => baccarat.place({ channelId: interaction.channelId, userId: interaction.user.id, bets }));
+  async function handleBaccaratCommand(interaction) {
+    if (!(await ready(interaction, baccarat, 'Doucement, laisse le croupier distribuer.'))) return;
+    const bets = [[interaction.options.getString('pari'), interaction.options.getInteger('mise')]];
+    const res = await placeBaccarat(interaction, bets);
+    if (!res.ok) { await refuseBaccarat(interaction, res); return; }
+    baccaratLog(interaction, res, bets);
+    await showHere(interaction, res.game, 'baccarat');
+  }
+  async function handleBaccaratModal(interaction, id, spot) {
+    const bets = [[spot, baccarat.parseBet(interaction.fields.getTextInputValue('bet'), economy.balance(interaction.user.id)) ?? -1]];
+    const res = await placeBaccarat(interaction, bets);
+    if (!res.ok) { await refuseBaccarat(interaction, res); return; }
+    baccaratLog(interaction, res, bets);
+    await showJoined(interaction, res.game, 'baccarat');
+  }
+  async function handleBaccaratButton(interaction, action, id, spot) {
+    const user = interaction.user.id;
+    if (action === 'bet') {
+      const modal = baccarat.betModal(id, spot, user);
+      if (!modal) { await priv(interaction, baccaratWhy({ reason: 'gone' })); return; }
+      await interaction.showModal(modal).catch((err) => log(`baccarat modal failed: ${err.message}`));
+      return;
+    }
+    const res = action === 'again' ? await paying(interaction, baccarat.COMMAND_NAME, () => baccarat.again(id, user, { channelId: interaction.channelId })) : action === 'go' ? baccarat.ready(id, user) : baccarat.clear(id, user);
+    if (!res.ok) { await refuseBaccarat(interaction, res); return; }
+    if (action === 'again') baccaratLog(interaction, res, [...res.game.players.get(user).bets]);
+    await showJoined(interaction, res.game, 'baccarat');
+  }
+  const baccaratClock = precise(baccarat, liveSweep(baccarat, 'baccarat', (g) => {
+    const all = [...g.players.values()];
+    return g.result.cancelled ? 'cancelled' : `winner=${g.winner} players=${all.length} bet=${all.reduce((t, p) => t + p.stake, 0)} paid=${all.reduce((t, p) => t + p.payout, 0)} ${editStats(g)}`;
+  }));
+  function sweepBaccarat() { baccaratClock(); }
   // Blackjack : le croupier tire carte par carte, et un tour trop long le fait jouer.
   const sweepBlackjack = liveSweep(blackjack, 'blackjack', (g) => `outcome=${g.result.outcome} net=${g.result.net}${g.result.timeout ? ' timeout' : ''}`);
 
@@ -1381,7 +1469,7 @@ function createGames({ client, log, slashAllowed }) {
   let ticks = 0;
   setInterval(() => {
     ticks += 1;
-    for (const job of [bourse.sweep, cascade.sweep, sweepDuel, sweepCrash, sweepReflexe, sweepQuiadit, sweepBlackjack, sweepCasse, sweepRoulette, sweepPoker, sweepChaos, ...(ticks % 2 ? [] : [sweepEchecs, sweepPuissance4, sweepMines, sweepPont])]) {
+    for (const job of [bourse.sweep, cascade.sweep, sweepDuel, sweepCrash, sweepReflexe, sweepQuiadit, sweepBlackjack, sweepCasse, sweepRoulette, sweepBaccarat, sweepPoker, sweepChaos, ...(ticks % 2 ? [] : [sweepEchecs, sweepPuissance4, sweepMines, sweepPont, sweepHilo])]) {
       try { job(); } catch (err) { log(`${job.name} error: ${err.message}`); }
     }
   }, 500).unref();
@@ -1397,6 +1485,8 @@ function createGames({ client, log, slashAllowed }) {
     [mines.COMMAND_NAME]: handleMinesCommand,
     [cascade.COMMAND_NAME]: handleCascadeCommand,
     [pont.COMMAND_NAME]: handlePontCommand,
+    [hilo.COMMAND_NAME]: handleHiloCommand,
+    [baccarat.COMMAND_NAME]: handleBaccaratCommand,
     [crash.COMMAND_NAME]: handleCrashCommand,
     [roulette.COMMAND_NAME]: handleRouletteCommand,
     [poker.COMMAND_NAME]: handlePokerCommand,
@@ -1427,6 +1517,10 @@ function createGames({ client, log, slashAllowed }) {
       if (mm) { await handleMinesModal(interaction, mm[1]); return true; }
       const pm = pont.MODAL_RE.exec(id);
       if (pm) { await replayPont(interaction, pm[1], pont.parseBet(interaction.fields.getTextInputValue('bet'), economy.balance(interaction.user.id)) ?? -1); return true; }
+      const hm = hilo.MODAL_RE.exec(id);
+      if (hm) { await replayHilo(interaction, hm[1], hilo.parseBet(interaction.fields.getTextInputValue('bet'), economy.balance(interaction.user.id)) ?? -1); return true; }
+      const bam = baccarat.MODAL_RE.exec(id);
+      if (bam) { await handleBaccaratModal(interaction, bam[1], bam[2]); return true; }
       const ks = casse.MODAL_RE.exec(id);
       if (ks) { await handleCasseModal(interaction, ks[1], ks[2]); return true; }
       const cm = crash.MODAL_RE.exec(id);
@@ -1463,6 +1557,10 @@ function createGames({ client, log, slashAllowed }) {
     if (mn) { await handleMinesButton(interaction, mn[1], mn[2], mn[3]); return true; }
     const pt = pont.BUTTON_RE.exec(id);
     if (pt) { await handlePontButton(interaction, pt[1], pt[2]); return true; }
+    const hl = hilo.BUTTON_RE.exec(id);
+    if (hl) { await handleHiloButton(interaction, hl[1], hl[2]); return true; }
+    const bc = baccarat.BUTTON_RE.exec(id);
+    if (bc) { await handleBaccaratButton(interaction, bc[1], bc[2], bc[3]); return true; }
     const cs = casse.BUTTON_RE.exec(id);
     if (cs) { await handleCasseButton(interaction, cs[1], cs[2], cs[3]); return true; }
     const cr = crash.BUTTON_RE.exec(id);

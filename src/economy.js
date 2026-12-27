@@ -164,7 +164,7 @@ async function learnMove(e, r) {
 
 // ---------- mouvements ----------
 // Motifs lus par les admins des ROY : « Mise au blackjack », « Gain à la roulette ».
-const WHERE = { blackjack: 'au blackjack', mines: 'aux mines', pont: 'au pont de verre', crash: 'au crash', cascade: 'à la cascade', roulette: 'à la roulette', poker: 'au poker', chaos: 'au Chaos', casse: 'au casse', duel: 'en duel' };
+const WHERE = { blackjack: 'au blackjack', mines: 'aux mines', pont: 'au pont de verre', hilo: 'à plus haut ou plus bas', baccarat: 'au baccarat', crash: 'au crash', cascade: 'à la cascade', roulette: 'à la roulette', poker: 'au poker', chaos: 'au Chaos', casse: 'au casse', duel: 'en duel' };
 const TICK_MS = 10_000;
 const REFRESH_TICKS = 6; // sans le flux des soldes : soldes et banque relus une fois par minute
 const SAFETY_TICKS = 60; // avec lui : une relecture de contrôle toutes les 10 min
@@ -699,9 +699,9 @@ function resetTalkForTests() { talkAt.clear(); }
 // seen, wins, won, lost (demandés par le créateur le 23 déc. 2026, /roy stats) : parties dont l'issue est comptée, gagnées, total
 // des gains et des pertes ; seen peut être sous games pour les parties d'avant ces compteurs.
 // Poker : une ligne par main, ce qu'on a mis dans le pot et ce qu'on en a tiré.
-const CASINO = { blackjack: '♠️ Blackjack', mines: '💣 Mines', pont: '🌉 Pont de verre', crash: '🚀 Crash', cascade: '🔻 Cascade', roulette: '🎡 Roulette', poker: '🃏 Poker', chaos: '🌪️ Chaos' };
+const CASINO = { blackjack: '♠️ Blackjack', mines: '💣 Mines', pont: '🌉 Pont de verre', hilo: '🔼 Plus haut ou bas', baccarat: '🎴 Baccarat', crash: '🚀 Crash', cascade: '🔻 Cascade', roulette: '🎡 Roulette', poker: '🃏 Poker', chaos: '🌪️ Chaos' };
 const RECENT_MAX = 40;
-const MULT_GAMES = new Set(['mines', 'pont', 'crash', 'roulette', 'cascade']);
+const MULT_GAMES = new Set(['mines', 'pont', 'hilo', 'crash', 'roulette', 'cascade']);
 // Dans les messages, l'as de pique des cartes du bot (fond blanc) : le ♠️ de Discord, presque noir, ne se voit pas en thème sombre.
 const gameIcon = (k) => (k === 'blackjack' ? appEmojis.markup('c_a_s', '♠️') : CASINO[k].split(' ')[0]);
 const gameName = (k) => CASINO[k].slice(CASINO[k].indexOf(' ') + 1);
@@ -777,7 +777,8 @@ const trend = (n) => (n > 0 ? '📈' : n < 0 ? '📉' : '➖');
 const plural = (n, word) => `${fmt(n)} ${word}${n > 1 ? 's' : ''}`;
 const RULE = '━'.repeat(16); // séparateur : sous le total du casino, avant les commandes
 // Nom court : une ligne trop longue passe à la ligne sur téléphone.
-const cardName = (k) => `${gameIcon(k)} ${k === 'pont' ? 'Pont' : gameName(k)}`;
+const SHORT_NAMES = { pont: 'Pont', hilo: 'Haut/bas' };
+const cardName = (k) => `${gameIcon(k)} ${SHORT_NAMES[k] || gameName(k)}`;
 // Casino : le total, un séparateur, puis une ligne par jeu joué (bilan aligné à droite) ; null si aucune partie.
 function casinoField(id) {
   const casino = casinoOf(id);
@@ -946,12 +947,13 @@ const money = (n, bold = true) => (bold ? `**${fmt(n)}** ${UNIT}` : `${fmt(n)} $
 const MEDALS = ['🥇', '🥈', '🥉'];
 const GAMES = ['/blackjack', '/mines', '/pont', '/crash'];
 const CHALLENGES = ['/duel', '/braquage', '/casse'];
-const CARDS = ['/poker', '/chaos', '/cascade'];
+const CARDS = ['/poker', '/chaos', '/cascade', '/hilo'];
 // Bouton « Prendre mon quotidien » (demandé par le créateur le 23 déc. 2026) : sous /roy solde quand la récompense est prête, et
 // sous le rapport de minuit. Il sert à qui clique ; ownerId = le membre du solde affiché, dont le message est mis à jour.
 const BUTTON_RE = /^cum:quotidien(?::(\d+))?$/;
 const dailyRow = (ownerId = null) => [{ type: 1, components: [{ type: 2, style: 3, label: 'Prendre mon quotidien', emoji: { name: '🎁' }, custom_id: `cum:quotidien${ownerId ? `:${ownerId}` : ''}` }] }];
-const PARTY = ['/roulette', '/reflexe', '/qui-a-dit']; // lignes courtes : une commande coupée en fin de ligne sur téléphone, c'est illisible
+const TABLES = ['/roulette', '/baccarat'];
+const PARTY = ['/reflexe', '/qui-a-dit']; // lignes courtes : une commande coupée en fin de ligne sur téléphone, c'est illisible
 
 // who = { name, avatar } : nom et avatar en petite icône en haut (une vignette, sur PC, rétrécirait toute la grille).
 // claimed = quotidien (claimDaily) ou prêt ({ loan: true }) pris à l'instant avec le bouton, rappelé sous le solde.
@@ -987,7 +989,7 @@ function balanceMessage(userId, who = null, now = Date.now(), claimed = null) {
     fields: [
       casino,
       // Les commandes sous un séparateur (dans le nom du champ : pas de ligne vide au-dessus).
-      { name: RULE, value: [`🎲 ${code(GAMES)}`, `⚔️ ${code(CHALLENGES)}`, `🃏 ${code(CARDS)}`, `🎉 ${code(PARTY)}`, `🎰 ${code(['/roy jackpot'])}${mega ? ` · méga à **${fmt(mega.amount)}**` : ''}`, `🏆 ${code(['/roy classement', '/roy casino'])}`, `🛒 ${code(['/roy boutique', '/roy stats', `/${PAY_NAME}`])}`].join('\n') },
+      { name: RULE, value: [`🎲 ${code(GAMES)}`, `⚔️ ${code(CHALLENGES)}`, `🃏 ${code(CARDS)}`, `🎡 ${code(TABLES)}`, `🎉 ${code(PARTY)}`, `🎰 ${code(['/roy jackpot'])}${mega ? ` · méga à **${fmt(mega.amount)}**` : ''}`, `🏆 ${code(['/roy classement', '/roy casino'])}`, `🛒 ${code(['/roy boutique', '/roy stats', `/${PAY_NAME}`])}`].join('\n') },
     ].filter(Boolean),
     ...(who ? { author: { name: who.name, ...(who.avatar ? { icon_url: who.avatar } : {}) } } : { title: `${coin()} Solde` }),
     footer: { text: `Quotidien : ${DAILY} + jusqu'à ${STREAK_MAX} de série, remis à minuit (Paris)` },
@@ -1211,7 +1213,7 @@ function casinoBoardMessage(game = null) {
 // /roy stats (demandé par le créateur le 23 déc. 2026) : par jeu de casino, parties gagnées, gains, pertes et part des mises
 // rendue, pour tout le serveur ou un membre. RETURNS : part rendue en moyenne sur la durée (0,97 dans les gains de mines, pont et
 // crash ; blackjack joué parfaitement, simulé).
-const RETURNS = { blackjack: 99.4, roulette: 97.3, mines: 97, pont: 97, crash: 97, cascade: 97 };
+const RETURNS = { blackjack: 99.4, roulette: 97.3, mines: 97, pont: 97, crash: 97, cascade: 97, hilo: 97, baccarat: 98.9 };
 const percent = (n) => `${n.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %`;
 function statsMessage(userId = null, who = null) {
   const all = userId ? [casinoOf(userId)] : Object.values(load().players).map((p) => p.casino || {});
@@ -1228,7 +1230,7 @@ function statsMessage(userId = null, who = null) {
   }).filter(Boolean);
   return msg({
     color: 0x5865f2, title: `📊 Stats du casino${userId ? '' : ' · tout le serveur'}`,
-    description: fields.length ? `Sur la durée, le blackjack bien joué rend ${percent(RETURNS.blackjack)} des mises, la roulette ${percent(RETURNS.roulette)}, mines, pont, crash et cascade ${percent(RETURNS.mines)}. Les jackpots rendent ${percent(jackpots.COST * 100)} de plus aux mines, au pont et à la roulette. Au poker et au Chaos, on joue entre membres.` : 'Aucune partie de casino pour le moment.',
+    description: fields.length ? `Sur la durée, le blackjack bien joué rend ${percent(RETURNS.blackjack)} des mises, la roulette ${percent(RETURNS.roulette)}, mines, pont, crash, cascade et plus haut ou plus bas ${percent(RETURNS.mines)}, le baccarat ${percent(RETURNS.baccarat)} (l’égalité : 85,9 %). Les jackpots rendent ${percent(jackpots.COST * 100)} de plus aux mines, au pont et à la roulette. Au poker et au Chaos, on joue entre membres.` : 'Aucune partie de casino pour le moment.',
     ...(fields.length ? { fields } : {}),
     ...(who ? { author: { name: who.name, ...(who.avatar ? { icon_url: who.avatar } : {}) } } : {}),
     footer: { text: userId ? 'Parties à 0 non comptées' : 'Parties à 0 non comptées · un seul membre : option membre' },
