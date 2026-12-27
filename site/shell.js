@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 
 // Jeton de cache des CSS/JS et dessins (Safari garde sinon les anciennes feuilles).
-const SCRIPTS = ['sounds', 'casino', 'duels', 'casse', 'roulette', 'poker', 'chaos', 'site'];
+const SCRIPTS = ['sounds', 'casino', 'duels', 'casse', 'roulette', 'poker', 'chaos', 'bourse', 'site'];
 const ASSET_V = (() => {
   try {
     const h = require('crypto').createHash('sha1');
@@ -39,6 +39,7 @@ const GAMES = {
   cascade: ['Cascade', 'Lâche la bille'],
   pont: ['Pont', 'Gauche ou droite ?'],
   crash: ['Crash', 'Encaisse à temps'],
+  bourse: ['Bourse', 'Achète bas, revends haut'],
   poker: ['Poker', 'Bluffe tes potes'],
   chaos: ['Chaos', 'Vide ta main avant tes potes'],
   casse: ['Casse', 'La banque, à plusieurs'],

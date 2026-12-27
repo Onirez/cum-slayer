@@ -33,11 +33,12 @@ const heist = require('./casse');
 const wheel = require('./roulette');
 const cards = require('./poker');
 const shed = require('./chaos');
+const market = require('./bourse');
 
 const { WEB } = crash;
 const ENGINES = { blackjack, mines, cascade, pont, crash };
 // Une seule table chacun, commune à Discord et au site.
-const ROOMS = { casse: heist.createCasse, roulette: wheel.createRoulette, poker: cards.createPoker, chaos: shed.createChaos };
+const ROOMS = { casse: heist.createCasse, roulette: wheel.createRoulette, poker: cards.createPoker, chaos: shed.createChaos, bourse: market.createBourse };
 const GAMES = [...Object.keys(ENGINES), ...Object.keys(ROOMS), ...duels.GAMES];
 const BOARD = 10; // lignes de chaque classement de l'accueil
 const FEED = 12; // lignes du tableau des parties
@@ -329,6 +330,7 @@ const RULES = {
   roulette: wheel.RULES,
   poker: cards.RULES,
   chaos: shed.RULES,
+  bourse: market.RULES,
 };
 
 module.exports = { createCasino, GAMES, RULES };
