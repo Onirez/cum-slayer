@@ -2,7 +2,7 @@
 // /cascade mise:<ROY> risque : une bille lâchée en haut d'un triangle de 12 rangées de clous part à gauche ou à droite à chaque
 // rangée et finit dans une des 13 cases, qui multiplie la mise (demandé par le créateur le 26 déc. 2026). Les bords paient le plus
 // et tombent rarement. Trois risques, qui rendent tous 97 % des mises. La partie se règle d'un coup : la bille est tirée au sort,
-// payée, puis montrée. Une mise dont le bord dépasserait ce que la banque paie est refusée : aucun gain n'est jamais rogné.
+// payée, puis montrée. Jusqu'à MAX_BALLS billes à la fois, chacune à la mise (demandé le 27 déc. 2026). Une mise dont le bord dépasserait ce que la banque paie est refusée : aucun gain n'est jamais rogné.
 // Pas de modèle, pas de Discord ici : slash_games.js applique les messages.
 const crypto = require('crypto');
 const { WEB, newId } = require('./game_table');
@@ -14,6 +14,7 @@ const MODAL_RE = /^cd:mod:([a-f0-9]{8})$/;
 const ROWS = 12;
 const MIN_BET = 0; // 0 : partie pour le fun
 const MAX_BET = 10_000;
+const MAX_BALLS = 10;
 const FINISHED_MS = 30 * 60_000; // « Rejouer » reste possible 30 min
 const COOLDOWN_MS = 3_000;
 // Multiplicateurs du centre vers un bord ; la case k (0 à 12, nombre de rebonds à droite) est à |k − 6| du centre.
@@ -35,31 +36,38 @@ const get = (id) => games.get(id) || null;
 function resetForTests() { games.clear(); }
 const drawPath = () => Array.from({ length: ROWS }, () => crypto.randomInt(2)); // 0 : à gauche, 1 : à droite
 
-function start({ userId, channelId, bet, risk = DEFAULT_RISK, now = Date.now(), path = null }) {
+// bet : la mise de chaque bille. Toutes les billes réunies ne dépassent pas maxBet : même toutes au bord, rien n'est rogné.
+function start({ userId, channelId, bet, risk = DEFAULT_RISK, balls = 1, now = Date.now(), path = null }) {
   if (!Number.isInteger(bet) || bet < MIN_BET || bet > MAX_BET) return { ok: false, reason: 'bet' };
+  if (!Number.isInteger(balls) || balls < 1 || balls > MAX_BALLS) return { ok: false, reason: 'balls' };
   if (!Object.hasOwn(RISKS, risk)) return { ok: false, reason: 'risk' };
   if (bet > 0 && economy.jailedUntil(userId, now)) return { ok: false, reason: 'jail' };
-  if (bet > 0 && bet > maxBet(risk)) return { ok: false, reason: 'bank', max: maxBet(risk) };
+  const total = bet * balls;
+  if (total > 0 && total > maxBet(risk)) return { ok: false, reason: 'bank', max: Math.floor(maxBet(risk) / balls) };
   const id = newId();
-  const held = economy.hold(userId, id, bet, COMMAND_NAME);
-  if (!held.ok) return { ok: false, reason: 'funds', balance: held.balance, need: bet };
-  const way = path || drawPath();
-  const slot = way.reduce((n, step) => n + step, 0);
-  const mult = multiplier(risk, slot);
-  const due = pays(bet, mult);
+  const held = economy.hold(userId, id, total, COMMAND_NAME);
+  if (!held.ok) return { ok: false, reason: 'funds', balance: held.balance, need: total };
+  const drops = Array.from({ length: balls }, () => {
+    const way = path || drawPath();
+    const slot = way.reduce((n, step) => n + step, 0);
+    return { path: way, slot, mult: multiplier(risk, slot) };
+  });
+  const due = drops.reduce((t, d) => t + pays(bet, d.mult), 0);
+  const best = drops.reduce((a, d) => (d.mult > a.mult ? d : a));
   const { payout, balance, capped } = economy.settle(userId, id, due, COMMAND_NAME);
-  economy.recordCasino(userId, COMMAND_NAME, bet, payout, mult, channelId === WEB);
-  const g = { id, userId, channelId, bet, risk, state: 'done', at: now, message: null, result: { path: way, slot, mult, payout, net: payout - bet, balance, due: capped ? due : null, outcome: payout > bet ? 'win' : payout === bet ? 'push' : 'lose' } };
+  // Une salve compte pour une partie, avec son meilleur multiplicateur.
+  economy.recordCasino(userId, COMMAND_NAME, total, payout, best.mult, channelId === WEB);
+  const g = { id, userId, channelId, bet, risk, balls, state: 'done', at: now, message: null, result: { ...best, drops, payout, net: payout - total, balance, due: capped ? due : null, outcome: payout > total ? 'win' : payout === total ? 'push' : 'lose' } };
   games.set(id, g);
   return { ok: true, game: g };
 }
 
 // Rejouer depuis un message de fin : même mise et même risque, ou d'autres. Seul le joueur de la partie le peut.
-function replay(id, userId, bet = null, risk = null) {
+function replay(id, userId, bet = null, risk = null, balls = null) {
   const f = get(id);
   if (!f) return { ok: false, reason: 'gone' };
   if (f.userId !== userId) return { ok: false, reason: 'not_player' };
-  const res = start({ userId, channelId: f.channelId, bet: bet ?? f.bet, risk: risk ?? f.risk });
+  const res = start({ userId, channelId: f.channelId, bet: bet ?? f.bet, risk: risk ?? f.risk, balls: balls ?? f.balls });
   if (res.ok) games.delete(id);
   return res;
 }
@@ -98,21 +106,24 @@ function board(path) {
 function gameMessage(g, rand = Math.random) {
   const r = g.result;
   const broke = economy.brokeText(g.userId);
+  const many = g.balls > 1;
+  const total = g.bet * g.balls;
   return {
     content: '',
     embeds: [{
       color: r.outcome === 'win' ? 0x57f287 : r.outcome === 'push' ? 0x4f545c : 0xed4245,
-      title: `🔻 Cascade · ${x(r.mult)} · ${signed(r.net)}`,
+      title: `🔻 Cascade · ${many ? `${g.balls} billes` : x(r.mult)} · ${signed(r.net)}`,
       description: [
-        `Partie de <@${g.userId}> · risque ${RISKS[g.risk].label.toLowerCase()} · case ${r.slot + 1} sur ${ROWS + 1}`,
-        `\`\`\`\n${board(r.path)}\n\`\`\``,
+        `Partie de <@${g.userId}> · risque ${RISKS[g.risk].label.toLowerCase()}${many ? '' : ` · case ${r.slot + 1} sur ${ROWS + 1}`}`,
+        // Plusieurs billes : leurs cases dans l'ordre, les gagnantes en gras.
+        many ? r.drops.map((d) => (d.mult > 1 ? `**${x(d.mult)}**` : x(d.mult))).join(' · ') : `\`\`\`\n${board(r.path)}\n\`\`\``,
         `*${phrase(g, rand)}*`,
-        `${economy.coin()} Mise **${fmt(g.bet)}** → **${signed(r.net)}** · Solde ${economy.money(r.balance)}${broke ? `\n${broke}` : ''}${r.due ? `\n${economy.cappedLine(r.due, r.payout)}` : ''}`,
+        `${economy.coin()} Mise **${many ? `${g.balls} × ` : ''}${fmt(g.bet)}** → **${signed(r.net)}** · Solde ${economy.money(r.balance)}${broke ? `\n${broke}` : ''}${r.due ? `\n${economy.cappedLine(r.due, r.payout)}` : ''}`,
       ].join('\n\n'),
       footer: { text: `Cases, du bord au centre : ${[...RISKS[g.risk].table].reverse().map(x).join(' · ')}` },
     }],
     components: [{ type: 1, components: [
-      { type: 2, style: 3, label: `Rejouer (${fmt(g.bet)})`, emoji: { name: '🔁' }, custom_id: `cd:again:${g.id}`, disabled: r.balance < g.bet },
+      { type: 2, style: 3, label: `Rejouer (${many ? `${g.balls} × ` : ''}${fmt(g.bet)})`, emoji: { name: '🔁' }, custom_id: `cd:again:${g.id}`, disabled: r.balance < total },
       { type: 2, style: 2, label: 'Autre mise', emoji: { name: '🎚️' }, custom_id: `cd:other:${g.id}` },
       ...economy.loanButtons(g.userId, 'jeu'),
       ...economy.siteButtons('cascade'),
@@ -131,6 +142,7 @@ function betModal(id, userId) {
     components: [
       { type: 1, components: [{ type: 4, custom_id: 'bet', style: 1, required: true, min_length: 1, max_length: 12, label: `Ta mise (${MIN_BET} à ${fmt(MAX_BET)}, ou « max »)`, value: String(f.bet) }] },
       { type: 1, components: [{ type: 4, custom_id: 'risk', style: 1, required: true, min_length: 1, max_length: 6, label: 'Risque : faible, moyen ou élevé', value: RISKS[f.risk].label.toLowerCase() }] },
+      { type: 1, components: [{ type: 4, custom_id: 'balls', style: 1, required: true, min_length: 1, max_length: 2, label: `Billes (1 à ${MAX_BALLS}), chacune à ta mise`, value: String(f.balls) }] },
     ],
   };
 }
@@ -143,12 +155,13 @@ function commandPayload() {
     options: [
       { type: 4, name: 'mise', description: `Ta mise en ${economy.UNIT} (${MIN_BET} à ${fmt(MAX_BET)})`, required: true, min_value: MIN_BET, max_value: MAX_BET },
       { type: 3, name: 'risque', description: 'Plus c\'est risqué, plus les bords paient (moyen par défaut)', required: false, choices: Object.entries(RISKS).map(([value, r]) => ({ name: r.label, value })) },
+      { type: 4, name: 'billes', description: 'Plusieurs billes d\'un coup, à ta mise chacune', required: false, min_value: 1, max_value: MAX_BALLS },
     ],
   };
 }
 
 module.exports = {
-  COMMAND_NAME, BUTTON_RE, MODAL_RE, ROWS, RISKS, DEFAULT_RISK, MIN_BET, MAX_BET, COOLDOWN_MS,
+  COMMAND_NAME, BUTTON_RE, MODAL_RE, ROWS, RISKS, DEFAULT_RISK, MIN_BET, MAX_BET, MAX_BALLS, COOLDOWN_MS,
   multiplier, slots, top, pays, maxBet, start, replay, get, parseBet, parseRisk, sweep, resetForTests,
   phrase, board, gameMessage, betModal, commandPayload,
 };

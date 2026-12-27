@@ -60,5 +60,18 @@ const lines = text.split('```')[1].trim().split('\n');
 ok(lines.length === 13 && lines.every((l) => l.length <= 25 && l.split('●').length === 2) && /×25/.test(m.embeds[0].title) && m.allowed_mentions.parse.length === 0, 'message : un seul passage de la bille par rangée, assez étroit pour un téléphone, sans ping');
 ok(m.components[0].components.every((c) => !c.custom_id || cascade.BUTTON_RE.test(c.custom_id)) && cascade.MODAL_RE.test(cascade.betModal(r.game.id, A).custom_id), 'boutons et fenêtre reconnus');
 
+// ---------- plusieurs billes ----------
+reset();
+r = start({ balls: 5, path: way(12) });
+ok(r.ok && r.game.balls === 5 && r.game.result.drops.length === 5 && r.game.result.payout === 12_500 && r.game.result.net === 12_000 && eco.balance(A) === 22_000, '5 billes au bord : chacune à la mise, tout est payé');
+ok(eco.casinoOf(A).cascade.games === 1 && eco.casinoOf(A).cascade.bet === 500 && eco.casinoOf(A).cascade.mult === 25, 'une salve compte pour une partie');
+const salvo = cascade.gameMessage(r.game);
+ok(/5 billes/.test(salvo.embeds[0].title) && salvo.embeds[0].description.split('×25').length === 6 && !salvo.embeds[0].description.includes('```') && salvo.components[0].components[0].label === 'Rejouer (5 × 100)', 'message : les cases de chaque bille');
+r = cascade.replay(r.game.id, A);
+ok(r.ok && r.game.balls === 5, 'rejouer garde le nombre de billes');
+ok(start({ balls: 0 }).reason === 'balls' && start({ balls: 11 }).reason === 'balls' && start({ balls: 2.5 }).reason === 'balls', 'de 1 à 10 billes');
+reset(10_000);
+ok(start({ risk: 'eleve', bet: 5, balls: 10 }).reason === 'bank' && start({ risk: 'eleve', bet: 5, balls: 10 }).max === 2 && start({ risk: 'eleve', bet: 2, balls: 10 }).ok, 'toutes les billes au bord doivent être payables');
+
 if (fail) { console.log(`${fail} échec(s)`); process.exit(1); }
 console.log('Cascade : tout passe');

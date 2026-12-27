@@ -111,6 +111,17 @@ const fresh = (rand) => { fs.rmSync(path.join(tmp, 'bourse.json'), { force: true
   bourse.move(-0.999, null, NOW + 1);
   ok(bourse.position(A).value === 0 && near(bourse.quote(NOW).price, 100, 1e-6), 'regroupement du cours');
 
+  // ---------- victoires et défaites au casino ----------
+  const flowMove = (game, bet, net) => { fresh(() => 0.5); bourse.sweep(NOW); const before = bourse.quote(NOW).price; bourse.casino({ game, bet, net }, NOW); bourse.sweep(NOW + bourse.TICK_MS); return bourse.quote(NOW).price / before - 1; };
+  eco.useLocal({ bank: 100_000, start: 50_000 });
+  const idle = flowMove('poker', 1000, -1000);
+  const won = flowMove('roulette', 700, 700 * 35) - idle; const lost = flowMove('roulette', 700, -700) - idle;
+  ok(won < 0 && lost > 0, 'les joueurs gagnent : le cours baisse ; ils perdent : il monte');
+  ok(Math.abs(won / 37 + (36 * lost) / 37) < 1e-6, 'roulette : nul en moyenne');
+  ok(Math.abs(flowMove('mines', 10_000, 15_000) - idle) <= bourse.SWING_MAX + 1e-9 && Math.abs(flowMove('crash', 10_000, 990_000) - idle + bourse.SWING_MAX) < 1e-3, 'jamais plus de 1 % par minute');
+  ok(bourse.SWING_MAX < 2 * bourse.FEE, 'sous les frais d\'un aller-retour : connaître un résultat d\'avance ne rapporte rien');
+  eco.useLocal({ bank: 1_000_000, start: 50_000 });
+
   // ---------- depuis le début ----------
   fresh();
   const D = 86_400_000;
@@ -142,7 +153,10 @@ const fresh = (rand) => { fs.rmSync(path.join(tmp, 'bourse.json'), { force: true
 
   // ---------- messages et site ----------
   fresh();
-  ok(bourse.marketMessage(NOW).components[0].components.length === 5 && bourse.walletMessage(A).components.length === 0, 'messages Discord');
+  ok(bourse.marketMessage(NOW).components[0].components.length === 5 && bourse.walletMessage(A).components[0].components.map((c) => c.custom_id).join() === 'bourse:buy,bourse:refresh' && bourse.topMessage().components.length === 1, 'messages Discord');
+  bourse.buy(A, 100, {}, NOW);
+  const w = bourse.walletMessage(A, { name: 'Bob', note: 'fait' });
+  ok(w.embeds[0].title.includes('Bob') && w.embeds[0].description.startsWith('fait') && w.components[0].components.every((c) => bourse.BUTTON_RE.test(c.custom_id)) && w.components[0].components[1].custom_id === `bourse:all:${A}`, 'portefeuille : au nom de son membre, ventes réservées à lui');
   ok(bourse.parsePart('tout') === 1 && bourse.parsePart('50 %') === 0.5 && Number.isNaN(bourse.parsePart('')) && bourse.parsePct('2,5') === 2.5 && bourse.parsePct('') === null, 'saisies');
   const room = createBourse({ face: () => ({ name: 'X' }) });
   const user = { id: A, name: 'Moi' };

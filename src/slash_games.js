@@ -349,30 +349,31 @@ function createGames({ client, log, slashAllowed }) {
     await interaction.update({ ...duelOpts(economy.balanceMessage(ownerId, who)), attachments: [] }).catch((err) => log(`roy back button failed: ${err.message}`));
   }
 
-  // ---- /bourse (src/bourse.js) : le marché est public et se met à jour sur place ; portefeuille et ordres en privé ----
+  // ---- /bourse (src/bourse.js) : un seul message public, dont les boutons changent la vue ; seuls les refus sont privés ----
   bourse.setLog(log);
-  const marketOpts = () => ({ ...duelOpts(bourse.marketMessage()), files: [{ attachment: balanceChart.png(bourse.series('24h')), name: 'bourse.png' }] });
+  const chartFile = (span) => [{ attachment: balanceChart.png(bourse.series(span)), name: 'bourse.png' }];
+  const marketOpts = () => ({ ...duelOpts(bourse.marketMessage()), files: chartFile('24h') });
+  // Remplace la vue du message, image comprise.
+  const show = (interaction, opts) => interaction.update({ ...opts, attachments: [] }).catch((err) => log(`bourse view failed: ${err.message}`));
+  const showWallet = (interaction, note = null) => show(interaction, duelOpts(bourse.walletMessage(interaction.user.id, { name: nameOf(interaction.user, interaction.member), note })));
   async function handleBourseCommand(interaction) {
     if (!(await allowed(interaction))) return;
     await economy.fresh(null); // les limites dépendent de la banque
     await interaction.reply(marketOpts()).catch((err) => log(`slash /bourse reply failed: ${err.message}`));
   }
-  async function handleBourseButton(interaction, action) {
+  async function handleBourseButton(interaction, action, ownerId) {
     if (!(await allowed(interaction))) return;
     const userId = interaction.user.id;
-    const failed = (err) => log(`bourse button ${action} failed: ${err.message}`);
-    if (action === 'buy' || action === 'sell' || action === 'orders') { await interaction.showModal(bourse.modal(action)).catch(failed); return; }
-    if (action === 'refresh') { await interaction.update({ ...marketOpts(), attachments: [] }).catch(failed); return; }
-    if (action === 'life') {
-      await interaction.update({ ...duelOpts(bourse.lifeMessage()), files: [{ attachment: balanceChart.png(bourse.series('tout')), name: 'bourse.png' }], attachments: [] }).catch(failed);
-      return;
-    }
-    if (action === 'top') { await interaction.reply({ ...duelOpts(bourse.topMessage()), flags: 64 }).catch(failed); return; }
+    if (ownerId && ownerId !== userId) { await priv(interaction, 'Ce portefeuille n\'est pas le tien : « Retour », puis « Mon portefeuille ».'); return; }
+    if (action === 'buy' || action === 'sell' || action === 'orders') { await interaction.showModal(bourse.modal(action)).catch((err) => log(`bourse modal ${action} failed: ${err.message}`)); return; }
+    if (action === 'refresh') { await show(interaction, marketOpts()); return; }
+    if (action === 'life') { await show(interaction, { ...duelOpts(bourse.lifeMessage()), files: chartFile('tout') }); return; }
+    if (action === 'top') { await show(interaction, duelOpts(bourse.topMessage())); return; }
     await economy.fresh(userId, null);
-    if (action === 'me') { await interaction.reply({ ...duelOpts(bourse.walletMessage(userId)), flags: 64 }).catch(failed); return; }
+    if (action === 'me') { await showWallet(interaction); return; }
     const res = bourse.sell(userId, action === 'all' ? 1 : 0.5);
     if (!res.ok) { await priv(interaction, bourse.whyText(res)); return; }
-    await priv(interaction, bourse.soldText(res));
+    await showWallet(interaction, bourse.soldText(res));
   }
   async function handleBourseModal(interaction, kind) {
     if (!(await allowed(interaction))) return;
@@ -388,7 +389,7 @@ function createGames({ client, log, slashAllowed }) {
     } else if (kind === 'sell') { res = bourse.sell(userId, bourse.parsePart(field('part'))); done = bourse.soldText; }
     else { res = bourse.setOrders(userId, bourse.parsePct(field('take')), bourse.parsePct(field('stop'))); done = () => '🤖 Ordres enregistrés.'; }
     if (!res.ok) { await interaction.reply({ content: bourse.whyText(res), flags: 64 }).catch(() => {}); return; }
-    await interaction.reply({ content: done(res), embeds: bourse.walletMessage(userId).embeds, components: bourse.walletMessage(userId).components, flags: 64 }).catch((err) => log(`bourse modal ${kind} reply failed: ${err.message}`));
+    await showWallet(interaction, done(res));
   }
 
   // « Emprunter » : comme /roy pret pour qui clique. Sous son solde, le message se met à jour ; à la fin de sa partie, le bouton
@@ -859,20 +860,21 @@ function createGames({ client, log, slashAllowed }) {
     g.message = interaction.message;
   }
   // ---- /cascade (src/cascade.js) ----
-  const cascadeWhy = (res) => (res.reason === 'bank' && res.max > 0
-    ? `🏦 À ce risque, la banque du Royaume ne suit pas plus de ${economy.fmt(res.max)} de mise en ce moment : mise moins, baisse le risque, ou joue pour le fun avec 0.`
+  const cascadeWhy = (res) => (res.reason === 'balls' ? `De 1 à ${cascade.MAX_BALLS} billes.` : res.reason === 'bank' && res.max > 0
+    ? `🏦 À ce risque, la banque du Royaume ne suit pas plus de ${economy.fmt(res.max)} de mise par bille en ce moment : mise moins, lâche moins de billes, baisse le risque, ou joue avec 0.`
     : { gone: 'Cette partie est trop vieille : relance avec `/cascade`.', not_player: 'Seul le joueur de cette partie peut la rejouer. Lance la tienne avec `/cascade`.', bank: economy.BANK_SHORT, jail: economy.JAIL_TEXT, bet: `Mise entre ${cascade.MIN_BET} et ${economy.fmt(cascade.MAX_BET)}.`, risk: 'Risque : faible, moyen ou élevé.' }[res.reason]);
   async function handleCascadeCommand(interaction) {
     if (!(await ready(interaction, cascade, 'Doucement, une bille à la fois.'))) return;
     const bet = interaction.options.getInteger('mise');
     const risk = interaction.options.getString('risque') || cascade.DEFAULT_RISK;
-    const res = await paying(interaction, cascade.COMMAND_NAME, () => cascade.start({ userId: interaction.user.id, channelId: interaction.channelId, bet, risk }));
+    const balls = interaction.options.getInteger('billes') || 1;
+    const res = await paying(interaction, cascade.COMMAND_NAME, () => cascade.start({ userId: interaction.user.id, channelId: interaction.channelId, bet, risk, balls }));
     if (!res.ok) { await refuseGame(interaction, res, cascadeWhy(res)); return; }
-    log(`slash /cascade user=${interaction.user.id} bet=${bet} risk=${risk} channel=${interaction.channelId} id=${res.game.id} net=${res.game.result.net}`);
+    log(`slash /cascade user=${interaction.user.id} bet=${bet} risk=${risk} balls=${balls} channel=${interaction.channelId} id=${res.game.id} net=${res.game.result.net}`);
     await replyGame(interaction, res.game, cascade.gameMessage, cascade.COMMAND_NAME);
   }
-  async function replayCascade(interaction, id, bet, risk) {
-    const res = await paying(interaction, cascade.COMMAND_NAME, () => cascade.replay(id, interaction.user.id, bet, risk));
+  async function replayCascade(interaction, id, bet, risk, balls = null) {
+    const res = await paying(interaction, cascade.COMMAND_NAME, () => cascade.replay(id, interaction.user.id, bet, risk, balls));
     if (!res.ok) { await refuseGame(interaction, res, cascadeWhy(res)); return; }
     log(`cascade replay user=${interaction.user.id} bet=${res.game.bet} risk=${res.game.risk} id=${res.game.id} net=${res.game.result.net}`);
     await replaceGame(interaction, res.game, cascade.gameMessage, 'cascade');
@@ -880,7 +882,7 @@ function createGames({ client, log, slashAllowed }) {
   async function handleCascadeModal(interaction, id) {
     const bet = cascade.parseBet(interaction.fields.getTextInputValue('bet'), economy.balance(interaction.user.id));
     const risk = cascade.parseRisk(interaction.fields.getTextInputValue('risk'));
-    await replayCascade(interaction, id, bet ?? -1, risk ?? '');
+    await replayCascade(interaction, id, bet ?? -1, risk ?? '', Number(interaction.fields.getTextInputValue('balls').trim()));
   }
   async function handleCascadeButton(interaction, action, id) {
     if (action === 'again') { await replayCascade(interaction, id, null, null); return; }
@@ -1440,7 +1442,7 @@ function createGames({ client, log, slashAllowed }) {
     }
     if (!interaction.isButton()) return false;
     const bb = bourse.BUTTON_RE.exec(id);
-    if (bb) { await handleBourseButton(interaction, bb[1]); return true; }
+    if (bb) { await handleBourseButton(interaction, bb[1], bb[2]); return true; }
     const dy = economy.BUTTON_RE.exec(id);
     if (dy) { await handleDailyButton(interaction, dy[1]); return true; }
     const cv = economy.CURVE_BUTTON_RE.exec(id);

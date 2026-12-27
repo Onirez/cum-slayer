@@ -716,7 +716,7 @@ function recordCasino(id, game, bet, payout, mult = null, web = false) {
   const net = payout + sum(won) - bet;
   s.games += 1; s.bet += bet; s.net += net;
   casinoLog.add({ id, game, bet, payout: payout + sum(won), mult: MULT_GAMES.has(game) && payout > 0 ? mult : null, jackpot: sum(won) });
-  if (casinoNews) casinoNews({ net: payout - bet, jackpot: won.length > 0 });
+  if (casinoNews) casinoNews({ game, bet, net: payout - bet, jackpot: won.length > 0 });
   s.seen = (s.seen || 0) + 1; s.wins = (s.wins || 0) + (net > 0 ? 1 : 0);
   s.won = (s.won || 0) + Math.max(0, net); s.lost = (s.lost || 0) + Math.max(0, -net);
   if (net > s.best) s.best = net;
