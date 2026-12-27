@@ -37,7 +37,7 @@
     return k ? Math.round(Number(k[1].replace(',', '.')) * 1000) : /^\d{1,9}$/.test(t) ? Number(t) : null;
   }
 
-  const ROOMS = { casse: 'openCasse', roulette: 'openRoulette', poker: 'openPoker', chaos: 'openChaos', bourse: 'openBourse' };
+  const ROOMS = { casse: 'openCasse', roulette: 'openRoulette', baccarat: 'openBaccarat', poker: 'openPoker', chaos: 'openChaos', bourse: 'openBourse' };
   let app = null;
   // swapped : page changée sans rechargement, on relit ce qui bouge ; kept : elle avait été préchargée (site.js), sa partie et son
   // solde peuvent dater, on ne s'y fie pas.
@@ -699,15 +699,32 @@
     const at = (r, k) => [130 + (2 * k - r) * 10, 18 + r * 16];
     const pins = [];
     for (let r = 0; r < rows; r++) {
-      for (let k = 0; k <= r; k++) { const [x, y] = at(r, k); pins.push(svg('circle', { class: 'cs-pin', cx: x, cy: y + 5, r: 2.2 })); }
+      for (let k = 0; k <= r; k++) {
+        const [x, y] = at(r, k);
+        pins.push(svg('ellipse', { class: 'cs-shade', cx: x + 0.6, cy: y + 7.8, rx: 3, ry: 1.3 }), svg('circle', { class: 'cs-pin', cx: x, cy: y + 5, r: 2.7 }));
+      }
     }
+    // Le décor de l'affiche : billes et clous en volume, plateau translucide, mascotte, pièces et étincelles.
+    const glossy = (id, ...stops) => svg('radialGradient', { id, cx: '35%', cy: '30%', r: '78%' }, ...stops.map(([offset, color]) => svg('stop', { offset, 'stop-color': color })));
+    const spark = (x, y, size) => svg('path', { class: 'cs-spark', transform: `translate(${x} ${y}) scale(${size})`, d: 'M0-20C2-6 6-2 16 0C6 2 2 6 0 20C-2 6-6 2-16 0C-6-2-2-6 0-20Z' });
+    const coin = (x, y, s) => svg('image', { href: '/static/roy.png', x, y, width: s, height: s });
+    const scenery = [
+      svg('defs', {}, glossy('cs-peg', [0, '#fff'], [0.35, '#ffc4e2'], [1, '#e02a86']), glossy('cs-gold', [0, '#ffe9b0'], [0.35, '#ffbd2e'], [1, '#d96f0a'])),
+      svg('path', { class: 'cs-plate', d: 'M117 14H143L256 204H4Z' }),
+      ...[[117, 14, 3.4], [143, 14, 3.4], [4, 204, 4.6], [256, 204, 4.6]].map(([x, y, r]) => svg('circle', { class: 'cs-knob', cx: x, cy: y, r })),
+      svg('image', { href: '/static/mascotte-cascade.webp', x: -8, y: 6, width: 96, height: 58 }),
+      coin(226, 22, 19), coin(196, 6, 11), coin(236, 74, 9),
+      spark(212, 52, 0.3), spark(84, 16, 0.22), spark(14, 92, 0.26), spark(250, 118, 0.18),
+    ];
     const cups = slots[ctx.rules.cascade.risk].map((m, k) => {
       const [x, y] = at(rows, k);
       const text = svg('text', { x, y: y + 9 });
-      return { text, el: svg('g', { class: 'cs-cup', style: `--heat: ${Math.abs(k - rows / 2) / (rows / 2)}` }, svg('rect', { x: x - 9.3, y: y - 1, width: 18.6, height: 15, rx: 3 }), text) };
+      const tier = Math.ceil((Math.abs(k - rows / 2) / (rows / 2)) * 3); // 0 au centre, 3 aux bords
+      const box = (cls, dy, height) => svg('rect', { class: cls, x: x - 9.3, y: y + dy, width: 18.6, height, rx: 3.6 });
+      return { text, el: svg('g', { class: `cs-cup t${tier}` }, box('side', 2, 15), box('face', -1, 14.4), svg('rect', { class: 'shine', x: x - 7, y: y + 0.2, width: 14, height: 2.6, rx: 1.3 }), text) };
     });
-    const ball = svg('circle', { class: 'cs-ball', r: 4.6, cx: 0, cy: 0 });
-    const board = svg('svg', { class: 'cs-cascade-board', viewBox: '0 0 260 230', role: 'img', 'aria-label': 'Clous et cases' }, ...pins, ...cups.map((c) => c.el), ball);
+    const ball = svg('circle', { class: 'cs-ball', r: 5, cx: 0, cy: 0 });
+    const board = svg('svg', { class: 'cs-cascade-board', viewBox: '0 0 260 230', role: 'img', 'aria-label': 'Clous et cases' }, ...scenery, ...pins, ...cups.map((c) => c.el), ball);
     ctx.stage.replaceChildren(top.el, board);
     let flying = 0; // billes en train de tomber
     const place = (x, y) => { ball.style.transform = `translate(${x}px, ${y}px)`; };
@@ -733,7 +750,7 @@
         flying += 1;
         paint(g.risk);
         ball.style.display = 'none';
-        const falling = svg('circle', { class: 'cs-ball', r: 4.6, cx: 0, cy: 0 }); // chaque bille a la sienne
+        const falling = svg('circle', { class: 'cs-ball', r: 5, cx: 0, cy: 0 }); // chaque bille a la sienne
         board.append(falling);
         let k = 0;
         const points = [at(0, 0)];
@@ -829,6 +846,52 @@
     return h('span', { class: `cs-card${RED.has(c.s) ? ' red' : ''}`, role: 'img', 'aria-label': `${FACES[c.r] || c.r} de ${SUITS[c.s]}` },
       h('b', {}, c.r), h('i', {}, `${c.s}\ufe0e`), h('em', {}, `${c.s}\ufe0e`));
   }
+  // ---------- Plus haut ou plus bas ----------
+  function hiloGame(ctx) {
+    const top = hud(ctx);
+    const big = h('div', { class: 'hl-card' });
+    const trail = h('div', { class: 'hl-trail', 'aria-label': 'Cartes sorties' });
+    const sides = ['up', 'down'].map((cote) => {
+      const name = h('b', {}, cote === 'up' ? 'Plus haut' : 'Plus bas');
+      const odds = h('small', {}, '');
+      const el = h('button', { type: 'button', class: `hl-side ${cote}`, on: () => {
+        const g = ctx.game();
+        if (g?.state === 'playing') ctx.act({ action: 'choisir', id: g.id, cote });
+      } }, h('i', { 'aria-hidden': 'true' }, cote === 'up' ? '▲' : '▼'), name, odds);
+      return { cote, el, name, odds };
+    });
+    ctx.stage.replaceChildren(top.el, h('div', { class: 'hl-table' }, sides[0].el, big, sides[1].el), trail);
+    const TITLES = { cash: 'Encaissé', cap: 'Plafond atteint', lose: 'Raté', refund: 'Mise rendue' };
+    let seen = null; // « partie:nombre de cartes » déjà dessiné
+    return {
+      draw(g) {
+        const playing = g?.state === 'playing';
+        const last = g ? g.cards[g.cards.length - 1] : null;
+        const key = g ? `${g.id}:${g.cards.length}` : '';
+        if (key !== seen) {
+          if (seen !== null && g) window.sfx.play('card');
+          seen = key;
+          big.replaceChildren(card(last));
+          trail.replaceChildren(...(g ? g.cards.slice(0, -1).slice(-7) : []).map(card));
+        }
+        for (const { cote, el, name, odds } of sides) {
+          const s = g?.sides?.[cote];
+          name.textContent = s ? s.label : cote === 'up' ? 'Plus haut' : 'Plus bas';
+          odds.textContent = playing && s ? `${times(s.mult)} · ${s.wins} sur 13` : '';
+          el.disabled = !playing;
+        }
+        if (!g) top.set('A → K', 'Joue : la première carte sort, puis tu devines la suivante.');
+        else if (g.state === 'done') top.result(g, TITLES[g.result.outcome]);
+        else top.set(times(g.picks ? g.mult : 1), g.picks ? `${g.picks} bonne${g.picks > 1 ? 's' : ''} réponse${g.picks > 1 ? 's' : ''}` : 'Plus haut ou plus bas ?');
+      },
+      main(g) {
+        if (!g || g.state === 'done') return null;
+        if (!g.picks) return { text: 'Devine la carte', off: true };
+        return { text: g.bet ? `Encaisser ${fmt(g.cash)}` : 'Encaisser', cash: true, run: () => ctx.act({ action: 'encaisser', id: g.id }) };
+      },
+    };
+  }
+
   function blackjackGame(ctx) {
     const top = hud(ctx);
     const dealer = h('div', { class: 'cs-cards' });
@@ -1124,5 +1187,5 @@
     };
   }
 
-  const GAMES = { cascade: cascadeGame, mines: minesGame, pont: pontGame, blackjack: blackjackGame, crash: crashGame };
+  const GAMES = { cascade: cascadeGame, mines: minesGame, pont: pontGame, hilo: hiloGame, blackjack: blackjackGame, crash: crashGame };
 })();

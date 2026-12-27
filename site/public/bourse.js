@@ -44,7 +44,7 @@
       step('«', 'Les plus récentes', () => 1), step('‹', 'Page plus récente', () => page - 1), where,
       step('›', 'Page plus ancienne', () => page + 1), step('»', 'Les plus anciennes', () => room.state.news.pages));
     const top = h('ol', { class: 'bo-top' });
-    stage.replaceChildren(h('div', { class: 'bo-head' }, h('div', {}, now, change), tabs), chart, gauge, life, mine,
+    stage.replaceChildren(h('div', { class: 'bo-head' }, h('div', { class: 'bo-hero' }, h('img', { src: '/static/mascotte-bourse.webp', alt: '', width: 392, height: 315 }), h('div', {}, now, change)), tabs), chart, gauge, life, mine,
       h('div', { class: 'bo-lists' }, h('section', {}, h('h3', {}, 'Nouvelles'), news, pager), h('section', {}, h('h3', {}, 'Meilleurs traders'), top)));
 
     const room = follow(el, 'bourse', { draw, panel, pace: () => 4000 });

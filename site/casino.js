@@ -1,8 +1,8 @@
 'use strict';
 
 /**
- * Casino du site : blackjack, mines, pont et crash joués dans le navigateur (échecs, puissance 4 et pierre-feuille-ciseaux :
- * site/duels.js ; casse : site/casse.js ; roulette : site/roulette.js ; poker : site/poker.js ; chaos : site/chaos.js).
+ * Casino du site : blackjack, mines, pont, plus haut ou plus bas et crash joués dans le navigateur (échecs, puissance 4 et pierre-feuille-ciseaux :
+ * site/duels.js ; casse : site/casse.js ; roulette : site/roulette.js ; baccarat : site/baccarat.js ; poker : site/poker.js ; chaos : site/chaos.js).
  *
  * Mêmes moteurs que sur Discord (src/), donc mêmes règles, mêmes ROY, même banque et mêmes bilans : ce module ne fait que
  * traduire. Le site tourne dans le pont, les parties en mémoire et la minuterie (src/slash_games.js) sont donc communes, et on
@@ -19,6 +19,8 @@ const blackjack = require('../src/blackjack');
 const mines = require('../src/mines');
 const cascade = require('../src/cascade');
 const pont = require('../src/pont');
+const hilo = require('../src/hilo');
+const baccarat = require('../src/baccarat');
 const crash = require('../src/crash');
 const pfc = require('../src/duel');
 const echecs = require('../src/echecs');
@@ -32,14 +34,15 @@ const usermem = require('../src/usermem');
 const duels = require('./duels');
 const heist = require('./casse');
 const wheel = require('./roulette');
+const punto = require('./baccarat');
 const cards = require('./poker');
 const shed = require('./chaos');
 const market = require('./bourse');
 
 const { WEB } = crash;
-const ENGINES = { blackjack, mines, cascade, pont, crash };
+const ENGINES = { blackjack, mines, cascade, pont, hilo, crash };
 // Une seule table chacun, commune à Discord et au site.
-const ROOMS = { casse: heist.createCasse, roulette: wheel.createRoulette, poker: cards.createPoker, chaos: shed.createChaos, bourse: market.createBourse };
+const ROOMS = { casse: heist.createCasse, roulette: wheel.createRoulette, baccarat: punto.createBaccarat, poker: cards.createPoker, chaos: shed.createChaos, bourse: market.createBourse };
 const GAMES = [...Object.keys(ENGINES), ...Object.keys(ROOMS), ...duels.GAMES];
 const BOARD = 10; // lignes de chaque classement de l'accueil
 const FEED = 12; // lignes du tableau des parties
@@ -95,6 +98,10 @@ const VIEWS = {
     mult: g.steps.length ? pont.multiplier(g.steps.length) : 1,
     ...(done(g) ? { solid: g.solid, fell: g.result.fell } : {}),
   }),
+  hilo: (g) => ({
+    cards: g.cards, picks: g.picks.length, cash: hilo.cashValue(g), deadline: g.deadline, mult: hilo.multiplier(g),
+    sides: Object.fromEntries(['up', 'down'].map((s) => [s, { label: hilo.choice(hilo.current(g), s), mult: hilo.multiplier(g, s), wins: hilo.wins(hilo.current(g), s) }])),
+  }),
   blackjack: (g) => {
     const shown = done(g) || g.revealed ? g.dealer : g.dealer.slice(0, 1);
     const hand = (cards) => ({ cards, total: blackjack.total(cards), soft: blackjack.isSoft(cards) });
@@ -122,6 +129,7 @@ const MOVES = {
   cascade: {}, // une mise, une bille : rien d'autre à faire
   mines: { case: (id, user, b) => mines.reveal(id, user, int(b.n)), encaisser: (id, user) => mines.cashOut(id, user) },
   pont: { pas: (id, user, b) => pont.step(id, user, b.cote === 'L' ? 'L' : b.cote === 'R' ? 'R' : ''), encaisser: (id, user) => pont.cashOut(id, user) },
+  hilo: { choisir: (id, user, b) => hilo.guess(id, user, String(b.cote)), encaisser: (id, user) => hilo.cashOut(id, user) },
   blackjack: {
     tirer: (id, user) => blackjack.hit(id, user), rester: (id, user) => blackjack.stand(id, user),
     doubler: (id, user) => blackjack.double(id, user), separer: (id, user) => blackjack.split(id, user),
@@ -335,14 +343,14 @@ function createCasino({ person = () => ({}), players = () => [], discord = {}, l
     const hidden = usermem.loadOptoutFresh();
     const all = economy.recentGames();
     const line = (r) => ({ ...r, ...face(r.id), ...(r.id === user.id ? { name: user.name } : {}) });
-    const cards = poker.current(); const wheelRound = roulette.current(); const crew = casse.current(); const mess = chaos.current();
+    const cards = poker.current(); const wheelRound = roulette.current(); const dealRound = baccarat.current(); const crew = casse.current(); const mess = chaos.current();
     return {
       feed: all.filter((r) => r.id === user.id || !hidden.has(r.id)).slice(0, FEED).map(line),
       mine: all.filter((r) => r.id === user.id).slice(0, FEED).map(line),
       bank: economy.bank(), jackpots: pots(),
       live: {
-        ...Object.fromEntries(Object.entries({ blackjack, mines, pont, pfc, echecs, puissance4 }).map(([k, m]) => [k, m.live()])),
-        crash: round && !done(round) ? round.players.size : 0, roulette: wheelRound ? wheelRound.players.size : 0,
+        ...Object.fromEntries(Object.entries({ blackjack, mines, pont, hilo, pfc, echecs, puissance4 }).map(([k, m]) => [k, m.live()])),
+        crash: round && !done(round) ? round.players.size : 0, roulette: wheelRound ? wheelRound.players.size : 0, baccarat: dealRound ? dealRound.players.size : 0,
         poker: cards ? poker.seated(cards).length : 0, chaos: mess ? mess.seats.length : 0, casse: crew ? crew.players.size : 0,
       },
     };
@@ -374,6 +382,7 @@ const RULES = {
   duel: duels.RULES,
   casse: heist.RULES,
   roulette: wheel.RULES,
+  baccarat: punto.RULES,
   poker: cards.RULES,
   chaos: shed.RULES,
   bourse: market.RULES,
