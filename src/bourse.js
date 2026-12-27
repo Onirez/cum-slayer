@@ -291,7 +291,7 @@ function lifetime(now = Date.now()) {
 function ranking() {
   const d = state();
   return [...new Set([...Object.keys(d.gains), ...Object.keys(d.pos)])].filter((id) => onServer.here(id))
-    .map((id) => { const p = position(id); return { id, total: p.realized + p.latent, value: p.value }; })
+    .map((id) => { const p = position(id); return { id, total: p.realized + p.latent, value: p.value, units: p.units, cost: p.cost }; })
     .sort((a, b) => b.total - a.total || a.id.localeCompare(b.id)).slice(0, TOP);
 }
 
@@ -307,6 +307,9 @@ const moveDot = (v) => dot(flat(v));
 const btn = (action, label, style, emoji) => ({ type: 2, style, label, custom_id: `bourse:${action}`, emoji: { name: emoji } });
 const COINS_FMT = (u) => u.toLocaleString('fr-FR', { maximumFractionDigits: 4 });
 
+// Le cours en gros : on lit ce que vaut un coin.
+const priceLine = (price) => `## 1 ${NAME} = ${economy.coin()} ${economy.fmt(Math.round(price))} ${economy.UNIT}`;
+
 // Le marché : public, avec la courbe des 24 h (ajoutée en image par src/slash_games.js).
 function marketMessage(now = Date.now()) {
   const q = quote(now);
@@ -316,7 +319,7 @@ function marketMessage(now = Date.now()) {
       color: q.day >= 0 ? 0x3be38b : 0xff6480,
       title: `📈 ${NAME} · la bourse du Royaume`,
       description: [
-        `## ${economy.coin()} ${economy.fmt(Math.round(q.price))} ${economy.UNIT}`,
+        priceLine(q.price),
         `${moveDot(q.hour)} **1 h** ${pct(q.hour)} · ${moveDot(q.day)} **24 h** ${pct(q.day)}`,
         `⬆️ ${economy.fmt(Math.round(q.high))} · ⬇️ ${economy.fmt(Math.round(q.low))} · marché ${q.mood}`,
       ].join('\n'),
@@ -337,7 +340,7 @@ function alertMessage(change, now = Date.now()) {
       color: change > 0 ? 0x3be38b : 0xff6480,
       title: change > 0 ? `🚀 Le ${NAME} s'envole` : `💥 Le ${NAME} s'effondre`,
       description: [
-        `## ${economy.coin()} ${economy.fmt(Math.round(state().price))} ${economy.UNIT}`,
+        priceLine(state().price),
         `${dot(change)} **${pct(change)}** en une heure`,
         last ? `${last.text}` : null,
         `-# \`/${COMMAND_NAME}\` pour la courbe`,
@@ -358,7 +361,7 @@ function lifeMessage(now = Date.now()) {
       color: l.change >= 0 ? 0x3be38b : 0xff6480,
       title: `📊 ${NAME} · depuis le début`,
       description: [
-        `## ${economy.coin()} ${n(state().price)} ${economy.UNIT}`,
+        priceLine(state().price),
         `${moveDot(l.change)} **${pct(l.change)}** depuis l'ouverture à ${n(l.open)}, le ${day(l.from)} (${economy.plural(l.days, 'jour')})`,
         `⬆️ **Record** · ${n(l.high)} le ${day(l.highAt)}`,
         `⬇️ **Plus bas** · ${n(l.low)} le ${day(l.lowAt)}`,
@@ -395,11 +398,14 @@ function walletMessage(id, { name = null, note = null } = {}) {
     allowed_mentions: NO_PING,
   };
 }
+// Sous chaque trader encore en position : ce qu'il détient, comme dans son portefeuille.
 function topMessage() {
   const rows = ranking();
+  const price = economy.fmt(Math.round(state().price));
+  const line = (r, i) => `${economy.MEDALS[i] || `\`${String(i + 1).padStart(2, ' ')}.\``} <@${r.id}> · **${signed(r.total)}** ${economy.UNIT}${r.units ? `\n-# ${COINS_FMT(r.units)} ${NAME} au cours de ${price} = ${economy.fmt(r.value)} ${economy.UNIT} (acheté ${economy.fmt(r.cost)})` : ''}`;
   return {
     content: '',
-    embeds: [{ color: 0xfee75c, title: '🏆 Les meilleurs traders', description: rows.length ? rows.map((r, i) => `${economy.MEDALS[i] || `\`${String(i + 1).padStart(2, ' ')}.\``} <@${r.id}> · **${signed(r.total)}** ${economy.UNIT}${r.value ? ` · détient ${economy.fmt(r.value)}` : ''}`).join('\n') : 'Personne n\'a encore investi.' }],
+    embeds: [{ color: 0xfee75c, title: '🏆 Les meilleurs traders', description: rows.length ? rows.map(line).join('\n') : 'Personne n\'a encore investi.' }],
     components: [{ type: 1, components: [BACK] }],
     allowed_mentions: NO_PING,
   };
