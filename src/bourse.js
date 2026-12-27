@@ -8,7 +8,9 @@
 // - le temps : un pas par minute, au hasard, vers le haut ou le bas avec la même chance ;
 // - l'activité (messages, parties, vocal) : elle ne change que la force des pas, jamais leur sens ;
 // - casse et braquage : réussis, le cours baisse ; ratés, il monte, chaque sens pesé par les chances exactes du coup ;
-// - jackpot, gros gain, rumeur : une secousse dans un sens tiré au hasard.
+// - victoires et défaites au casino : les joueurs perdent, il monte ; ils gagnent, il baisse, comparé à ce que le jeu rend en
+//   moyenne, au pas suivant et de SWING_MAX au plus, sous les frais d'un aller-retour ;
+// - jackpot, rumeur : une secousse dans un sens tiré au hasard.
 // Ici : le cours, les ordres et les messages. Données dans bourse.json, à côté de economy.json. Pas de Discord.
 const crypto = require('crypto');
 const path = require('path');
@@ -32,7 +34,12 @@ const RUMOR = 1 / 360; // par minute : environ quatre par jour
 const HEAT_MS = 15 * 60_000;
 const HEAT_FULL = 150; // points d'activité sur 15 min pour le marché le plus agité
 const MOVE = { braquage: 0.03, casse: 0.08 };
-const BIG_WIN = 5000;
+// Une partie pèse ce que la banque a gagné en plus de son dû, divisé par SWING fois la banque : aucun gain possible (un quart de
+// la banque au plus) ne dépasse SWING_MAX, la pesée reste donc exacte.
+const SWING = 25;
+const SWING_MAX = 0.01;
+const SWING_BANK = 10_000; // banque au moins comptée
+const SWING_NEWS = 0.0025; // à partir de là, c'est une nouvelle
 const ALERT = 0.07; // variation sur 1 h qui mérite une alerte dans le salon : environ une par jour
 const ALERT_EVERY_MS = 3_600_000;
 const DAY = 86_400_000;
@@ -52,7 +59,7 @@ function state() {
   return doc;
 }
 const save = () => dataIo.writeJsonAtomic(file(), state());
-function resetForTests(r = null) { doc = null; acts.length = 0; rand = r || (() => crypto.randomInt(2 ** 32) / 2 ** 32); }
+function resetForTests(r = null) { doc = null; acts.length = 0; flow = 0; rand = r || (() => crypto.randomInt(2 ** 32) / 2 ** 32); }
 
 // ---------- activité du serveur ----------
 const acts = []; // { at, w } des 15 dernières minutes
@@ -137,6 +144,9 @@ function sweep(now = Date.now()) {
   d.at = now;
   const h = heat(now);
   move((CALM + (HOT - CALM) * h) * gauss(), null, now);
+  const swing = Math.max(-SWING_MAX, Math.min(SWING_MAX, flow));
+  flow = 0;
+  if (swing) move(swing, Math.abs(swing) < SWING_NEWS ? null : swing > 0 ? '🎲 Les joueurs se font plumer au casino' : '🎲 Les joueurs raflent la mise au casino', now);
   if (rand() < RUMOR) { const s = sign(); move(s * between(0.02, 0.06), pick(RUMORS[s]), now); }
   return [];
 }
@@ -150,12 +160,16 @@ function heist(kind, success, chance, now = Date.now()) {
     : (success ? 'Braquage réussi en ville' : 'Un braqueur se fait prendre');
   move(pct, `${kind === 'casse' ? '🏦' : '🔫'} ${text}`, now);
 }
-// Partie de casino réglée (src/economy.js) : elle anime le marché ; un jackpot ou un gros gain le secoue, dans un sens au hasard.
-function casino({ net, jackpot }, now = Date.now()) {
+// Partie de casino réglée (src/economy.js) : elle anime le marché, et son résultat attend le pas suivant ; un jackpot le secoue
+// tout de suite, dans un sens au hasard. game sans taux de retour connu (poker, Chaos : entre membres) : pas de sens.
+let flow = 0;
+function casino({ game, bet, net, jackpot }, now = Date.now()) {
   pulse(3, now);
-  if (!jackpot && net < BIG_WIN) return;
+  const back = economy.RETURNS[game];
+  if (back) flow += ((back / 100) * bet - (bet + net)) / (SWING * Math.max(SWING_BANK, economy.bank()));
+  if (!jackpot) return;
   const s = sign();
-  move(s * (jackpot ? between(0.03, 0.08) : between(0.01, 0.04)), `${jackpot ? '🎰 Jackpot tombé' : '💸 Gros gain au casino'} : ${s > 0 ? 'le marché s\'emballe' : 'le marché prend peur'}`, now);
+  move(s * between(0.03, 0.08), `🎰 Jackpot tombé : ${s > 0 ? 'le marché s\'emballe' : 'le marché prend peur'}`, now);
 }
 
 // ---------- positions ----------
@@ -282,7 +296,7 @@ function ranking() {
 }
 
 // ---------- messages Discord ----------
-const BUTTON_RE = /^bourse:(buy|sell|me|top|refresh|life|half|all|orders)$/;
+const BUTTON_RE = /^bourse:(buy|sell|me|top|refresh|life|half|all|orders)(?::(\d+))?$/; // le membre d'un portefeuille affiché
 const MODAL_RE = /^bourse:modal:(buy|sell|orders)$/;
 const NO_PING = { parse: [] };
 const signed = (n) => `${n > 0 ? '+' : n < 0 ? '-' : ''}${economy.fmt(Math.abs(Math.round(n)))}`;
@@ -355,12 +369,15 @@ function lifeMessage(now = Date.now()) {
       ].join('\n'),
       image: { url: 'attachment://bourse.png' },
     }],
-    components: [{ type: 1, components: [btn('refresh', 'Retour', 2, '↩️')] }],
+    components: [{ type: 1, components: [BACK] }],
     allowed_mentions: NO_PING,
   };
 }
-// Portefeuille : montré à son membre seul.
-function walletMessage(id) {
+// Les vues prennent la place du marché dans le même message ; « Retour » le ramène.
+const BACK = btn('refresh', 'Retour', 2, '↩️');
+// Portefeuille, à la place du marché (demandé par le créateur le 27 déc. 2026) : ses boutons de vente ne servent qu'à son membre.
+// note : ce qui vient d'être fait (achat, vente, ordres).
+function walletMessage(id, { name = null, note = null } = {}) {
   const p = position(id);
   const { price } = state();
   const orders = [p.take ? `vente auto à **${economy.fmt(Math.round(p.take))}**` : null, p.stop ? `stop à **${economy.fmt(Math.round(p.stop))}**` : null].filter(Boolean);
@@ -370,11 +387,11 @@ function walletMessage(id) {
     `${dot(p.latent)} **En cours** · ${signed(p.latent)} (acheté ${economy.fmt(p.cost)}, tu toucherais ${economy.fmt(p.cash)})`,
     `${dot(p.realized)} **Déjà encaissé** · ${signed(p.realized)}`,
     `🤖 **Ordres** · ${orders.join(' · ') || 'aucun'}`,
-  ] : [`Tu n'as pas de ${NAME}.`, `${dot(p.realized)} **Déjà encaissé** · ${signed(p.realized)}`];
+  ] : [`Aucun ${NAME} en portefeuille.`, `${dot(p.realized)} **Déjà encaissé** · ${signed(p.realized)}`];
   return {
     content: '',
-    embeds: [{ color: 0xf5b400, title: '💼 Ton portefeuille', description: lines.join('\n') }],
-    components: p.units ? [{ type: 1, components: [btn('half', 'Vendre la moitié', 2, '➗'), btn('all', 'Tout vendre', 4, '💰'), btn('orders', 'Ordres auto', 2, '🤖')] }] : [],
+    embeds: [{ color: 0xf5b400, title: name ? `💼 Portefeuille de ${name}` : '💼 Portefeuille', description: (note ? [note, '', ...lines] : lines).join('\n') }],
+    components: [{ type: 1, components: [...(p.units ? [btn(`half:${id}`, 'Vendre la moitié', 2, '➗'), btn(`all:${id}`, 'Tout vendre', 4, '💰'), btn(`orders:${id}`, 'Ordres auto', 2, '🤖')] : [btn('buy', 'Acheter', 3, '🛒')]), BACK] }],
     allowed_mentions: NO_PING,
   };
 }
@@ -383,7 +400,7 @@ function topMessage() {
   return {
     content: '',
     embeds: [{ color: 0xfee75c, title: '🏆 Les meilleurs traders', description: rows.length ? rows.map((r, i) => `${economy.MEDALS[i] || `\`${String(i + 1).padStart(2, ' ')}.\``} <@${r.id}> · **${signed(r.total)}** ${economy.UNIT}${r.value ? ` · détient ${economy.fmt(r.value)}` : ''}`).join('\n') : 'Personne n\'a encore investi.' }],
-    components: [],
+    components: [{ type: 1, components: [BACK] }],
     allowed_mentions: NO_PING,
   };
 }
@@ -420,7 +437,7 @@ function commandPayload() {
 }
 
 module.exports = {
-  ALERT, onAlert, COMMAND_NAME, NAME, START, FEE, MIN_TRADE, MAX_TRADE, MAX_HELD, MARKET_SHARE, TICK_MS, BIG_WIN, BUTTON_RE, MODAL_RE,
+  ALERT, onAlert, COMMAND_NAME, NAME, START, FEE, MIN_TRADE, MAX_TRADE, MAX_HELD, MARKET_SHARE, TICK_MS, SWING, SWING_MAX, BUTTON_RE, MODAL_RE,
   setLog, resetForTests, setVoiceCount, pulse, heat, move, sweep, heist, casino, buy, sell, setOrders, position, marketValue, quote, series, lifetime, ranking,
   marketMessage, lifeMessage, walletMessage, topMessage, modal, parsePct, parsePart, whyText, boughtText, soldText, commandPayload,
 };

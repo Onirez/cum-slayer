@@ -440,7 +440,7 @@
       state = { ...state, ...next };
       if (before && before.state !== 'done' && !state.game) tell('Le bot a redémarré : partie annulée, ta mise est rendue.', true);
       else tell(error || note || '', !ok);
-      if (state.game?.state === 'done' && before?.state !== 'done') { ctx.rest(700); party(ctx.stage, state.game.result.jackpots); }
+      if (state.game?.state === 'done' && before?.state !== 'done') { if (!game.spam) ctx.rest(700); party(ctx.stage, state.game.result.jackpots); }
       ended(before, state.game);
       draw();
     }
@@ -476,6 +476,8 @@
       const locked = game.locked ? game.locked(state.game) : live();
       for (const input of form.querySelectorAll('input, .cs-chip, .cs-mini')) input.disabled = locked;
       form.classList.toggle('locked', locked);
+      // Le risque peint les cases : on n'en change pas tant que des billes tombent.
+      if (game.spam) for (const input of form.querySelectorAll('[name=risque]')) input.disabled = flying > 0;
       const list = game.moves?.(state.game) || null;
       moves.hidden = !list;
       go.hidden = Boolean(list);
@@ -510,7 +512,27 @@
       const risk = form.elements.namedItem('risque');
       if (risk) body.risque = risk.value;
       if (auto) body.auto = auto.value;
-      act(body);
+      if (game.spam) volley(body); else act(body);
+    }
+    // Cascade : chaque clic lâche une bille sans attendre les précédentes ; son résultat s'applique quand elle se pose.
+    const FLYING_MAX = 15;
+    let flying = 0;
+    let fired = 0;
+    let landed = 0;
+    async function volley(body) {
+      if (flying >= FLYING_MAX) return;
+      flying += 1;
+      const n = ++fired;
+      window.sfx.play('chip');
+      panel();
+      try {
+        const r = await send(body);
+        if (r?.ok && !closed) await game.drop(r.game);
+        if (r && !r.ok) tell(r.error, true);
+        else if (r && n > landed) { landed = n; apply(r); } // une réponse plus ancienne ne fait pas reculer le solde
+      } catch { tell(LOST, true); }
+      flying -= 1;
+      if (!closed) panel();
     }
 
     function draw() {
@@ -648,7 +670,7 @@
     const ball = svg('circle', { class: 'cs-ball', r: 4.6, cx: 0, cy: 0 });
     const board = svg('svg', { class: 'cs-cascade-board', viewBox: '0 0 260 230', role: 'img', 'aria-label': 'Clous et cases' }, ...pins, ...cups.map((c) => c.el), ball);
     ctx.stage.replaceChildren(top.el, board);
-    let dropping = false;
+    let flying = 0; // billes en train de tomber
     const place = (x, y) => { ball.style.transform = `translate(${x}px, ${y}px)`; };
     const rest = (slot) => { const [x, y] = at(rows, slot); return [x, y - 7]; }; // posée sur sa case, sans cacher le montant
     const paint = (risk) => cups.forEach(({ text }, k) => { text.textContent = slots[risk][k].toLocaleString('fr-FR'); });
@@ -661,17 +683,19 @@
       top.set(`jusqu’à ${times(slots[radios.value][0])}`, `risque ${labels[radios.value].toLowerCase()} : les bords paient le plus`);
     };
     radios.value = store.get('risque') && slots[store.get('risque')] ? store.get('risque') : radios.value;
-    ctx.form.addEventListener('change', (e) => { if (e.target.name === 'risque' && !dropping) { store.set('risque', radios.value); idle(); } });
+    ctx.form.addEventListener('change', (e) => { if (e.target.name === 'risque' && !flying) { store.set('risque', radios.value); idle(); } });
     idle();
     return {
       verb: 'Lâcher',
-      locked: () => dropping,
+      spam: true,
+      locked: () => false,
       async drop(g) {
-        dropping = true;
-        ctx.refresh();
+        if (!flying) { light(-1); top.set('…', 'La bille tombe'); }
+        flying += 1;
         paint(g.risk);
-        light(-1);
-        top.set('…', 'La bille tombe');
+        ball.style.display = 'none';
+        const falling = svg('circle', { class: 'cs-ball', r: 4.6, cx: 0, cy: 0 }); // chaque bille a la sienne
+        board.append(falling);
         let k = 0;
         const points = [at(0, 0)];
         g.path.forEach((step, r) => { k += step; points.push(at(r + 1, k)); });
@@ -685,18 +709,17 @@
             const next = points[i + 1];
             if (next) frames.push({ transform: `translate(${(x + next[0]) / 2}px, ${y - 4}px)`, easing: 'ease-in' });
           });
-          const fall = ball.animate(frames, { duration: 2200, fill: 'forwards' });
-          g.path.forEach((_, r) => window.sfx.play('pin', { at: (r * 2.2) / g.path.length, n: Math.abs(2 * g.path.slice(0, r).reduce((a, b) => a + b, 0) - r) }));
+          const fall = falling.animate(frames, { duration: 2200, fill: 'forwards' });
+          if (flying <= 3) g.path.forEach((_, r) => window.sfx.play('pin', { at: (r * 2.2) / g.path.length, n: Math.abs(2 * g.path.slice(0, r).reduce((a, b) => a + b, 0) - r) }));
           window.sfx.play('land', { at: 2.15 });
           await Promise.race([fall.finished, new Promise((r) => setTimeout(r, 2600))]).catch(() => {});
-          place(...end);
-          fall.cancel();
         }
-        dropping = false;
+        falling.remove();
+        flying -= 1;
       },
       draw(g) {
-        if (dropping) return;
-        if (!g || g.state !== 'done') { idle(); return; }
+        if (!g || g.state !== 'done') { if (!flying) idle(); return; }
+        ball.style.display = flying ? 'none' : '';
         paint(g.risk);
         light(g.slot);
         place(...rest(g.slot));
