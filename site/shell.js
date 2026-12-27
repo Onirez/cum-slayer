@@ -13,7 +13,8 @@ const SCRIPTS = ['sounds', 'casino', 'duels', 'casse', 'roulette', 'baccarat', '
 const ASSET_V = (() => {
   try {
     const h = require('crypto').createHash('sha1');
-    for (const f of ['style.css', 'icones.svg', 'logo.svg', ...SCRIPTS.map((s) => `${s}.js`)]) h.update(fs.readFileSync(path.join(__dirname, 'public', f)));
+    const art = fs.readdirSync(path.join(__dirname, 'public')).filter((f) => f.endsWith('.webp')).sort(); // une image redessinée change d'adresse
+    for (const f of ['style.css', 'icones.svg', 'logo.svg', ...SCRIPTS.map((s) => `${s}.js`), ...art]) h.update(fs.readFileSync(path.join(__dirname, 'public', f)));
     return h.digest('hex').slice(0, 10);
   } catch { return String(Date.now()); }
 })();
@@ -92,6 +93,7 @@ function purse(me) {
         <div><dt>${icon('flame')} Série</dt><dd data-streak></dd></div>
         <div><dt>${icon('gift')} Quotidien</dt><dd data-next></dd></div>
         <div><dt>${icon('bank')} Banque</dt><dd data-bank></dd></div>
+        <div data-airdrop hidden><dt>${icon('gift')} Airdrop</dt><dd></dd></div>
         <div data-jail hidden><dt>${icon('lock')} Prison</dt><dd></dd></div>
       </dl>
       <p class="small">Le même solde que sur Discord et dans tous les jeux du Royaume. Titres et braquages : sur Discord, avec /roy et /braquage.</p>
@@ -122,7 +124,7 @@ function layout({ title, active = '', jeu = null, user = null, demo = false, bod
   // Dessins des jeux en fond (style) : ce ne sont que des vignettes.
   const finder = `<dialog class="finder" data-finder aria-label="Rechercher">
   <form method="get" action="/membres" class="field">${icon('search')}<input type="search" name="q" maxlength="60" autocomplete="off" placeholder="Jeu, page ou membre" aria-label="Rechercher"><button type="button" class="cs-mini" data-close>Fermer</button></form>
-  <div class="finder-list">${games.length ? `<div class="finder-games">${games.map(([href, , k]) => `<a href="${href}" data-name="${esc(GAMES[k][0])}"><i style="background-image:url(/static/casino-${k}.webp)"></i><span>${GAMES[k][0]}</span></a>`).join('')}</div>` : ''}
+  <div class="finder-list">${games.length ? `<div class="finder-games">${games.map(([href, , k]) => `<a href="${href}" data-name="${esc(GAMES[k][0])}"><i style="background-image:url(/static/casino-${k}.webp?v=${ASSET_V})"></i><span>${GAMES[k][0]}</span></a>`).join('')}</div>` : ''}
     <div class="finder-pages">${[...(casino ? [['/casino', 'Casino', 'casino']] : []), ...pages, ['/moi', 'Ma fiche', 'user']].map(([href, label, glyph]) => `<a href="${href}" data-name="${esc(label)}">${icon(glyph)}<span>${label}</span></a>`).join('')}
       <button type="button" data-members hidden>${icon('people')}<span></span></button></div></div>
 </dialog>`;
@@ -158,4 +160,4 @@ function banner({ title, lead, art, extra = '' }) {
   return `<header class="banner"><div><h1>${title}</h1><p class="lead">${lead}</p>${extra}</div>${art ? `<img class="banner-art" src="/static/deco-${art}.webp" alt="">` : ''}</header>`;
 }
 
-module.exports = { GAMES, COINS, DEMO_NOTICE, esc, linked, fr, initial, icon, avatar, arrowLink, amount, head, logo, layout, banner };
+module.exports = { ASSET_V, GAMES, COINS, DEMO_NOTICE, esc, linked, fr, initial, icon, avatar, arrowLink, amount, head, logo, layout, banner };

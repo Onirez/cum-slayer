@@ -52,6 +52,7 @@ const mesDonnees = require('./mesdonnees');
 const duel = require('./duel');
 const economy = require('./economy');
 const bourse = require('./bourse');
+const airdrop = require('./airdrop');
 const onServer = require('./on_server');
 const blackjack = require('./blackjack');
 const mines = require('./mines');
@@ -1245,6 +1246,36 @@ setInterval(() => { sendBirthdayWishes().catch((err) => log(`anniv warn: ${err.m
 
 // Le vocal anime la bourse (src/bourse.js) : humains présents, tous salons vocaux confondus.
 bourse.setVoiceCount(() => client.guilds.cache.get([...allowedGuilds][0])?.voiceStates.cache.filter((v) => v.channelId && !v.member?.user.bot).size || 0);
+// Airdrop du Royaume (src/airdrop.js) : largué dans le salon du casino, le message est mis à jour à la fermeture.
+let airdropBusy = false;
+async function airdropTick() {
+  if (airdropBusy || !client.isReady()) return;
+  airdropBusy = true;
+  try {
+    const step = airdrop.tick();
+    if (!step) return;
+    const { drop, message } = step;
+    if (step.type === 'open') {
+      try {
+        const sent = await postCasino(message);
+        airdrop.posted(drop.id, sent.channelId, sent.id);
+        log(`airdrop open pot=${drop.pot} channel=${sent.channelId}`);
+      } catch (err) {
+        airdrop.failed(drop.id);
+        log(`airdrop warn: send failed: ${err.message}`);
+      }
+      return;
+    }
+    log(`airdrop closed pot=${drop.pot} members=${drop.joiners.length} share=${drop.share}`);
+    if (!drop.messageId) return;
+    const channel = await client.channels.fetch(drop.channelId);
+    const sent = await channel.messages.fetch(drop.messageId);
+    await sent.edit({ content: '', embeds: message.embeds, components: [], allowedMentions: { parse: [] } });
+  } finally {
+    airdropBusy = false;
+  }
+}
+setInterval(() => { airdropTick().catch((err) => log(`airdrop warn: ${err.message}`)); }, 15_000).unref();
 bourse.onAlert((m) => { postCasino(m).catch((err) => log(`bourse warn: alert failed: ${err.message}`)); });
 // Message dans le salon du casino (format API) : rapport de la banque, gros gains du site, défis lancés depuis le site.
 async function postCasino(m, last = null) {

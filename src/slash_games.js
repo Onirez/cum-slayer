@@ -24,6 +24,7 @@ const quiadit = require('./quiadit');
 const braquage = require('./braquage');
 const balanceChart = require('./balance_chart');
 const bourse = require('./bourse');
+const airdrop = require('./airdrop');
 const casse = require('./casse');
 const stakes = require('./duel_stakes');
 const scope = require('./scope');
@@ -306,6 +307,17 @@ function createGames({ client, log, slashAllowed }) {
       m = target.bot ? economy.bankMessage(undefined, [`${casse.openText()}\n${braquage.alarmText(braquage.alarm())}`]) : economy.balanceMessage(target.id, whoOf(target, member));
     }
     await interaction.reply(duelOpts(m)).catch((err) => log(`slash /roy ${sub} reply failed: ${err.message}`));
+  }
+
+  // « Attraper » sous un airdrop : le message montre qui est sur le coup, les refus sont privés.
+  async function handleAirdropButton(interaction, dropId) {
+    if (!(await allowed(interaction))) return;
+    const userId = interaction.user.id;
+    await economy.fresh(userId);
+    const res = airdrop.grab(dropId, userId);
+    if (!res.ok) { await priv(interaction, res.text); return; }
+    log(`airdrop grab user=${userId}`);
+    await interaction.update(duelOpts(res.message)).catch((err) => log(`airdrop grab update failed: ${err.message}`));
   }
 
   // « Prendre mon quotidien » : sous son propre solde, le message se met à jour ; ailleurs (rapport de minuit, solde d'un autre),
@@ -1539,6 +1551,8 @@ function createGames({ client, log, slashAllowed }) {
     if (!interaction.isButton()) return false;
     const bb = bourse.BUTTON_RE.exec(id);
     if (bb) { await handleBourseButton(interaction, bb[1], bb[2]); return true; }
+    const ad = airdrop.BUTTON_RE.exec(id);
+    if (ad) { await handleAirdropButton(interaction, ad[1]); return true; }
     const dy = economy.BUTTON_RE.exec(id);
     if (dy) { await handleDailyButton(interaction, dy[1]); return true; }
     const cv = economy.CURVE_BUTTON_RE.exec(id);

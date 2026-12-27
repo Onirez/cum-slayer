@@ -3,7 +3,7 @@
 /** HTML templates (no framework). Dynamic text is escaped or rendered as Discord Markdown. */
 
 const { discordText } = require('./discord-markdown');
-const { GAMES, DEMO_NOTICE, esc, fr, initial, icon, avatar, arrowLink, amount, head, logo, layout, banner } = require('./shell');
+const { ASSET_V, GAMES, DEMO_NOTICE, esc, fr, initial, icon, avatar, arrowLink, amount, head, logo, layout, banner } = require('./shell');
 const { adminTabs } = require('./stats-views');
 const { casino, casinoHome, casinoFeed, shelf } = require('./casino-views');
 
@@ -304,7 +304,7 @@ function casinoRecord(c, who, own) {
   const kpi = (label, value, small = '') => `<div class="pf-kpi"><span>${label}</span><b>${value}</b>${small ? `<small>${small}</small>` : ''}</div>`;
   const fact = (label, value) => `<div><dt>${label}</dt><dd>${value}</dd></div>`;
   const game = (g) => `<li class="pf-game">
-    <div class="pf-game-head"><i style="background-image:url(/static/casino-${esc(g.k)}.webp)"></i><div><h3>${esc(GAMES[g.k]?.[0] || g.k)}</h3><span class="small">${fr(g.games)} partie${g.games > 1 ? 's' : ''}</span></div><b>${signed(g.net)}</b></div>
+    <div class="pf-game-head"><i style="background-image:url(/static/casino-${esc(g.k)}.webp?v=${ASSET_V})"></i><div><h3>${esc(GAMES[g.k]?.[0] || g.k)}</h3><span class="small">${fr(g.games)} partie${g.games > 1 ? 's' : ''}</span></div><b>${signed(g.net)}</b></div>
     ${g.seen ? `<div class="pf-win"><span>${share(g.wins, g.seen)} gagnées</span><span class="pf-bar"><i style="width:${Math.round((g.wins / g.seen) * 100)}%"></i></span></div>` : ''}
     <dl>${g.seen ? fact('Gagné', g.won ? `+${fr(g.won)}` : '0') + fact('Perdu', g.lost ? `−${fr(g.lost)}` : '0') : ''}${fact('Plus gros gain', g.best ? `+${fr(g.best)}` : '—')}${g.mult ? fact('Meilleur ×', times(g.mult)) : ''}${g.bet ? fact('Mises rendues', share(g.bet + g.net, g.bet)) : ''}</dl>
   </li>`;
