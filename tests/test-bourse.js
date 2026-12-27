@@ -12,7 +12,7 @@ const eco = require('../src/economy');
 eco.useLocal({ bank: 1_000_000, start: 50_000 });
 const bourse = require('../src/bourse');
 const braquage = require('../src/braquage');
-const { createBourse } = require('../site/bourse');
+const { createBourse, thin, POINTS } = require('../site/bourse');
 
 let fail = 0;
 const ok = (c, m) => { if (c) console.log(`PASS ${m}`); else { fail++; console.log(`FAIL ${m}`); } };
@@ -167,6 +167,11 @@ const fresh = (rand) => { fs.rmSync(path.join(tmp, 'bourse.json'), { force: true
   ok(eco.balanceMessage(A).embeds[0].description.includes('Bourse') === false, 'rien sous /roy solde sans position');
   bourse.buy(A, 100, {}, NOW);
   ok(eco.balanceMessage(A).embeds[0].description.includes('Bourse'), 'position affichée sous /roy solde');
+
+  const long = Array.from({ length: 1440 }, (_, i) => ({ t: i * 60_000, balance: i === 704 ? 2000 : i === 911 ? 10 : 1000 + (i % 7) }));
+  const lean = thin(long);
+  ok(lean.length <= POINTS + 4 && lean.some((p) => p.balance === 2000) && lean.some((p) => p.balance === 10) && lean[0] === long[0] && lean.at(-1) === long.at(-1)
+    && lean.every((p, i) => !i || p.t > lean[i - 1].t), 'site : la courbe allégée garde les pics');
 
   console.log(fail ? `${fail} échec(s)` : 'OK');
   process.exit(fail ? 1 : 0);

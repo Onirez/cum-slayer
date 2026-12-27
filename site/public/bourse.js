@@ -50,15 +50,50 @@
       moves.hidden = !position.units;
       for (const b of [half, all, orders]) b.disabled = room.busy;
     }
-    function curve(points) {
+    // Le doigt ou la souris sur la courbe : le cours et l'heure du point le plus proche. at : sa place, de 0 à 1.
+    let shown = null; let at = null;
+    function cursor() {
+      const plot = chart.querySelector('.bo-plot');
+      if (!plot) return;
+      const mark = plot.querySelector('.bo-cursor');
+      mark.hidden = at === null;
+      if (at === null) return;
+      const { points, start, long, y, when } = shown;
+      const t = start + at * long;
+      const p = points.reduce((a, b) => (Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a));
+      const x = ((p.t - start) * 100) / long;
+      mark.style.left = `${x}%`;
+      mark.style.setProperty('--y', `${y(p.balance) / 2}%`);
+      const tip = mark.querySelector('b');
+      tip.textContent = `${price(p.balance)} ROY · ${when(p.t)}`;
+      tip.style.transform = `translateX(-${x}%)`; // reste dans la courbe, d'un bord à l'autre
+    }
+    const touch = (e) => {
+      const box = chart.querySelector('.bo-plot')?.getBoundingClientRect();
+      if (!box?.width) return;
+      at = Math.max(0, Math.min(1, (e.clientX - box.left) / box.width));
+      cursor();
+    };
+    chart.addEventListener('pointerdown', touch);
+    chart.addEventListener('pointermove', touch);
+    for (const type of ['pointerleave', 'pointercancel']) chart.addEventListener(type, () => { at = null; cursor(); });
+
+    // even : le cours où ta position ne gagne ni ne perd, frais de vente compris (0 : rien en portefeuille).
+    function curve(points, even) {
       const values = points.map((p) => p.balance);
       const low = values.reduce((a, v) => Math.min(a, v)); const high = values.reduce((a, v) => Math.max(a, v));
+      const floor = even ? Math.min(low, even) : low; const ceil = even ? Math.max(high, even) : high;
+      const y = (v) => (ceil === floor ? 100 : 8 + ((ceil - v) * 184) / (ceil - floor));
       const start = points[0].t; const long = points[points.length - 1].t - start || 1;
-      const line = points.map((p) => `${(((p.t - start) * 600) / long).toFixed(1)},${(high === low ? 100 : 8 + ((high - p.balance) * 184) / (high - low)).toFixed(1)}`).join(' ');
+      const line = points.map((p) => `${(((p.t - start) * 600) / long).toFixed(1)},${y(p.balance).toFixed(1)}`).join(' ');
       const when = (t) => new Date(t).toLocaleString('fr-FR', long < 2 * 86_400_000 ? { hour: '2-digit', minute: '2-digit' } : { day: 'numeric', month: 'short' });
+      shown = { points, start, long, y, when };
       chart.className = `bo-chart ${values[values.length - 1] < values[0] ? 'down' : 'up'}`;
-      chart.innerHTML = `<svg viewBox="0 0 600 200" preserveAspectRatio="none" role="img" aria-label="Cours de ${price(low)} à ${price(high)} ROY"><polygon points="0,200 ${line} 600,200"/><polyline points="${line}"/></svg>
+      const mark = even ? `<line x1="0" x2="600" y1="${y(even).toFixed(1)}" y2="${y(even).toFixed(1)}"/>` : '';
+      chart.innerHTML = `<div class="bo-plot"><svg viewBox="0 0 600 200" preserveAspectRatio="none" role="img" aria-label="Cours de ${price(low)} à ${price(high)} ROY"><polygon points="0,200 ${line} 600,200"/><polyline points="${line}"/>${mark}</svg>
+        ${even ? `<span class="bo-even" style="top:${y(even) / 2}%">ton seuil ${price(even)}</span>` : ''}<i class="bo-cursor" hidden><b></b></i></div>
         <p><span>${when(start)}</span><span>bas ${price(low)} · haut ${price(high)}</span><span>${when(start + long)}</span></p>`;
+      cursor();
     }
     function draw() {
       const { market: m, position: p, top: best, me, life: l } = room.state;
@@ -66,7 +101,8 @@
       now.replaceChildren(h('small', {}, '1 CûmCoin = '), `${price(m.price)} ROY`);
       change.replaceChildren(h('span', { class: way(flat(m.hour)) }, `1 h ${pct(m.hour)}`), h('span', { class: way(flat(m.day)) }, `24 h ${pct(m.day)}`), h('span', {}, `Marché ${m.mood}`));
       for (const b of tabs.children) b.setAttribute('aria-pressed', String(b.dataset.span === span));
-      if (fresh(chart, span, m.series[span])) curve(m.series[span]);
+      const even = p.units ? p.cost / (p.units * (1 - rules.fee / 100)) : 0;
+      if (fresh(chart, span, m.series[span], even)) curve(m.series[span], even);
       life.hidden = span !== 'tout';
       const day = (t) => new Date(t).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
       if (fresh(life, l)) {
@@ -84,7 +120,7 @@
       if (fresh(mine, p)) {
         mine.replaceChildren(...[
           ['Tu détiens', p.units ? [p.units.toLocaleString('fr-FR', { maximumFractionDigits: 4 }), h('small', {}, 'CûmCoin'), h('small', {}, `= ${fmt(p.value)} ROY`)] : 'Rien pour l’instant'],
-          ['En cours', p.units ? signed(p.latent) : '—', way(p.latent)],
+          ['En cours', p.units ? `${signed(p.latent)}${p.cost ? ` (${pct(p.latent / p.cost)})` : ''}` : '—', way(p.latent)],
           ['Déjà encaissé', signed(p.realized), way(p.realized)],
           ['Vente auto', p.take ? `à ${price(p.take)}` : '—'],
           ['Stop', p.stop ? `à ${price(p.stop)}` : '—'],
