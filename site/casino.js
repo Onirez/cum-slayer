@@ -27,6 +27,7 @@ const roulette = require('../src/roulette');
 const poker = require('../src/poker');
 const chaos = require('../src/chaos');
 const casse = require('../src/casse');
+const braquage = require('../src/braquage');
 const usermem = require('../src/usermem');
 const duels = require('./duels');
 const heist = require('./casse');
@@ -47,6 +48,7 @@ const STREAM_MS = 5 * 60_000; // au-delà, la page se reconnecte entre deux manc
 const BEAT_MS = 20_000; // le proxy coupe une connexion muette au bout d'une minute
 const BURST_MS = 5_000;
 const BURST = 40;
+const GIFT_ANNOUNCE_MS = 15_000; // entre deux dons annoncés d'une même personne (chaque annonce notifie)
 
 const own = (o, k) => typeof k === 'string' && Object.hasOwn(o, k);
 const int = (v) => (Number.isInteger(v) ? v : -1);
@@ -130,13 +132,14 @@ const MOVES = {
 /**
  * person(id) : { name, avatar } d'un membre, ou null s'il est en opt-out (affiché sans nom) ; players() : membres qu'on peut défier (site/data.js).
  * discord : messages des jeux à plusieurs lancés ici, défis, crash, casse, roulette et poker { post(jeu, partie), sync(jeu, partie, coup) }
- * (src/slash_games.js), absent en démo.
+ * (src/slash_games.js), absent en démo ; say(message) : un message dans le salon du casino (don annoncé).
  */
 function createCasino({ person = () => ({}), players = () => [], discord = {}, log = () => {} } = {}) {
   const seats = new Map(); // `${jeu}:${membre}` -> sa dernière partie sur le site (gardée finie : la page vient chercher le résultat)
   const sessions = new Map(); // membre venu sur le site -> { name, avatar } de sa session, à défaut de la liste du serveur
   const bursts = new Map(); // membre -> { at, n }
   const streams = new Set();
+  const announced = new Map(); // membre -> son dernier don annoncé
   let round = null; // dernière manche de crash montrée ici
   const face = (id) => {
     const p = person(id);
@@ -250,6 +253,32 @@ function createCasino({ person = () => ({}), players = () => [], discord = {}, l
     return { ok: true, note: `La banque te prête ${economy.fmt(economy.LOAN)}. Elle reprendra ${economy.fmt(economy.LOAN_DUE)} sur ton prochain quotidien.` };
   }
 
+  // Don à un membre, comme /roy donner ; le message dans le salon (qui notifie qui reçoit) seulement si la page le demande.
+  async function donate(user, b) {
+    const to = String(b.membre);
+    const target = players().find((p) => p.id === to && p.id !== user.id);
+    if (!target) return { ok: false, error: 'Choisis un membre dans la liste.' };
+    const announce = b.salon !== 'non';
+    if (announce && Date.now() - (announced.get(user.id) || 0) < GIFT_ANNOUNCE_MS) return { ok: false, error: 'Attends quelques secondes avant d’annoncer un autre don, ou envoie-le sans annonce.' };
+    await economy.fresh(user.id, to);
+    const have = economy.balance(user.id);
+    const res = await economy.give(user.id, to, economy.parseBet(b.montant, have, have) ?? 0);
+    if (!res.ok) {
+      const error = { amount: 'Montant invalide.', noaccount: 'Cette personne n’a pas encore de compte ROY.' }[res.reason];
+      return error ? { ...res, error } : res;
+    }
+    log(`site don user=${user.id} target=${to} amount=${res.amount} announce=${announce}`);
+    let said = announce ? '' : ' Rien n’est affiché sur Discord.';
+    if (announce && discord.say) {
+      announced.set(user.id, Date.now());
+      said = await discord.say(economy.giveMessage(user.id, to, res)).then(() => ' Annoncé sur Discord.', (err) => {
+        log(`site don announce failed: ${err.message}`);
+        return ' L’annonce sur Discord n’est pas partie.';
+      });
+    }
+    return { ok: true, note: `${economy.fmt(res.amount)} donnés à ${target.name}.${res.later ? ' La banque ne répond pas : le don partira dès qu’elle répondra.' : ''}${said}` };
+  }
+
   function tooFast(id, now = Date.now()) {
     const b = bursts.get(id);
     if (!b || now - b.at > BURST_MS) { bursts.set(id, { at: now, n: 1 }); return false; }
@@ -269,6 +298,8 @@ function createCasino({ person = () => ({}), players = () => [], discord = {}, l
     else if (b.action === 'quotidien') res = await claim(user);
     else if (b.action === 'pret') res = await borrow(user);
     else if (b.action === 'courbe') res = await curve(user);
+    else if (b.action === 'donnables') res = { ok: true, extra: { membres: players().filter((p) => p.id !== user.id).map(({ id, name }) => ({ id, name })) } };
+    else if (b.action === 'don') res = await donate(user, b);
     else if (own(rooms, b.jeu)) res = await rooms[b.jeu].act(user, b);
     else if (versusGames.has(b.jeu)) res = await versusGames.act(user, b.jeu, b);
     else if (b.action === 'jouer') res = await play(user, b.jeu, b);
@@ -317,7 +348,22 @@ function createCasino({ person = () => ({}), players = () => [], discord = {}, l
     };
   }
 
-  return { act, state, stream, lobby, salle, wallet, challenges: (user) => versusGames.pending(user.id), fresh: economy.fresh };
+  // Casino d'un membre, sur sa fiche : les chiffres de /roy solde et /roy stats. null s'il est en opt-out (sauf pour lui-même).
+  // Aucune demande à l'API : regarder une fiche n'ouvre pas de compte.
+  function record(user, id) {
+    const hidden = usermem.loadOptoutFresh();
+    if (id !== user.id && hidden.has(id)) return null;
+    const rich = economy.ladder().filter((r) => r.id === user.id || !hidden.has(r.id));
+    const place = rich.findIndex((r) => r.id === id);
+    const s = economy.summary(id);
+    return {
+      balance: place < 0 ? null : rich[place].balance, place: place + 1, of: rich.length, streak: s.streak, title: s.title || null, jail: s.jail || null,
+      games: Object.entries(economy.casinoOf(id)).filter(([, c]) => c.games).map(([k, c]) => ({ k, ...c })).sort((a, b) => b.games - a.games),
+      heists: braquage.stats()[id] || null,
+    };
+  }
+
+  return { record, act, state, stream, lobby, salle, wallet, challenges: (user) => versusGames.pending(user.id), fresh: economy.fresh };
 }
 
 const RULES = {

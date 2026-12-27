@@ -144,15 +144,15 @@
         put('[data-bank]', me.bank === null ? '—' : fmt(me.bank));
         put('[data-streak]', `${fmt(me.streak)} jour${me.streak > 1 ? 's' : ''}`);
         const ready = me.daily !== null; // 0 : il ne ferait que rembourser le prêt
-        put('[data-next]', ready ? 'à prendre' : me.closed ? '—' : inTime(me.dailyAt));
-        for (const b of all('[data-claim]')) { b.hidden = !ready; b.textContent = me.daily ? `Prendre +${fmt(me.daily)}` : 'Rembourser ton prêt'; }
+        put('[data-next]', ready ? 'à récupérer' : me.closed ? '—' : inTime(me.dailyAt));
+        for (const b of all('[data-claim]')) { b.hidden = !ready; b.textContent = me.daily ? `Récupérer +${fmt(me.daily)}` : 'Rembourser ton prêt'; }
         pots(me.jackpots);
         for (const b of all('[data-loan]')) { b.hidden = !me.loan; b.textContent = `Emprunter ${fmt(me.loan)}`; b.title = `La banque reprendra ${fmt(me.loanDue)} sur ton prochain quotidien`; }
         const jail = el.querySelector('[data-jail]');
         jail.hidden = !(me.jail > Date.now());
         jail.querySelector('dd').textContent = jail.hidden ? '' : `jusqu’à ${hour(me.jail)}`;
         go.classList.toggle('gift', ready);
-        go.querySelector('span').textContent = ready ? 'Quotidien' : 'Portefeuille';
+        go.querySelector('span').textContent = ready ? 'Récupérer' : 'Portefeuille';
         icon(ready ? 'gift' : 'wallet');
         // Accueil du casino : l'encart du quotidien une fois pris.
         const promo = document.querySelector('[data-daily]');
@@ -209,6 +209,34 @@
       if (r?.history) drawCurve(r.history); else curveAt = 0;
     }
     el.addEventListener('toggle', () => { if (el.open) loadCurve(); else write(say, ''); });
+    // Don à un membre : la liste est demandée à la première ouverture, le bouton dit ce qui va partir.
+    const give = el.querySelector('[data-give]');
+    const form = give.querySelector('form');
+    const { membre, montant, salon } = form.elements;
+    const send = form.querySelector('button');
+    function gift() {
+      const n = readBet(montant.value, self.me?.balance ?? 0);
+      send.disabled = !(membre.value && n);
+      send.textContent = send.disabled ? 'Donner' : `Donner ${fmt(n)} ROY`;
+    }
+    give.addEventListener('toggle', async () => {
+      if (!give.open || membre.options.length > 1) return;
+      const r = await ask('blackjack', { action: 'donnables' }).catch(() => null);
+      if (!r?.membres) { write(say, LOST, true); return; }
+      if (membre.options.length > 1) return;
+      membre.append(...r.membres.sort((a, b) => a.name.localeCompare(b.name, 'fr')).map((m) => new Option(m.name, m.id)));
+    });
+    el.addEventListener('toggle', () => { if (!el.open) give.open = false; }); // rouvert, le portefeuille est de nouveau net
+    form.addEventListener('input', gift);
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (send.disabled) return;
+      window.sfx.play('coins');
+      self.ask({ action: 'don', membre: membre.value, montant: montant.value, salon: salon.value });
+      montant.value = ''; // un second appui ne redonne pas
+      gift();
+      give.open = false; // la réponse s'affiche juste au-dessus
+    });
     self.draw(JSON.parse(el.dataset.purse));
     return self;
   })();
@@ -514,25 +542,36 @@
       if (auto) body.auto = auto.value;
       if (game.spam) volley(body); else act(body);
     }
-    // Cascade : chaque clic lâche une bille sans attendre les précédentes ; son résultat s'applique quand elle se pose.
+    // Cascade : chaque clic lâche une bille sans attendre les précédentes. Le solde baisse de la mise au clic et remonte du gain
+    // quand la bille se pose ; la dernière posée, on relit le vrai solde.
     const FLYING_MAX = 15;
     let flying = 0;
     let fired = 0;
     let landed = 0;
+    const credit = (n) => { state = { ...state, me: { ...state.me, balance: state.me.balance + n } }; };
     async function volley(body) {
       if (flying >= FLYING_MAX) return;
+      const stake = parse() ?? 0;
       flying += 1;
       const n = ++fired;
       window.sfx.play('chip');
+      credit(-stake);
+      wallet();
       panel();
+      let r = null;
       try {
-        const r = await send(body);
+        r = await send(body);
         if (r?.ok && !closed) await game.drop(r.game);
-        if (r && !r.ok) tell(r.error, true);
-        else if (r && n > landed) { landed = n; apply(r); } // une réponse plus ancienne ne fait pas reculer le solde
       } catch { tell(LOST, true); }
       flying -= 1;
-      if (!closed) panel();
+      if (closed) return;
+      credit(r?.ok ? r.game.result.payout : stake); // refusée : la mise revient
+      // Une réponse plus ancienne que celle déjà affichée ne rejoue ni son résultat ni son bilan.
+      if (r?.ok && n > landed) { landed = n; apply({ ...r, me: { ...r.me, balance: state.me.balance } }); }
+      else { if (r && !r.ok) tell(r.error, true); wallet(); panel(); }
+      if (flying) return;
+      const now = await send({ action: 'etat' }).catch(() => null);
+      if (now?.me && !flying && !closed) { state = { ...state, me: now.me }; wallet(); panel(); }
     }
 
     function draw() {

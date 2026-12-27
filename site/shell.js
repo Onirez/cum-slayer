@@ -70,7 +70,7 @@ function logo(href = '/') {
 function purse(me) {
   const sum = fr(me.closed ? null : me.balance); // solde inconnu : pas 0
   return `<details class="drop purse" data-purse="${esc(JSON.stringify(me))}">
-    <summary aria-label="Portefeuille"><span class="purse-sum"><b data-balance>${sum}</b><img src="/static/roy.png" alt="ROY" width="22" height="22"></span><span class="purse-go${me.daily === null ? '' : ' gift'}" data-purse-go>${icon(me.daily === null ? 'wallet' : 'gift')}<span>${me.daily === null ? 'Portefeuille' : 'Quotidien'}</span></span></summary>
+    <summary aria-label="Portefeuille"><span class="purse-sum"><b data-balance>${sum}</b><img src="/static/roy.png" alt="ROY" width="22" height="22"></span><span class="purse-go${me.daily === null ? '' : ' gift'}" data-purse-go>${icon(me.daily === null ? 'wallet' : 'gift')}<span>${me.daily === null ? 'Portefeuille' : 'Récupérer'}</span></span></summary>
     <div class="drop-panel purse-panel">
       <div class="purse-top"><img src="/static/roy.png" alt="" width="54" height="54"><div><span class="small">Ton solde</span><b class="purse-total" data-balance>${sum}</b></div></div>
       ${me.closed ? `<p class="purse-say bad">${linked(me.closed)}</p>` : ''}
@@ -78,13 +78,21 @@ function purse(me) {
       <button type="button" class="btn go" data-claim hidden></button>
       <button type="button" class="btn dark" data-loan hidden></button>
       <p class="purse-say" role="status" data-purse-say></p>
+      <details class="purse-give" data-give><summary class="btn dark"><span class="give-closed">${icon('gift')} Faire un don</span><span class="give-open">${icon('left')} Retour</span></summary>
+        <form class="cs-setup">
+          <label class="cs-option"><span>À qui</span><select name="membre"><option value="">Choisir un membre</option></select></label>
+          <label class="cs-option"><span>Montant</span><span class="cs-field"><input name="montant" inputmode="decimal" autocomplete="off" maxlength="12" placeholder="500, 2k ou max"><img src="/static/roy.png" alt="ROY"></span></label>
+          <fieldset class="cs-seg"><legend>Annoncer sur Discord</legend><div><label><input type="radio" name="salon" value="oui" checked><span>Oui</span></label><label><input type="radio" name="salon" value="non"><span>Non</span></label></div></fieldset>
+          <button class="btn go" disabled>Donner</button>
+        </form>
+      </details>
       <dl class="purse-facts">
         <div><dt>${icon('flame')} Série</dt><dd data-streak></dd></div>
         <div><dt>${icon('gift')} Quotidien</dt><dd data-next></dd></div>
         <div><dt>${icon('bank')} Banque</dt><dd data-bank></dd></div>
         <div data-jail hidden><dt>${icon('lock')} Prison</dt><dd></dd></div>
       </dl>
-      <p class="small">Le même solde que sur Discord et dans tous les jeux du Royaume. Dons, titres et braquages : sur Discord, avec /roy et /braquage.</p>
+      <p class="small">Le même solde que sur Discord et dans tous les jeux du Royaume. Titres et braquages : sur Discord, avec /roy et /braquage.</p>
     </div>
   </details>`;
 }
