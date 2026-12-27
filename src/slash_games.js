@@ -21,6 +21,7 @@ const reflexe = require('./reflexe');
 const quiadit = require('./quiadit');
 const braquage = require('./braquage');
 const balanceChart = require('./balance_chart');
+const bourse = require('./bourse');
 const casse = require('./casse');
 const stakes = require('./duel_stakes');
 const scope = require('./scope');
@@ -346,6 +347,48 @@ function createGames({ client, log, slashAllowed }) {
     await economy.fresh(ownerId);
     const who = await memberOf(interaction, ownerId);
     await interaction.update({ ...duelOpts(economy.balanceMessage(ownerId, who)), attachments: [] }).catch((err) => log(`roy back button failed: ${err.message}`));
+  }
+
+  // ---- /bourse (src/bourse.js) : le marché est public et se met à jour sur place ; portefeuille et ordres en privé ----
+  bourse.setLog(log);
+  const marketOpts = () => ({ ...duelOpts(bourse.marketMessage()), files: [{ attachment: balanceChart.png(bourse.series('24h')), name: 'bourse.png' }] });
+  async function handleBourseCommand(interaction) {
+    if (!(await allowed(interaction))) return;
+    await economy.fresh(null); // les limites dépendent de la banque
+    await interaction.reply(marketOpts()).catch((err) => log(`slash /bourse reply failed: ${err.message}`));
+  }
+  async function handleBourseButton(interaction, action) {
+    if (!(await allowed(interaction))) return;
+    const userId = interaction.user.id;
+    const failed = (err) => log(`bourse button ${action} failed: ${err.message}`);
+    if (action === 'buy' || action === 'sell' || action === 'orders') { await interaction.showModal(bourse.modal(action)).catch(failed); return; }
+    if (action === 'refresh') { await interaction.update({ ...marketOpts(), attachments: [] }).catch(failed); return; }
+    if (action === 'life') {
+      await interaction.update({ ...duelOpts(bourse.lifeMessage()), files: [{ attachment: balanceChart.png(bourse.series('tout')), name: 'bourse.png' }], attachments: [] }).catch(failed);
+      return;
+    }
+    if (action === 'top') { await interaction.reply({ ...duelOpts(bourse.topMessage()), flags: 64 }).catch(failed); return; }
+    await economy.fresh(userId, null);
+    if (action === 'me') { await interaction.reply({ ...duelOpts(bourse.walletMessage(userId)), flags: 64 }).catch(failed); return; }
+    const res = bourse.sell(userId, action === 'all' ? 1 : 0.5);
+    if (!res.ok) { await priv(interaction, bourse.whyText(res)); return; }
+    await priv(interaction, bourse.soldText(res));
+  }
+  async function handleBourseModal(interaction, kind) {
+    if (!(await allowed(interaction))) return;
+    const userId = interaction.user.id;
+    const field = (name) => interaction.fields.getTextInputValue(name);
+    await economy.fresh(userId, null);
+    let res; let done;
+    if (kind === 'buy') {
+      const amount = economy.parseBet(field('amount'), economy.balance(userId), bourse.MAX_TRADE) ?? -1;
+      const auto = { take: bourse.parsePct(field('take')), stop: bourse.parsePct(field('stop')) };
+      res = await paying(interaction, 'Achat de CûmCoin', () => bourse.buy(userId, amount, auto));
+      done = bourse.boughtText;
+    } else if (kind === 'sell') { res = bourse.sell(userId, bourse.parsePart(field('part'))); done = bourse.soldText; }
+    else { res = bourse.setOrders(userId, bourse.parsePct(field('take')), bourse.parsePct(field('stop'))); done = () => '🤖 Ordres enregistrés.'; }
+    if (!res.ok) { await interaction.reply({ content: bourse.whyText(res), flags: 64 }).catch(() => {}); return; }
+    await interaction.reply({ content: done(res), embeds: bourse.walletMessage(userId).embeds, components: bourse.walletMessage(userId).components, flags: 64 }).catch((err) => log(`bourse modal ${kind} reply failed: ${err.message}`));
   }
 
   // « Emprunter » : comme /roy pret pour qui clique. Sous son solde, le message se met à jour ; à la fin de sa partie, le bouton
@@ -1334,13 +1377,14 @@ function createGames({ client, log, slashAllowed }) {
   let ticks = 0;
   setInterval(() => {
     ticks += 1;
-    for (const job of [cascade.sweep, sweepDuel, sweepCrash, sweepReflexe, sweepQuiadit, sweepBlackjack, sweepCasse, sweepRoulette, sweepPoker, sweepChaos, ...(ticks % 2 ? [] : [sweepEchecs, sweepPuissance4, sweepMines, sweepPont])]) {
+    for (const job of [bourse.sweep, cascade.sweep, sweepDuel, sweepCrash, sweepReflexe, sweepQuiadit, sweepBlackjack, sweepCasse, sweepRoulette, sweepPoker, sweepChaos, ...(ticks % 2 ? [] : [sweepEchecs, sweepPuissance4, sweepMines, sweepPont])]) {
       try { job(); } catch (err) { log(`${job.name} error: ${err.message}`); }
     }
   }, 500).unref();
 
   const COMMANDS = {
     [duel.COMMAND_NAME]: handleDuelCommand,
+    [bourse.COMMAND_NAME]: handleBourseCommand,
     [economy.COMMAND_NAME]: handleRoyCommand,
     [economy.PAY_NAME]: handleGiveCommand,
     [braquage.COMMAND_NAME]: handleBraquageCommand,
@@ -1367,6 +1411,8 @@ function createGames({ client, log, slashAllowed }) {
   async function component(interaction) {
     const id = interaction.customId || '';
     if (interaction.isModalSubmit && interaction.isModalSubmit()) {
+      const bo = bourse.MODAL_RE.exec(id);
+      if (bo) { await handleBourseModal(interaction, bo[1]); return true; }
       const bm = blackjack.MODAL_RE.exec(id);
       if (bm) { await handleBlackjackModal(interaction, bm[1]); return true; }
       const em = echecs.MODAL_RE.exec(id);
@@ -1393,6 +1439,8 @@ function createGames({ client, log, slashAllowed }) {
       return true;
     }
     if (!interaction.isButton()) return false;
+    const bb = bourse.BUTTON_RE.exec(id);
+    if (bb) { await handleBourseButton(interaction, bb[1]); return true; }
     const dy = economy.BUTTON_RE.exec(id);
     if (dy) { await handleDailyButton(interaction, dy[1]); return true; }
     const cv = economy.CURVE_BUTTON_RE.exec(id);

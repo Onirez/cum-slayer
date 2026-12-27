@@ -51,6 +51,7 @@ const protegeMod = require('./protege');
 const mesDonnees = require('./mesdonnees');
 const duel = require('./duel');
 const economy = require('./economy');
+const bourse = require('./bourse');
 const onServer = require('./on_server');
 const blackjack = require('./blackjack');
 const mines = require('./mines');
@@ -993,7 +994,7 @@ async function registerSlashCommands(c) {
         restart.commandPayload(), slash.statsPayload(), slash.fichePayload(),
         rafaleMod.commandPayload(), rafaleMod.massacreCommandPayload(), modelSwitchMod.commandPayload(),
         modelProvenanceMod.commandPayload(), silenceMod.commandPayload(),
-        protegeMod.commandPayload(), mesDonnees.commandPayload(), duel.commandPayload(), economy.commandPayload(), economy.payPayload(), braquage.commandPayload(), casse.commandPayload(), blackjack.commandPayload(),
+        protegeMod.commandPayload(), mesDonnees.commandPayload(), duel.commandPayload(), economy.commandPayload(), economy.payPayload(), bourse.commandPayload(), braquage.commandPayload(), casse.commandPayload(), blackjack.commandPayload(),
         mines.commandPayload(), cascade.commandPayload(), pont.commandPayload(), crashGame.commandPayload(), rouletteGame.commandPayload(), pokerGame.commandPayload(), chaosGame.commandPayload(), reflexe.commandPayload(), quiadit.commandPayload(),
       ],
       log,
@@ -1240,6 +1241,9 @@ async function sendBirthdayWishes() {
 }
 setInterval(() => { sendBirthdayWishes().catch((err) => log(`anniv warn: ${err.message}`)); }, 60_000).unref();
 
+// Le vocal anime la bourse (src/bourse.js) : humains présents, tous salons vocaux confondus.
+bourse.setVoiceCount(() => client.guilds.cache.get([...allowedGuilds][0])?.voiceStates.cache.filter((v) => v.channelId && !v.member?.user.bot).size || 0);
+bourse.onAlert((m) => { postCasino(m).catch((err) => log(`bourse warn: alert failed: ${err.message}`)); });
 // Message dans le salon du casino (format API) : rapport de la banque, gros gains du site, défis lancés depuis le site.
 async function postCasino(m, last = null) {
   const guild = client.guilds.cache.get([...allowedGuilds][0]);

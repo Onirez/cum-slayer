@@ -19,11 +19,12 @@ const TEXTS = {
   poker: ['Texas Hold’em sans limite, de deux à six membres, une seule table. Deux cartes chacun, cinq au milieu, la meilleure main de cinq cartes gagne. On suit, on relance, on bluffe ou on se couche.'],
   chaos: ['Sept cartes chacun, quatre couleurs. Pose la même couleur ou le même symbole que la carte du dessus ; des chiffres identiques partent d’un coup. Gel fait passer, Retour change le sens, Gifle (+2) et Bombe (+4) se cumulent, Joker choisit la couleur, Troc échange ta main. À une carte, crie « Dernière ! » avant qu’on te contre. Le premier sans carte gagne.'],
   casse: ['Deux à quatre complices, chacun son rôle et sa mise, une seule équipe à la fois. Trois étapes : choisir une entrée, ouvrir le coffre, semer la police. Puis chacun choisit en secret de partager, de surveiller ou de trahir.'],
+  bourse: ['Le CûmCoin est un cours en ROY qui bouge chaque minute et avec le serveur. Plus il y a d’activité, plus il secoue ; un casse ou un braquage réussi le fait baisser, raté monter ; jackpots, gros gains et rumeurs le bousculent. Achète, revends quand tu veux, ou laisse un ordre vendre pour toi.'],
   pfc: ['Choisis ton coup : l’autre ne le voit qu’à la fin de la manche. Le premier à deux manches gagne, une égalité se rejoue. Une minute et demie par manche, sinon elle est perdue pour qui n’a pas joué.'],
   echecs: ['Glisse une pièce ou touche-la, puis touche sa case d’arrivée. Toutes les règles y sont : roque, prise en passant, promotion, pat et nulles. Dix minutes par coup, sinon la partie est perdue.', 'moins de deux coups chacun'],
   puissance4: ['Touche une colonne pour y lâcher ton jeton. Le premier qui en aligne quatre, en ligne, en colonne ou en diagonale, a gagné. Entre membres, chaque jeton aligné en plus rapporte 50 ROY de plus. Trois minutes par coup, sinon la partie est perdue.', 'moins de trois coups chacun'],
 };
-const HOUSE = ['blackjack', 'roulette', 'mines', 'cascade', 'pont', 'crash']; // contre la banque ; les autres se jouent entre membres
+const HOUSE = ['blackjack', 'roulette', 'mines', 'cascade', 'pont', 'crash', 'bourse']; // contre la banque ; les autres se jouent entre membres
 const SHARED = ['poker', 'chaos', 'casse', 'pfc', 'echecs', 'puissance4'];
 const DUELS = ['pfc', 'echecs', 'puissance4'];
 const lucky = (k) => jackpots.GAMES.includes(k); // jeu où un jackpot peut tomber
@@ -190,6 +191,11 @@ function duelPage({ user, demo, jeu, state, rules, salle }) {
 
 // Casse, roulette, poker et Chaos : une seule table, commune à Discord et au site. site/public/<jeu>.js dessine la partie.
 const ROOMS = {
+  bourse: (r) => ({
+    go: 'Acheter', max: r.maxTrade, bet: 100, chips: [100, 500, 1000, 5000], label: 'Montant', back: `Frais ${r.fee} % à l’achat et à la vente`,
+    extra: ['take', 'stop'].map((n) => `<label class="cs-option cs-auto"><span>${n === 'take' ? 'Vendre seul à +' : 'Vendre seul à −'} <small>facultatif</small></span><span class="cs-field"><input name="${n}" inputmode="decimal" autocomplete="off" maxlength="6" placeholder="non"><b aria-hidden="true">%</b></span></label>`).join(''),
+    rule: `Chaque mouvement est nul en moyenne : aucune technique ne permet de gagner à coup sûr, et les frais de ${r.fee} % vont à la banque. De ${r.minTrade} à ${fr(r.maxTrade)} par achat, ${fr(r.maxHeld)} détenus au plus. Le même portefeuille qu’avec /bourse sur Discord. Une position qui dépasse un quart de la banque est vendue d’office.`,
+  }),
   casse: (r) => ({
     go: 'Monter le casse', max: r.maxStake, bet: r.minStake, chips: [r.minStake, 1000, 2500, r.maxStake], back: `De ${r.minTeam} à ${r.roles.length} complices`,
     more: `Réussi : chacun reprend sa mise et sa part du butin, selon ce qu’il a misé. Raté : mises perdues et ${r.jail} h de prison (ni casino, ni braquage). Surveiller coûte ${r.watchFee} % de ta part, mais un traître est pris à coup sûr ; un traître pris perd tout et fait ${r.traitorJail} h de prison. Mise de ${fr(r.minStake)} à ${fr(r.maxStake)}. L’équipe s’affiche`,
@@ -208,16 +214,17 @@ const ROOMS = {
   }),
 };
 function roomPage({ user, demo, jeu, state, rules, salle }) {
-  const { go, max, bet, chips, label = 'Mise', back, more } = ROOMS[jeu](rules[jeu]);
+  const { go, max, bet, chips, label = 'Mise', back, more, extra = '', rule } = ROOMS[jeu](rules[jeu]);
   const panel = `
       <div class="cs-setup" data-setup>
         ${betField(max, bet, label)}
         ${chipRow(chips, label === 'Mise' ? 'Mises rapides' : label, (n) => (!n ? 'Fun' : jeu === 'roulette' && n >= 1000 ? `${n / 1000}k` : fr(n)))}
+        ${extra}
       </div>
       <button class="cs-go" data-go disabled>${go}</button>
       <div class="cs-moves" data-moves hidden></div>
       ${SAY}`;
-  return gamePage({ user, demo, jeu, attrs: ` data-room data-rules="${esc(JSON.stringify(rules[jeu]))}"`, state, panel, back, salle, rule: `${TEXTS[jeu][0]} ${more} aussi sur Discord : chacun joue d’où il veut, comme avec /${jeu}.` });
+  return gamePage({ user, demo, jeu, attrs: ` data-room data-rules="${esc(JSON.stringify(rules[jeu]))}"`, state, panel, back, salle, rule: `${TEXTS[jeu][0]} ${rule || `${more} aussi sur Discord : chacun joue d’où il veut, comme avec /${jeu}.`}` });
 }
 
 // Blackjack, mines, cascade, pont et crash : contre la banque.

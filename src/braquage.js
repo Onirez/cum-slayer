@@ -14,6 +14,7 @@ const config = require('./config');
 const dataIo = require('./data_io');
 const economy = require('./economy');
 const onServer = require('./on_server');
+const bourse = require('./bourse');
 
 const COMMAND_NAME = 'braquage';
 const SUCCESS = 0.4;
@@ -83,6 +84,7 @@ async function rob({ thiefId, targetId, now = Date.now(), rand = () => crypto.ra
   const amount = success ? prize : Math.floor(prize * FINE); // ce qui change de mains
   // Tentative notée avant le transfert : deux commandes à la suite ne font pas deux braquages.
   st.tries[thiefId] = now; save(st, now);
+  bourse.heist('braquage', success, SUCCESS, now); // le cours bouge avec le tirage, avant que quiconque le voie
   const moved = success ? await economy.transfer(targetId, thiefId, amount, 'Braquage réussi') : await economy.transfer(thiefId, targetId, amount, 'Amende d\'un braquage raté');
   const after = load();
   if (!moved.ok) { // ROY dépensés entre-temps, ou refus de la banque : rien ne s'est passé, la tentative est rendue

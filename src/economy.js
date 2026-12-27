@@ -716,6 +716,7 @@ function recordCasino(id, game, bet, payout, mult = null, web = false) {
   const net = payout + sum(won) - bet;
   s.games += 1; s.bet += bet; s.net += net;
   casinoLog.add({ id, game, bet, payout: payout + sum(won), mult: MULT_GAMES.has(game) && payout > 0 ? mult : null, jackpot: sum(won) });
+  if (casinoNews) casinoNews({ net: payout - bet, jackpot: won.length > 0 });
   s.seen = (s.seen || 0) + 1; s.wins = (s.wins || 0) + (net > 0 ? 1 : 0);
   s.won = (s.won || 0) + Math.max(0, net); s.lost = (s.lost || 0) + Math.max(0, -net);
   if (net > s.best) s.best = net;
@@ -886,6 +887,28 @@ function buyJoker(id, now = Date.now()) {
   return { ok: true, balance: balance(id, doc), streak: streakOf(p, now) };
 }
 
+// ---------- bourse (src/bourse.js) ----------
+// Achat : la banque encaisse (dans charge, comme le joker). Vente : elle paie, rien n'est créé.
+function invest(id, amount, now = Date.now()) {
+  const doc = load();
+  if (!take(doc, id, amount)) return { ok: false, reason: 'funds', need: amount, balance: balance(id, doc) };
+  bankMove(doc, null, amount, now); save(doc);
+  return { ok: true };
+}
+function divest(id, amount, now = Date.now()) {
+  const refused = accountRefusal(id);
+  if (refused) return { ok: false, reason: refused };
+  const doc = load();
+  order(doc, { kind: 'payout', id, amount, label: 'Vente à la bourse' });
+  bankMove(doc, null, -amount, now); save(doc);
+  return { ok: true };
+}
+// Branchés par la bourse, qui dépend de ce module : parties de casino réglées, et sa ligne sous /roy solde.
+let casinoNews = null;
+const onCasino = (fn) => { casinoNews = fn; };
+let extraLine = () => null;
+const balanceExtra = (fn) => { extraLine = fn; };
+
 // Classement : seulement les membres encore sur le serveur (src/on_server.js).
 function ladder(doc = load()) {
   return [...accounts.keys()].filter((id) => onServer.here(id)).map((id) => ({ id, balance: balance(id, doc) })).sort((a, b) => b.balance - a.balance || a.id.localeCompare(b.id));
@@ -955,6 +978,7 @@ function balanceMessage(userId, who = null, now = Date.now(), claimed = null) {
     p.joker ? '🃏 **Joker** · prêt, il sauve ta série une fois' : null,
     p.loan ? `🏦 **Prêt** · ${fmt(loanDue(p, parisDay(now)))} repris au quotidien` : !loanRefusal(doc, userId, now) ? `🏦 **Prêt** · ${fmt(LOAN)} possibles, \`/roy pret\`` : null,
     closed ? null : `💬 **En parlant** · ${fmt(talked)} / ${fmt(TALK_DAILY_CAP)} aujourd'hui`,
+    extraLine(userId),
     casino ? RULE : null, // sans casino, le séparateur des commandes suffit
   ];
   const m = msg({
@@ -1254,7 +1278,7 @@ function commandPayload() {
 module.exports = {
   COMMAND_NAME, BUTTON_RE, UNIT, DAILY, CHIP, EMOJI_KEYS, TALK, TALK_EVERY_MS, TALK_DAILY_CAP, fmt, money, coin,
   overview, jail, jailedUntil, JAIL_TEXT, BAIL, bail, bailMessage, EARNED, unlockTitle, noteTeamHeist, MEDALS, plural, CASINO, recordCasino, recentGames, casinoOf, summary, nextDailyAt, nextDaily,
-  history, syncGifts, curveMessage, CURVE_BUTTON_RE, BACK_BUTTON_RE, open, onVoid, useLocal, flush, refresh, fresh, balance, hasAccount, bank, maxWin, charge, hold, refund, settle, settleTable, transfer, reward, noReward, moneyWhy, closedFor,
+  invest, divest, onCasino, balanceExtra, history, syncGifts, curveMessage, CURVE_BUTTON_RE, BACK_BUTTON_RE, open, onVoid, useLocal, flush, refresh, fresh, balance, hasAccount, bank, maxWin, charge, hold, refund, settle, settleTable, transfer, reward, noReward, moneyWhy, closedFor,
   DUEL_FEE, WIN_SHARE, RICH_BANK, payPot, TITLES, NO_TITLE, CUSTOM_TITLE, CUSTOM_MAX, cleanTitle: cleanTitleText, chooseTitle, STREAK_STEP, STREAK_MAX, JOKER_PRICE, buyJoker, jokerMessage, LOAN, LOAN_DUE, LOAN_LATE, LOAN_MAX_DUE, LOAN_UNDER, borrow, loanMessage, LOAN_BUTTON_RE, loanButtons, loanRow, brokeText, RETURNS, statsMessage, PAY_NAME, payPayload, takeBankReport, shopMessage, titleMessage, casinoBoards, casinoBoardMessage, onBigWin, bigWinMessage, jackpotsNow, jackpotWins, onJackpot, jackpotLine, jackpotWonLine, jackpotNewsMessage, jackpotMessage, siteButtons, siteRow, dailyOffer, claimDaily, ladder, load, parseBet, give, talk, resetTalkForTests,
   balanceMessage, dailyMessage, giveMessage, leaderboardMessage, bankMessage, cappedLine, BANK_SHORT, commandPayload,
 };

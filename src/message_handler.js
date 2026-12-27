@@ -6,6 +6,7 @@ const scope = require('./scope');
 const roast = require('./roast');
 const userMem = require('./usermem');
 const economy = require('./economy');
+const bourse = require('./bourse');
 const images = require('./images');
 const lifetime = require('./lifetime');
 const rafaleMod = require('./rafale');
@@ -127,6 +128,7 @@ function createMessageHandler(deps) {
       }
       // ROY en parlant (src/economy.js), payés par la banque : membres humains, un gain par minute au plus, plafonné par jour.
       if (!isDm && !authorIsBot && !message.webhookId) {
+        bourse.pulse(); // le marché s'anime avec le serveur (src/bourse.js)
         try { economy.talk(message.author.id); } catch (err) { log(`warn: economy talk failed: ${err.message}`); }
       }
       // All-time media counters (guild only, cheap: no download).

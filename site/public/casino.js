@@ -37,7 +37,7 @@
     return k ? Math.round(Number(k[1].replace(',', '.')) * 1000) : /^\d{1,9}$/.test(t) ? Number(t) : null;
   }
 
-  const ROOMS = { casse: 'openCasse', roulette: 'openRoulette', poker: 'openPoker', chaos: 'openChaos' };
+  const ROOMS = { casse: 'openCasse', roulette: 'openRoulette', poker: 'openPoker', chaos: 'openChaos', bourse: 'openBourse' };
   let app = null;
   // swapped : page changée sans rechargement, on relit ce qui bouge ; kept : elle avait été préchargée (site.js), sa partie et son
   // solde peuvent dater, on ne s'y fie pas.

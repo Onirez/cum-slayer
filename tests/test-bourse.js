@@ -1,0 +1,159 @@
+'use strict';
+// Bourse : aucune façon de gagner à coup sûr (chaque mouvement nul en moyenne), rien ne crée de ROY, limites, ordres automatiques,
+// nouvelles du serveur, page du site.
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bourse-'));
+process.env.ECONOMY_FILE = path.join(tmp, 'economy.json');
+process.env.BRAQUAGE_FILE = path.join(tmp, 'braquage.json');
+const eco = require('../src/economy');
+eco.useLocal({ bank: 1_000_000, start: 50_000 });
+const bourse = require('../src/bourse');
+const braquage = require('../src/braquage');
+const { createBourse } = require('../site/bourse');
+
+let fail = 0;
+const ok = (c, m) => { if (c) console.log(`PASS ${m}`); else { fail++; console.log(`FAIL ${m}`); } };
+const A = '111111111111111111'; const B = '222222222222222222';
+const NOW = Date.parse('2026-12-27T12:00:00Z');
+const near = (a, b, d = 1e-9) => Math.abs(a - b) <= d;
+const money = () => eco.balance(A) + eco.balance(B) + eco.bank();
+// Tirages pseudo-aléatoires reproductibles.
+const seeded = (s) => () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+const fresh = (rand) => { fs.rmSync(path.join(tmp, 'bourse.json'), { force: true }); bourse.resetForTests(rand); };
+
+(async () => {
+  // ---------- achat et vente ----------
+  fresh();
+  const total = money();
+  const b = bourse.buy(A, 1000, {}, NOW);
+  ok(b.ok && near(b.units, 0.99) && eco.balance(A) === 49_000 && money() === total, 'achat : 1 % de frais, les ROY vont à la banque');
+  const s = bourse.sell(A, 1, NOW);
+  ok(s.ok && s.payout === 980 && s.gain === -20 && money() === total && bourse.position(A).units === 0, 'revente au même cours : seuls les frais sont perdus, rien créé');
+  ok(bourse.position(A).realized === -20, 'gain encaissé noté');
+  bourse.buy(A, 1000, {}, NOW);
+  ok(bourse.sell(A, 0.5, NOW).payout === 490 && near(bourse.position(A).units, 0.495) && bourse.position(A).cost === 500, 'vente de la moitié');
+  ok(bourse.sell(B, 1, NOW).reason === 'empty' && bourse.sell(A, 2, NOW).reason === 'part', 'vente refusée sans position ou part invalide');
+
+  // ---------- limites ----------
+  fresh();
+  ok(bourse.buy(A, 5, {}, NOW).reason === 'amount' && bourse.buy(A, 10_001, {}, NOW).reason === 'amount' && bourse.buy(A, 10.5, {}, NOW).reason === 'amount', 'montant hors limites');
+  bourse.buy(A, 10_000, {}, NOW); bourse.buy(A, 10_000, {}, NOW);
+  ok(bourse.buy(A, 1000, {}, NOW).reason === 'cap', 'un membre ne détient pas plus de 20 000');
+  eco.useLocal({ bank: 0, start: 50_000 }).setBank(1000);
+  fresh();
+  const full = bourse.buy(A, 500, {}, NOW);
+  ok(full.reason === 'market' && full.max === 250, 'le marché ne dépasse pas un quart de la banque');
+  eco.useLocal({ bank: 1_000_000, start: 50_000 });
+  eco.jail(B, NOW + 3_600_000);
+  ok(bourse.buy(B, 100, {}, NOW).reason === 'jail', 'pas d\'achat en prison');
+
+  // ---------- ordres automatiques ----------
+  fresh();
+  bourse.buy(A, 1000, { take: 10, stop: 5 }, NOW);
+  bourse.move(0.05, null, NOW + 1);
+  ok(bourse.position(A).units > 0, 'ordres : rien sous la cible');
+  bourse.move(0.06, null, NOW + 2);
+  ok(bourse.position(A).units === 0 && bourse.position(A).realized > 0, 'vente automatique à la hausse');
+  bourse.buy(A, 1000, { stop: 5 }, NOW);
+  bourse.move(-0.06, null, NOW + 3);
+  ok(bourse.position(A).units === 0, 'stop à la baisse');
+  ok(bourse.setOrders(A, 10, 0).reason === 'empty' && bourse.buy(A, 100, { take: -3 }, NOW).reason === 'order', 'ordres refusés');
+  eco.useLocal({ bank: 100_000, start: 50_000 });
+  fresh();
+  bourse.buy(A, 10_000, {}, NOW);
+  const max = eco.maxWin();
+  bourse.move(2, null, NOW + 4);
+  ok(bourse.position(A).units === 0 && max < 30_000, 'position trop grosse pour la banque : vendue d\'office');
+  eco.useLocal({ bank: 1_000_000, start: 50_000 });
+
+  // ---------- équité ----------
+  // Casse et braquage : la moyenne du mouvement, pesée par les chances du coup, vaut zéro.
+  for (const [kind, p] of [['braquage', 0.4], ['casse', 0.21], ['casse', 0.7]]) {
+    fresh();
+    bourse.heist(kind, true, p, NOW); const win = bourse.quote(NOW).news[0].pct;
+    bourse.heist(kind, false, p, NOW); const lose = bourse.quote(NOW).news[0].pct;
+    ok(win < 0 && lose > 0 && near(p * win + (1 - p) * lose, 0), `${kind} à ${p} : réussi fait baisser, raté monter, nul en moyenne`);
+  }
+  // Temps, activité et secousses : sur beaucoup de tirages, le cours ne penche d'aucun côté.
+  fresh(seeded(7));
+  let sum = 0; let n = 0; let t = NOW; let last = bourse.quote(t).price;
+  for (let i = 0; i < 20_000; i++) {
+    t += bourse.TICK_MS; if (i % 3 === 0) bourse.pulse(5, t);
+    if (i % 50 === 0) bourse.casino({ net: 6000, jackpot: i % 100 === 0 }, t);
+    bourse.sweep(t);
+    const p = bourse.quote(t).price; sum += p / last - 1; last = p; n += 1;
+  }
+  ok(Math.abs(sum / n) < 0.0002, `aucune dérive (${(sum / n * 100).toFixed(4)} % par minute en moyenne)`);
+  ok(bourse.quote(t).news.length === 5 && bourse.series('30j', t).length > 100 && bourse.series('1h', t).length <= 100, 'nouvelles et historique gardés');
+  // Acheter quand l'activité monte et revendre après : on perd les frais en moyenne.
+  let traded = 0;
+  for (let i = 0; i < 300; i++) {
+    fresh(seeded(1000 + i));
+    for (let k = 0; k < 50; k++) bourse.pulse(5, NOW);
+    bourse.buy(A, 1000, {}, NOW);
+    for (let m = 1; m <= 15; m++) bourse.sweep(NOW + m * bourse.TICK_MS);
+    traded += bourse.sell(A, 1, NOW + 15 * bourse.TICK_MS).gain;
+  }
+  ok(traded / 300 < 0, `spammer avant d'acheter ne rapporte pas (${Math.round(traded / 300)} ROY en moyenne)`);
+  ok(bourse.heat(NOW + 16 * 60_000) === 0, 'l\'activité retombe');
+
+  // Un braquage bouge le cours, avec ses chances.
+  fresh();
+  await braquage.rob({ thiefId: A, targetId: B, now: NOW, rand: () => 0 });
+  ok(near(bourse.quote(NOW).news[0].pct, -0.018), 'braquage réussi : -1,8 %');
+
+  // Cours devenu minuscule : regroupé, la valeur détenue ne change pas.
+  fresh();
+  bourse.buy(A, 1000, {}, NOW);
+  bourse.move(-0.999, null, NOW + 1);
+  ok(bourse.position(A).value === 0 && near(bourse.quote(NOW).price, 100, 1e-6), 'regroupement du cours');
+
+  // ---------- depuis le début ----------
+  fresh();
+  const D = 86_400_000;
+  bourse.buy(A, 1000, {}, NOW);
+  bourse.move(0.5, 'hausse', NOW + D);
+  bourse.move(-0.6, 'baisse', NOW + 40 * D);
+  bourse.sell(A, 1, NOW + 40 * D);
+  const l = bourse.lifetime(NOW + 40 * D);
+  ok(l.high === 1500 && near(l.low, 600, 1e-6) && near(l.change, -0.4, 1e-9) && l.up === 0.5 && l.down === -0.6, 'records et variation depuis l\'ouverture');
+  ok(l.buys === 1 && l.sells === 1 && l.bought === 1000 && l.sold === 588 && l.fees === 16 && l.traders === 1 && l.holders === 0, 'volumes, frais et traders');
+  const all = bourse.series('tout', NOW + 40 * D);
+  ok(all[0].balance === 1000 && all[0].t < NOW + 10 * D && bourse.series('30j', NOW + 40 * D).every((p) => p.t >= NOW + 10 * D) && all.every((p, i) => !i || p.t >= all[i - 1].t), 'courbe complète, dans l\'ordre, au-delà des 30 jours');
+  bourse.resetForTests();
+  ok(bourse.lifetime(NOW + 40 * D).high === 1500, 'gardé au redémarrage');
+  ok(bourse.lifeMessage(NOW + 40 * D).components[0].components[0].custom_id === 'bourse:refresh' && createBourse({ face: () => ({}) }).state({ id: A }).market.series.tout.length >= 2, 'vue Discord et site');
+
+  // ---------- alerte ----------
+  fresh();
+  const alerts = []; bourse.onAlert((m) => alerts.push(m));
+  bourse.move(0.03, null, NOW); bourse.move(0.03, null, NOW + 60_000);
+  ok(alerts.length === 0, 'sous 7 % en une heure : silence');
+  bourse.move(0.03, null, NOW + 120_000);
+  ok(alerts.length === 1 && alerts[0].embeds[0].title.includes('envole') && alerts[0].allowed_mentions.parse.length === 0 && alerts[0].components[0].components.length === 3, 'hausse forte : une alerte sans ping');
+  bourse.move(0.1, null, NOW + 180_000);
+  ok(alerts.length === 1, 'une alerte par heure au plus');
+  bourse.move(-0.3, 'chute', NOW + 2 * 3_600_000);
+  ok(alerts.length === 2 && alerts[1].embeds[0].title.includes('effondre') && alerts[1].embeds[0].description.includes('chute'), 'chute forte : alerte avec la nouvelle');
+  bourse.onAlert(null);
+
+  // ---------- messages et site ----------
+  fresh();
+  ok(bourse.marketMessage(NOW).components[0].components.length === 5 && bourse.walletMessage(A).components.length === 0, 'messages Discord');
+  ok(bourse.parsePart('tout') === 1 && bourse.parsePart('50 %') === 0.5 && Number.isNaN(bourse.parsePart('')) && bourse.parsePct('2,5') === 2.5 && bourse.parsePct('') === null, 'saisies');
+  const room = createBourse({ face: () => ({ name: 'X' }) });
+  const user = { id: A, name: 'Moi' };
+  const bought = await room.act(user, { action: 'acheter', mise: '2k', take: '10', stop: '' });
+  const view = room.state(user);
+  ok(bought.ok && !bought.note.includes('*') && view.position.units > 0 && view.position.take && view.market.series['24h'].length >= 2 && view.top[0].name === 'Moi', 'site : achat et vue');
+  ok((await room.act(user, { action: 'vendre', part: 1 })).ok && (await room.act(user, { action: 'vendre', part: 1 })).error.includes('pas de CûmCoin'), 'site : vente puis refus');
+  ok(eco.balanceMessage(A).embeds[0].description.includes('Bourse') === false, 'rien sous /roy solde sans position');
+  bourse.buy(A, 100, {}, NOW);
+  ok(eco.balanceMessage(A).embeds[0].description.includes('Bourse'), 'position affichée sous /roy solde');
+
+  console.log(fail ? `${fail} échec(s)` : 'OK');
+  process.exit(fail ? 1 : 0);
+})();

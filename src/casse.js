@@ -15,6 +15,7 @@ const { newId, createTable, WEB } = require('./game_table');
 const economy = require('./economy');
 const casinoLog = require('./casino_log');
 const braquage = require('./braquage');
+const bourse = require('./bourse');
 
 const COMMAND_NAME = 'casse';
 const BUTTON_RE = /^cs:(role|go|quit|door|event|digit|del|drill|clue|road|share|watch|betray):([a-f0-9]{8})(?::([a-z0-9]+))?$/;
@@ -305,8 +306,12 @@ function resolveVote(g, now) {
   const k = winnerOf(g, 'chauffeur');
   if (k === null) { stepDone(g, 'fuite', false, 'Personne n\'a pris le volant : la police a encerclé le camion.', now); return; }
   const road = ROADS[k];
-  const escaped = rand() < roadChance(g, k);
-  if (!stepDone(g, 'fuite', escaped, escaped ? `${road.icon} ${road.name} : la police est semée.` : `${road.icon} ${road.name} : barrage de police au bout de la rue.`, now)) return;
+  const chance = roadChance(g, k);
+  const escaped = rand() < chance;
+  const out = stepDone(g, 'fuite', escaped, escaped ? `${road.icon} ${road.name} : la police est semée.` : `${road.icon} ${road.name} : barrage de police au bout de la rue.`, now);
+  // La bourse suit ce dernier tirage (route et alarme) : un coup raté sans tirage ne la bouge pas, personne ne peut la pousser.
+  bourse.heist('casse', out, chance * (1 - braquage.ALARM_RISK * g.alarm), now);
+  if (!out) return;
   g.kept = keptBy(g, k);
   phase(g, 'partage', SHARE_MS, now);
 }
