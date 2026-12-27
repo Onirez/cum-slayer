@@ -1126,13 +1126,15 @@
         const t = Math.max(0, clock() - g.flyAt);
         drawn = Math.min(100, multAt(t));
         big.textContent = times(drawn);
-        window.sfx.engine(drawn);
         const p = mineIn(g);
+        // Gain pris : la fusée se tait, même si la manche continue pour les autres.
+        window.sfx.engine(p && (p.cashed !== null || sent?.id === g.id) ? null : drawn);
         small.textContent = p ? (p.cashed !== null ? `Encaissé à ${times(p.cashed)}` : p.auto ? `Encaissement auto à ${times(p.auto)}` : 'Encaisse avant le crash') : 'En vol';
         sky.dataset.kind = p && p.cashed !== null ? 'out' : 'fly';
         paint(t);
         if (p && p.cashed === null) ctx.refresh();
       } else if (g) {
+        window.sfx.engine(null); // la fin peut arriver par la réponse à « Encaisser », pas seulement par le flux
         const r = g.result;
         big.textContent = times(r.crash);
         small.textContent = r.early ? `Ça allait crasher là. ${r.phrase}` : r.phrase;
@@ -1140,6 +1142,7 @@
         paint(DOUBLE_MS * Math.log2(Math.max(1.0001, r.crash)), !r.early);
         if (!bits.length) return;
       } else {
+        window.sfx.engine(null);
         big.textContent = '×1,00';
         small.textContent = 'Embarque pour lancer une manche';
         sky.dataset.kind = '';
