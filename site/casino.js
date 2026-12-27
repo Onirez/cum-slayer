@@ -15,6 +15,7 @@
  */
 
 const economy = require('../src/economy');
+const airdrop = require('../src/airdrop');
 const blackjack = require('../src/blackjack');
 const mines = require('../src/mines');
 const cascade = require('../src/cascade');
@@ -203,7 +204,7 @@ function createCasino({ person = () => ({}), players = () => [], discord = {}, l
     const closed = economy.closedFor(id); // pas de quoi miser pour l'instant (pas de compte ROY…) : la page dit pourquoi
     return {
       balance: s.balance, bank: economy.bank() || (closed ? null : 0), streak: s.streak, closed, daily: closed ? null : economy.dailyOffer(id, now), dailyAt: economy.nextDailyAt(now), loan: economy.loanButtons(id, null, now).length ? economy.LOAN : 0, loanDue: economy.LOAN_DUE,
-      jail: economy.jailedUntil(id, now) || null, jackpots: pots(),
+      jail: economy.jailedUntil(id, now) || null, jackpots: pots(), airdrop: closed ? null : airdrop.view(id, now),
       stats: c ? { games: c.games, net: c.net, best: c.best, mult: c.mult || null } : null,
     };
   }

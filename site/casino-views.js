@@ -6,7 +6,7 @@
  */
 
 const jackpots = require('../src/jackpots');
-const { GAMES, COINS, esc, linked, fr, icon, avatar, amount, layout } = require('./shell');
+const { ASSET_V, GAMES, COINS, esc, linked, fr, icon, avatar, amount, layout } = require('./shell');
 
 // Règle du jeu, et pour les duels la partie trop courte pour être récompensée.
 const TEXTS = {
@@ -37,7 +37,7 @@ function poster(k, live = {}) {
   const [name, hook] = GAMES[k];
   const kind = `${HOUSE.includes(k) ? 'maison' : 'potes'}${DUELS.includes(k) ? ' duel' : ''}`;
   return `<li data-kind="${kind}" data-name="${esc(name)}"><a class="cs-poster cs-poster-${k}" href="/casino?jeu=${k}">
-      <img src="/static/casino-${k}.webp" alt="" width="800" height="1000">${lucky(k) ? '<span class="cs-tag">Jackpot</span>' : ''}
+      <img src="/static/casino-${k}.webp?v=${ASSET_V}" alt="" width="800" height="1000">${lucky(k) ? '<span class="cs-tag">Jackpot</span>' : ''}
       <span class="cs-poster-text"><b>${name.replaceAll('-', ' ')}</b></span>
     </a><p class="cs-under"><span>${hook}</span><span class="cs-live" data-live="${k}"${live[k] ? '' : ' hidden'}>${playing(live[k])}</span></p></li>`;
 }
@@ -157,7 +157,7 @@ function gamePage({ user, demo, jeu, kind = '', attrs = '', state, panel, back, 
     <div class="cs-bar"><div><button type="button" class="cs-tool" data-theatre aria-pressed="false" aria-label="Mode théâtre" title="Mode théâtre">${icon('theatre')}</button><button type="button" class="cs-tool" data-sound aria-pressed="true" aria-label="Son" title="Son">${icon('sound')}${icon('mute')}</button><a class="cs-tool" href="#regles" aria-label="Règles du jeu" title="Règles du jeu">${icon('info')}</a></div><b aria-hidden="true">cûm slayer</b><span>${back}${lucky(jeu) ? ', plus les jackpots' : ''}</span></div>
   </div>
   <div class="cs-about" id="regles" tabindex="-1">
-    <i class="cs-thumb cs-poster-${jeu}" style="background-image:url(/static/casino-${jeu}.webp)" aria-hidden="true"></i>
+    <i class="cs-thumb cs-poster-${jeu}" style="background-image:url(/static/casino-${jeu}.webp?v=${ASSET_V})" aria-hidden="true"></i>
     <div><h1>${name}</h1><p class="lead">${hook}</p><dl class="cs-stats" data-stats></dl></div>
     <p class="cs-rules">${rule}${lucky(jeu) ? ' Chaque partie misée peut aussi faire tomber un jackpot, gagnée ou perdue : plus tu mises, plus tu as de chances.' : ''} ${COINS}</p>
   </div>
