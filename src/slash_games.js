@@ -365,13 +365,16 @@ function createGames({ client, log, slashAllowed }) {
     if (!(await allowed(interaction))) return;
     const userId = interaction.user.id;
     if (ownerId && ownerId !== userId) { await priv(interaction, 'Ce portefeuille n\'est pas le tien : « Retour », puis « Mon portefeuille ».'); return; }
-    if (action === 'buy' || action === 'sell' || action === 'orders') { await interaction.showModal(bourse.modal(action)).catch((err) => log(`bourse modal ${action} failed: ${err.message}`)); return; }
+    // « Fermer » ouvre la fenêtre qui va avec les positions de qui clique.
+    const kind = action === 'sell' ? bourse.closeKind(userId) : { part: 'sell', spart: 'cover' }[action] || (['buy', 'short', 'orders', 'sorders'].includes(action) ? action : null);
+    if (action === 'sell' && !kind) { await priv(interaction, 'Tu n\'as aucune position à fermer.'); return; }
+    if (kind) { await interaction.showModal(bourse.modal(kind)).catch((err) => log(`bourse modal ${kind} failed: ${err.message}`)); return; }
     if (action === 'refresh') { await show(interaction, marketOpts()); return; }
     if (action === 'life') { await show(interaction, { ...duelOpts(bourse.lifeMessage()), files: chartFile('tout') }); return; }
     if (action === 'top') { await show(interaction, duelOpts(bourse.topMessage())); return; }
     await economy.fresh(userId, null);
     if (action === 'me') { await showWallet(interaction); return; }
-    const res = bourse.sell(userId, action === 'all' ? 1 : 0.5);
+    const res = bourse.sell(userId, action === 'all' || action === 'sall' ? 1 : 0.5, Date.now(), null, action[0] === 's');
     if (!res.ok) { await priv(interaction, bourse.whyText(res)); return; }
     await showWallet(interaction, bourse.soldText(res));
   }
@@ -381,13 +384,14 @@ function createGames({ client, log, slashAllowed }) {
     const field = (name) => interaction.fields.getTextInputValue(name);
     await economy.fresh(userId, null);
     let res; let done;
-    if (kind === 'buy') {
+    if (kind === 'buy' || kind === 'short') {
       const amount = economy.parseBet(field('amount'), economy.balance(userId), bourse.MAX_TRADE) ?? -1;
-      const auto = { take: bourse.parsePct(field('take')), stop: bourse.parsePct(field('stop')) };
+      const auto = { take: bourse.parsePct(field('take')), stop: bourse.parsePct(field('stop')), short: kind === 'short' };
       res = await paying(interaction, 'Achat de CûmCoin', () => bourse.buy(userId, amount, auto));
       done = bourse.boughtText;
-    } else if (kind === 'sell') { res = bourse.sell(userId, bourse.parsePart(field('part'))); done = bourse.soldText; }
-    else { res = bourse.setOrders(userId, bourse.parsePct(field('take')), bourse.parsePct(field('stop'))); done = () => '🤖 Ordres enregistrés.'; }
+    } else if (kind === 'sell' || kind === 'cover') { res = bourse.sell(userId, bourse.parsePart(field('part')), Date.now(), null, kind === 'cover'); done = bourse.soldText; }
+    else if (kind === 'close') { res = bourse.closeBoth(userId, field('long'), field('short')); done = (r) => r.note; }
+    else { res = bourse.setOrders(userId, bourse.parsePct(field('take')), bourse.parsePct(field('stop')), kind === 'sorders'); done = () => '🤖 Ordres enregistrés.'; }
     if (!res.ok) { await interaction.reply({ content: bourse.whyText(res), flags: 64 }).catch(() => {}); return; }
     await showWallet(interaction, done(res));
   }

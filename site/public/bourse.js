@@ -21,11 +21,22 @@
     const tabs = h('div', { class: 'bo-spans', role: 'group', 'aria-label': 'Durée de la courbe' },
       ...SPANS.map(([k, label]) => h('button', { type: 'button', 'data-span': k, on: () => { span = k; draw(); } }, label)));
     const chart = h('figure', { class: 'bo-chart' });
+    // Baromètre des traders : créé une fois, seules ses valeurs changent, pour que la jauge glisse.
+    const camp = (side, label) => {
+      const [part, who] = [h('b', {}), h('small', {})];
+      return { part, who, face: h('img', { src: `/static/bourse/${side}.svg`, alt: '', width: '48', height: '48' }), head: h('p', { class: `bo-camp ${side}` }, h('span', {}, label), part, who) };
+    };
+    const [bulls, bears] = [camp('long', 'Long'), camp('short', 'Short')];
+    const fill = [h('i', { class: 'long' }), h('i', { class: 'short' })];
+    const verdict = h('p', { class: 'bo-verdict' });
+    const meter = h('div', { class: 'bo-meter', role: 'img' }, ...fill);
+    const gauge = h('section', { class: 'bo-baro', 'aria-label': 'Baromètre des traders' },
+      bulls.face, bulls.head, verdict, bears.head, bears.face, meter);
     const mine = h('dl', { class: 'bo-mine' });
     const life = h('dl', { class: 'bo-mine bo-life' }); // avec « Tout »
     const news = h('ul', { class: 'bo-news' });
     const top = h('ol', { class: 'bo-top' });
-    stage.replaceChildren(h('div', { class: 'bo-head' }, h('div', {}, now, change), tabs), chart, life, mine,
+    stage.replaceChildren(h('div', { class: 'bo-head' }, h('div', {}, now, change), tabs), chart, gauge, life, mine,
       h('div', { class: 'bo-lists' }, h('section', {}, h('h3', {}, 'Nouvelles'), news), h('section', {}, h('h3', {}, 'Meilleurs traders'), top)));
 
     const room = follow(el, 'bourse', { draw, panel, pace: () => 4000 });
@@ -35,20 +46,38 @@
     const field = (name) => form.elements.namedItem(name).value;
 
     const button = (label, on) => h('button', { type: 'button', class: 'cs-move', on }, label);
-    const half = button('Vendre la moitié', () => { window.sfx.play('coins'); act({ action: 'vendre', part: 0.5 }); });
-    const all = button('Tout vendre', () => { window.sfx.play('cash'); act({ action: 'vendre', part: 1 }); });
-    const orders = button('Appliquer les ordres', () => { window.sfx.play('tap'); act({ action: 'ordres', take: field('take'), stop: field('stop') }); });
-    moves.replaceChildren(half, all, orders);
-    go.addEventListener('click', (e) => { e.preventDefault(); window.sfx.play('chip'); act({ action: 'acheter', mise: field('mise'), take: field('take'), stop: field('stop') }); });
+    // Fermer la part qu'on veut : une glissière (ou un raccourci), puis le bouton du côté à fermer.
+    const slide = h('input', { type: 'range', min: '1', max: '100', value: '100', 'aria-label': 'Part à fermer, en %' });
+    slide.addEventListener('input', () => panel());
+    const shown100 = h('b', {});
+    const pick = h('div', { class: 'bo-close' }, h('p', {}, h('span', {}, 'Part à fermer'), shown100), slide,
+      h('div', { class: 'cs-chips' }, ...[25, 50, 75, 100].map((n) => h('button', { type: 'button', class: 'cs-chip', on: () => { slide.value = String(n); window.sfx.play('tap'); panel(); } }, `${n} %`))));
+    const close = (sens) => button('', () => { const part = Number(slide.value) / 100; window.sfx.play(part === 1 ? 'cash' : 'coins'); act({ action: 'vendre', sens, part }); });
+    const closeLong = close('long');
+    const closeShort = close('short');
+    const orders = button('Appliquer les ordres', () => { window.sfx.play('tap'); act({ action: 'ordres', sens: field('sens'), take: field('take'), stop: field('stop') }); });
+    for (const b of [closeLong, closeShort, orders]) b.classList.add('wide');
+    moves.replaceChildren(pick, closeLong, closeShort, orders);
+    go.addEventListener('click', (e) => { e.preventDefault(); window.sfx.play('chip'); act({ action: 'acheter', sens: field('sens'), mise: field('mise'), take: field('take'), stop: field('stop') }); });
+    form.addEventListener('change', () => panel());
     form.addEventListener('submit', (e) => e.preventDefault());
 
     function panel() {
       const { me, position } = room.state;
       const n = amount();
       go.disabled = room.busy || n === null || Boolean(me.closed) || me.jail > Date.now();
-      go.textContent = n === null && !me.closed ? broke(me) : me.closed ? 'Mises fermées' : `Acheter pour ${fmt(n)}`;
-      moves.hidden = !position.units;
-      for (const b of [half, all, orders]) b.disabled = room.busy;
+      const short = field('sens') === 'short';
+      go.textContent = n === null && !me.closed ? broke(me) : me.closed ? 'Mises fermées' : `${short ? 'Short' : 'Long'} pour ${fmt(n)}`;
+      moves.hidden = !position.units && !position.short.units;
+      const part = Number(slide.value);
+      shown100.textContent = `${part} %`;
+      for (const [b, l, name] of [[closeLong, position, 'long'], [closeShort, position.short, 'short']]) {
+        b.hidden = !l.units;
+        b.textContent = `Fermer ${part === 100 ? 'tout' : `${part} %`} du ${name} · ${fmt(Math.floor((l.cash * part) / 100))} ROY`;
+      }
+      orders.hidden = !(short ? position.short : position).units;
+      orders.textContent = `Appliquer les ordres au ${short ? 'short' : 'long'}`;
+      for (const b of moves.querySelectorAll('button, input')) b.disabled = room.busy;
     }
     // Le doigt ou la souris sur la courbe : le cours et l'heure du point le plus proche. at : sa place, de 0 à 1.
     let shown = null; let at = null;
@@ -78,31 +107,50 @@
     chart.addEventListener('pointermove', touch);
     for (const type of ['pointerleave', 'pointercancel']) chart.addEventListener(type, () => { at = null; cursor(); });
 
-    // even : le cours où ta position ne gagne ni ne perd, frais de vente compris (0 : rien en portefeuille).
-    function curve(points, even) {
+    // evens : les cours où tes positions ne gagnent ni ne perdent, frais de fermeture compris, avec leur nom.
+    function curve(points, evens) {
       const values = points.map((p) => p.balance);
       const low = values.reduce((a, v) => Math.min(a, v)); const high = values.reduce((a, v) => Math.max(a, v));
-      const floor = even ? Math.min(low, even) : low; const ceil = even ? Math.max(high, even) : high;
+      const floor = Math.min(low, ...evens.map((e) => e[1])); const ceil = Math.max(high, ...evens.map((e) => e[1]));
       const y = (v) => (ceil === floor ? 100 : 8 + ((ceil - v) * 184) / (ceil - floor));
       const start = points[0].t; const long = points[points.length - 1].t - start || 1;
       const line = points.map((p) => `${(((p.t - start) * 600) / long).toFixed(1)},${y(p.balance).toFixed(1)}`).join(' ');
       const when = (t) => new Date(t).toLocaleString('fr-FR', long < 2 * 86_400_000 ? { hour: '2-digit', minute: '2-digit' } : { day: 'numeric', month: 'short' });
       shown = { points, start, long, y, when };
       chart.className = `bo-chart ${values[values.length - 1] < values[0] ? 'down' : 'up'}`;
-      const mark = even ? `<line x1="0" x2="600" y1="${y(even).toFixed(1)}" y2="${y(even).toFixed(1)}"/>` : '';
+      const mark = evens.map(([, v]) => `<line x1="0" x2="600" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}"/>`).join('');
       chart.innerHTML = `<div class="bo-plot"><svg viewBox="0 0 600 200" preserveAspectRatio="none" role="img" aria-label="Cours de ${price(low)} à ${price(high)} ROY"><polygon points="0,200 ${line} 600,200"/><polyline points="${line}"/>${mark}</svg>
-        ${even ? `<span class="bo-even" style="top:${y(even) / 2}%">ton seuil ${price(even)}</span>` : ''}<i class="bo-cursor" hidden><b></b></i></div>
+        ${evens.map(([name, v, side]) => `<span class="bo-even ${side}" style="top:${y(v) / 2}%">${name} ${price(v)}</span>`).join('')}<i class="bo-cursor" hidden><b></b></i></div>
         <p><span>${when(start)}</span><span>bas ${price(low)} · haut ${price(high)}</span><span>${when(start + long)}</span></p>`;
       cursor();
     }
+    function barometer(b) {
+      const empty = b.part === null;
+      gauge.classList.toggle('empty', empty);
+      gauge.dataset.lead = empty || b.part === 50 ? '' : b.part > 50 ? 'long' : 'short';
+      for (const [c, value, count, part] of [[bulls, b.long, b.longs, b.part], [bears, b.short, b.shorts, 100 - b.part]]) {
+        c.part.textContent = empty ? '—' : `${part} %`;
+        c.who.textContent = count ? `${fmt(count)} trader${count > 1 ? 's' : ''} · ${fmt(value)} ROY` : 'personne';
+      }
+      fill[0].style.flexGrow = empty ? '1' : String(b.part);
+      fill[1].style.flexGrow = empty ? '1' : String(100 - b.part);
+      fill[0].hidden = b.part === 0; fill[1].hidden = b.part === 100;
+      verdict.textContent = empty ? 'Personne en position' : b.part === 50 ? 'Le Royaume est partagé' : `Le Royaume parie sur la ${b.part > 50 ? 'hausse' : 'baisse'}`;
+      meter.setAttribute('aria-label', empty ? 'Aucune position' : `Long ${b.part} %, short ${100 - b.part} %`);
+    }
     function draw() {
-      const { market: m, position: p, top: best, me, life: l } = room.state;
+      const { market: m, position: p, top: best, me, life: l, mood } = room.state;
+      if (fresh(gauge, mood)) barometer(mood);
       money.draw(me);
       now.replaceChildren(h('small', {}, '1 CûmCoin = '), `${price(m.price)} ROY`);
       change.replaceChildren(h('span', { class: way(flat(m.hour)) }, `1 h ${pct(m.hour)}`), h('span', { class: way(flat(m.day)) }, `24 h ${pct(m.day)}`), h('span', {}, `Marché ${m.mood}`));
       for (const b of tabs.children) b.setAttribute('aria-pressed', String(b.dataset.span === span));
-      const even = p.units ? p.cost / (p.units * (1 - rules.fee / 100)) : 0;
-      if (fresh(chart, span, m.series[span], even)) curve(m.series[span], even);
+      const short = p.short;
+      const evens = [
+        ...(p.units ? [[short.units ? 'seuil long' : 'ton seuil', p.even, 'long']] : []),
+        ...(short.units && short.even > 0 ? [['seuil short', short.even, 'short']] : []),
+      ];
+      if (fresh(chart, span, m.series[span], evens)) curve(m.series[span], evens);
       life.hidden = span !== 'tout';
       const day = (t) => new Date(t).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
       if (fresh(life, l)) {
@@ -118,20 +166,23 @@
         ].map(([k, v, c]) => h('div', {}, h('dt', {}, k), h('dd', { class: c }, v))));
       }
       if (fresh(mine, p)) {
+        const coins = (u) => u.toLocaleString('fr-FR', { maximumFractionDigits: 4 });
+        // Une case par sens : sa valeur et son gain en cours, puis le détail.
+        const side = (name, l, details) => [name, [`${fmt(l.value)} ROY `, h('span', { class: way(l.latent) }, `${signed(l.latent)}${l.cost ? ` (${pct(l.latent / l.cost)})` : ''}`),
+          ...[...details, [l.take && `gain auto à ${price(l.take)}`, l.stop && `stop à ${price(l.stop)}`].filter(Boolean).join(' · ')].filter(Boolean).map((t) => h('small', {}, t))], 'bo-side'];
         mine.replaceChildren(...[
-          ['Tu détiens', p.units ? [p.units.toLocaleString('fr-FR', { maximumFractionDigits: 4 }), h('small', {}, 'CûmCoin'), h('small', {}, `= ${fmt(p.value)} ROY`)] : 'Rien pour l’instant'],
-          ['En cours', p.units ? `${signed(p.latent)}${p.cost ? ` (${pct(p.latent / p.cost)})` : ''}` : '—', way(p.latent)],
+          ...(p.units ? [side('Long', p, [`${coins(p.units)} CûmCoin`])] : []),
+          ...(short.units ? [side('Short', short, [`${coins(short.units)} CûmCoin à découvert depuis ${price(short.entry)}`, `fermé d’office à ${price(short.liquidation)}`])] : []),
+          ...(p.units || short.units ? [] : [['Tu détiens', 'Rien pour l’instant']]),
           ['Déjà encaissé', signed(p.realized), way(p.realized)],
-          ['Vente auto', p.take ? `à ${price(p.take)}` : '—'],
-          ['Stop', p.stop ? `à ${price(p.stop)}` : '—'],
-        ].map(([k, v, c]) => h('div', {}, h('dt', {}, k), h('dd', { class: c }, ...[v].flat()))));
+        ].map(([k, v, c]) => h('div', { class: c === 'bo-side' ? c : null }, h('dt', {}, k), h('dd', { class: c === 'bo-side' ? null : c }, ...[v].flat()))));
       }
       if (fresh(news, m.news)) {
         news.replaceChildren(...(m.news.length ? m.news.map((n) => h('li', {}, h('span', {}, n.text), h('b', { class: way(n.pct) }, pct(n.pct)),
           h('time', {}, new Date(n.at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })))) : [h('li', {}, 'Calme plat pour l’instant.')]));
       }
       if (fresh(top, best)) top.replaceChildren(...(best.length ? best.map((r) => h('li', {}, face(r), h('span', {}, r.name || 'Quelqu’un'), h('b', { class: way(r.total) }, signed(r.total)))) : [h('li', {}, 'Personne n’a encore investi.')]));
-      if (fresh(stats, p.cost, p.units)) stats.replaceChildren(...[['Investi en cours', p.cost ? fmt(p.cost) : '—'], [`Frais`, `${rules.fee} %`], ['Au plus par membre', fmt(rules.maxHeld)]].map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v))));
+      if (fresh(stats, p.cost, short.cost)) stats.replaceChildren(...[['Investi en cours', p.cost + short.cost ? fmt(p.cost + short.cost) : '—'], [`Frais`, `${rules.fee} %`], ['Au plus par membre', fmt(rules.maxHeld)]].map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v))));
       panel();
     }
     draw();
