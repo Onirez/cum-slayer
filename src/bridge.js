@@ -1590,7 +1590,7 @@ function createSiteSafe() {
       isPinnedChannel,
       adminIds: [config.CREATOR_ID, ...config.SITE_ADMIN_IDS],
       casino: true,
-      discord: { post: (jeu, g) => slashApi.games.site.post(jeu, g, postCasino), sync: (jeu, g, res) => slashApi.games.site.sync(jeu, g, res) },
+      discord: { post: (jeu, g) => slashApi.games.site.post(jeu, g, postCasino), sync: (jeu, g, res) => slashApi.games.site.sync(jeu, g, res), say: (m) => postCasino(m) },
       readLogs: logStore ? (query) => logStore.tail(query) : null,
       readNames,
       readStats: logStore ? async (query) => ({ ...(await logStore.stats(query)), model: modelSwitch.current() }) : null,

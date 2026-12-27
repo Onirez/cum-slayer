@@ -105,7 +105,7 @@ function promos(me, salle) {
   // Sans compte ROY, ou avant l'ouverture : l'encart dit pourquoi on ne peut pas miser.
   const daily = me.closed ? `<div class="promo promo-shut"><div><span class="promo-tag">Tes ROY</span><h2>Pas encore de mise</h2><p>${linked(me.closed)}</p></div><img src="/static/deco-quotidien.webp" alt=""></div>`
     : `<div class="promo promo-daily" data-daily><div><span class="promo-tag">Quotidien</span><h2>${ready ? 'Ta paie t’attend' : me.streak > 1 ? `${me.streak} jours de suite` : 'À demain'}</h2>
-      <p>${ready ? `+${fr(me.daily)} ROY à prendre.` : 'Déjà pris aujourd’hui.'} Chaque jour de suite rapporte plus.</p><span class="pips" role="img" aria-label="Série : ${fr(me.streak)} jours">${pips}</span>
+      <p>${ready ? `+${fr(me.daily)} ROY à récupérer.` : 'Déjà pris aujourd’hui.'} Chaque jour de suite rapporte plus.</p><span class="pips" role="img" aria-label="Série : ${fr(me.streak)} jours">${pips}</span>
       ${ready ? '<button type="button" class="btn go" data-claim></button>' : ''}</div><img src="/static/deco-quotidien.webp" alt=""></div>`;
   const bank = `<a class="promo promo-bank" href="/casino?jeu=casse"><div><span class="promo-tag">La banque</span><h2>${me.bank === null ? 'Coffre fermé' : `<span data-bank-total>${fr(me.bank)}</span> ROY`}</h2>
       <p>${me.bank === null ? 'Le temps de compter les ROY. Il rouvre bientôt.' : 'Dans le coffre du Royaume, là, tout de suite. À deux, ça s’ouvre.'}</p><span class="btn dark">Monter un casse</span></div><img src="/static/deco-banque.webp" alt=""></a>`;

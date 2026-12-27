@@ -122,6 +122,8 @@ body[data-rail="mini"] { --rail: 60px; }
 .purse-go .icon { width: 17px; height: 17px; }
 .purse > summary:hover .purse-go { background: #ff7ba8; }
 .purse-go.gift, .purse > summary:hover .purse-go.gift { background: var(--gold); }
+.purse-go.gift { position: relative; }
+.purse-go.gift::after { content: ""; position: absolute; top: -3px; right: -3px; width: 11px; height: 11px; border-radius: 50%; background: var(--red); box-shadow: 0 0 0 2px var(--rail-bg); } /* à récupérer : visible aussi sur téléphone, sans le texte */
 :is(.purse-sum b, .purse-total).up { color: var(--green); }
 :is(.purse-sum b, .purse-total).down { color: var(--red); }
 .purse-panel { left: 50%; width: 316px; padding: 18px; translate: -50% 0; background: var(--card); color: var(--text); }
@@ -129,6 +131,19 @@ body[data-rail="mini"] { --rail: 60px; }
 .purse-top .small { display: block; }
 .purse-total { font: 800 2.1rem/1 var(--font); font-variant-numeric: tabular-nums; }
 .purse-panel .btn { width: 100%; margin-bottom: 8px; }
+.purse-panel { max-height: calc(100dvh - 150px); overflow-y: auto; overscroll-behavior: contain; }
+.purse-give { margin-bottom: 8px; }
+.purse-give > summary { list-style: none; cursor: pointer; }
+.purse-give > summary::-webkit-details-marker { display: none; }
+.purse-give > summary span { display: inline-flex; align-items: center; gap: 8px; }
+.purse-give > summary .give-open, .purse-give[open] > summary .give-closed { display: none; }
+.purse-give[open] > summary .give-open { display: inline-flex; }
+/* Le don prend la place du portefeuille : le solde, le formulaire, et « Retour ». */
+.purse-panel:has(.purse-give[open]) > :not(.purse-top, .purse-give, .purse-say) { display: none; }
+.purse-give[open] > summary { margin-bottom: 12px; }
+.purse-give .btn { margin-bottom: 0; }
+.purse-give .btn:disabled { opacity: .45; cursor: default; }
+.purse-give select { width: 100%; min-height: 46px; padding: 0 9px; border: 2px solid var(--control); border-radius: 6px; background: var(--rail-bg); color: var(--text); font: 600 1rem var(--font); }
 .purse-say { margin: 2px 0 8px; color: var(--green); font-size: .84rem; }
 .purse-say.bad { color: var(--red); }
 .purse-say:empty { display: none; }
@@ -415,17 +430,52 @@ select:hover { border-color: var(--hover); }
 .backlink { margin-bottom: 8px; }
 .profile, .profile-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .profile-hero { padding: 0; overflow: hidden; }
+.profile-main > *, .fiche-section { scroll-margin-top: calc(var(--bar) + 12px); }
+.pf-nav { display: flex; flex-wrap: wrap; gap: 6px; }
+.pf-nav a { display: inline-flex; align-items: center; min-height: 38px; padding: 0 16px; border-radius: 99px; background: var(--card); color: var(--text); font-size: .86rem; font-weight: 600; text-decoration: none; }
+.pf-nav a:hover { background: var(--hover); }
+.pf-section > h2 { margin-bottom: 12px; }
+.pf-purse { display: grid; justify-items: end; padding: 12px 18px; border-radius: 8px; background: var(--rail-bg); }
+.pf-purse span, .pf-purse small { color: var(--muted); font-size: .8rem; font-weight: 600; }
+.pf-purse b { display: flex; align-items: center; gap: 8px; font-size: 1.9rem; font-variant-numeric: tabular-nums; }
+.pf-purse img { width: 24px; height: 24px; }
+.tag.pf-title { background: var(--gold); color: var(--ink); }
+.pf-section .up { color: var(--green); }
+.pf-section .down { color: var(--red); }
+.pf-kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+.pf-kpi { display: grid; align-content: start; min-width: 0; padding: 12px 14px; border-radius: 8px; background: var(--bg); }
+.pf-kpi > span, .pf-kpi small { color: var(--muted); font-size: .78rem; font-weight: 600; }
+.pf-kpi b { font-size: 1.4rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.pf-games { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); gap: 10px; margin: 12px 0 0; padding: 0; list-style: none; }
+.pf-game { min-width: 0; padding: 12px; border-radius: 8px; background: var(--bg); }
+.pf-game-head { display: flex; align-items: center; gap: 11px; }
+.pf-game-head > i { width: 44px; height: 44px; flex: none; border-radius: 8px; background: var(--control) center / cover; }
+.pf-game-head > div { flex: 1; min-width: 0; }
+.pf-game-head h3 { margin: 0; font-size: 1rem; }
+.pf-game-head .small { display: block; }
+.pf-game-head > b { font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+.pf-win { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: .8rem; font-weight: 600; }
+.pf-bar { flex: 1; height: 7px; overflow: hidden; border-radius: 7px; background: var(--control); }
+.pf-bar i { display: block; height: 100%; background: var(--green); }
+.pf-game dl, .pf-heists dl { margin: 8px 0 0; }
+.pf-game dl div { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; border-top: 1px solid var(--control); font-size: .84rem; }
+.pf-game dt, .pf-heists dt { color: var(--muted); }
+.pf-game dd, .pf-heists dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.pf-heists { margin-top: 14px; }
+.pf-heists h3 { margin: 0; font-size: 1rem; }
+.pf-heists dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.pf-heists dl div { padding: 10px 14px; border-radius: 8px; background: var(--bg); }
 .profile-head { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 20px; padding: 22px clamp(16px, 1.8vw, 22px); background: linear-gradient(90deg, #1e2b47 40%, #1e2b4766 75%, #1e2b4700), url(/static/pinceau.svg) right center / auto 220%; }
 .profile-head .av { width: 104px; height: 104px; box-shadow: 0 0 0 4px var(--gold); font-size: 3rem; }
 .profile-titles { flex: 1; min-width: 0; }
 .profile-badges { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
 .tag.role-badge { background: color-mix(in srgb, var(--role, var(--hover)) 26%, var(--rail-bg)); color: color-mix(in srgb, var(--role, #fff) 65%, #fff); }
-.stat-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; padding: 14px clamp(16px, 1.8vw, 22px); }
+.stat-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .stat-tile { min-width: 0; padding: 11px 14px; border-radius: 6px; background: var(--bg); }
 .stat-tile:nth-child(5) { grid-column: span 2; } /* les salons favoris, plus longs */
 .stat-tile .small { display: block; }
 .stat-tile b { font-size: 1.02rem; overflow-wrap: anywhere; }
-.mini-clash { padding: 0 clamp(16px, 1.8vw, 22px) 18px; }
+.mini-clash { margin-top: 14px; }
 .mini-clash .reply { margin: 6px 0 0; }
 .fiche-board { display: grid; gap: 12px; }
 .fiche-board-head { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 12px 18px; margin-top: 12px; }
@@ -1712,6 +1762,10 @@ html:has(:is(.context-media-viewer, .finder)[open]) { overflow: hidden; }
   .mstats b { font-size: .84rem; }
   .mstats span { font-size: .68rem; overflow-wrap: normal; }
   .profile-head .av { width: 76px; height: 76px; }
+  .pf-purse { width: 100%; justify-items: start; }
+  .pf-kpis { grid-template-columns: 1fr 1fr; }
+  .pf-game dl { display: grid; grid-template-columns: 1fr 1fr; column-gap: 16px; }
+  .pf-heists dl { grid-template-columns: 1fr; }
   .stat-tiles { grid-template-columns: 1fr 1fr; }
   .hof-jumps { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; }
   .hof-jumps a { justify-content: center; gap: 5px; padding: 0 6px; font-size: .8rem; }
@@ -2027,3 +2081,5 @@ html:has(:is(.context-media-viewer, .finder)[open]) { overflow: hidden; }
 .bo-pager span { min-width: 74px; color: var(--muted); font-size: .84rem; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
 .bo-top .du-face { flex: none; width: 24px; height: 24px; font-size: .75rem; }
 @media (max-width: 860px) { .cs-bourse .cs-moves { position: static; } } /* « Acheter » reste seul collé en bas */
+
+@media (min-width: 761px) and (max-width: 1250px) { .pf-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }

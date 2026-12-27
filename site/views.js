@@ -289,10 +289,45 @@ ${bots ? banner({ title: 'Les bots', lead: 'Les fiches et les mémoires des bots
   return layout({ title: 'Membres', active: '/membres', user, demo, body });
 }
 
-function memberPage({ user, p, mem, fiche = null, demo, own = false, filters = new URLSearchParams(), mentionFor, people = [] }) {
+const roy = (n) => `${fr(n)}<img src="/static/roy.png" alt="ROY" width="18" height="18">`;
+const signed = (n) => `<span class="${n > 0 ? 'up' : n < 0 ? 'down' : ''}">${n > 0 ? '+' : ''}${fr(n)}</span>`;
+const share = (n, of) => (of ? `${Math.round((n / of) * 100)} %` : '—');
+const times = (m) => `×${String(m).replace('.', ',')}`;
+
+// Casino d'un membre : ses totaux, puis une carte par jeu joué, le plus joué d'abord.
+function casinoRecord(c, who, own) {
+  if (!c) return '';
+  const sum = (field) => c.games.reduce((t, g) => t + (g[field] || 0), 0);
+  const top = (field) => c.games.reduce((b, g) => ((g[field] || 0) > (b?.[field] || 0) ? g : b), null);
+  const best = top('best'); const mult = top('mult');
+  const bet = sum('bet'); const net = sum('net');
+  const kpi = (label, value, small = '') => `<div class="pf-kpi"><span>${label}</span><b>${value}</b>${small ? `<small>${small}</small>` : ''}</div>`;
+  const fact = (label, value) => `<div><dt>${label}</dt><dd>${value}</dd></div>`;
+  const game = (g) => `<li class="pf-game">
+    <div class="pf-game-head"><i style="background-image:url(/static/casino-${esc(g.k)}.webp)"></i><div><h3>${esc(GAMES[g.k]?.[0] || g.k)}</h3><span class="small">${fr(g.games)} partie${g.games > 1 ? 's' : ''}</span></div><b>${signed(g.net)}</b></div>
+    ${g.seen ? `<div class="pf-win"><span>${share(g.wins, g.seen)} gagnées</span><span class="pf-bar"><i style="width:${Math.round((g.wins / g.seen) * 100)}%"></i></span></div>` : ''}
+    <dl>${g.seen ? fact('Gagné', g.won ? `+${fr(g.won)}` : '0') + fact('Perdu', g.lost ? `−${fr(g.lost)}` : '0') : ''}${fact('Plus gros gain', g.best ? `+${fr(g.best)}` : '—')}${g.mult ? fact('Meilleur ×', times(g.mult)) : ''}${g.bet ? fact('Mises rendues', share(g.bet + g.net, g.bet)) : ''}</dl>
+  </li>`;
+  const h = c.heists;
+  return `<section class="card pf-section" id="casino" aria-labelledby="casino-title">
+  <h2 id="casino-title">${own ? 'Ton casino' : 'Au casino'}</h2>
+  ${c.games.length ? `<div class="pf-kpis">
+    ${kpi('Bilan', signed(net), 'ROY')}
+    ${kpi('Parties', fr(sum('games')))}
+    ${kpi('Parties gagnées', share(sum('wins'), sum('seen')))}
+    ${kpi('Mises rendues', share(bet + net, bet))}
+    ${kpi('Plus gros gain', best ? `+${fr(best.best)}` : '—', best ? esc(GAMES[best.k]?.[0] || best.k) : '')}
+    ${kpi('Meilleur ×', mult ? times(mult.mult) : '—', mult ? esc(GAMES[mult.k]?.[0] || mult.k) : '')}
+  </div>
+  <ul class="pf-games">${c.games.map(game).join('')}</ul>` : `<p class="small">${own ? 'Tu n’as' : `${who} n’a`} encore joué aucune partie avec une mise.</p>`}
+  ${h ? `<div class="pf-heists"><h3>Braquages et casses</h3><dl>${fact('Butin', `${fr(h.loot)} ROY`)}${fact('Réussis', `${fr(h.wins)} sur ${fr(h.tries)}`)}${fact('Trahisons', fr(h.betrayals))}</dl></div>` : ''}
+</section>`;
+}
+
+function memberPage({ user, p, mem, fiche = null, demo, own = false, filters = new URLSearchParams(), mentionFor, people = [], record = null }) {
   const who = esc(p.name);
   const privateBlock = mem
-    ? `<div class="card private">
+    ? `<div class="card private" id="messages">
   <h2>${own ? 'Ce que je sais sur toi' : `Ce que je sais sur ${who}`}</h2>
   <p class="small">Les notes sont partagées avec les membres du Royaume connectés. Les messages affichés viennent des salons que tu peux lire.</p>
   <h3>${own ? 'Mes notes sur toi' : 'Mes notes'}</h3>
@@ -313,11 +348,17 @@ function memberPage({ user, p, mem, fiche = null, demo, own = false, filters = n
         ${p.role ? `<span class="tag role-badge"${roleStyle}>${esc(p.role)}</span>` : ''}
         ${fiche ? '<span class="tag fiche-badge">Fiche</span>' : ''}
         ${own ? '<span class="tag you">c\'est toi</span>' : ''}
+        ${record?.title ? `<span class="tag pf-title">${esc(record.title)}</span>` : ''}
+        ${record?.jail ? '<span class="tag">En prison</span>' : ''}
       </p>
     </div>
+    ${record && record.balance !== null ? `<div class="pf-purse"><span>Solde</span><b>${roy(record.balance)}</b><small>${record.place}${record.place === 1 ? 'er' : 'e'} fortune sur ${record.of}${record.streak > 1 ? ` · série de ${record.streak} jours` : ''}</small></div>` : ''}
   </div>
-  <div class="stat-tiles" aria-label="Statistiques">
-    ${tile('Rang', p.rank ? `#${p.rank} sur ${p.of}` : '—')}
+</div>`;
+  const activity = `<section class="card pf-section" id="activite" aria-labelledby="activite-title">
+  <h2 id="activite-title">Sur le Royaume</h2>
+  <div class="stat-tiles">
+    ${tile('Rang aux messages', p.rank ? `#${p.rank} sur ${p.of}` : '—')}
     ${tile('Messages gardés', fr(p.count))}
     ${tile('Premier vu', esc(p.first || '—'))}
     ${tile('Dernier vu', esc(p.last || '—'))}
@@ -326,7 +367,8 @@ function memberPage({ user, p, mem, fiche = null, demo, own = false, filters = n
     ${tile('Clashs visibles', p.clashesInHall ? `${p.clashesInHall} qualifiés 💀` : 'aucun')}
   </div>
   ${p.bestClash ? `<div class="mini-clash"><span class="small">Sa pire humiliation (${fr(p.bestClash.score)} pts)</span><blockquote class="reply message-markdown">${discordText(p.bestClash.reply, mentionFor)}</blockquote></div>` : ''}
-</div>`;
+</section>`;
+  const casinoBlock = casinoRecord(record, who, own);
 
   const linkItems = (items) => (items || []).map((x) => `<li>${linkMemberNames(x, people, { skipId: p.id })}</li>`).join('');
   const section = (id, title, inner) => inner ? `<section class="card fiche-section" id="${id}" aria-labelledby="${id}-title"><h2 id="${id}-title">${title}</h2>${inner}</section>` : '';
@@ -343,7 +385,7 @@ function memberPage({ user, p, mem, fiche = null, demo, own = false, filters = n
   }
   const updated = fiche && fiche.updatedAt ? formatFicheDate(fiche.updatedAt) : '';
   const ficheBlock = fiche
-    ? `<div class="fiche fiche-board">
+    ? `<div class="fiche fiche-board" id="fiche">
   <div class="fiche-board-head">
     <div><h2 class="fiche-kicker">${own ? 'Ma fiche sur toi' : `Fiche de ${who}`}</h2>
     <p class="small">${fiche.peu ? 'Peu de données : fiche courte. ' : ''}Tirée des messages publics du Royaume${updated ? ` · mise à jour le ${esc(updated)}` : ''}.</p></div>
@@ -363,7 +405,8 @@ function memberPage({ user, p, mem, fiche = null, demo, own = false, filters = n
 <a class="more backlink" href="${directoryUrl(filters)}">${icon('left')} ${filters.has('q') || filters.has('tri') ? 'Retour aux résultats' : p.bot ? 'Tous les bots' : 'Tous les membres'}</a>
 <div class="profile">
   ${hero}
-  ${ficheBlock || privateBlock ? `<div class="profile-main">${ficheBlock}${privateBlock}</div>` : ''}
+  <nav class="pf-nav" aria-label="Sur cette fiche">${[['activite', 'Activité', activity], ['casino', 'Casino', casinoBlock], ['fiche', 'Fiche', ficheBlock], ['messages', 'Notes et messages', privateBlock]].filter(([, , block]) => block).map(([id, label]) => `<a href="#${id}">${label}</a>`).join('')}</nav>
+  <div class="profile-main">${activity}${casinoBlock}${ficheBlock}${privateBlock}</div>
 </div>`;
   return layout({ title: p.name, active: '/membres', user, demo, body });
 }
