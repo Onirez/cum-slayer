@@ -2017,5 +2017,13 @@ html:has(:is(.context-media-viewer, .finder)[open]) { overflow: hidden; }
 .bo-news li, .bo-top li { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 6px; background: var(--bg); }
 .bo-news span, .bo-top li > span:not(.du-face) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .bo-news time { color: var(--muted); font-size: .74rem; }
+.bo-news time { text-align: right; white-space: nowrap; }
+.bo-news { align-content: start; }
+.bo-pager { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 10px; }
+.bo-pager[hidden] { display: none; }
+.bo-pager button { min-width: 44px; min-height: 40px; border: 0; border-radius: 6px; background: var(--control); color: var(--text); font-size: 1.05rem; font-weight: 700; touch-action: manipulation; }
+.bo-pager button:not(:disabled):hover { background: var(--hover); }
+.bo-pager button:disabled { opacity: .35; }
+.bo-pager span { min-width: 74px; color: var(--muted); font-size: .84rem; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
 .bo-top .du-face { flex: none; width: 24px; height: 24px; font-size: .75rem; }
 @media (max-width: 860px) { .cs-bourse .cs-moves { position: static; } } /* « Acheter » reste seul collé en bas */

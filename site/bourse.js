@@ -37,10 +37,13 @@ function createBourse({ face }) {
       life: bourse.lifetime(now),
       position: bourse.position(user.id),
       mood: bourse.sentiment(),
+      news: bourse.newsPage(1),
       top: bourse.ranking().map((r) => ({ id: r.id, total: r.total, ...face(r.id), ...(r.id === user.id ? { name: user.name } : {}) })),
     };
   }
   async function act(user, b) {
+    // Les pages plus anciennes de l'historique, demandées une à une.
+    if (b.action === 'nouvelles') return { ok: true, extra: { older: bourse.newsPage(Number(b.page)) } };
     await economy.fresh(user.id, null); // les limites dépendent de la banque
     const order = (v) => bourse.parsePct(String(v ?? ''));
     let res; let note;

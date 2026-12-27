@@ -102,10 +102,25 @@ const fresh = (rand) => { fs.rmSync(path.join(tmp, 'bourse.json'), { force: true
   bourse.buy(A, 10_000, {}, NOW); bourse.buy(A, 10_000, { short: true }, NOW);
   ok(bourse.buy(A, 1000, { short: true }, NOW).reason === 'cap', 'long et short : 20 000 à eux deux');
 
+  // ---------- nouvelles du marché ----------
+  fresh();
+  for (let i = 0; i < 2; i++) bourse.move(0.012, '🔫 Un braqueur se fait prendre', NOW + i);
+  for (let i = 0; i < 4; i++) bourse.move(-0.03 - i / 100, `Nouvelle ${i}`, NOW + 10 + i);
+  bourse.move(0.012, '🔫 Un braqueur se fait prendre', NOW + 20); bourse.move(0.012, '🔫 Un braqueur se fait prendre', NOW + 21);
+  const newsText = () => bourse.marketMessage(NOW + 99).embeds[0].fields[1].value;
+  const lines = newsText().split('\n');
+  ok(lines.length === 9 && lines[1].includes('braqueur') && lines[2].includes('braqueur') && lines[3].includes('Nouvelle 3') && lines[6].includes('Nouvelle 0') && !newsText().includes('×') && !newsText().includes('<t:'), 'nouvelles : dans l\'ordre, une ligne chacune, sans regroupement');
+  for (let i = 0; i < 20; i++) bourse.move(i % 2 ? 0.01 : -0.01, `Suite ${i}`, NOW + 40 + i);
+  ok(newsText().split('\n').length === 1 + bourse.NEWS_SHOWN && newsText().includes('Suite 19') && !newsText().includes('Suite 11'), 'huit nouvelles au plus : les nouvelles chassent les anciennes');
+  const first = bourse.newsPage(1); const lastPage = bourse.newsPage(99);
+  ok(first.pages === 4 && first.total === 28 && first.rows.length === 8 && first.rows[0].text === 'Suite 19' && lastPage.page === 4 && lastPage.rows.length === 4 && bourse.newsPage('x').page === 1, 'historique des nouvelles en pages');
+  const asked = await createBourse({ face: () => ({}) }).act({ id: A }, { action: 'nouvelles', page: 2 });
+  ok(asked.ok && asked.extra.older.page === 2 && asked.extra.older.rows[0].text === 'Suite 11', 'site : une page plus ancienne sur demande');
+
   // ---------- baromètre ----------
   fresh();
   const baro = () => bourse.marketMessage(NOW).embeds[0].fields[0];
-  ok(bourse.sentiment().part === null && baro().name.includes('Baromètre') && baro().value.includes('Personne') && baro().value.split('⬛').length === 11, 'baromètre vide');
+  ok(bourse.sentiment().part === null && baro().value.includes('Baromètre') && baro().value.includes('Personne') && baro().value.split('⬛').length === 11, 'baromètre vide');
   bourse.buy(A, 3000, {}, NOW);
   ok(bourse.sentiment().part === 100 && baro().value.split('🟩').length === 11, 'que des longs');
   bourse.buy(A, 1000, { short: true }, NOW);
