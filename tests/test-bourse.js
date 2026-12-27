@@ -202,7 +202,7 @@ const fresh = (rand) => { fs.rmSync(path.join(tmp, 'bourse.json'), { force: true
   ok(bourse.marketMessage(NOW).components[0].components.length === 5 && bourse.walletMessage(A).components[0].components.map((c) => c.custom_id).join() === 'bourse:buy,bourse:short,bourse:refresh' && bourse.topMessage().components.length === 1, 'messages Discord');
   bourse.buy(A, 100, {}, NOW);
   const w = bourse.walletMessage(A, { name: 'Bob', note: 'fait' });
-  ok(w.embeds[0].title.includes('Bob') && w.embeds[0].description.startsWith('fait') && w.components[0].components.every((c) => bourse.BUTTON_RE.test(c.custom_id)) && w.components[0].components[1].custom_id === `bourse:all:${A}`, 'portefeuille : au nom de son membre, ventes réservées à lui');
+  ok(w.embeds[0].title.includes('Bob') && w.embeds[0].description.startsWith('fait') && w.components[0].components.every((c) => bourse.BUTTON_RE.test(c.custom_id)) && w.components[0].components.map((c) => c.custom_id).join() === `bourse:part:${A},bourse:orders:${A}`, 'portefeuille : au nom de son membre, ventes réservées à lui');
   ok(bourse.parsePart('tout') === 1 && bourse.parsePart('50 %') === 0.5 && Number.isNaN(bourse.parsePart('')) && bourse.parsePct('2,5') === 2.5 && bourse.parsePct('') === null, 'saisies');
   const room = createBourse({ face: () => ({ name: 'X' }) });
   const user = { id: A, name: 'Moi' };
@@ -226,6 +226,10 @@ const fresh = (rand) => { fs.rmSync(path.join(tmp, 'bourse.json'), { force: true
   ok(bourse.closeKind(A) === 'close' && bourse.closeBoth(A, '50', 'abc', NOW).reason === 'part' && bourse.closeBoth(A, '', '', NOW).reason === 'part' && near(bourse.position(A).units, 0.99), 'fermer les deux : saisie fausse, rien ne bouge');
   ok(bourse.closeBoth(A, '50', '', NOW).ok && near(bourse.position(A).units, 0.495) && near(bourse.position(A).short.units, 0.99), 'case vide : on garde');
   ok(bourse.closeBoth(A, 'tout', '25', NOW).ok && bourse.position(A).units === 0 && near(bourse.position(A).short.units, 0.7425) && bourse.closeKind(A) === 'cover', 'fermer les deux d\'un coup');
+  bourse.buy(A, 100, {}, NOW);
+  const rows = bourse.walletMessage(A).components.map((r) => r.components.map((c) => c.label).join());
+  ok(rows.join(' / ') === 'Fermer,Auto long,Auto short / Long,Short,Retour' && bourse.modal('sell').components[0].components[0].value === '100', 'portefeuille : six boutons au plus, « tout » déjà rempli');
+  bourse.sell(A, 1, NOW);
   const modals = ['buy', 'short', 'sell', 'cover', 'close', 'orders', 'sorders'].map(bourse.modal);
   ok(modals.every((m) => bourse.MODAL_RE.test(m.custom_id) && m.title.length <= 45 && m.components.every((r) => r.components[0].label.length <= 45)), 'fenêtres dans les limites de Discord');
   bourse.sell(A, 1, NOW, null, true);
