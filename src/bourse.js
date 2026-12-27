@@ -1,6 +1,7 @@
 'use strict';
 // La bourse du Royaume (/bourse, demandée par le créateur le 27 déc. 2026) : le CûmCoin, un cours en ROY qui bouge avec le temps et
-// avec ce qui se passe sur le serveur. On en achète à la banque du Royaume et on le lui revend : rien ne crée de ROY.
+// avec ce qui se passe sur le serveur. On en achète à la banque du Royaume et on le lui revend (long), ou on parie contre elle sur sa
+// baisse (short, demandé par le créateur le 27 déc. 2026) : rien ne crée de ROY.
 //
 // Règle qui tient tout : chaque mouvement du cours est nul en moyenne, quoi qu'on sache et quoi qu'on fasse. Personne ne peut donc
 // gagner à coup sûr, en choisissant son moment, en faisant du bruit ou en provoquant un événement ; seuls les frais (FEE à l'achat
@@ -18,6 +19,7 @@ const config = require('./config');
 const dataIo = require('./data_io');
 const economy = require('./economy');
 const onServer = require('./on_server');
+const appEmojis = require('./app_emojis');
 
 const COMMAND_NAME = 'bourse';
 const NAME = 'CûmCoin';
@@ -27,6 +29,10 @@ const MIN_TRADE = 10;
 const MAX_TRADE = 10_000;
 const MAX_HELD = 20_000; // valeur détenue au plus après un achat, par membre
 const MARKET_SHARE = 0.25; // toutes les positions réunies : au plus cette part de la banque au moment d'un achat
+// Short sans levier : il vaut le double de la mise, moins ce que coûterait le rachat. Fermé d'office quand il ne reste que
+// SHORT_STOP de la mise (cours à 1,8 fois l'entrée), bien avant zéro : aucun mouvement ne saute de là à une valeur négative, la
+// valeur suit donc le cours en ligne droite et le pari reste nul en moyenne.
+const SHORT_STOP = 0.2;
 const TICK_MS = 60_000;
 const CALM = 0.0012; // force d'un pas (écart type) quand le serveur dort : environ 4 % par jour
 const HOT = 0.004; // quand il est en feu : environ 15 % par jour
@@ -55,7 +61,7 @@ let doc = null;
 function state() {
   if (doc) return doc;
   const d = dataIo.readJson(file(), null) || {};
-  doc = { price: d.price > 0 ? d.price : START, at: d.at || 0, ticks: d.ticks || [], hours: d.hours || [], news: d.news || [], pos: d.pos || {}, gains: d.gains || {}, life: d.life || null, alertAt: d.alertAt || 0 };
+  doc = { price: d.price > 0 ? d.price : START, at: d.at || 0, ticks: d.ticks || [], hours: d.hours || [], news: d.news || [], pos: d.pos || {}, shorts: d.shorts || {}, gains: d.gains || {}, life: d.life || null, alertAt: d.alertAt || 0 };
   return doc;
 }
 const save = () => dataIo.writeJsonAtomic(file(), state());
@@ -108,7 +114,7 @@ function move(pct, text = null, now = Date.now()) {
   const k = d.price < 10 ? 100 : d.price > 1_000_000 ? 0.01 : 1;
   if (k !== 1) {
     d.price *= k;
-    for (const p of Object.values(d.pos)) p.units /= k;
+    for (const p of [...Object.values(d.pos), ...Object.values(d.shorts)]) p.units /= k;
     for (const list of [d.ticks, d.hours, d.life.days, [d.life.high, d.life.low]]) for (const p of list) p[1] *= k;
   }
   if (text) {
@@ -173,80 +179,103 @@ function casino({ game, bet, net, jackpot }, now = Date.now()) {
 }
 
 // ---------- positions ----------
-const valueOf = (p, d = state()) => (p ? Math.floor(p.units * d.price) : 0);
-const marketValue = () => Object.values(state().pos).reduce((t, p) => t + valueOf(p), 0);
-function position(id) {
+// Deux livres : les longs (pos) et les shorts. base, au short : la mise moins les frais, soit les CûmCoin vendus × leur cours d'entrée.
+const book = (d, short) => (short ? d.shorts : d.pos);
+const valueOf = (p, d = state(), short = false) => (p ? Math.max(0, Math.floor((short ? 2 * p.base - p.units * d.price : p.units * d.price) + 1e-6)) : 0);
+const held = (id, d = state()) => valueOf(d.pos[id], d) + valueOf(d.shorts[id], d, true);
+const marketValue = () => { const d = state(); return [...new Set([...Object.keys(d.pos), ...Object.keys(d.shorts)])].reduce((t, id) => t + held(id, d), 0); };
+// Un côté d'une position. even : le cours où il ne gagne ni ne perd, frais de fermeture compris.
+function leg(id, short) {
   const d = state();
-  const p = d.pos[id];
-  const value = valueOf(p, d);
-  const cash = p ? Math.floor(value * (1 - FEE)) : 0;
-  return { units: p ? p.units : 0, value, cost: p ? Math.round(p.cost) : 0, cash, latent: p ? cash - Math.round(p.cost) : 0, realized: d.gains[id] || 0, take: p?.take || null, stop: p?.stop || null };
+  const p = book(d, short)[id];
+  const value = valueOf(p, d, short);
+  const cash = Math.floor(value * (1 - FEE));
+  const cost = p ? Math.round(p.cost) : 0;
+  return {
+    units: p ? p.units : 0, value, cost, cash, latent: p ? cash - cost : 0, take: p?.take || null, stop: p?.stop || null,
+    even: p ? (short ? (2 * p.base - p.cost / (1 - FEE)) / p.units : p.cost / (p.units * (1 - FEE))) : 0,
+    ...(short ? { entry: p ? p.base / p.units : 0, liquidation: p ? (p.base * (2 - SHORT_STOP)) / p.units : 0 } : {}),
+  };
 }
+const position = (id) => ({ ...leg(id, false), realized: state().gains[id] || 0, short: leg(id, true) });
 
-// Ordres automatiques en pourcentage du cours du moment : vente à +takePct %, ou à -stopPct %. Vide ou 0 : aucun.
+// Ordres automatiques en pourcentage du cours du moment, pris dans le sens du gain et de la perte. Vide ou 0 : aucun.
 const pctOk = (v, max) => v == null || v === 0 || (Number.isFinite(v) && v >= 1 && v <= max);
-function target(p, takePct, stopPct) {
+const ordersOk = (take, stop, short) => (short ? pctOk(take, 90) && pctOk(stop, 75) : pctOk(take, 1000) && pctOk(stop, 90));
+function target(p, takePct, stopPct, short) {
   const { price } = state();
-  if (takePct != null) p.take = takePct ? price * (1 + takePct / 100) : null;
-  if (stopPct != null) p.stop = stopPct ? price * (1 - stopPct / 100) : null;
+  const way = short ? -1 : 1;
+  if (takePct != null) p.take = takePct ? price * (1 + (way * takePct) / 100) : null;
+  if (stopPct != null) p.stop = stopPct ? price * (1 - (way * stopPct) / 100) : null;
 }
-function setOrders(id, takePct, stopPct) {
-  const p = state().pos[id];
-  if (!p) return { ok: false, reason: 'empty' };
-  if (!pctOk(takePct, 1000) || !pctOk(stopPct, 90)) return { ok: false, reason: 'order' };
-  target(p, takePct ?? 0, stopPct ?? 0); save();
+function setOrders(id, takePct, stopPct, short = false) {
+  const p = book(state(), short)[id];
+  if (!p) return { ok: false, reason: 'empty', short };
+  if (!ordersOk(takePct, stopPct, short)) return { ok: false, reason: 'order', short };
+  target(p, takePct ?? 0, stopPct ?? 0, short); save();
   return { ok: true, position: position(id) };
 }
 
-// Achat : appelé par economy.charge (deux fois : avant le paiement, puis après), au cours du moment.
-function buy(id, amount, { take = null, stop = null } = {}, now = Date.now()) {
+// Achat ou short : appelé par economy.charge (deux fois : avant le paiement, puis après), au cours du moment.
+function buy(id, amount, { take = null, stop = null, short = false } = {}, now = Date.now()) {
   if (economy.jailedUntil(id, now)) return { ok: false, reason: 'jail' };
   if (!Number.isInteger(amount) || amount < MIN_TRADE || amount > MAX_TRADE) return { ok: false, reason: 'amount' };
-  if (!pctOk(take, 1000) || !pctOk(stop, 90)) return { ok: false, reason: 'order' };
-  if (valueOf(state().pos[id]) + amount > MAX_HELD) return { ok: false, reason: 'cap', max: Math.max(0, MAX_HELD - valueOf(state().pos[id])) };
+  if (!ordersOk(take, stop, short)) return { ok: false, reason: 'order', short };
+  if (held(id) + amount > MAX_HELD) return { ok: false, reason: 'cap', max: Math.max(0, MAX_HELD - held(id)) };
   const room = Math.floor(economy.bank() * MARKET_SHARE) - marketValue();
   if (amount > room) return { ok: false, reason: 'market', max: Math.max(0, room) };
   const paid = economy.invest(id, amount, now);
   if (!paid.ok) return paid;
   const d = state();
   const fee = Math.ceil(amount * FEE);
-  const p = d.pos[id] || (d.pos[id] = { units: 0, cost: 0 });
+  const list = book(d, short);
+  const p = list[id] || (list[id] = { units: 0, cost: 0, ...(short ? { base: 0 } : {}) });
   const units = (amount - fee) / d.price;
   p.units += units; p.cost += amount;
-  target(p, take, stop);
+  if (short) p.base += amount - fee;
+  target(p, take, stop, short);
   const l = lifeOf(d, now); l.buys += 1; l.bought += amount; l.fees += fee;
   save();
-  log(`bourse buy user=${id} amount=${amount} price=${d.price.toFixed(2)}`);
-  return { ok: true, amount, fee, units, price: d.price, balance: economy.balance(id), position: position(id) };
+  log(`bourse ${short ? 'short' : 'buy'} user=${id} amount=${amount} price=${d.price.toFixed(2)}`);
+  return { ok: true, short, amount, fee, units, price: d.price, balance: economy.balance(id), position: position(id) };
 }
 
-// Vente d'une part (0 à 1) de ce qu'on détient, au cours du moment. La banque paie, moins les frais.
-function sell(id, part = 1, now = Date.now(), why = null) {
+// Fermeture d'une part (0 à 1) d'un long ou d'un short, au cours du moment. La banque paie, moins les frais.
+function sell(id, part = 1, now = Date.now(), why = null, short = false) {
   const d = state();
-  const p = d.pos[id];
-  if (!p) return { ok: false, reason: 'empty' };
+  const list = book(d, short);
+  const p = list[id];
+  if (!p) return { ok: false, reason: 'empty', short };
   if (!(part > 0 && part <= 1)) return { ok: false, reason: 'part' };
-  const payout = Math.floor(p.units * part * d.price * (1 - FEE));
-  if (payout <= 0) return { ok: false, reason: 'dust' };
+  const value = valueOf(p, d, short) * part;
+  const payout = Math.floor((short ? value : p.units * part * d.price) * (1 - FEE));
+  if (payout <= 0 && !why) return { ok: false, reason: 'dust' }; // d'office, un short sans valeur se ferme à zéro
   if (payout > economy.bank()) return { ok: false, reason: 'bank' };
   const cost = p.cost * part;
-  const paid = economy.divest(id, payout, now);
-  if (!paid.ok) return paid;
+  if (payout > 0) {
+    const paid = economy.divest(id, payout, now);
+    if (!paid.ok) return paid;
+  }
   d.gains[id] = (d.gains[id] || 0) + Math.round(payout - cost);
-  const l = lifeOf(d, now); l.sells += 1; l.sold += payout; l.fees += Math.floor(p.units * part * d.price) - payout;
-  if (part === 1) delete d.pos[id]; else { p.units -= p.units * part; p.cost -= cost; }
+  const l = lifeOf(d, now); l.sells += 1; l.sold += payout; l.fees += Math.max(0, Math.floor(short ? value : p.units * part * d.price) - payout);
+  if (part === 1) delete list[id]; else { p.units -= p.units * part; p.cost -= cost; if (short) p.base -= p.base * part; }
   save();
-  log(`bourse sell user=${id} payout=${payout} price=${d.price.toFixed(2)}${why ? ` auto=${why}` : ''}`);
-  return { ok: true, payout, gain: Math.round(payout - cost), price: d.price, balance: economy.balance(id), position: position(id) };
+  log(`bourse ${short ? 'cover' : 'sell'} user=${id} payout=${payout} price=${d.price.toFixed(2)}${why ? ` auto=${why}` : ''}`);
+  return { ok: true, short, payout, gain: Math.round(payout - cost), price: d.price, balance: economy.balance(id), position: position(id) };
 }
 
 // Ordres atteints, et ventes forcées : une position qui dépasse ce que la banque paie d'un coup (economy.maxWin) est vendue.
 function runOrders(now) {
   const d = state();
   const max = economy.maxWin(); // 0 : banque pas encore lue
-  for (const [id, p] of Object.entries(d.pos)) {
-    const why = p.take && d.price >= p.take ? 'gain' : p.stop && d.price <= p.stop ? 'stop' : max > 0 && valueOf(p, d) > max ? 'plafond' : null;
-    if (why) sell(id, 1, now, why);
+  for (const short of [false, true]) {
+    const way = short ? -1 : 1;
+    for (const [id, p] of Object.entries(book(d, short))) {
+      const value = valueOf(p, d, short);
+      const why = short && value <= p.base * SHORT_STOP ? 'liquidation' : p.take && way * (d.price - p.take) >= 0 ? 'gain'
+        : p.stop && way * (p.stop - d.price) >= 0 ? 'stop' : max > 0 && value > max ? 'plafond' : null;
+      if (why) sell(id, 1, now, why, short);
+    }
   }
 }
 
@@ -284,20 +313,21 @@ function lifetime(now = Date.now()) {
     from: l.from, days: Math.floor((now - l.from) / DAY) + 1, open, change: d.price / open - 1,
     high: l.high[1], highAt: l.high[0], low: l.low[1], lowAt: l.low[0], up: l.up, down: l.down,
     buys: l.buys, sells: l.sells, bought: l.bought, sold: l.sold, fees: l.fees,
-    traders: new Set([...Object.keys(d.gains), ...Object.keys(d.pos)]).size, holders: Object.keys(d.pos).length, held: marketValue(),
+    traders: new Set([...Object.keys(d.gains), ...Object.keys(d.pos), ...Object.keys(d.shorts)]).size,
+    holders: new Set([...Object.keys(d.pos), ...Object.keys(d.shorts)]).size, held: marketValue(),
   };
 }
 // Classement : gains encaissés plus gains en cours, membres encore sur le serveur.
 function ranking() {
   const d = state();
-  return [...new Set([...Object.keys(d.gains), ...Object.keys(d.pos)])].filter((id) => onServer.here(id))
-    .map((id) => { const p = position(id); return { id, total: p.realized + p.latent, value: p.value, units: p.units, cost: p.cost }; })
+  return [...new Set([...Object.keys(d.gains), ...Object.keys(d.pos), ...Object.keys(d.shorts)])].filter((id) => onServer.here(id))
+    .map((id) => { const p = position(id); return { id, total: p.realized + p.latent + p.short.latent, value: p.value, units: p.units, cost: p.cost, short: p.short }; })
     .sort((a, b) => b.total - a.total || a.id.localeCompare(b.id)).slice(0, TOP);
 }
 
 // ---------- messages Discord ----------
-const BUTTON_RE = /^bourse:(buy|sell|me|top|refresh|life|half|all|orders)(?::(\d+))?$/; // le membre d'un portefeuille affiché
-const MODAL_RE = /^bourse:modal:(buy|sell|orders)$/;
+const BUTTON_RE = /^bourse:(buy|short|sell|me|top|refresh|life|half|all|part|orders|shalf|sall|spart|sorders)(?::(\d+))?$/; // le membre d'un portefeuille affiché
+const MODAL_RE = /^bourse:modal:(buy|sell|cover|close|orders|short|sorders)$/;
 const NO_PING = { parse: [] };
 const signed = (n) => `${n > 0 ? '+' : n < 0 ? '-' : ''}${economy.fmt(Math.abs(Math.round(n)))}`;
 const flat = (v) => (Math.abs(v) < 0.0005 ? 0 : v); // arrondi à 0,0 % : ni signe ni couleur
@@ -305,6 +335,26 @@ const pct = (v) => `${flat(v) > 0 ? '+' : flat(v) < 0 ? '-' : ''}${Math.abs(v * 
 const dot = (v) => (v > 0 ? '🟢' : v < 0 ? '🔴' : '⚪');
 const moveDot = (v) => dot(flat(v));
 const btn = (action, label, style, emoji) => ({ type: 2, style, label, custom_id: `bourse:${action}`, emoji: { name: emoji } });
+// Baromètre des traders (demandé par le créateur le 27 déc. 2026) : de quel côté penche la valeur détenue. Que des totaux, et
+// aucun effet sur le cours. part : celle des longs en %, null si personne n'est en position ; jamais 0 ni 100 avec les deux côtés.
+function sentiment() {
+  const d = state();
+  const total = (list, short) => Object.values(list).reduce((t, p) => t + valueOf(p, d, short), 0);
+  const long = total(d.pos, false); const short = total(d.shorts, true);
+  const share = long + short ? Math.round((long * 100) / (long + short)) : null;
+  return { long, short, longs: Object.keys(d.pos).length, shorts: Object.keys(d.shorts).length, part: long && short ? Math.max(1, Math.min(99, share)) : share };
+}
+// Emojis d'application (assets/bourse-emojis, publiés avec scripts/duel_emojis.js), repli sur les emojis standard.
+const EMOJI_KEYS = ['bo_long', 'bo_short', 'bo_vert', 'bo_rouge', 'bo_vide'];
+const FALLBACK = { bo_long: '🐂', bo_short: '🐻', bo_vert: '🟩', bo_rouge: '🟥', bo_vide: '⬛' };
+const emo = (key) => appEmojis.markup(key, FALLBACK[key]);
+const CELLS = 10;
+function barometer() {
+  const { part, long, short } = sentiment();
+  if (part === null) return `${emo('bo_long')} Personne en position, fais pencher la balance ${emo('bo_short')}\n${emo('bo_vide').repeat(CELLS)}`;
+  const green = Math.max(long ? 1 : 0, Math.min(short ? CELLS - 1 : CELLS, Math.round((part * CELLS) / 100)));
+  return `${emo('bo_long')} **Long ${part} %** · **${100 - part} % Short** ${emo('bo_short')}\n${emo('bo_vert').repeat(green)}${emo('bo_rouge').repeat(CELLS - green)}`;
+}
 const COINS_FMT = (u) => u.toLocaleString('fr-FR', { maximumFractionDigits: 4 });
 
 // Le cours en gros : on lit ce que vaut un coin.
@@ -323,11 +373,12 @@ function marketMessage(now = Date.now()) {
         `${moveDot(q.hour)} **1 h** ${pct(q.hour)} · ${moveDot(q.day)} **24 h** ${pct(q.day)}`,
         `⬆️ ${economy.fmt(Math.round(q.high))} · ⬇️ ${economy.fmt(Math.round(q.low))} · marché ${q.mood}`,
       ].join('\n'),
-      ...(q.news.length ? { fields: [{ name: 'Nouvelles', value: q.news.map((n) => `${dot(n.pct)} ${n.text} · **${pct(n.pct)}** <t:${Math.floor(n.at / 1000)}:R>`).join('\n') }] } : {}),
+      fields: [{ name: 'Baromètre des traders', value: barometer() },
+        ...(q.news.length ? [{ name: 'Nouvelles', value: q.news.map((n) => `${dot(n.pct)} ${n.text} · **${pct(n.pct)}** <t:${Math.floor(n.at / 1000)}:R>`).join('\n') }] : [])],
       image: { url: 'attachment://bourse.png' },
-      footer: { text: `Monter ou descendre : toujours 50/50 en moyenne · frais ${FEE * 100} % à l'achat et à la vente` },
+      footer: { text: `Long : tu gagnes s'il monte · short : s'il baisse · 50/50 en moyenne · frais ${FEE * 100} % à l'entrée et à la sortie` },
     }],
-    components: [{ type: 1, components: [btn('buy', 'Acheter', 3, '🛒'), btn('sell', 'Vendre', 4, '💰'), btn('me', 'Mon portefeuille', 2, '💼'), btn('top', 'Classement', 2, '🏆'), btn('refresh', 'Actualiser', 2, '🔄')] }, { type: 1, components: [btn('life', 'Depuis le début', 2, '📊')] }],
+    components: [{ type: 1, components: [btn('buy', 'Long', 3, '📈'), btn('short', 'Short', 4, '📉'), btn('sell', 'Fermer', 2, '💰'), btn('me', 'Mon portefeuille', 2, '💼'), btn('top', 'Classement', 2, '🏆')] }, { type: 1, components: [btn('life', 'Depuis le début', 2, '📊'), btn('refresh', 'Actualiser', 2, '🔄')] }],
     allowed_mentions: NO_PING,
   };
 }
@@ -346,7 +397,7 @@ function alertMessage(change, now = Date.now()) {
         `-# \`/${COMMAND_NAME}\` pour la courbe`,
       ].filter(Boolean).join('\n'),
     }],
-    components: [{ type: 1, components: [btn('buy', 'Acheter', 3, '🛒'), btn('sell', 'Vendre', 4, '💰'), btn('me', 'Mon portefeuille', 2, '💼')] }],
+    components: [{ type: 1, components: [btn('buy', 'Long', 3, '📈'), btn('short', 'Short', 4, '📉'), btn('sell', 'Fermer', 2, '💰'), btn('me', 'Mon portefeuille', 2, '💼')] }],
     allowed_mentions: NO_PING,
   };
 }
@@ -382,19 +433,31 @@ const BACK = btn('refresh', 'Retour', 2, '↩️');
 // note : ce qui vient d'être fait (achat, vente, ordres).
 function walletMessage(id, { name = null, note = null } = {}) {
   const p = position(id);
-  const { price } = state();
-  const orders = [p.take ? `vente auto à **${economy.fmt(Math.round(p.take))}**` : null, p.stop ? `stop à **${economy.fmt(Math.round(p.stop))}**` : null].filter(Boolean);
-  const lines = p.units ? [
-    `## ${economy.coin()} ${economy.fmt(p.value)} ${economy.UNIT}`,
-    `${COINS_FMT(p.units)} ${NAME} au cours de ${economy.fmt(Math.round(price))}`,
-    `${dot(p.latent)} **En cours** · ${signed(p.latent)} (acheté ${economy.fmt(p.cost)}, tu toucherais ${economy.fmt(p.cash)})`,
+  const short = p.short;
+  const n = (v) => economy.fmt(Math.round(v));
+  const orders = (l) => [l.take ? `gain auto à **${n(l.take)}**` : null, l.stop ? `stop à **${n(l.stop)}**` : null].filter(Boolean).join(' · ') || 'aucun';
+  const open = p.units || short.units;
+  const lines = [
+    ...(open ? [`## ${economy.coin()} ${n(p.value + short.value)} ${economy.UNIT}`, `Cours : ${n(state().price)}`] : [`Aucune position en ${NAME}.`]),
+    ...(p.units ? [
+      `📈 **Long** · ${COINS_FMT(p.units)} ${NAME} = ${n(p.value)} ${economy.UNIT}`,
+      `${dot(p.latent)} ${signed(p.latent)} (acheté ${n(p.cost)}, tu toucherais ${n(p.cash)}) · 🤖 ${orders(p)}`,
+    ] : []),
+    ...(short.units ? [
+      `📉 **Short** · ${COINS_FMT(short.units)} ${NAME} à découvert depuis ${n(short.entry)} = ${n(short.value)} ${economy.UNIT}`,
+      `${dot(short.latent)} ${signed(short.latent)} (misé ${n(short.cost)}, tu toucherais ${n(short.cash)}) · fermé d'office à ${n(short.liquidation)} · 🤖 ${orders(short)}`,
+    ] : []),
     `${dot(p.realized)} **Déjà encaissé** · ${signed(p.realized)}`,
-    `🤖 **Ordres** · ${orders.join(' · ') || 'aucun'}`,
-  ] : [`Aucun ${NAME} en portefeuille.`, `${dot(p.realized)} **Déjà encaissé** · ${signed(p.realized)}`];
+  ];
+  const rows = [
+    ...(p.units ? [[btn(`half:${id}`, 'Vendre ½', 2, '➗'), btn(`all:${id}`, 'Tout vendre', 4, '💰'), btn(`part:${id}`, 'Vendre … %', 2, '✂️'), btn(`orders:${id}`, 'Ordres du long', 2, '🤖')]] : []),
+    ...(short.units ? [[btn(`shalf:${id}`, 'Fermer ½ short', 2, '➗'), btn(`sall:${id}`, 'Fermer le short', 4, '💰'), btn(`spart:${id}`, 'Fermer … % short', 2, '✂️'), btn(`sorders:${id}`, 'Ordres du short', 2, '🤖')]] : []),
+    [btn('buy', 'Long', 3, '📈'), btn('short', 'Short', 4, '📉'), BACK],
+  ];
   return {
     content: '',
     embeds: [{ color: 0xf5b400, title: name ? `💼 Portefeuille de ${name}` : '💼 Portefeuille', description: (note ? [note, '', ...lines] : lines).join('\n') }],
-    components: [{ type: 1, components: [...(p.units ? [btn(`half:${id}`, 'Vendre la moitié', 2, '➗'), btn(`all:${id}`, 'Tout vendre', 4, '💰'), btn(`orders:${id}`, 'Ordres auto', 2, '🤖')] : [btn('buy', 'Acheter', 3, '🛒')]), BACK] }],
+    components: rows.map((components) => ({ type: 1, components })),
     allowed_mentions: NO_PING,
   };
 }
@@ -402,7 +465,9 @@ function walletMessage(id, { name = null, note = null } = {}) {
 function topMessage() {
   const rows = ranking();
   const price = economy.fmt(Math.round(state().price));
-  const line = (r, i) => `${economy.MEDALS[i] || `\`${String(i + 1).padStart(2, ' ')}.\``} <@${r.id}> · **${signed(r.total)}** ${economy.UNIT}${r.units ? `\n-# ${COINS_FMT(r.units)} ${NAME} au cours de ${price} = ${economy.fmt(r.value)} ${economy.UNIT} (acheté ${economy.fmt(r.cost)})` : ''}`;
+  const long = (r) => (r.units ? `\n-# 📈 ${COINS_FMT(r.units)} ${NAME} au cours de ${price} = ${economy.fmt(r.value)} ${economy.UNIT} (acheté ${economy.fmt(r.cost)})` : '');
+  const short = (s) => (s.units ? `\n-# 📉 ${COINS_FMT(s.units)} ${NAME} à découvert depuis ${economy.fmt(Math.round(s.entry))} = ${economy.fmt(s.value)} ${economy.UNIT} (misé ${economy.fmt(s.cost)})` : '');
+  const line = (r, i) => `${economy.MEDALS[i] || `\`${String(i + 1).padStart(2, ' ')}.\``} <@${r.id}> · **${signed(r.total)}** ${economy.UNIT}${long(r)}${short(r.short)}`;
   return {
     content: '',
     embeds: [{ color: 0xfee75c, title: '🏆 Les meilleurs traders', description: rows.length ? rows.map(line).join('\n') : 'Personne n\'a encore investi.' }],
@@ -412,41 +477,62 @@ function topMessage() {
 }
 const input = (id, label, placeholder, required) => ({ type: 1, components: [{ type: 4, custom_id: id, label, style: 1, placeholder, required, max_length: 10 }] });
 const ORDER_INPUTS = [input('take', 'Vendre tout seul à +… % (facultatif)', 'ex. 10', false), input('stop', 'Vendre tout seul à -… % (facultatif)', 'ex. 5', false)];
+const SHORT_INPUTS = [input('take', 'Gain auto si le cours baisse de … %', 'ex. 10', false), input('stop', 'Stop auto si le cours monte de … %', 'ex. 5', false)];
+const AMOUNT = input('amount', `Montant en ROY (${MIN_TRADE} à ${MAX_TRADE})`, '500, 2k, max', true);
 const MODALS = {
-  buy: { title: `Acheter du ${NAME}`, components: [input('amount', `Montant en ROY (${MIN_TRADE} à ${MAX_TRADE})`, '500, 2k, max', true), ...ORDER_INPUTS] },
-  sell: { title: `Vendre du ${NAME}`, components: [input('part', 'Part à vendre, en %', '100 = tout', true)] },
+  buy: { title: `Long : acheter du ${NAME}`, components: [AMOUNT, ...ORDER_INPUTS] },
+  short: { title: `Short : parier sur la baisse`, components: [AMOUNT, ...SHORT_INPUTS] },
+  sorders: { title: 'Ordres automatiques du short', components: SHORT_INPUTS },
+  sell: { title: 'Fermer le long', components: [input('part', 'Part à fermer, en % (100 = tout)', 'ex. 30', true)] },
+  cover: { title: 'Fermer le short', components: [input('part', 'Part à fermer, en % (100 = tout)', 'ex. 30', true)] },
+  // Long et short à la fois : une case chacun, vide : on n'y touche pas.
+  close: { title: 'Fermer mes positions', components: [input('long', 'Long : % à fermer (vide : on garde)', 'ex. 50', false), input('short', 'Short : % à fermer (vide : on garde)', 'ex. 100', false)] },
   orders: { title: 'Ordres automatiques', components: ORDER_INPUTS },
 };
 const modal = (kind) => ({ custom_id: `bourse:modal:${kind}`, ...MODALS[kind] });
+// La fenêtre du bouton « Fermer », selon ce qu'on détient (null : rien à fermer).
+const closeKind = (id) => { const p = position(id); return p.units && p.short.units ? 'close' : p.units ? 'sell' : p.short.units ? 'cover' : null; };
 // Saisie « 10 », « 10 % », « 2,5 » ; vide : null ; illisible : NaN (refusé par les ordres).
 const parsePct = (text) => { const t = String(text || '').replace(/[%\s+-]/g, '').replace(',', '.'); return t ? Number(t) : null; };
 const parsePart = (text) => (/^\s*(tout|max|all)\s*$/i.test(text || '') ? 1 : /^\s*moiti/i.test(text || '') ? 0.5 : (parsePct(text) ?? NaN) / 100);
+// Fenêtre « Fermer mes positions » : les deux saisies sont vérifiées avant de fermer quoi que ce soit.
+function closeBoth(id, longText, shortText, now = Date.now()) {
+  const asked = [[longText, false], [shortText, true]].filter(([t]) => String(t || '').trim()).map(([t, short]) => [parsePart(t), short]);
+  if (!asked.length || asked.some(([part]) => !(part > 0 && part <= 1))) return { ok: false, reason: 'part' };
+  const done = asked.map(([part, short]) => sell(id, part, now, null, short));
+  if (done.every((r) => !r.ok)) return done[0];
+  return { ok: true, note: done.map((r) => (r.ok ? soldText(r) : whyText(r))).join('\n') };
+}
 
 const WHY = {
   jail: () => '🚔 En prison, on n\'achète pas. Tu peux encore vendre.',
   amount: () => `Montant entre ${MIN_TRADE} et ${economy.fmt(MAX_TRADE)} ${economy.UNIT}.`,
-  order: () => 'Ordres : de 1 à 1 000 % de hausse, de 1 à 90 % de baisse, ou rien.',
+  order: (r) => (r.short ? 'Ordres du short : gain à 1 à 90 % de baisse, stop à 1 à 75 % de hausse, ou rien.' : 'Ordres : de 1 à 1 000 % de hausse, de 1 à 90 % de baisse, ou rien.'),
   cap: (r) => `Un membre détient au plus ${economy.fmt(MAX_HELD)} : il te reste ${economy.fmt(r.max)}.`,
   market: (r) => `La banque ne peut pas couvrir plus : ${r.max ? `${economy.fmt(r.max)} au plus en ce moment.` : 'le marché est complet pour l\'instant.'}`,
   funds: (r) => `Pas assez de ${economy.UNIT} : il te reste ${economy.fmt(r.balance)}.`,
-  empty: () => `Tu n'as pas de ${NAME}.`,
-  part: () => 'Part à vendre : de 1 à 100 %.',
-  dust: () => 'Trop peu pour être vendu.',
+  empty: (r) => (r.short ? 'Tu n\'as pas de short.' : `Tu n'as pas de ${NAME}.`),
+  part: () => 'Part à fermer : de 1 à 100 %.',
+  dust: () => 'Trop peu pour être fermé.',
   bank: () => 'La banque n\'a pas de quoi te racheter pour l\'instant : réessaie plus tard.',
 };
 const whyText = (res) => economy.moneyWhy(res) || (WHY[res.reason] || (() => 'Ordre refusé.'))(res);
-const boughtText = (r) => `🛒 Acheté pour **${economy.fmt(r.amount)}** ${economy.UNIT} : ${COINS_FMT(r.units)} ${NAME} à ${economy.fmt(Math.round(r.price))} (frais ${economy.fmt(r.fee)}).`;
-const soldText = (r) => `💰 Vendu : **${economy.fmt(r.payout)}** ${economy.UNIT} au cours de ${economy.fmt(Math.round(r.price))} (${signed(r.gain)}).`;
+const boughtText = (r) => (r.short ? `📉 Short de **${economy.fmt(r.amount)}** ${economy.UNIT} : ${COINS_FMT(r.units)} ${NAME} à découvert à ${economy.fmt(Math.round(r.price))} (frais ${economy.fmt(r.fee)}).` : `🛒 Acheté pour **${economy.fmt(r.amount)}** ${economy.UNIT} : ${COINS_FMT(r.units)} ${NAME} à ${economy.fmt(Math.round(r.price))} (frais ${economy.fmt(r.fee)}).`);
+const soldText = (r) => `💰 ${r.short ? 'Short fermé' : 'Vendu'} : **${economy.fmt(r.payout)}** ${economy.UNIT} au cours de ${economy.fmt(Math.round(r.price))} (${signed(r.gain)}).`;
 
 function commandPayload() {
-  return { name: COMMAND_NAME, description: `La bourse du Royaume : investir des ${economy.UNIT} dans le ${NAME}`, dm_permission: false };
+  return { name: COMMAND_NAME, description: `La bourse du Royaume : long ou short sur le ${NAME} avec tes ${economy.UNIT}`, dm_permission: false };
 }
 
 module.exports = {
-  ALERT, onAlert, COMMAND_NAME, NAME, START, FEE, MIN_TRADE, MAX_TRADE, MAX_HELD, MARKET_SHARE, TICK_MS, SWING, SWING_MAX, BUTTON_RE, MODAL_RE,
+  ALERT, onAlert, COMMAND_NAME, NAME, START, FEE, MIN_TRADE, MAX_TRADE, MAX_HELD, MARKET_SHARE, SHORT_STOP, TICK_MS, SWING, SWING_MAX, BUTTON_RE, MODAL_RE,
   setLog, resetForTests, setVoiceCount, pulse, heat, move, sweep, heist, casino, buy, sell, setOrders, position, marketValue, quote, series, lifetime, ranking,
-  marketMessage, lifeMessage, walletMessage, topMessage, modal, parsePct, parsePart, whyText, boughtText, soldText, commandPayload,
+  marketMessage, lifeMessage, walletMessage, topMessage, modal, closeKind, closeBoth, sentiment, barometer, EMOJI_KEYS, parsePct, parsePart, whyText, boughtText, soldText, commandPayload,
 };
 
 economy.onCasino(casino);
-economy.balanceExtra((id) => { const p = position(id); return p.value ? `📈 **Bourse** · ${economy.fmt(p.value)} en ${NAME} (${signed(p.latent)})` : null; });
+economy.balanceExtra((id) => {
+  const p = position(id);
+  const value = p.value + p.short.value;
+  return value ? `📈 **Bourse** · ${economy.fmt(value)} en ${NAME} (${signed(p.latent + p.short.latent)})` : null;
+});

@@ -69,6 +69,52 @@ const fresh = (rand) => { fs.rmSync(path.join(tmp, 'bourse.json'), { force: true
   ok(bourse.position(A).units === 0 && max < 30_000, 'position trop grosse pour la banque : vendue d\'office');
   eco.useLocal({ bank: 1_000_000, start: 50_000 });
 
+  // ---------- short ----------
+  fresh();
+  const before = money();
+  const sh = bourse.buy(A, 1000, { short: true }, NOW);
+  ok(sh.ok && sh.short && near(sh.units, 0.99) && bourse.position(A).short.value === 990 && bourse.position(A).units === 0 && money() === before, 'short : 1 % de frais, la mise va à la banque');
+  bourse.move(-0.1, null, NOW + 1);
+  ok(bourse.position(A).short.value === 1089 && bourse.position(A).short.latent === 78, 'short : le cours baisse, il gagne');
+  const cover = bourse.sell(A, 1, NOW + 1, null, true);
+  ok(cover.ok && cover.payout === 1078 && cover.gain === 78 && money() === before && bourse.position(A).short.units === 0, 'short fermé : payé par la banque, rien créé');
+  ok(bourse.sell(A, 1, NOW + 1, null, true).reason === 'empty', 'short : rien à fermer');
+  // Long et short de même mise : ensemble, ils valent la même chose quel que soit le cours.
+  fresh();
+  bourse.buy(A, 1000, {}, NOW); bourse.buy(A, 1000, { short: true }, NOW);
+  bourse.move(0.37, null, NOW + 1);
+  ok(Math.abs(bourse.position(A).value + bourse.position(A).short.value - 1980) <= 1, 'short : l\'exact opposé du long');
+  fresh();
+  bourse.buy(A, 1000, { short: true }, NOW);
+  bourse.move(0.5, null, NOW + 1); bourse.move(0.19, null, NOW + 2);
+  ok(bourse.position(A).short.units > 0, 'short : ouvert sous 1,8 fois l\'entrée');
+  bourse.move(0.02, null, NOW + 3);
+  ok(bourse.position(A).short.units === 0 && bourse.position(A).realized > -1000 && bourse.position(A).realized < -750, 'short : fermé d\'office à 1,8 fois, jamais plus que la mise');
+  fresh();
+  bourse.buy(A, 1000, { short: true, take: 10, stop: 5 }, NOW);
+  bourse.move(-0.11, null, NOW + 1);
+  ok(bourse.position(A).short.units === 0 && bourse.position(A).realized > 0, 'short : gain automatique à la baisse');
+  bourse.buy(A, 1000, { short: true, stop: 5 }, NOW);
+  bourse.move(0.06, null, NOW + 2);
+  ok(bourse.position(A).short.units === 0, 'short : stop à la hausse');
+  ok(bourse.buy(A, 100, { short: true, stop: 80 }, NOW).reason === 'order' && bourse.setOrders(A, 5, 0, true).reason === 'empty', 'short : ordres refusés');
+  fresh();
+  bourse.buy(A, 10_000, {}, NOW); bourse.buy(A, 10_000, { short: true }, NOW);
+  ok(bourse.buy(A, 1000, { short: true }, NOW).reason === 'cap', 'long et short : 20 000 à eux deux');
+
+  // ---------- baromètre ----------
+  fresh();
+  const baro = () => bourse.marketMessage(NOW).embeds[0].fields[0];
+  ok(bourse.sentiment().part === null && baro().name.includes('Baromètre') && baro().value.includes('Personne') && baro().value.split('⬛').length === 11, 'baromètre vide');
+  bourse.buy(A, 3000, {}, NOW);
+  ok(bourse.sentiment().part === 100 && baro().value.split('🟩').length === 11, 'que des longs');
+  bourse.buy(A, 1000, { short: true }, NOW);
+  ok(bourse.sentiment().part === 75 && bourse.sentiment().longs === 1 && bourse.sentiment().shorts === 1 && baro().value.includes('Long 75 %') && baro().value.includes('25 % Short')
+    && baro().value.split('🟩').length === 9 && baro().value.split('🟥').length === 3, 'baromètre : 75 / 25');
+  fresh();
+  bourse.buy(A, 10_000, {}, NOW); bourse.buy(A, 10, { short: true }, NOW);
+  ok(bourse.sentiment().part === 99 && baro().value.includes('🟥'), 'le petit côté reste visible');
+
   // ---------- équité ----------
   // Casse et braquage : la moyenne du mouvement, pesée par les chances du coup, vaut zéro.
   for (const [kind, p] of [['braquage', 0.4], ['casse', 0.21], ['casse', 0.7]]) {
@@ -144,7 +190,7 @@ const fresh = (rand) => { fs.rmSync(path.join(tmp, 'bourse.json'), { force: true
   bourse.move(0.03, null, NOW); bourse.move(0.03, null, NOW + 60_000);
   ok(alerts.length === 0, 'sous 7 % en une heure : silence');
   bourse.move(0.03, null, NOW + 120_000);
-  ok(alerts.length === 1 && alerts[0].embeds[0].title.includes('envole') && alerts[0].allowed_mentions.parse.length === 0 && alerts[0].components[0].components.length === 3, 'hausse forte : une alerte sans ping');
+  ok(alerts.length === 1 && alerts[0].embeds[0].title.includes('envole') && alerts[0].allowed_mentions.parse.length === 0 && alerts[0].components[0].components.length === 4, 'hausse forte : une alerte sans ping');
   bourse.move(0.1, null, NOW + 180_000);
   ok(alerts.length === 1, 'une alerte par heure au plus');
   bourse.move(-0.3, 'chute', NOW + 2 * 3_600_000);
@@ -153,7 +199,7 @@ const fresh = (rand) => { fs.rmSync(path.join(tmp, 'bourse.json'), { force: true
 
   // ---------- messages et site ----------
   fresh();
-  ok(bourse.marketMessage(NOW).components[0].components.length === 5 && bourse.walletMessage(A).components[0].components.map((c) => c.custom_id).join() === 'bourse:buy,bourse:refresh' && bourse.topMessage().components.length === 1, 'messages Discord');
+  ok(bourse.marketMessage(NOW).components[0].components.length === 5 && bourse.walletMessage(A).components[0].components.map((c) => c.custom_id).join() === 'bourse:buy,bourse:short,bourse:refresh' && bourse.topMessage().components.length === 1, 'messages Discord');
   bourse.buy(A, 100, {}, NOW);
   const w = bourse.walletMessage(A, { name: 'Bob', note: 'fait' });
   ok(w.embeds[0].title.includes('Bob') && w.embeds[0].description.startsWith('fait') && w.components[0].components.every((c) => bourse.BUTTON_RE.test(c.custom_id)) && w.components[0].components[1].custom_id === `bourse:all:${A}`, 'portefeuille : au nom de son membre, ventes réservées à lui');
@@ -164,6 +210,25 @@ const fresh = (rand) => { fs.rmSync(path.join(tmp, 'bourse.json'), { force: true
   const view = room.state(user);
   ok(bought.ok && !bought.note.includes('*') && view.position.units > 0 && view.position.take && view.market.series['24h'].length >= 2 && view.top[0].name === 'Moi', 'site : achat et vue');
   ok((await room.act(user, { action: 'vendre', part: 1 })).ok && (await room.act(user, { action: 'vendre', part: 1 })).error.includes('pas de CûmCoin'), 'site : vente puis refus');
+  const shorted = await room.act(user, { action: 'acheter', sens: 'short', mise: '100' });
+  const both = bourse.walletMessage(A);
+  ok(shorted.ok && shorted.note.includes('Short') && room.state(user).position.short.units > 0 && both.components.flatMap((r) => r.components).every((c) => bourse.BUTTON_RE.test(c.custom_id))
+    && bourse.topMessage().embeds[0].description.includes('découvert'), 'site et Discord : short affiché');
+  const whole = room.state(user).position.short.units;
+  ok((await room.act(user, { action: 'vendre', sens: 'short', part: 0.3 })).ok && near(room.state(user).position.short.units, whole * 0.7, 1e-12), 'site : short fermé en partie');
+  ok((await room.act(user, { action: 'vendre', sens: 'short', part: 2 })).reason === 'part' && (await room.act(user, { action: 'vendre', sens: 'short', part: 1 })).ok, 'site : part hors limites refusée, short fermé');
+  // Fermer les deux d'un coup : chacun sa part, rien si une saisie est fausse.
+  fresh();
+  ok(bourse.closeKind(A) === null, 'rien à fermer');
+  bourse.buy(A, 1000, {}, NOW);
+  ok(bourse.closeKind(A) === 'sell', 'fermer : long seul');
+  bourse.buy(A, 1000, { short: true }, NOW);
+  ok(bourse.closeKind(A) === 'close' && bourse.closeBoth(A, '50', 'abc', NOW).reason === 'part' && bourse.closeBoth(A, '', '', NOW).reason === 'part' && near(bourse.position(A).units, 0.99), 'fermer les deux : saisie fausse, rien ne bouge');
+  ok(bourse.closeBoth(A, '50', '', NOW).ok && near(bourse.position(A).units, 0.495) && near(bourse.position(A).short.units, 0.99), 'case vide : on garde');
+  ok(bourse.closeBoth(A, 'tout', '25', NOW).ok && bourse.position(A).units === 0 && near(bourse.position(A).short.units, 0.7425) && bourse.closeKind(A) === 'cover', 'fermer les deux d\'un coup');
+  const modals = ['buy', 'short', 'sell', 'cover', 'close', 'orders', 'sorders'].map(bourse.modal);
+  ok(modals.every((m) => bourse.MODAL_RE.test(m.custom_id) && m.title.length <= 45 && m.components.every((r) => r.components[0].label.length <= 45)), 'fenêtres dans les limites de Discord');
+  bourse.sell(A, 1, NOW, null, true);
   ok(eco.balanceMessage(A).embeds[0].description.includes('Bourse') === false, 'rien sous /roy solde sans position');
   bourse.buy(A, 100, {}, NOW);
   ok(eco.balanceMessage(A).embeds[0].description.includes('Bourse'), 'position affichée sous /roy solde');

@@ -2,7 +2,7 @@
 
 /**
  * La bourse sur le site (demandée par le créateur le 27 déc. 2026) : le même cours et le même portefeuille que /bourse (src/bourse.js).
- * La page relit le marché toutes les quelques secondes ; elle n'envoie que des intentions (acheter, vendre, ordres).
+ * La page relit le marché toutes les quelques secondes ; elle n'envoie que des intentions (long ou short, fermer, ordres).
  */
 
 const bourse = require('../src/bourse');
@@ -36,6 +36,7 @@ function createBourse({ face }) {
       market: { ...q, series: Object.fromEntries(['1h', '24h', '30j', 'tout'].map((s) => [s, thin(bourse.series(s, now))])) },
       life: bourse.lifetime(now),
       position: bourse.position(user.id),
+      mood: bourse.sentiment(),
       top: bourse.ranking().map((r) => ({ id: r.id, total: r.total, ...face(r.id), ...(r.id === user.id ? { name: user.name } : {}) })),
     };
   }
@@ -43,15 +44,16 @@ function createBourse({ face }) {
     await economy.fresh(user.id, null); // les limites dépendent de la banque
     const order = (v) => bourse.parsePct(String(v ?? ''));
     let res; let note;
+    const short = b.sens === 'short';
     if (b.action === 'acheter') {
       const amount = economy.parseBet(b.mise, economy.balance(user.id), bourse.MAX_TRADE) ?? -1;
-      res = await economy.charge(user.id, 'Achat de CûmCoin', () => bourse.buy(user.id, amount, { take: order(b.take), stop: order(b.stop) }));
+      res = await economy.charge(user.id, 'Achat de CûmCoin', () => bourse.buy(user.id, amount, { take: order(b.take), stop: order(b.stop), short }));
       if (res.ok) note = bourse.boughtText(res);
     } else if (b.action === 'vendre') {
-      res = bourse.sell(user.id, b.part === 0.5 ? 0.5 : 1);
+      res = bourse.sell(user.id, Number(b.part), Date.now(), null, short);
       if (res.ok) note = bourse.soldText(res);
     } else if (b.action === 'ordres') {
-      res = bourse.setOrders(user.id, order(b.take), order(b.stop));
+      res = bourse.setOrders(user.id, order(b.take), order(b.stop), short);
       if (res.ok) note = 'Ordres enregistrés.';
     } else return { ok: false, reason: 'cant' };
     // Sans la mise en forme Discord.

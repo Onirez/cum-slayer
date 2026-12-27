@@ -1972,6 +1972,33 @@ html:has(:is(.context-media-viewer, .finder)[open]) { overflow: hidden; }
 .bo-plot { position: relative; touch-action: pan-y; cursor: crosshair; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .bo-chart line { stroke: var(--gold, #f5b400); stroke-width: 1.5; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; }
 .bo-even { position: absolute; right: 0; transform: translateY(-115%); padding: 0 5px; border-radius: 4px; background: var(--bg); color: var(--gold, #f5b400); font-weight: 700; pointer-events: none; }
+.bo-even.short { right: auto; left: 0; }
+.bo-baro { display: grid; grid-template-columns: auto 1fr auto 1fr auto; grid-template-areas: "bull long verdict short bear" "meter meter meter meter meter"; align-items: center; gap: 12px 10px; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); }
+.bo-baro img { grid-area: bull; display: block; transition: scale .4s var(--ease), filter .4s; }
+.bo-baro img:last-of-type { grid-area: bear; }
+.bo-baro[data-lead="long"] img:first-of-type, .bo-baro[data-lead="short"] img:last-of-type { scale: 1.12; filter: drop-shadow(0 0 10px currentColor); }
+.bo-baro[data-lead="long"] { color: var(--green); }
+.bo-baro[data-lead="short"] { color: var(--red); }
+.bo-camp { grid-area: long; display: grid; margin: 0; line-height: 1.25; }
+.bo-camp.short { grid-area: short; text-align: right; }
+.bo-camp span { color: var(--green); font-size: .74rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.bo-camp.short span { color: var(--red); }
+.bo-camp b { color: var(--text); font-size: 1.7rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.bo-camp small { color: var(--muted); font-size: .76rem; font-weight: 600; }
+.bo-verdict { grid-area: verdict; margin: 0; max-width: 13ch; color: var(--muted); font-size: .8rem; font-weight: 700; text-align: center; }
+.bo-meter { grid-area: meter; display: flex; gap: 4px; height: 14px; padding: 2px; border-radius: 99px; background: var(--rail-bg); overflow: hidden; }
+.bo-meter i { flex-basis: 0; min-width: 6px; border-radius: 99px; transition: flex-grow .7s var(--ease); }
+.bo-meter i.long { background: linear-gradient(90deg, #1fa866, var(--green)); }
+.bo-meter i.short { background: linear-gradient(90deg, var(--red), #c9304f); }
+.bo-meter i[hidden] { display: none; }
+.bo-baro.empty .bo-meter i { background: var(--control); }
+@media (max-width: 560px) { .bo-baro { grid-template-columns: auto 1fr 1fr auto; grid-template-areas: "bull long short bear" "meter meter meter meter" "verdict verdict verdict verdict"; padding: 12px; } .bo-baro img { width: 40px; height: 40px; } .bo-camp b { font-size: 1.45rem; } .bo-verdict { max-width: none; } }
+@media (prefers-reduced-motion: reduce) { .bo-meter i, .bo-baro img { transition: none; } }
+.bo-close { grid-column: 1 / -1; display: grid; gap: 8px; }
+.bo-close p { display: flex; justify-content: space-between; margin: 0; color: var(--muted); font-size: .8rem; font-weight: 600; }
+.bo-close p b { color: var(--text); font-variant-numeric: tabular-nums; }
+.bo-close input { width: 100%; height: 32px; margin: 0; accent-color: var(--gold); }
+.cs-bourse .cs-moves { position: static; } /* la glissière ne cache pas la courbe */
 .bo-cursor { position: absolute; top: 0; bottom: 0; width: 1px; background: #fff8; pointer-events: none; }
 .bo-cursor::after { content: ''; position: absolute; top: var(--y); left: -4px; width: 9px; height: 9px; margin-top: -4px; border-radius: 50%; background: #fff; }
 .bo-cursor b { position: absolute; top: 0; left: 0; padding: 3px 8px; border-radius: 4px; background: var(--control); color: #fff; font-style: normal; white-space: nowrap; }
@@ -1981,6 +2008,7 @@ html:has(:is(.context-media-viewer, .finder)[open]) { overflow: hidden; }
 .bo-mine > div { flex: 1 0 110px; padding: 8px 12px; border-radius: 6px; background: var(--bg); }
 .bo-mine dt { color: var(--muted); font-size: .75rem; }
 .bo-mine dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.bo-mine > .bo-side { flex-basis: 230px; }
 .bo-life[hidden] { display: none; }
 .bo-life > div { flex-basis: 160px; }
 .bo-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
