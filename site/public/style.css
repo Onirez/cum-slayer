@@ -674,43 +674,41 @@ html:has(:is(.context-media-viewer, .finder)[open]) { overflow: hidden; }
 .jk::before, .jk::after { content: ""; position: absolute; inset: 0 var(--rim); background: var(--bulb) 0 0 / 52px var(--rim), var(--bulb) 0 100% / 52px var(--rim); background-repeat: round no-repeat; pointer-events: none; }
 .jk::after { inset-inline: calc(var(--rim) + 26px) calc(var(--rim) - 26px); }
 .jk[hidden] { display: none; }
-.jk-in { position: relative; z-index: 1; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: end; gap: 16px 32px; min-height: 172px; padding: 18px 236px 18px 22px; border-radius: 8px; background: linear-gradient(#0a101d, #141e36); }
-.jk-pot { justify-self: start; }
-.jk-pot h2 { margin: 0 0 8px; font: 800 1.04rem/1 var(--font); color: #ffd1e2; }
+.jk-in { position: relative; z-index: 1; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 14px 36px; min-height: 196px; padding: 18px 222px 18px 28px; border-radius: 8px; background: linear-gradient(#0a101d, #141e36); }
+.jk-pot { display: grid; justify-items: center; justify-self: center; }
+.jk-pot h2 { margin: 0 0 9px; font: 800 1.15rem/1 var(--font); color: #ffd1e2; }
 .jk-num { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 3.4rem; line-height: 1; }
 .jk-num > span { display: flex; gap: .05em; }
 .jk-num > span > span { width: .07em; }
 .jk-num i { display: grid; place-items: center; width: .64em; height: 1.14em; border-radius: .1em; background: linear-gradient(#2c3d63, #223050 49%, #0c1322 49% 51%, #1a2542 51%, #253458); box-shadow: 0 .04em 0 #04070d; color: var(--gold); font: 800 .9em/1 var(--font); font-variant-numeric: tabular-nums; }
 .jk-num img { width: .56em; height: .56em; }
-.jk-how { align-self: center; }
 .jk-how p { margin: 0; font-size: .88rem; line-height: 1.45; text-wrap: balance; }
-.jk-games { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.jk-games { display: flex; flex-wrap: wrap; gap: 6px; margin: 11px 0; }
 .jk-games .btn { gap: 7px; min-height: 36px; padding: 0 12px; font-size: .84rem; }
 .jk-games .icon { width: 17px; height: 17px; color: var(--pink); }
 .jk-how .jk-last { color: var(--muted); font-size: .8rem; }
 .jk-last :is(a, b) { color: var(--text); font-weight: 600; }
-.jk-art { position: absolute; z-index: 1; right: 22px; bottom: var(--rim); width: auto; height: calc(100% - var(--rim) + 14px); }
+.jk-art { position: absolute; right: 16px; bottom: 0; width: auto; height: min(100% - 8px, 222px); }
 .jk-word { color: var(--gold); font-weight: 700; }
 .cs-tag { position: absolute; top: 4cqi; left: 4cqi; padding: .25em .65em; border-radius: 5px; background: var(--gold); color: var(--ink); font-size: clamp(.62rem, 6cqi, .76rem); font-weight: 700; }
 .jk-side { --rim: 11px; margin-top: auto; border-radius: 12px; }
-.jk-side .jk-pot { justify-self: stretch; }
 .jk-side .jk-in { grid-template-columns: 1fr; gap: 14px; min-height: 0; padding: 14px; }
 .jk-side h2 { font-size: .98rem; }
 .jk-side .jk-num { font-size: 2.35rem; }
+/* Plus étroit : compteur, jeux et dernier gagnant centrés l'un sous l'autre, la machine à droite, puis au-dessus sur téléphone. */
 @container (max-width: 920px) {
-  .jk:not(.jk-side) .jk-in { grid-template-columns: auto minmax(0, 1fr); padding-right: 224px; }
-  .jk-how { grid-column: 1 / -1; }
-  .jk-art { height: auto; width: 200px; }
+  .jk:not(.jk-side) .jk-in { grid-template-columns: minmax(0, 1fr); justify-items: center; padding: 18px 208px 16px 18px; text-align: center; }
+  .jk:not(.jk-side) .jk-games { justify-content: center; }
+  .jk:not(.jk-side) .jk-art { right: 10px; height: auto; width: 188px; }
 }
-@container (max-width: 560px) {
-  .jk:not(.jk-side) .jk-in { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 13px 18px; padding: 15px 14px 13px; }
-  .jk:not(.jk-side) .jk-num { gap: 7px; font-size: 2.55rem; }
-  .jk-mega { grid-column: 1 / -1; justify-self: center; }
-  .jk-how { display: contents; }
+@container (max-width: 620px) {
+  .jk:not(.jk-side) .jk-in { gap: 12px; padding: 12px 12px 14px; }
+  .jk:not(.jk-side) .jk-art { position: static; width: auto; height: 148px; margin-bottom: -4px; }
+  .jk:not(.jk-side) .jk-num { gap: 8px; font-size: 3rem; }
   .jk-how p { font-size: .84rem; line-height: 1.4; }
-  .jk-games { display: none; } /* les affiches, juste dessous, portent l'étiquette */
-  .jk-last { grid-column: 1 / -1; }
-  .jk-art { right: 8px; top: 6px; bottom: auto; width: 138px; }
+  .jk-games { gap: 6px; }
+  .jk-games .btn { min-height: 34px; padding: 0 10px; font-size: .8rem; }
+  .jk:not(.jk-side) .jk-last { padding-top: 11px; border-top: 1px solid #ffffff17; }
 }
 /* Gagné : devant la table. */
 .jk-win { container-type: size; position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; overflow: hidden; padding: 16px; border: 0; background: radial-gradient(ellipse at 50% 42%, #ff5c93e6, #7a1c4df2 46%, #0b1120f7 82%); color: var(--text); text-align: center; cursor: pointer; }
