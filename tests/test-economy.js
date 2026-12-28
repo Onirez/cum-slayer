@@ -270,14 +270,26 @@ ok(eco.chooseTitle(TT, 'nimporte').reason === 'unknown' && eco.commandPayload().
 
 // Couronnes : la marron pour tous, les suivantes de plus en plus chères, payées à la banque et affichées à côté du nom.
 const CR = '181818181818181818';
-ok(eco.crownsOf(CR) === 1 && eco.buyCrown(CR).reason === 'funds' && eco.buyCrown(CR).need === 10_000, 'la marron offerte ; la verte trop chère : refusée, rien de débité');
-cash.credit(CR, 35_000 - eco.balance(CR));
+ok(eco.crownsOf(CR) === 1 && eco.buyCrown(CR).reason === 'funds' && eco.buyCrown(CR).need === 8_000, 'la marron offerte ; la verte trop chère : refusée, rien de débité');
+cash.credit(CR, 24_000 - eco.balance(CR));
 ok(T(eco.balanceMessage(CR)).includes('Couronne marron') && T(eco.balanceMessage(CR)).includes('· `/roy couronne`'), 'le solde dit sa couronne et comment l\'améliorer');
 const bankWas = eco.bank(); const one = eco.buyCrown(CR); const two = eco.buyCrown(CR);
-ok(one.level === 2 && two.level === 3 && two.price === 20_000 && eco.balance(CR) === 5000 && eco.bank() === bankWas + 30_000 && eco.buyCrown(CR).need === 30_000, 'deux rangs payés à la banque, le suivant plus cher');
+ok(one.level === 2 && two.level === 3 && two.price === 11_000 && eco.balance(CR) === 5000 && eco.bank() === bankWas + 19_000 && eco.buyCrown(CR).need === 15_000, 'deux rangs payés à la banque, le suivant plus cher');
 ok(T(eco.balanceMessage(CR)).includes('👑3 **Couronne bleue**') && T(eco.leaderboardMessage(undefined, CR)).includes('👑3') && eco.shopMessage(CR).embeds[0].fields[0].value.includes('Couronne indigo') && eco.shopMessage(CR).embeds[0].fields[0].value.includes(`<@${CR}> 👑3`) && /couronne bleue/.test(T(eco.crownMessage(CR, two))) && eco.crownMessage(CR, two).allowed_mentions.parse.length === 0, 'couronne dans le solde, le classement, la boutique et l\'annonce, sans ping');
 cash.credit(CR, 1_000_000);
 for (let i = 3; i < eco.CROWNS.length; i++) eco.buyCrown(CR);
+ok(eco.perksText(1) === 'aucun avantage' && eco.perks(10).daily === 225 && eco.perks(10).cashback === 0.27 && eco.perks(4).jokers === 2 && eco.perks(6).bail === 0.5, 'avantages : ils grandissent avec le rang');
+ok(eco.shopMessage(CR).embeds[0].fields.every((f) => f.value.length <= 1024) && eco.shopView(CR).titles.find((t) => t.key === 'couronne').owned, 'dernier rang : titre exclusif accordé, champs dans la limite de Discord');
+{
+  const PK = '888888888888888801'; cash.credit(PK, 100_000);
+  for (let i = 0; i < 4; i++) eco.buyCrown(PK); // rang 5 : quotidien +100, cashback 12 %
+  const at = Date.parse('2027-02-01T10:00:00Z'); const before = eco.balance(PK);
+  eco.recordCasino(PK, 'mines', 10_000, 0);
+  ok(Math.abs(eco.load().players[PK].cashback - 36) < 1e-9, 'cashback : 12 % de ce que la banque gagne en moyenne sur la mise, pas de la perte');
+  const got = eco.claimDaily(PK, at);
+  ok(got.crown === 100 && got.cashback === 36 && eco.balance(PK) === before + got.amount + 36 && !(eco.load().players[PK].cashback >= 1), 'quotidien : part de la couronne en plus, cashback versé une fois');
+  ok(eco.buyJoker(PK).ok && eco.buyJoker(PK).ok && eco.buyJoker(PK).reason === 'owned', 'rang 4 et plus : deux jokers en réserve');
+}
 ok(eco.CROWNS.length === 10 && eco.crownsOf(CR) === 10 && eco.buyCrown(CR).reason === 'max' && eco.shopMessage(CR).embeds[0].fields[0].value.includes('la dernière'), 'dix rangs, pas un de plus');
 
 // Couronne après chaque mention d'un message de jeu : jamais en double, pas sur le bot, rien sans emojis publiés.

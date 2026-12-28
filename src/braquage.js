@@ -82,7 +82,7 @@ async function rob({ thiefId, targetId, now = Date.now(), rand = () => crypto.ra
   if (theirs < MIN_BALANCE) return { ok: false, reason: 'broke' };
   const success = rand() < SUCCESS;
   const prize = Math.min(MAX_STAKE, Math.floor(Math.min(mine, theirs) * SHARE));
-  const amount = success ? prize : Math.floor(prize * FINE); // ce qui change de mains
+  const amount = success ? Math.floor(prize * (1 - economy.perksOf(targetId).shield)) : Math.floor(prize * FINE); // ce qui change de mains ; la couronne de la victime la protège
   // Tentative notée avant le transfert : deux commandes à la suite ne font pas deux braquages.
   st.tries[thiefId] = now; save(st, now);
   bourse.heist('braquage', success, SUCCESS, now); // le cours bouge avec le tirage, avant que quiconque le voie

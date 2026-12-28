@@ -409,9 +409,9 @@ const onlyCurve = (m) => m.components.flatMap((r) => r.components).every((b) => 
   await wait();
   const againId = last().reply.components[0].components[0].custom_id;
   const [closed, shown] = await tap(A, againId);
-  assert.ok(closed.components.length === 0 && /Couronne verte/.test(shown.embeds[0].title) && !shown.flags && eco.balance(A) === rich - 10_000 && eco.crownsOf(A) === 2, 'couronne : Confirmer achète et annonce à tous');
-  assert.ok(/déjà traitée/.test((await tap(A, againId))[0].content) && eco.balance(A) === rich - 10_000 && eco.crownsOf(A) === 2, 'couronne : le même bouton ne paie pas deux fois');
-  cash.credit(A, 10_000 - 40_000);
+  assert.ok(closed.components.length === 0 && /Couronne verte/.test(shown.embeds[0].title) && !shown.flags && eco.balance(A) === rich - 8_000 && eco.crownsOf(A) === 2, 'couronne : Confirmer achète et annonce à tous');
+  assert.ok(/déjà traitée/.test((await tap(A, againId))[0].content) && eco.balance(A) === rich - 8_000 && eco.crownsOf(A) === 2, 'couronne : le même bouton ne paie pas deux fois');
+  cash.credit(A, 8_000 - 40_000);
 
   // /slots : les rouleaux tournent, puis le résultat ; « Relancer » réservé au joueur.
   {
