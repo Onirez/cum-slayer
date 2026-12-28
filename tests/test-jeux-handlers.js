@@ -328,6 +328,12 @@ const onlyCurve = (m) => m.components.flatMap((r) => r.components).every((b) => 
   // Premier vol réussi (au hasard) : la victime est à l'abri, et ce délai-là passe avant celui du braqueur.
   assert.ok(last().reply.flags === 64 && /Prochaine tentative|à l'abri encore/.test(last().reply.content), '/braquage : pas deux fois de suite');
 
+  // /roy banque : la banque et sa courbe (ici sans l'API : pas de chiffres en plus)
+  client.emit('interactionCreate', { ...sub(A, 'roy', 'banque'), deferReply: async () => {} });
+  await wait(400);
+  const bankShown = edits[edits.length - 1];
+  assert.ok(bankShown && /Banque du Royaume/.test(bankShown.embeds[0].title) && bankShown.files.length === 1 && bankShown.files[0].name === 'banque.png' && bankShown.embeds[0].image.url === 'attachment://banque.png', '/roy banque : message et courbe');
+
   // /roy donner
   const give = (user, target, amount) => ({ ...cmd(user, 'roy'), options: { getSubcommand: () => 'donner', getUser: () => target, getMember: () => ({}), getInteger: () => amount, getString: () => null } });
   const [ga, gb] = [eco.balance(A), eco.balance(B)];

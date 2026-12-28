@@ -159,7 +159,7 @@ async function refresh(id = null) {
     return r;
   }
   const [list, safe] = await Promise.all([roy.players(), roy.bank()]);
-  if (safe.ok && !older('bank')) vault = safe.balance;
+  if (safe.ok && !older('bank')) { vault = safe.balance; note('bank', vault); }
   if (list.ok) {
     const ids = new Set(list.players.map((p) => p.id));
     for (const k of [...accounts.keys()]) if (!ids.has(k)) accounts.delete(k);
@@ -168,7 +168,7 @@ async function refresh(id = null) {
   }
   return list.ok ? safe : list;
 }
-function learn(key, value) { moved.set(key, Date.now()); if (key === 'bank') vault = value; else { const was = accounts.get(key); accounts.set(key, value); if (was !== value) changed(key); } }
+function learn(key, value) { moved.set(key, Date.now()); if (key === 'bank') { vault = value; note(key, value); } else { const was = accounts.get(key); accounts.set(key, value); if (was !== value) changed(key); } }
 // Solde ou bilan d'un membre qui bouge : /roy solde encore affiché se met à jour (src/slash_games.js).
 let balanceNews = null;
 const onBalance = (fn) => { balanceNews = fn; };
@@ -1052,7 +1052,7 @@ function balanceMessage(userId, who = null, now = Date.now(), claimed = null) {
   const available = !closed && p.daily !== parisDay(now);
   const lines = [
     who ? null : `<@${userId}>`,
-    t ? `*${t.label}*` : null,
+    t ? `${crownIcon(crownLevel(p))} *${t.label}*` : null,
     closed || `## ${coin()} ${fmt(balance(userId, doc))} ${UNIT}`,
     `${crownIcon(crownLevel(p))} **${crownName(crownLevel(p))}**${crownLevel(p) < CROWNS.length ? ' · `/roy couronne`' : ''}`,
     claimed && claimed.loan ? `-# 🏦 +${fmt(LOAN)} prêtés par la banque` : claimed ? `-# 🎁 +${fmt(claimed.amount)} de quotidien${claimed.joker ? ' · 🃏 joker utilisé' : ''}${claimed.repaid ? ` · 🏦 -${fmt(claimed.repaid)} de prêt` : ''}` : null,
@@ -1136,6 +1136,27 @@ function bankMessage(now = Date.now(), extra = []) {
     doc.heists.length ? `**Derniers braquages**\n${doc.heists.map((h) => `${h.success ? '🔫' : '🚨'} <@${h.id}>${h.team > 1 ? ` et ${plural(h.team - 1, 'complice')}` : ''} **${h.success ? '+' : '-'}${fmt(h.amount)}** · <t:${Math.floor(h.at / 1000)}:R>`).join('\n')}` : null,
   ];
   return msg({ color: 0xfee75c, title: '🏦 Banque du Royaume', description: lines.filter(Boolean).join('\n\n') });
+}
+
+// /roy banque (demandée par le créateur le 28 déc. 2026) : le même message, avec les chiffres de l'API et la courbe. L'API ne garde
+// pas l'historique de la banque : la courbe part des changements notés par le bot. points : vide tant qu'elle n'est pas lue.
+async function bankView(now = Date.now(), extra = []) {
+  await fresh(null);
+  const api = await roy.stats();
+  const seen = casinoLog.readBalances('bank').filter((p) => p.t >= now - HISTORY_DAYS * 86_400_000 && p.t <= now).sort((a, b) => a.t - b.t).map((p) => ({ t: p.t, balance: p.s, step: true }));
+  const points = known() ? [...seen, { t: now, balance: vault, step: true }] : [];
+  const values = points.map((p) => p.balance);
+  const lines = [
+    api.ok ? [
+      `💰 **En caisse** · ${fmt(api.bankTotal)}, dont ${fmt(api.reservedBalance)} bloqués pour des parties en cours`,
+      `👥 **Chez les joueurs** · ${fmt(api.playersBalance)}`,
+      `🔁 **Activité** · ${fmt(api.transactionCount)} transactions depuis le début, ${money(api.exchangedToday)} échangés aujourd'hui`,
+    ].join('\n') : null,
+    points.length ? `📈 **Sa courbe** depuis le <t:${Math.floor(points[0].t / 1000)}:d> · plus haut ${fmt(Math.max(...values))} · plus bas ${fmt(Math.min(...values))}` : null,
+  ];
+  const m = bankMessage(now, [...lines, ...extra]);
+  if (points.length) m.embeds[0].image = { url: 'attachment://banque.png' };
+  return { ...m, points };
 }
 
 // Alerte (demandée par le créateur le 26 déc. 2026) : la banque, relevée à chaque rapport de minuit, a baissé BANK_FALL_DAYS
@@ -1393,6 +1414,7 @@ function commandPayload() {
       { type: 1, name: 'solde', description: 'Voir un solde', options: [{ type: 6, name: 'membre', description: 'Par défaut, toi', required: false }] },
       { type: 1, name: 'quotidien', description: `Récupérer ta récompense du jour (${DAILY} ${UNIT}, payés par la banque)` },
       { type: 1, name: 'classement', description: 'Voir les plus riches' },
+      { type: 1, name: 'banque', description: 'La banque du Royaume : solde, stats et courbe' },
       { type: 1, name: 'donner', description: `Donner des ${UNIT} à un membre`, options: GIVE_OPTIONS },
       { type: 1, name: 'casino', description: 'Classement casino : bilans, gros gains, multiplicateurs', options: [
         { type: 3, name: 'jeu', description: 'Par défaut, tous les jeux', required: false, choices: Object.entries(CASINO).map(([value, name]) => ({ name, value })) },
@@ -1417,7 +1439,7 @@ function commandPayload() {
 module.exports = {
   COMMAND_NAME, BUTTON_RE, UNIT, DAILY, CHIP, EMOJI_KEYS, TALK, TALK_EVERY_MS, TALK_DAILY_CAP, fmt, money, coin,
   overview, jail, jailedUntil, JAIL_TEXT, BAIL, bail, bailMessage, EARNED, unlockTitle, noteTeamHeist, MEDALS, plural, CASINO, recordCasino, recentGames, casinoOf, summary, nextDailyAt, nextDaily,
-  invest, divest, grant, onCasino, onBalance, balanceExtra, history, syncGifts, curveMessage, CURVE_BUTTON_RE, BACK_BUTTON_RE, open, onVoid, useLocal, flush, refresh, fresh, balance, hasAccount, bank, maxWin, charge, hold, refund, settle, settleTable, transfer, reward, noReward, moneyWhy, closedFor,
+  invest, divest, grant, onCasino, onBalance, bankView, balanceExtra, history, syncGifts, curveMessage, CURVE_BUTTON_RE, BACK_BUTTON_RE, open, onVoid, useLocal, flush, refresh, fresh, balance, hasAccount, bank, maxWin, charge, hold, refund, settle, settleTable, transfer, reward, noReward, moneyWhy, closedFor,
   DUEL_FEE, shareOn, winShare, sharePct, maxStake, crownPrice, crownsOf, crowned, shopView, buyCrown, crownMessage, buyAskMessage, BUY_BUTTON_RE, crownQuote, titleQuote, crownName, CROWNS, CROWN_KEYS, CROWN_UP_KEYS, RAIN_AMOUNTS, splitHold, RICH_BANK, payPot, TITLES, NO_TITLE, CUSTOM_TITLE, CUSTOM_MAX, cleanTitle: cleanTitleText, chooseTitle, STREAK_STEP, STREAK_MAX, JOKER_PRICE, buyJoker, jokerMessage, LOAN, LOAN_DUE, LOAN_LATE, LOAN_MAX_DUE, LOAN_UNDER, borrow, loanMessage, LOAN_BUTTON_RE, loanButtons, loanRow, brokeText, RETURNS, statsMessage, PAY_NAME, payPayload, takeBankReport, shopMessage, titleMessage, casinoBoards, casinoBoardMessage, onBigWin, bigWinMessage, jackpotsNow, jackpotWins, onJackpot, jackpotLine, jackpotWonLine, jackpotNewsMessage, jackpotMessage, siteButtons, siteRow, dailyOffer, claimDaily, ladder, load, parseBet, give, talk, resetTalkForTests,
   balanceMessage, dailyMessage, giveMessage, leaderboardMessage, bankMessage, cappedLine, bankShort, commandPayload,
 };
