@@ -54,7 +54,8 @@
     function took(was) {
       const [a, g] = [was.game, room.state.game];
       if (!a || !g) return;
-      dealt(a, g);
+      // La donne vise des places : elle attend que la table soit redessinée (draw() suit took()), sinon la pioche est encore cachée.
+      queueMicrotask(() => dealt(a, g));
       if (g.seats.length > a.seats.length) window.sfx.play('join');
       if (a.state === 'wait' && g.state === 'play') window.sfx.play('shuffle');
       if (a.state === 'play') {
@@ -132,7 +133,8 @@
         const before = was.state === 'wait' ? 0 : was.seats.find((q) => q.id === p.id)?.cards ?? p.cards;
         // Un Troc échange les mains : rien ne vient de la pioche.
         const swapped = (g.drop || []).some((d) => d.c === 'troc' && d.n > (was.drop?.at(-1)?.n ?? 0));
-        if (p.cards > before && !swapped) toSeat(seatNode(p.id), p.cards - before, was.state === 'wait' ? i * 60 : 0);
+        // Les siennes vont dans sa main, celles des autres à leur place.
+        if (p.cards > before && !swapped) toSeat(p.id === user ? mine : seatNode(p.id), p.cards - before, was.state === 'wait' ? i * 60 : 0);
       });
     }
     function table(g) {
@@ -158,7 +160,9 @@
         colour.replaceChildren(...(playing ? [h('b', {}, FAMILIES[g.family]), h('span', {}, g.dir > 0 ? 'sens ↻' : 'sens ↺'), g.pending ? h('strong', {}, `+${g.pending}`) : null].filter(Boolean) : []));
       }
       let end = '';
-      if (g?.result) end = g.result.winner ? `${nameOf(g.result.winner)} gagne${g.result.pot ? ` ${fmt(g.result.pot)} ROY` : ''} !${g.result.no ? ` Replay n° ${g.result.no}.` : ''}` : 'Égalité, mises rendues.';
+      if (g?.result) end = g.result.winner ? `${g.result.winner.name || 'Quelqu’un'} gagne${g.result.pot ? ` ${fmt(g.result.pot)} ROY` : ''} !${g.result.no ? ` Replay n° ${g.result.no}.` : ''}` : 'Égalité, mises rendues.';
+      const gain = g?.result?.reward?.rewards?.[user];
+      if (gain) end += ` Tu touches +${fmt(gain)} ROY.`;
       said.classList.toggle('end', Boolean(end));
       said.textContent = !g ? 'Ouvre une table : tes potes s’assoient d’ici ou de Discord.' : end || g.said;
     }

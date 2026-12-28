@@ -1302,10 +1302,11 @@ button.denied small { color: #330612; }
 .cx-info { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 0; color: #d9d4ee; font-size: .86rem; font-variant-numeric: tabular-nums; }
 .cx-info b { color: var(--text); font: 800 1.13rem/1.1 var(--font); text-transform: uppercase; }
 .cx-clock { height: 5px; border-radius: 9px; background: #fff1; overflow: hidden; }
-.cx-clock[hidden] { display: none; }
+.cx-clock[hidden] { display: block !important; visibility: hidden; } /* sa place reste : rien ne bouge sous elle */
 .cx-clock i { display: block; height: 100%; background: #fff8; transition: width .25s linear; }
 .cx-clock.mine i { background: var(--gold); }
-.cx-table { position: relative; flex: 1; min-height: 470px; margin-block: auto; }
+/* Taille fixe : elle ne bouge pas quand la main grandit ou rétrécit, c'est la main qui descend. */
+.cx-table { position: relative; flex: none; height: 470px; }
 .cx-felt { position: absolute; inset: 46px 40px; border: 12px solid color-mix(in srgb, var(--c, #5b4bb0) 72%, #16122a); border-radius: 999px; background: radial-gradient(ellipse at 50% 40%, #322a5e, #141126 74%); box-shadow: inset 0 0 0 2px #0c0a18, inset 0 14px 40px #000a, 0 26px 44px -16px #000d; transition: border-color .4s; }
 .cx-seats { margin: 0; padding: 0; list-style: none; }
 .cx-seat { position: absolute; left: var(--sx); top: var(--sy); z-index: 2; display: grid; justify-items: center; gap: 2px; width: 106px; translate: -50% -50%; }
@@ -1358,7 +1359,7 @@ button.denied small { color: #330612; }
 .cx-color small { font-size: .72rem; }
 .cx-foes { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
 .cx-foe { display: grid; justify-items: center; gap: 4px; min-width: 110px; padding: 12px; border: 2px solid #fff4; border-radius: 16px; background: #231f3f; color: var(--text); cursor: pointer; transition: scale .12s var(--ease); }
-.cx-hand { display: flex; justify-content: center; align-items: flex-end; min-height: 128px; padding: 22px 8px 4px; }
+.cx-hand { display: flex; justify-content: center; align-items: flex-end; min-height: 128px; margin-top: auto; padding: 22px 8px 4px; }
 .cx-hand.many { flex-wrap: wrap; row-gap: 12px; }
 .cx-hand.many .cx-slot { flex: 0 0 56px; min-width: 0; rotate: none; translate: none; }
 .cx-slot { position: relative; flex: 0 1 82px; min-width: 0; display: flex; justify-content: center; rotate: calc(var(--i) * 2.2deg); translate: 0 calc(var(--i) * var(--i) * 1.1px); }
@@ -1377,7 +1378,7 @@ button.denied small { color: #330612; }
 @media (prefers-reduced-motion: reduce) { .cx-deck.go .cx-card, .cx-cry, .cx-said.end, .cx-box { animation: none; } }
 @media (max-width: 720px) {
   .cx-info b { font-size: .95rem; }
-  .cx-table { min-height: 420px; }
+  .cx-table { height: 420px; }
   .cx-felt { inset: 40px 18px; border-width: 9px; }
   .cx-seat { width: 78px; }
   .cx-seat[data-at="1"] { --sx: 12%; --sy: 71%; }

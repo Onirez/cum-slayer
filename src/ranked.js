@@ -1,5 +1,5 @@
 'use strict';
-// ROY d'une partie entre deux membres (pierre-feuille-ciseaux, échecs, puissance 4), payés par la banque (economy.reward) :
+// ROY d'une partie entre membres (pierre-feuille-ciseaux, échecs, puissance 4, et Chaos à plusieurs), payés par la banque (economy.reward) :
 // victoire 100, nulle 40, défaite 20 (plafond de 600 par jour et par joueur). Au plus 7 parties récompensées par jour, par jeu et
 // par duo. Ni Elo ni rangs (supprimés à la demande du créateur le 25 déc. 2026).
 const path = require('path');
@@ -43,6 +43,18 @@ function record(gameKey, winnerId, loserId, { now = Date.now(), draw = false, bo
   return r;
 }
 
+// Table à plusieurs (Chaos) : la victoire au gagnant, la défaite aux autres, la nulle à chacun sans vainqueur. Même plafond du jour, et
+// PAIR_PER_DAY parties récompensées par jour pour les mêmes joueurs. players : ceux de la partie ; paid : ceux qui touchent.
+function table(gameKey, players, paid, winnerId, { now = Date.now() } = {}) {
+  const doc = loadRewards(now);
+  const key = `${gameKey}:${[...players].sort().join(':')}`;
+  if ((doc.pairs[key] || 0) >= PAIR_PER_DAY) return { paid: false };
+  doc.pairs[key] = (doc.pairs[key] || 0) + 1;
+  const rewards = Object.fromEntries(paid.map((id) => [id, reward(doc, id, !winnerId ? 'draw' : id === winnerId ? 'win' : 'loss').amount]));
+  dataIo.writeJsonAtomic(rewardsFile(), doc, { space: 1 });
+  return { paid: true, rewards };
+}
+
 // Ligne de fin de partie. r = résultat de record ou { short: true }.
 function rewardText(r, wId, lId, { name = (id) => `<@${id}>`, shortReason = 'Partie trop courte' } = {}) {
   if (r.short) return `_${shortReason} : pas de récompense._`;
@@ -50,4 +62,4 @@ function rewardText(r, wId, lId, { name = (id) => `<@${id}>`, shortReason = 'Par
   return `${economy.coin()} ${economy.UNIT} : ${name(wId)} **+${r.rewards.w.amount}** · ${name(lId)} **+${r.rewards.l.amount}**`;
 }
 
-module.exports = { BASE, DAILY_CAP, PAIR_PER_DAY, record, rewardText };
+module.exports = { BASE, DAILY_CAP, PAIR_PER_DAY, record, table, rewardText };
