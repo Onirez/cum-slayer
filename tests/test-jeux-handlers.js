@@ -347,11 +347,11 @@ const onlyCurve = (m) => m.components.flatMap((r) => r.components).every((b) => 
   client.emit('interactionCreate', pick(A, 'titre', 'legende'));
   await wait();
   assert.ok(last().reply.flags === 64 && /coûte/.test(last().reply.content), '/roy titre : trop cher, refus privé');
-  cash.credit(A, 1000);
+  cash.credit(A, 500);
   const [ta, tb] = [eco.balance(A), eco.bank()];
   client.emit('interactionCreate', pick(A, 'titre', 'fauche'));
   await wait();
-  assert.ok(!last().reply.flags && /Titre acheté/.test(last().reply.embeds[0].title) && eco.balance(A) === ta - 1000 && eco.bank() === tb + 1000, '/roy titre : acheté, public, l\'argent va à la banque');
+  assert.ok(!last().reply.flags && /Titre acheté/.test(last().reply.embeds[0].title) && eco.balance(A) === ta - 500 && eco.bank() === tb + 500, '/roy titre : acheté, public, l\'argent va à la banque');
   const custom = (user, text) => ({ ...cmd(user, 'roy'), options: { getSubcommand: () => 'titre', getUser: () => null, getMember: () => null, getInteger: () => null, getString: (n) => (n === 'choix' ? 'perso' : text) } });
   client.emit('interactionCreate', custom(A, null));
   await wait();
@@ -359,7 +359,7 @@ const onlyCurve = (m) => m.components.flatMap((r) => r.components).every((b) => 
   cash.credit(A, eco.CUSTOM_TITLE.price);
   client.emit('interactionCreate', custom(A, 'Chef des **cochons**'));
   await wait();
-  assert.ok(!last().reply.flags && /Chef des cochons/.test(last().reply.embeds[0].description) && eco.balance(A) === ta - 1000, '/roy titre perso : acheté, texte nettoyé');
+  assert.ok(!last().reply.flags && /Chef des cochons/.test(last().reply.embeds[0].description) && eco.balance(A) === ta - 500, '/roy titre perso : acheté, texte nettoyé');
   client.emit('interactionCreate', pick(A, 'titre', 'fauche'));
   await wait();
   client.emit('interactionCreate', pick(A, 'boutique', null));
@@ -376,10 +376,10 @@ const onlyCurve = (m) => m.components.flatMap((r) => r.components).every((b) => 
   const [ja, jb] = [eco.balance(A), eco.bank()];
   client.emit('interactionCreate', pick(A, 'joker', null));
   await wait();
-  assert.ok(!last().reply.flags && /Joker de série acheté/.test(last().reply.embeds[0].title) && eco.balance(A) === ja - 1500 && eco.bank() === jb + 1500, '/roy joker : acheté, public, l\'argent va à la banque');
+  assert.ok(!last().reply.flags && /Joker de série acheté/.test(last().reply.embeds[0].title) && eco.balance(A) === ja - 1000 && eco.bank() === jb + 1000, '/roy joker : acheté, public, l\'argent va à la banque');
   client.emit('interactionCreate', pick(A, 'joker', null));
   await wait();
-  assert.ok(last().reply.flags === 64 && /déjà un joker/.test(last().reply.content) && eco.balance(A) === ja - 1500, '/roy joker : un seul à la fois, refus privé');
+  assert.ok(last().reply.flags === 64 && /déjà un joker/.test(last().reply.content) && eco.balance(A) === ja - 1000, '/roy joker : un seul à la fois, refus privé');
 
   // Bouton « Prendre mon quotidien » : son solde se met à jour ; ailleurs, réponse publique ; déjà pris, refus privé.
   const [D1, D2] = ['131313131313131313', '141414141414141414'];

@@ -318,7 +318,7 @@ ok([[300, 3000], [300, 300], [5000, 300], [300, 5000, 5000, 5000]].every(([mine,
 reset();
 fs.writeFileSync(process.env.BRAQUAGE_FILE, JSON.stringify({ stats: { [A]: { loot: 0, wins: 9, tries: 9, betrayals: 0, heists: 4 }, [B]: { loot: 0, wins: 4, tries: 9, betrayals: 2, heists: 1 } } }));
 const keep = fs.readFileSync(process.env.BRAQUAGE_FILE);
-ok(eco.chooseTitle(A, 'perceur').reason === 'locked' && /`\s+4\/5` 🔒 Perceur de coffres/.test(eco.shopMessage(A, braquage.stats()[A]).embeds[0].fields[1].value), 'titre à débloquer : pas à vendre, avancée dans la boutique');
+ok(eco.chooseTitle(A, 'perceur').reason === 'locked' && /`\s+4\/5` 🔒 Perceur de coffres/.test(eco.shopMessage(A, braquage.stats()[A]).embeds[0].fields[3].value), 'titre à débloquer : pas à vendre, avancée dans la boutique');
 g = heist(0.2); fs.writeFileSync(process.env.BRAQUAGE_FILE, keep);
 pickAll(g, ['share', 'betray', 'share']);
 ok(g.result.stolen && g.result.unlocked.map((u) => `${u.id}:${u.label}`).sort().join() === `${A}:Perceur de coffres,${B}:Judas` && /débloque le titre \*\*Judas/.test(T(casse.gameMessage(g))), '5e casse réussi : Perceur de coffres ; 3e trahison : Judas');

@@ -48,6 +48,11 @@ assets/*
 !assets/bourse-emojis
 !assets/bourse-emojis/*.png
 !assets/bourse-emojis/*.svg
+!assets/crown-emojis
+!assets/crown-emojis/*.png
+!assets/crown-emojis/*.gif
+!assets/pluie-emojis
+!assets/pluie-emojis/*.gif
 site/demo
 site/bridge
 site/README.md

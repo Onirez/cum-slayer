@@ -65,7 +65,7 @@ const RULES = {
 const COMMANDS = Object.fromEntries([duel, economy, bourse, braquage, casse, blackjack, mines, cascade, pont, hilo, baccarat, crash, roulette, poker, chaos, reflexe, quiadit].map((m) => [m.COMMAND_NAME, m.commandPayload()]));
 // Pas de lancement en parlant pour ce qui engage des ROY sans jouer (don, achat de titre ou de joker, prêt) : le modèle n'en décide jamais,
 // l'auteur le tape lui-même.
-const CHAT_OFF = new Set(['roy donner', 'roy titre', 'roy joker', 'roy pret', 'roy caution']);
+const CHAT_OFF = new Set(['roy donner', 'roy titre', 'roy joker', 'roy pret', 'roy caution', 'roy couronne', 'roy pluie']);
 const chatSubs = (name, def) => (def.options || []).filter((o) => o.type === 1 && !CHAT_OFF.has(`${name} ${o.name}`));
 // Noms courants envoyés par la routine : un jeu de /duel, une sous-commande de /roy, ou l'ancien /cum.
 const ALIASES = {

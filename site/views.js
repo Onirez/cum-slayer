@@ -348,6 +348,7 @@ function memberPage({ user, p, mem, fiche = null, demo, own = false, filters = n
         ${p.role ? `<span class="tag role-badge"${roleStyle}>${esc(p.role)}</span>` : ''}
         ${fiche ? '<span class="tag fiche-badge">Fiche</span>' : ''}
         ${own ? '<span class="tag you">c\'est toi</span>' : ''}
+        ${record?.crown ? `<span class="tag pf-title"><img src="/static/crown-${Number(record.crown.level)}.png" alt="" width="20" height="20"> ${esc(record.crown.name)} · ${Number(record.crown.level)}/${Number(record.crown.max)}</span>` : ''}
         ${record?.title ? `<span class="tag pf-title">${esc(record.title)}</span>` : ''}
         ${record?.jail ? '<span class="tag">En prison</span>' : ''}
       </p>

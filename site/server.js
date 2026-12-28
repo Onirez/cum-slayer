@@ -54,6 +54,8 @@ const STATIC = {
   // Les mêmes en PNG, pour la carte affichée dans le message Discord.
   ...Object.fromEntries(require('../src/chaos').EMOJI_KEYS.map((k) => [`/static/chaos/${k.slice(3)}.png`, [path.join(__dirname, '..', 'assets', 'chaos-emojis', `${k}.png`), 'image/png']])),
   ...Object.fromEntries(['long', 'short'].map((n) => [`/static/bourse/${n}.svg`, [path.join(__dirname, '..', 'assets', 'bourse-emojis', `bo_${n}.svg`), 'image/svg+xml']])),
+  '/static/boutique.js': [path.join(__dirname, 'public', 'boutique.js'), 'text/javascript; charset=utf-8'],
+  ...Object.fromEntries(require('../src/pluie').EMOJI_KEYS.map((k) => [`/static/pluie-${k.slice(6)}.gif`, [path.join(__dirname, '..', 'assets', 'pluie-emojis', `${k}.gif`), 'image/gif']])),
   '/static/bourse.js': [path.join(__dirname, 'public', 'bourse.js'), 'text/javascript; charset=utf-8'],
   '/static/icones.svg': [path.join(__dirname, 'public', 'icones.svg'), 'image/svg+xml'],
   '/static/logo.svg': [path.join(__dirname, 'public', 'logo.svg'), 'image/svg+xml'],
@@ -61,10 +63,11 @@ const STATIC = {
   ...Object.fromEntries(['echecs', 'mains', 'mascotte-cascade', 'mascotte-bourse', 'casse', 'coffre', 'cuvette', 'plateau', 'jetons', ...['salut', 'quotidien', 'banque', 'tables', 'podium', 'foule', 'gloire', 'jackpot'].map((n) => `deco-${n}`)].map((n) => [`/static/${n}.webp`, [path.join(__dirname, 'public', `${n}.webp`), 'image/webp']])),
   '/static/cum.png': [path.join(ROOT, 'assets', 'cards', 'cum.png'), 'image/png'],
   '/static/roy.png': [path.join(ROOT, 'assets', 'cards', 'roy.png'), 'image/png'],
+  ...Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`/static/crown-${i + 1}.png`, [path.join(ROOT, 'assets', 'crown-emojis', `crown_${i + 1}.png`), 'image/png']])),
   '/static/site.js': [path.join(__dirname, 'public', 'site.js'), 'text/javascript; charset=utf-8'],
   '/static/avatar.jpg': [path.join(ROOT, 'assets', 'avatar.jpg'), 'image/jpeg'],
   '/static/banner.png': [path.join(ROOT, 'assets', 'banner_v2.png'), 'image/png'],
-  ...Object.fromEntries(GAMES.map((g) => [`/static/casino-${g}.webp`, [path.join(__dirname, 'public', `casino-${g}.webp`), 'image/webp']])),
+  ...Object.fromEntries(GAMES.filter((g) => g !== 'boutique').map((g) => [`/static/casino-${g}.webp`, [path.join(__dirname, 'public', `casino-${g}.webp`), 'image/webp']])),
   '/static/fonts/jakarta-variable.woff2': [path.join(__dirname, 'public', 'fonts', 'jakarta-variable.woff2'), 'font/woff2'],
 };
 const PAGES = /^\/(?:|login|logout|moi|casino(?:\/(?:api|flux))?|classement|membres(?:\/\d{5,30})?|fiches(?:\/\d{5,30})?|hall-of-fame(?:\/\d{5,30})?|guide|admin(?:\/logs(?:\/feed)?|\/casino)?|auth\/(?:login|callback|demo))$/;
@@ -371,7 +374,7 @@ if (require.main === module) {
     // Casino de démo : caisse en mémoire, sans l'API des ROY, et la minuterie que le pont fournit d'habitude.
     for (const name of ['ECONOMY', 'BRAQUAGE', 'REWARDS']) process.env[`${name}_FILE`] = path.join(dataDir, `${name.toLowerCase()}.json`);
     require('../src/economy').useLocal({ bank: 135_000, players: demo.balances, luck: require('crypto').randomInt });
-    const tables = GAMES.map((name) => require(`../src/${name === 'pfc' ? 'duel' : name}`));
+    const tables = GAMES.map((name) => require(`../src/${{ pfc: 'duel', boutique: 'pluie' }[name] || name}`));
     setInterval(() => { for (const t of tables) t.sweep(); }, 50);
   }
   if (!dataDir) { console.error('Set SITE_DATA_DIR (or SITE_DEMO=1 for the mockup).'); process.exit(1); }

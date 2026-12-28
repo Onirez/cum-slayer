@@ -459,7 +459,7 @@
       const me = played ? g.me : contre() === 'ia' && color === 'b' ? 1 : 0;
       const names = SIDES[jeu] || ['', ''];
       const rival = g && (live || played) ? g.players[1 - g.me] : contre() === 'ia' ? { ai: true, name: 'L’IA', level: field('niveau').value } : foe;
-      const myself = g ? g.players[g.me] : { name: 'Toi', avatar: el.dataset.avatar };
+      const myself = g ? g.players[g.me] : { name: 'Toi', avatar: el.dataset.avatar, crown: state.me?.crown?.level };
       const known = played || (contre() === 'ia' && color !== 'r' && !live);
       seats.forEach((s, i) => {
         const p = i ? myself : rival;
