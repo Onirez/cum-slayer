@@ -67,6 +67,8 @@ async function read(path, pick) {
 }
 const amountOf = (data) => (Number.isInteger(data.balance) ? { balance: data.balance } : null);
 const bank = () => read('bank', amountOf);
+// Chiffres publics de la page d'accueil de l'API : banque, réservations, ROY chez les joueurs, activité.
+const stats = () => read('stats', (d) => (Number.isInteger(d?.bankTotal) ? d : null));
 const player = (id) => read(`players/${id}`, amountOf);
 const players = () => read('players', (list) => (Array.isArray(list) ? { players: list.filter((p) => Number.isInteger(p?.balance)).map((p) => ({ id: String(p.discordID), balance: p.balance })) } : null));
 
@@ -118,4 +120,4 @@ const history = (id, days) => read(`players/${id}/balance-history?days=${days}`,
 const gifts = () => read('gifts?limit=100', (list) => (Array.isArray(list)
   ? { gifts: list.map((g) => ({ id: String(g.giftID), from: String(g.from?.discordID), to: String(g.to?.discordID), amount: g.amount, at: Date.parse(g.createdAt) })).filter((g) => Number.isInteger(g.amount) && g.at) } : null));
 
-module.exports = { setLog, ready, payment, payout, transfer, gift, bank, player, players, join, events, history, gifts };
+module.exports = { setLog, ready, payment, payout, transfer, gift, bank, stats, player, players, join, events, history, gifts };

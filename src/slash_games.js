@@ -227,6 +227,17 @@ function createGames({ client, log, slashAllowed }) {
     bank: 'La banque est à sec elle aussi : elle ne peut pas te prêter pour le moment.',
   }[res.reason]);
 
+  async function handleBankCommand(interaction) {
+    const failed = (err) => log(`slash /roy banque failed: ${err.message}`);
+    await interaction.deferReply().catch(failed); // l'API et le dessin peuvent dépasser les 3 s
+    const { points, ...m } = await economy.bankView(undefined, [`${casse.openText()}\n${braquage.alarmText(braquage.alarm())}`]);
+    let files = [];
+    if (points.length) {
+      try { files = [{ attachment: balanceChart.png(points), name: 'banque.png' }]; } catch (err) { failed(err); delete m.embeds[0].image; }
+    }
+    await interaction.editReply({ ...duelOpts(m), files }).catch(failed);
+  }
+
   async function handleRoyCommand(interaction) {
     if (!slashAllowed(interaction)) {
       await interaction.reply({ content: 'Serveur non autorisé.', flags: 64 }).catch(() => {});
@@ -235,6 +246,7 @@ function createGames({ client, log, slashAllowed }) {
     const sub = interaction.options.getSubcommand();
     let m;
     if (sub === 'donner') { await handleGiveCommand(interaction); return; }
+    if (sub === 'banque') { await handleBankCommand(interaction); return; }
     if (sub === 'quotidien') {
       await economy.fresh(interaction.user.id);
       const res = economy.claimDaily(interaction.user.id);

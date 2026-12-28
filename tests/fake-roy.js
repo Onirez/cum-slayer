@@ -70,6 +70,7 @@ async function start({ bank = 1_000_000, players = {} } = {}) {
         if (path === 'gifts?limit=100') send(200, api.gifts);
         else if (past && api.players.has(past[1])) send(200, [{ day: day(1), balance: 10 }, { day: day(0), balance: api.players.get(past[1]) }]);
         else if (path === 'bank') send(200, { balance: api.bank });
+        else if (path === 'stats') send(200, { bankBalance: api.bank, reservedBalance: 0, bankTotal: api.bank, playersBalance: 700, transactionCount: 12, exchangedToday: 340 });
         else if (path === 'players') send(200, [...api.players].map(face));
         else if (one && api.players.has(one[1])) send(200, face([one[1], api.players.get(one[1])]));
         else send(404, { message: 'Joueur inconnu.' });

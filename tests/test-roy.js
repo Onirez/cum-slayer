@@ -72,6 +72,8 @@ const lose = (g) => mines.reveal(g.id, g.userId, [...g.board][0]);
   ok(r.ok && r.balance === 900 && r.bank === 200_100 && (await roy.payment(T, { id: A, amount: 100, label: 'Mise' })).duplicate && api.players.get(A) === 900, 'même numéro : appliqué une seule fois');
   ok((await roy.payment(T.replace(/1$/, '2'), { id: A, amount: 5000, label: 'Mise' })).balance === 900 && (await roy.payment(T.replace(/1$/, '3'), { id: X, amount: 1, label: 'Mise' })).reason === 'account' && (await roy.payout(T.replace(/1$/, '4'), { id: A, amount: 1e9, label: 'Gain' })).reason === 'bank' && (await roy.payout(T.replace(/1$/, '5'), { id: A, amount: 1.5, label: 'Gain' })).reason === 'refused', 'refus de l\'API : fonds, compte, banque, demande invalide');
   ok((await roy.players()).players.length === 3 && (await roy.player(X)).reason === 'account' && (await roy.transfer(T.replace(/1$/, '6'), { id: B, to: A, amount: 100, label: 'Don' })).toBalance === 1000, 'soldes et transfert');
+  const view = await eco.bankView();
+  ok(/En caisse/.test(view.embeds[0].description) && /Chez les joueurs\*\* · 700/.test(view.embeds[0].description) && view.points.at(-1).balance === api.bank && view.embeds[0].image.url === 'attachment://banque.png', '/roy banque : chiffres de l\'API et courbe des soldes notés');
   api.fail = ['lost'];
   ok((await roy.payment(T.replace(/1$/, '7'), { id: B, amount: 10, label: 'Mise' })).duplicate && api.players.get(B) === 4890, 'réponse perdue : redemandé avec le même numéro, payé une seule fois');
   api.fail = ['slow', 'slow'];
