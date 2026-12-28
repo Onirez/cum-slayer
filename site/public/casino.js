@@ -82,11 +82,9 @@
       const n = now[el.dataset.jackpot];
       el.closest('[data-jackpots]').hidden = n === undefined; // banque fermée ou vide
       if (n === undefined || !fresh(el, n)) continue;
-      const { from, to } = el.dataset;
       const num = el.querySelector('.jk-num');
       num.setAttribute('aria-label', `${fmt(n)} ROY`);
       num.firstChild.replaceChildren(...flaps(n, [...num.firstChild.children]));
-      el.querySelector('.jk-bar i').style.setProperty('--p', `${(100 * (n - from)) / (to - from)}%`);
     }
   }
   const wonNames = (won) => won.map((j) => j.name).join(' et ');
@@ -473,7 +471,7 @@
       state = { ...state, ...next };
       if (before && before.state !== 'done' && !state.game) tell('Le bot a redémarré : partie annulée, ta mise est rendue.', true);
       else tell(error || note || '', !ok);
-      if (state.game?.state === 'done' && before?.state !== 'done') { if (!game.spam) ctx.rest(700); party(ctx.stage, state.game.result.jackpots); }
+      if (state.game?.state === 'done' && before?.state !== 'done') { if (!game.spam) { ctx.rest(700); party(ctx.stage, state.game.result.jackpots); } } // la cascade fête à l'arrivée de la bille
       ended(before, state.game);
       draw();
     }
@@ -566,7 +564,7 @@
       let r = null;
       try {
         r = await send(body);
-        if (r?.ok && !closed) await game.drop(r.game);
+        if (r?.ok && !closed) { await game.drop(r.game); party(ctx.stage, r.game.result.jackpots); }
       } catch { tell(LOST, true); }
       flying -= 1;
       if (closed) return;

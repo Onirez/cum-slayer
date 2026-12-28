@@ -28,7 +28,6 @@ const FEE = 0.01;
 const MIN_TRADE = 10;
 const MAX_TRADE = 10_000;
 const MAX_HELD = 20_000; // valeur détenue au plus après un achat, par membre
-const MARKET_SHARE = 0.1; // toutes les positions réunies : au plus cette part de la banque au moment d'un achat
 // Short sans levier : il vaut le double de la mise, moins ce que coûterait le rachat. Fermé d'office quand il ne reste que
 // SHORT_STOP de la mise (cours à 1,8 fois l'entrée), bien avant zéro : aucun mouvement ne saute de là à une valeur négative, la
 // valeur suit donc le cours en ligne droite et le pari reste nul en moyenne.
@@ -223,7 +222,7 @@ function buy(id, amount, { take = null, stop = null, short = false } = {}, now =
   if (!Number.isInteger(amount) || amount < MIN_TRADE || amount > MAX_TRADE) return { ok: false, reason: 'amount' };
   if (!ordersOk(take, stop, short)) return { ok: false, reason: 'order', short };
   if (held(id) + amount > MAX_HELD) return { ok: false, reason: 'cap', max: Math.max(0, MAX_HELD - held(id)) };
-  const room = Math.floor(economy.bank() * MARKET_SHARE) - marketValue();
+  const room = Math.floor(economy.bank() * economy.winShare()) /* toutes les positions réunies : la part d'une partie */ - marketValue();
   if (amount > room) return { ok: false, reason: 'market', max: Math.max(0, room) };
   const paid = economy.invest(id, amount, now);
   if (!paid.ok) return paid;
@@ -543,7 +542,7 @@ function commandPayload() {
 }
 
 module.exports = {
-  ALERT, NEWS_SHOWN, onAlert, COMMAND_NAME, NAME, START, FEE, MIN_TRADE, MAX_TRADE, MAX_HELD, MARKET_SHARE, SHORT_STOP, TICK_MS, SWING, SWING_MAX, BUTTON_RE, MODAL_RE,
+  ALERT, NEWS_SHOWN, onAlert, COMMAND_NAME, NAME, START, FEE, MIN_TRADE, MAX_TRADE, MAX_HELD, SHORT_STOP, TICK_MS, SWING, SWING_MAX, BUTTON_RE, MODAL_RE,
   setLog, resetForTests, setVoiceCount, pulse, heat, move, sweep, heist, casino, buy, sell, setOrders, position, marketValue, quote, newsPage, series, lifetime, ranking,
   marketMessage, lifeMessage, walletMessage, topMessage, modal, closeKind, closeBoth, sentiment, barometer, EMOJI_KEYS, parsePct, parsePart, whyText, boughtText, soldText, commandPayload,
 };

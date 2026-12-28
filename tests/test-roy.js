@@ -19,6 +19,7 @@ const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
 const read = (name) => JSON.parse(fs.readFileSync(path.join(tmp, name), 'utf8'));
 const logs = [];
 let eco; let mines; let roy; let braquage; let jackpots;
+const gross = () => eco.bank() + Math.floor(eco.load().jackpot / 100); // banque, jackpot mis de côté compris
 // Le pont redémarre : tout ce qui est en mémoire disparaît, les fichiers restent. L'ancien est vraiment mort : ses réponses en route
 // n'arrivent jamais et il n'envoie plus rien (sans ça, deux ponts écrivent le même fichier, ce qui n'arrive pas en vrai).
 let life = 0; const realFetch = global.fetch; const never = () => new Promise(() => {});
@@ -28,7 +29,7 @@ function boot() {
   if (roy) Object.assign(roy, { payment: never, payout: never, transfer: never, gift: never, player: never, players: never, bank: never, join: never });
   for (const k of Object.keys(require.cache)) if (/[\\/]src[\\/]/.test(k)) delete require.cache[k];
   eco = require('../src/economy'); mines = require('../src/mines'); roy = require('../src/roy'); braquage = require('../src/braquage'); jackpots = require('../src/jackpots');
-  roy.setLog((l) => logs.push(l)); jackpots.setDraw(() => Infinity); // pas de jackpot par hasard
+  roy.setLog((l) => logs.push(l)); jackpots.setDraw(() => Infinity); // pas de jackpot par hasard (le test du jackpot le force)
 }
 const files = () => fs.readdirSync(tmp).forEach((f) => fs.rmSync(path.join(tmp, f)));
 const play = (id, bet) => eco.charge(id, 'mines', () => mines.start({ userId: id, channelId: 'c', bet, mines: 3 }));
@@ -85,9 +86,9 @@ const lose = (g) => mines.reveal(g.id, g.userId, [...g.board][0]);
   ok(r.ok && api.players.get(A) === 900 && eco.balance(A) === 900 && api.moves[0].reason === 'Mise aux mines' && eco.bank() === api.bank - 100 && queue().length === 0, 'mise prélevée avant la partie, pas encore à la banque');
   let g = r.game; win(g);
   const due = g.result.payout;
-  ok(due > 100 && eco.balance(A) === 900 + due && eco.bank() === api.bank - due, 'gain compté tout de suite, versé juste après');
+  ok(due > 100 && eco.balance(A) === 900 + due && gross() === api.bank - due, 'gain compté tout de suite, versé juste après');
   await drain();
-  ok(api.players.get(A) === 900 + due && api.moves.length === 2 && api.moves[1].reason === 'Gain aux mines' && eco.bank() === api.bank && api.total() === total, 'gain versé une seule fois');
+  ok(api.players.get(A) === 900 + due && api.moves.length === 2 && api.moves[1].reason === 'Gain aux mines' && gross() === api.bank && api.total() === total, 'gain versé une seule fois');
   r = await play(X, 100);
   ok(r.reason === 'account' && /pas encore de compte ROY/.test(eco.moneyWhy(r)) && !mines.busy(X) && queue().length === 0, 'membre sans compte ROY : refusé, avec la marche à suivre');
   r = await play(B, 9000);
@@ -161,10 +162,10 @@ const lose = (g) => mines.reveal(g.id, g.userId, [...g.board][0]);
   ok(r.amount === 500 && api.players.get(C) === c0 + 500 && api.bank === bank0 - 500 && api.total() === total && eco.claimDaily(X).reason === 'account', 'quotidien : payé par la banque ; pas sans compte ROY');
 
   // ---------- jackpot ----------
-  const jack = eco.load(); jack.jackpots = { petit: 179_999, mega: 0 }; fs.writeFileSync(process.env.ECONOMY_FILE, JSON.stringify(jack));
+  const jack = eco.load(); jack.jackpot = 99_900; jackpots.setDraw(() => 0); fs.writeFileSync(process.env.ECONOMY_FILE, JSON.stringify(jack));
   const a1 = api.players.get(A); api.moves.length = 0;
   r = await play(A, 100); api.fail = ['lost']; lose(r.game); await drain();
-  ok(api.players.get(A) === a1 - 100 + 1000 && api.moves.map((m) => m.reason).join() === 'Mise aux mines,Petit jackpot aux mines' && api.total() === total, 'jackpot : versé une seule fois par la banque, même si la réponse se perd');
+  ok(api.players.get(A) === a1 - 100 + 1000 && api.moves.map((m) => m.reason).join() === 'Mise aux mines,Jackpot aux mines' && api.total() === total, 'jackpot : versé une seule fois par la banque, même si la réponse se perd');
 
   // ---------- API lente : la partie démarre sans attendre ----------
   await drain(); mines.resetForTests(); boot(); await eco.refresh();

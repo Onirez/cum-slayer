@@ -6,6 +6,7 @@
  */
 
 const jackpots = require('../src/jackpots');
+const economy = require('../src/economy');
 const { ASSET_V, GAMES, COINS, esc, linked, fr, icon, avatar, amount, layout } = require('./shell');
 
 // Règle du jeu, et pour les duels la partie trop courte pour être récompensée.
@@ -78,25 +79,22 @@ function bets({ user, salle, boards = null }) {
 }
 
 // ---------- jackpots ----------
-// Les deux compteurs, sur l'accueil et sous la mise des jeux concernés. casino.js les tient à jour (pots). now : { mega, petit }, vide
-// quand la banque est fermée ou vide.
+// Le compteur, sur l'accueil et sous la mise des jeux concernés. casino.js le tient à jour (pots). now : { jackpot }, vide quand la
+// banque est fermée ou vide.
 function counters(now) {
-  return jackpots.POTS.map((p) => {
-    const n = now[p.key] ?? p.start;
-    return `<div class="jk-pot jk-${p.key}" data-jackpot="${p.key}" data-from="${p.start}" data-to="${p.max}"><h2>${p.name}</h2>
-        <p class="jk-num" role="img" aria-label="${fr(n)} ROY"><span>${[...fr(n)].map((c) => (c.trim() ? `<i>${c}</i>` : `<span>${c}</span>`)).join('')}</span><img src="/static/roy.png" alt=""></p>
-        <p class="jk-bar"><i style="--p:${((100 * (n - p.start)) / (p.max - p.start)).toFixed(1)}%"></i>Tombe avant ${fr(p.max)}</p></div>`;
-  }).join('');
+  const n = now.jackpot ?? 0;
+  return `<div class="jk-pot jk-mega" data-jackpot="jackpot"><h2>Jackpot</h2>
+        <p class="jk-num" role="img" aria-label="${fr(n)} ROY"><span>${[...fr(n)].map((c) => (c.trim() ? `<i>${c}</i>` : `<span>${c}</span>`)).join('')}</span><img src="/static/roy.png" alt=""></p></div>`;
 }
-const AT = { mines: 'aux mines', pont: 'au pont', roulette: 'à la roulette' };
+const AT = { mines: 'aux mines', pont: 'au pont', roulette: 'à la roulette', blackjack: 'au blackjack', cascade: 'à la cascade', hilo: 'à plus haut ou plus bas' };
 const ago = (at) => { const min = Math.floor((Date.now() - at) / 60_000); return min < 1 ? 'à l’instant' : min < 60 ? `il y a ${min} min` : min < 1440 ? `il y a ${Math.floor(min / 60)} h` : `il y a ${Math.floor(min / 1440)} j`; };
 // last : dernier gagnant { id, name, avatar, amount, game, at }, sans id ni nom s'il est en opt-out.
 function jackpotBand(now, last) {
-  return `<section class="jk" data-jackpots aria-label="Jackpots"${now.mega ? '' : ' hidden'}><div class="jk-in">
+  return `<section class="jk" data-jackpots aria-label="Jackpot"${now.jackpot === undefined ? ' hidden' : ''}><div class="jk-in">
     ${counters(now)}
-    <div class="jk-how"><p>Chaque partie misée aux mines, au pont ou à la roulette peut en faire tomber un, <b>même perdue</b>.</p>
+    <div class="jk-how"><p>Chaque partie misée à l’un de ces jeux peut le faire tomber, <b>même perdue</b>.</p>
       <div class="jk-games">${jackpots.GAMES.map((k) => `<a class="btn dark" href="/casino?jeu=${k}">${icon(k)}${GAMES[k][0]}</a>`).join('')}</div>
-      <p class="jk-last">${last ? `Dernier gagnant : ${last.id ? `<a href="/membres/${esc(last.id)}">${esc(last.name || 'Quelqu’un')}</a>` : 'quelqu’un'}, <b>+${fr(last.amount)}</b> ${AT[last.game]}, ${ago(last.at)}.` : 'Personne n’en a encore fait tomber. À toi l’honneur.'}</p></div>
+      <p class="jk-last">${last ? `Dernier gagnant : ${last.id ? `<a href="/membres/${esc(last.id)}">${esc(last.name || 'Quelqu’un')}</a>` : 'quelqu’un'}, <b>+${fr(last.amount)}</b> ${AT[last.game]}, ${ago(last.at)}.` : 'Personne ne l’a encore fait tomber. À toi l’honneur.'}</p></div>
   </div><img class="jk-art" src="/static/deco-jackpot.webp" alt="" width="640" height="673"></section>`;
 }
 
@@ -151,7 +149,7 @@ function gamePage({ user, demo, jeu, kind = '', attrs = '', state, panel, back, 
   <div class="cs-frame">
     <div class="cs-table">
       <form class="cs-panel" data-panel autocomplete="off">${panel}${lucky(jeu) ? `
-      <section class="jk jk-side" data-jackpots aria-label="Jackpots"${state.me.jackpots.mega ? '' : ' hidden'}><div class="jk-in">${counters(state.me.jackpots)}</div></section>` : ''}</form>
+      <section class="jk jk-side" data-jackpots aria-label="Jackpot"${state.me.jackpots.jackpot === undefined ? ' hidden' : ''}><div class="jk-in">${counters(state.me.jackpots)}</div></section>` : ''}</form>
       <div class="cs-stage" data-stage><noscript>Le casino a besoin de JavaScript.</noscript></div>
     </div>
     <div class="cs-bar"><div><button type="button" class="cs-tool" data-theatre aria-pressed="false" aria-label="Mode théâtre" title="Mode théâtre">${icon('theatre')}</button><button type="button" class="cs-tool" data-sound aria-pressed="true" aria-label="Son" title="Son">${icon('sound')}${icon('mute')}</button><a class="cs-tool" href="#regles" aria-label="Règles du jeu" title="Règles du jeu">${icon('info')}</a></div><b aria-hidden="true">cûm slayer</b><span>${back}${lucky(jeu) ? ', plus les jackpots' : ''}</span></div>
@@ -159,7 +157,7 @@ function gamePage({ user, demo, jeu, kind = '', attrs = '', state, panel, back, 
   <div class="cs-about" id="regles" tabindex="-1">
     <i class="cs-thumb cs-poster-${jeu}" style="background-image:url(/static/casino-${jeu}.webp?v=${ASSET_V})" aria-hidden="true"></i>
     <div><h1>${name}</h1><p class="lead">${hook}</p><dl class="cs-stats" data-stats></dl></div>
-    <p class="cs-rules">${rule}${lucky(jeu) ? ' Chaque partie misée peut aussi faire tomber un jackpot, gagnée ou perdue : plus tu mises, plus tu as de chances.' : ''} ${COINS}</p>
+    <p class="cs-rules">${rule}${lucky(jeu) ? ' Chaque partie misée peut aussi faire tomber le jackpot, gagnée ou perdue : plus tu mises, plus tu as de chances.' : ''}${jeu === 'blackjack' ? ' Au blackjack, une mise compte cinq fois moins.' : ''} ${COINS}</p>
   </div>
   ${bets({ user, salle })}
 </section>
@@ -196,7 +194,7 @@ const ROOMS = {
   bourse: (r) => ({
     go: 'Long', max: r.maxTrade, bet: 100, chips: [100, 500, 1000, 5000], label: 'Montant', back: `Frais ${r.fee} % à l’entrée et à la sortie`,
     extra: '<fieldset class="cs-seg"><legend>Sens</legend><div><label><input type="radio" name="sens" value="long" checked><span>Long : ça monte</span></label><label><input type="radio" name="sens" value="short"><span>Short : ça baisse</span></label></div></fieldset>' + ['take', 'stop'].map((n) => `<label class="cs-option cs-auto"><span>${n === 'take' ? 'Gain auto à' : 'Stop à'} <small>facultatif</small></span><span class="cs-field"><input name="${n}" inputmode="decimal" autocomplete="off" maxlength="6" placeholder="non"><b aria-hidden="true">%</b></span></label>`).join(''),
-    rule: `Chaque mouvement est nul en moyenne : aucune technique ne permet de gagner à coup sûr, et les frais de ${r.fee} % vont à la banque. Long : tu gagnes quand le cours monte. Short : tu gagnes quand il baisse, sans levier, et ta position est fermée d’office si le cours atteint 1,8 fois son prix d’entrée. « Gain auto » et « Stop » : de combien le cours doit bouger pour toi ou contre toi. De ${r.minTrade} à ${fr(r.maxTrade)} par position prise, ${fr(r.maxHeld)} détenus au plus. Le même portefeuille qu’avec /bourse sur Discord. Une position qui dépasse 10 % de la banque est vendue d’office.`,
+    rule: `Chaque mouvement est nul en moyenne : aucune technique ne permet de gagner à coup sûr, et les frais de ${r.fee} % vont à la banque. Long : tu gagnes quand le cours monte. Short : tu gagnes quand il baisse, sans levier, et ta position est fermée d’office si le cours atteint 1,8 fois son prix d’entrée. « Gain auto » et « Stop » : de combien le cours doit bouger pour toi ou contre toi. De ${r.minTrade} à ${fr(r.maxTrade)} par position prise, ${fr(r.maxHeld)} détenus au plus. Le même portefeuille qu’avec /bourse sur Discord. Une position qui dépasse ${economy.sharePct()} % de la banque est vendue d’office.`,
   }),
   casse: (r) => ({
     go: 'Monter le casse', max: r.maxStake, bet: r.minStake, chips: [r.minStake, 1000, 2500, r.maxStake], back: `De ${r.minTeam} à ${r.roles.length} complices`,
@@ -252,7 +250,7 @@ function casino(page) {
       <div class="cs-moves" data-moves hidden></div>
       ${SAY}`;
   return gamePage({ ...page, attrs: ` data-rules="${esc(JSON.stringify(rules))}"`, panel, back: `Rend ${RETURNS[jeu]} des mises`,
-    rule: `${TEXTS[jeu][0]} ${jeu === 'blackjack' ? 'Bien joué, il rend' : 'Il rend'} ${RETURNS[jeu]} des mises en moyenne. Mise de 0 à ${fr(rules.maxBet)}, 0 pour jouer pour le fun. Une partie ne peut pas gagner plus de 10 % de la banque. Même solde, même banque et mêmes règles que sur Discord.` });
+    rule: `${TEXTS[jeu][0]} ${jeu === 'blackjack' ? 'Bien joué, il rend' : 'Il rend'} ${RETURNS[jeu]} des mises en moyenne. Mise de 0 à ${fr(rules.maxBet)}, 0 pour jouer pour le fun. Une partie ne peut pas gagner plus de ${economy.sharePct()} % de la banque. Même solde, même banque et mêmes règles que sur Discord.` });
 }
 
 module.exports = { casino, casinoHome, casinoFeed, shelf };

@@ -56,8 +56,8 @@ function start({ userId, channelId, bet, risk = DEFAULT_RISK, balls = 1, now = D
   const best = drops.reduce((a, d) => (d.mult > a.mult ? d : a));
   const { payout, balance, capped } = economy.settle(userId, id, due, COMMAND_NAME);
   // Une salve compte pour une partie, avec son meilleur multiplicateur.
-  economy.recordCasino(userId, COMMAND_NAME, total, payout, best.mult, channelId === WEB);
-  const g = { id, userId, channelId, bet, risk, balls, state: 'done', at: now, message: null, result: { ...best, drops, payout, net: payout - total, balance, due: capped ? due : null, outcome: payout > total ? 'win' : payout === total ? 'push' : 'lose' } };
+  const jackpots = economy.recordCasino(userId, COMMAND_NAME, total, payout, best.mult, channelId === WEB);
+  const g = { id, userId, channelId, bet, risk, balls, state: 'done', at: now, message: null, result: { ...best, drops, payout, net: payout - total, balance: jackpots.length ? economy.balance(userId) : balance, jackpots, due: capped ? due : null, outcome: payout > total ? 'win' : payout === total ? 'push' : 'lose' } };
   games.set(id, g);
   return { ok: true, game: g };
 }
@@ -114,12 +114,14 @@ function gameMessage(g, rand = Math.random) {
       color: r.outcome === 'win' ? 0x57f287 : r.outcome === 'push' ? 0x4f545c : 0xed4245,
       title: `🔻 Cascade · ${many ? `${g.balls} billes` : x(r.mult)} · ${signed(r.net)}`,
       description: [
+        economy.jackpotWonLine(r.jackpots),
         `Partie de <@${g.userId}> · risque ${RISKS[g.risk].label.toLowerCase()}${many ? '' : ` · case ${r.slot + 1} sur ${ROWS + 1}`}`,
         // Plusieurs billes : leurs cases dans l'ordre, les gagnantes en gras.
         many ? r.drops.map((d) => (d.mult > 1 ? `**${x(d.mult)}**` : x(d.mult))).join(' · ') : `\`\`\`\n${board(r.path)}\n\`\`\``,
         `*${phrase(g, rand)}*`,
         `${economy.coin()} Mise **${many ? `${g.balls} × ` : ''}${fmt(g.bet)}** → **${signed(r.net)}** · Solde ${economy.money(r.balance)}${broke ? `\n${broke}` : ''}${r.due ? `\n${economy.cappedLine(r.due, r.payout)}` : ''}`,
-      ].join('\n\n'),
+        economy.jackpotLine(total),
+      ].filter(Boolean).join('\n\n'),
       footer: { text: `Cases, du bord au centre : ${[...RISKS[g.risk].table].reverse().map(x).join(' · ')}` },
     }],
     components: [{ type: 1, components: [

@@ -8,6 +8,7 @@ const path = require('path');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'roulette-'));
 process.env.ECONOMY_FILE = path.join(tmp, 'economy.json');
 const eco = require('../src/economy');
+const gross = () => eco.bank() + Math.floor(eco.load().jackpot / 100); // banque, jackpot mis de côté compris
 let cash = eco.useLocal({ bank: 1_000_000 });
 const r = require('../src/roulette');
 
@@ -43,7 +44,7 @@ ok(put(C, [['rouge', 0]]).reason === 'spinning' && r.clear(g.id, A).reason === '
 ok(r.nextEvent() === NOW + 2600 && r.sweep(NOW + 1000).length === 1 && eco.balance(A) === 50_830 && /▸/.test(r.gameMessage(g, NOW + 1000).embeds[0].description) && r.gameMessage(g, NOW + 6000).embeds[0].description.includes('▸ ⚫\u206017 ◂') && r.gameMessage(g, NOW).components.flatMap((c) => c.components).filter((b) => b.custom_id).every((b) => b.disabled), 'la bille ralentit jusqu\'au numéro, cases fermées');
 r.sweep(NOW + r.SPIN_MS);
 const p = g.players.get(A);
-ok(g.state === 'done' && p.payout === 240 + 1800 && eco.balance(A) === 50_830 + 2040 && eco.bank() === 1e6 + 170 - 2040 && Object.keys(eco.load().pending).length === 0, 'réglé : noir ×2, numéro ×36, la banque paie');
+ok(g.state === 'done' && p.payout === 240 + 1800 && eco.balance(A) === 50_830 + 2040 && gross() === 1e6 + 170 - 2040 && Object.keys(eco.load().pending).length === 0, 'réglé : noir ×2, numéro ×36, la banque paie');
 ok(eco.casinoOf(A).roulette.net === 1870 && eco.casinoOf(A).roulette.mult === 12 && !eco.casinoOf(B).roulette && r.past()[0] === 17, 'bilan noté (pas les mises à 0), numéro gardé dans les derniers');
 const end = r.gameMessage(g);
 ok(/17 noir/.test(end.embeds[0].title) && /\+1 870/.test(T(end)) && /pour le fun/.test(T(end)) && end.allowed_mentions.parse.length === 0, 'message de fin : numéro, gains, sans ping');

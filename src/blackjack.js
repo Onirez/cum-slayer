@@ -130,12 +130,12 @@ function settle(g, timeout = false) {
   // La banque encaisse la mise et paie (au plus ce qu'elle a).
   const { payout, balance, capped } = economy.settle(g.userId, g.id, due, COMMAND_NAME);
   const net = payout - totalBet(g);
-  economy.recordCasino(g.userId, COMMAND_NAME, totalBet(g), payout, null, g.channelId === WEB);
+  const jackpots = economy.recordCasino(g.userId, COMMAND_NAME, totalBet(g), payout, null, g.channelId === WEB);
   games.delete(g.id);
   finished.set(g.id, { userId: g.userId, channelId: g.channelId, bet: g.baseBet, at: Date.now() });
   g.state = 'done';
   const outcome = results.length === 1 ? results[0].outcome : (net > 0 ? 'win' : net < 0 ? 'lose' : 'push');
-  g.result = { outcome, payout, net, balance, timeout, hands: results, due: capped ? due : null };
+  g.result = { outcome, payout, net, balance: jackpots.length ? economy.balance(g.userId) : balance, jackpots, timeout, hands: results, due: capped ? due : null };
   return g;
 }
 
@@ -305,6 +305,7 @@ function gameMessage(g, rand = Math.random) {
         playerLines(g, false),
         `${chip()} Mise **${fmt(totalBet(g))}** · Solde **${fmt(bal)}**`,
         turn,
+        economy.jackpotLine(totalBet(g)),
       ].filter(Boolean).join('\n\n'),
       footer: { text: `${DECKS} paquets remélangés à chaque partie · blackjack payé 3:2 · le croupier tire à 16 et sur 17 souple` },
     }],
@@ -324,6 +325,7 @@ function resultMessage(g, rand = Math.random) {
       color: COLOR[r.outcome === 'bust' ? 'lose' : r.outcome],
       title: `${TITLE[r.outcome]} · ${signed(r.net)}`,
       description: [
+        economy.jackpotWonLine(r.jackpots),
         `Partie de <@${g.userId}>`,
         dealerLine(g, false),
         playerLines(g, true),
@@ -331,6 +333,7 @@ function resultMessage(g, rand = Math.random) {
         `${chip()} Mise **${fmt(totalBet(g))}**${doubled ? ' (doublée)' : ''} → **${signed(r.net)}** · Solde **${fmt(r.balance)}**`,
         economy.brokeText(g.userId),
         r.due ? economy.cappedLine(r.due, r.payout) : null,
+        economy.jackpotLine(totalBet(g)),
       ].filter(Boolean).join('\n\n'),
     }],
     components: replayButtons(g),

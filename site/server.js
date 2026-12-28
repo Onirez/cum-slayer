@@ -262,7 +262,11 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
       const own = user.id === id;
       const prof = data.publicProfile(id, canRead);
       if (!prof) {
-        send(res, own ? 200 : 404, own ? V.noProfile({ user, demo }) : V.notFound({ user, demo }));
+        // Au casino sans avoir écrit sur le serveur : pas de fiche, mais ses chiffres de casino.
+        const record = /^\d{15,22}$/.test(id) ? casino?.record(user, id) : null;
+        const who = record && (record.balance !== null || record.games.length) ? data.person(id) || (own ? user : null) : null;
+        if (who) send(res, 200, V.memberPage({ user, demo, p: { id, name: who.name || 'Quelqu’un', avatar: who.avatar || null }, mem: null, own, record }));
+        else send(res, own ? 200 : 404, own ? V.noProfile({ user, demo }) : V.notFound({ user, demo }));
         return true;
       }
       const mem = data.memoryFor(user.id, id, canRead);

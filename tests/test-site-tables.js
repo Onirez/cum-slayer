@@ -67,14 +67,6 @@ function reset({ n = 17, deck = null } = {}) {
   ok(casino.state(A, 'roulette', { fresh: true }).game === null && (await ro(A, 'constructor', { id })).ok === false, 'roulette : page rouverte sans le vieux tour, action inconnue refusée');
   r = await ro(A, 'jouer', { mises: [['d1', 100]] });
   ok(r.game.id !== id && (await ro(A, 'reprendre', { id: r.game.id })).me.balance === 2850 && (await ro(A, 'etat')).game.cancelled, 'roulette : mises reprises, tour annulé');
-  // Jackpot : envoyé une fois le tour réglé, avec le nom de celui qui le fait tomber.
-  fs.writeFileSync(process.env.ECONOMY_FILE, JSON.stringify({ ...eco.load(), jackpots: { petit: 179_999, mega: 0 } }));
-  r = await ro(A, 'jouer', { mises: [['rouge', 100]] });
-  await ro(A, 'lancer', { id: r.game.id });
-  const spinning = text((await ro(B, 'etat')).game);
-  roulette.sweep(Date.now() + roulette.SPIN_MS);
-  r = await ro(B, 'etat'); await wait(5);
-  ok(!spinning.includes('jackpot') && r.game.players[0].payout === 0 && r.game.players[0].jackpots[0].amount === 1000 && r.me.jackpots.petit === 100 && text(last(sent.at(-1))).includes('Petit jackpot : +1 000 ROY pour <@100000000000000001>'), 'roulette : jackpot montré à toute la table, des deux côtés');
 
   // ---------- poker ----------
   // Dans l'ordre des sièges : Alice as, Bob rois, Dan 7-2 ; puis les cinq cartes communes.

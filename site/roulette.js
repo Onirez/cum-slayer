@@ -32,7 +32,7 @@ function createRoulette({ face, post = () => {}, sync = () => {}, log = () => {}
   const viewOf = (g) => ({
     id: g.id, state: g.state, deadline: g.deadline,
     players: [...g.players.values()].map((p) => ({ id: p.id, ...face(p.id), bets: [...p.bets], stake: p.stake, ready: p.ready, payout: p.payout, due: p.due || null,
-      ...(p.jackpots?.length ? { jackpots: p.jackpots.map(({ name, amount }) => ({ name, amount })) } : {}) })),
+      })),
     ...(g.state === 'bets' ? {} : { n: g.n, spinAt: g.spinAt }),
     ...(g.state === 'done' ? { cancelled: Boolean(g.result.cancelled), phrase: g.result.cancelled ? '' : roulette.phrase(g).replace(/'/g, '’') } : {}),
   });

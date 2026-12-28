@@ -10,6 +10,8 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-casino-'));
 process.env.ECONOMY_FILE = path.join(tmp, 'economy.json');
 process.env.USERMEM_DIR = path.join(tmp, 'users');
 const eco = require('../src/economy');
+const jackpotRules = require('../src/jackpots');
+const gross = () => eco.bank() + Math.floor(eco.load().jackpot / 100); // banque, jackpot mis de côté compris
 let cash = null; // caisse en mémoire (src/economy.js, useLocal)
 const mines = require('../src/mines');
 const pont = require('../src/pont');
@@ -46,7 +48,7 @@ r = await act(A, 'mines', 'jouer', { mise: '0', mines: 3 });
 ok(!r.ok && r.game.id === g.id, 'mines : une seule partie à la fois');
 r = await act(A, 'mines', 'encaisser', { id: g.id });
 ok(r.ok && r.game.state === 'done' && r.game.result.net === 140 && r.me.balance === 1140 && r.game.board.length === 3 && r.game.result.phrase, 'mines : encaissé, grille montrée à la fin');
-ok(r.me.stats.games === 1 && r.me.stats.net === 140 && eco.bank() === BANK - 140, 'mines : bilan et banque communs');
+ok(r.me.stats.games === 1 && r.me.stats.net === 140 && gross() === BANK - 140, 'mines : bilan et banque communs');
 ok((await act(A, 'mines', 'etat')).game.result.phrase === r.game.result.phrase, 'phrase de fin tirée une seule fois');
 ok(casino.state(A, 'mines', { fresh: true }).game === null, 'page rouverte : une partie finie ne ressort pas');
 await act(A, 'mines', 'jouer', { mise: '0', mines: 15 });
@@ -75,13 +77,15 @@ ok(/prison/.test((await act(A, 'pont', 'jouer', { mise: '10' })).error) && (awai
 reset();
 
 // ---------- jackpots ----------
-const fill = (fed, wins = []) => fs.writeFileSync(process.env.ECONOMY_FILE, JSON.stringify({ ...eco.load(), jackpots: fed, jackpotWins: wins }));
-fill({ petit: 179_950, mega: 900_000 });
+const fill = (fed, wins = []) => fs.writeFileSync(process.env.ECONOMY_FILE, JSON.stringify({ ...eco.load(), jackpot: fed, jackpotWins: wins }));
+fill(99_900);
 r = await act(A, 'mines', 'jouer', { mise: '100', mines: 3 });
-ok(r.me.jackpots.petit === 999 && r.me.jackpots.mega === 5500 && !text(r.game).includes('jackpot'), 'jackpots : montants à jour, rien d\'annoncé pendant la partie');
+ok(r.me.jackpots.jackpot === 999 && !text(r.game).includes('jackpot'), 'jackpots : montants à jour, rien d\'annoncé pendant la partie');
 g = mines.of(A.id);
+jackpotRules.setDraw(() => 0);
 r = await act(A, 'mines', 'case', { id: g.id, n: [...g.board][0] });
-ok(r.game.result.net === -100 && text(r.game.result.jackpots) === '[{"name":"Petit jackpot","amount":1000}]' && r.me.balance === 1900 && r.me.jackpots.petit === 100, 'jackpots : gagné avec une partie perdue, solde et compteur à jour');
+jackpotRules.setDraw(() => Infinity);
+ok(r.game.result.net === -100 && text(r.game.result.jackpots) === '[{"name":"Jackpot","amount":1000}]' && r.me.balance === 1900 && r.me.jackpots.jackpot === 0, 'jackpots : gagné avec une partie perdue, solde et compteur à jour');
 cash.setBank(0);
 ok(text(casino.state(A, 'mines').me.jackpots) === '{}' && text(casino.salle(A).jackpots) === '{}', 'jackpots : aucun montant quand la banque est vide');
 reset();
@@ -224,22 +228,27 @@ crash.resetForTests();
   const art = await Promise.all([...html.matchAll(/src="(\/static\/casino-[a-z0-9]+\.webp\?v=[0-9a-f]{10})"/g)].map((m) => fetch(base + m[1])));
   ok(art.length === 15 && art.every((r) => r.status === 200 && r.headers.get('content-type') === 'image/webp'), 'accueil : une illustration servie par jeu');
   ok(/Les plus riches/.test(html) && html.includes(`href="/membres/${HIDDEN}"`) === false && html.includes('href="/membres/100000000000000011"') && html.includes('7 850'.replace(' ', '\u202f')), 'accueil : classements, sans les membres en opt-out');
+  eco.recordCasino(B.id, 'mines', 100, 400, 4);
+  // Sans aucun message sur le serveur : pas de fiche, mais sa page montre son casino.
+  res = await fetch(`${base}/membres/${B.id}`, { headers: { cookie } });
+  const bare = await res.text();
+  ok(res.status === 200 && bare.includes('id="casino"') && /<h1>(Bob|Quelqu’un)<\/h1>/.test(bare) && !bare.includes('id="activite"') && (await fetch(`${base}/membres/123456789012345678`, { headers: { cookie } })).status === 404, 'membre jamais vu dans les salons : ses stats de casino, pas de 404');
   // Jackpots : le bandeau de l'accueil, les compteurs des trois jeux concernés.
   const digits = (h, key) => [...new RegExp(`data-jackpot="${key}".*?</p>`, 's').exec(h)[0].matchAll(/<i>(\d)<\/i>/g)].map((m) => m[1]).join('');
-  fill({ petit: 90_000, mega: 900_000 }, [{ id: HIDDEN, key: 'petit', amount: 612, game: 'pont', at: Date.now() - 3 * 3_600_000 }]);
+  fill(550_000, [{ id: HIDDEN, amount: 612, game: 'pont', at: Date.now() - 3 * 3_600_000 }]);
   html = await page('/casino');
-  ok(digits(html, 'mega') === '5500' && digits(html, 'petit') === '550' && html.includes('quelqu’un, <b>+612</b> au pont, il y a 3 h') && !html.includes(HIDDEN) && html.split('class="cs-tag"').length === 4 && (await fetch(`${base}/static/deco-jackpot.webp`)).status === 200, 'accueil : montants des jackpots, dernier gagnant sans nommer un membre en opt-out');
-  fill({}, [{ id: '100000000000000011', key: 'mega', amount: 4200, game: 'roulette', at: Date.now() }]);
+  ok(digits(html, 'jackpot') === '5500' && html.includes('quelqu’un, <b>+612</b> au pont, il y a 3 h') && !html.includes(HIDDEN) && html.split('class="cs-tag"').length === 6 && (await fetch(`${base}/static/deco-jackpot.webp`)).status === 200, 'accueil : montant du jackpot, dernier gagnant sans nommer un membre en opt-out');
+  fill(0, [{ id: '100000000000000011', amount: 4200, game: 'roulette', at: Date.now() }]);
   ok(/<a href="\/membres\/100000000000000011">.*<b>\+4\u202f200<\/b> à la roulette, à l’instant/.test(await page('/casino')), 'accueil : dernier gagnant');
   const inGame = await Promise.all(['mines', 'pont', 'roulette', 'blackjack', 'crash', 'poker'].map((k) => page(`/casino?jeu=${k}`)));
-  ok(inGame.map((h) => h.includes('data-jackpot="mega"') && h.includes('plus les jackpots')).join() === 'true,true,true,false,false,false', 'jackpots : compteurs sur les trois jeux concernés seulement');
+  ok(inGame.map((h) => h.includes('data-jackpot="jackpot"') && h.includes('tomber le jackpot')).join() === 'true,true,false,true,false,false', 'jackpot : compteur sur les jeux concernés seulement');
   cash.setBank(0);
   ok(/class="jk" data-jackpots[^>]* hidden/.test(await page('/casino')), 'accueil : bandeau caché quand la banque est vide');
   cash.setBank(BANK);
-  eco.recordCasino(A.id, 'pont', 100, 0, 0); fill({ petit: 179_999 }); eco.recordCasino(A.id, 'pont', 100, 0, 0);
+  fill(99_900); jackpotRules.setDraw(() => 0); eco.recordCasino(A.id, 'pont', 100, 0, 0); jackpotRules.setDraw(() => Infinity);
   cash.credit(A.id, -1000);
   const seen = await (await post({ jeu: 'blackjack', action: 'salle' })).json();
-  ok(seen.jackpots.petit === 100 && seen.mine.split('<b class="jk-word">Jackpot</b>').length === 2, 'parties récentes : « Jackpot » à la place du multiplicateur, compteurs relus par la page');
+  ok(seen.jackpots.jackpot === 0 && seen.mine.split('<b class="jk-word">Jackpot</b>').length === 2, 'parties récentes : « Jackpot » à la place du multiplicateur, compteurs relus par la page');
   html = await page('/casino');
   // La salle : parties récentes et compteurs, relus par la page.
   eco.recordCasino(HIDDEN, 'mines', 100, 250, 2.5);
