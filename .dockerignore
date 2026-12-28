@@ -53,6 +53,10 @@ assets/*
 !assets/crown-emojis/*.gif
 !assets/pluie-emojis
 !assets/pluie-emojis/*.gif
+!assets/slot-emojis
+!assets/slot-emojis/*.png
+!assets/slot-emojis/*.svg
+!assets/slot-emojis/*.gif
 site/demo
 site/bridge
 site/README.md

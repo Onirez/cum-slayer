@@ -180,7 +180,7 @@
         for (const b of all('[data-loan]')) { b.hidden = !me.loan; b.textContent = `Emprunter ${fmt(me.loan)}`; b.title = `La banque reprendra ${fmt(me.loanDue)} sur ton prochain quotidien`; }
         const crown = el.querySelector('[data-crown]');
         crown.hidden = !me.crown;
-        if (me.crown) crown.querySelector('dd').replaceChildren(img(`crown-${me.crown.level}.png`, 'purse-crown'), `${me.crown.level}/${me.crown.max}${me.crown.level < me.crown.max ? ' · /roy couronne' : ''}`);
+        if (me.crown) crown.querySelector('dd').replaceChildren(img(`crown-${me.crown.level}.png`, 'purse-crown'), `${me.crown.level}/${me.crown.max}`);
         const jail = el.querySelector('[data-jail]');
         jail.hidden = !(me.jail > Date.now());
         jail.querySelector('dd').textContent = jail.hidden ? '' : `jusqu’à ${hour(me.jail)}`;
@@ -587,6 +587,8 @@
       if (count) body.mines = Number(count.value);
       const risk = form.elements.namedItem('risque');
       if (risk) body.risque = risk.value;
+      const slot = form.elements.namedItem('machine');
+      if (slot) body.machine = slot.value;
       if (auto) body.auto = auto.value;
       if (game.spam) volley(body); else act(body);
     }
@@ -1239,5 +1241,5 @@
     };
   }
 
-  const GAMES = { cascade: cascadeGame, mines: minesGame, pont: pontGame, hilo: hiloGame, blackjack: blackjackGame, crash: crashGame };
+  const GAMES = { slots: window.casinoSlots, cascade: cascadeGame, mines: minesGame, pont: pontGame, hilo: hiloGame, blackjack: blackjackGame, crash: crashGame };
 })();

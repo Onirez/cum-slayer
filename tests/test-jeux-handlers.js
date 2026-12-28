@@ -407,6 +407,23 @@ const onlyCurve = (m) => m.components.flatMap((r) => r.components).every((b) => 
   assert.ok(/déjà traitée/.test((await tap(A, againId))[0].content) && eco.balance(A) === rich - 10_000 && eco.crownsOf(A) === 2, 'couronne : le même bouton ne paie pas deux fois');
   cash.credit(A, 10_000 - 40_000);
 
+  // /slots : les rouleaux tournent, puis le résultat ; « Relancer » réservé au joueur.
+  {
+    const S = '191919191919191919';
+    cash.credit(S, 1000);
+    const shown = [];
+    const slot = (inter) => ({ ...inter, editReply: async (r) => { shown.push(r); }, reply: async (r) => { shown.push(r); }, update: async (r) => { shown.push(r); } });
+    const ended = () => shown.at(-1)?.components?.[0]?.components[0]?.custom_id?.startsWith('sl:again:');
+    client.emit('interactionCreate', slot(cmd(S, 'slots', { mise: 10, machine: 'tresor' })));
+    for (let i = 0; i < 300 && !ended(); i++) await wait();
+    assert.ok(/tournent/.test(shown[0].embeds[0].description) && !shown[0].components.length && ended(), '/slots : rouleaux puis résultat');
+    const againSlot = shown.at(-1).components[0].components[0].custom_id;
+    shown.length = 0;
+    client.emit('interactionCreate', slot(button(B, againSlot)));
+    await wait();
+    assert.ok(shown.length === 1 && shown[0].flags === 64, '/slots : relance refusée à un autre');
+  }
+
   // Bouton « Prendre mon quotidien » : son solde se met à jour ; ailleurs, réponse publique ; déjà pris, refus privé.
   const [D1, D2] = ['131313131313131313', '141414141414141414'];
   client.emit('interactionCreate', sub(D1, 'roy', 'solde'));

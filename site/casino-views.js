@@ -15,6 +15,7 @@ const TEXTS = {
   roulette: ['Une seule table pour tout le monde. Choisis la valeur de ton jeton et pose-le sur les cases qui te plaisent : la bille part trente secondes après la première mise, ou dès que tous les joueurs l’ont lancée.'],
   mines: ['Vingt cases, et des mines cachées dedans. Chaque case sûre fait monter le gain, une mine fait tout perdre. Encaisse quand tu veux. Plus il y a de mines, plus ça monte vite.'],
   cascade: ['Lâche une bille en haut des clous : à chaque rangée elle part à gauche ou à droite, puis tombe dans une case qui multiplie ta mise. Les bords paient gros et tombent rarement, le milieu rend moins que la mise. Plus le risque est haut, plus l’écart est grand.'],
+  slots: ['Trois machines à sous : Les Trois Cochons (casques et grand méchant loup), La Tournée de Minuit (la hotte à paliers) et Le Trésor du Royaume (les symboles tombent, les orbes multiplient). Le gain maximal d’un tour est de ×500, et la banque doit pouvoir payer cinquante fois la mise.'],
   pont: ['Dix rangées de deux vitres : une tient, l’autre casse. Chaque rangée traversée double le gain. Encaisse avant la chute, ou va au bout pour ×993,28.'],
   hilo: ['Une carte est retournée : la suivante sera-t-elle plus haute ou plus basse ? L’as est la plus basse, le roi la plus haute. Chaque bonne réponse multiplie le gain, d’autant plus que le pari était risqué ; une mauvaise fait tout perdre. Encaisse quand tu veux.'],
   baccarat: ['Deux mains, le joueur et la banque : la plus proche de 9 gagne, on ne garde que le dernier chiffre. Tu ne fais que miser sur l’une des deux, ou sur l’égalité : les tirages suivent les règles classiques. Une égalité rend les mises posées sur le joueur et sur la banque. Une seule table pour tout le monde.'],
@@ -27,7 +28,7 @@ const TEXTS = {
   echecs: ['Glisse une pièce ou touche-la, puis touche sa case d’arrivée. Toutes les règles y sont : roque, prise en passant, promotion, pat et nulles. Dix minutes par coup, sinon la partie est perdue.', 'moins de deux coups chacun'],
   puissance4: ['Touche une colonne pour y lâcher ton jeton. Le premier qui en aligne quatre, en ligne, en colonne ou en diagonale, a gagné. Entre membres, chaque jeton aligné en plus rapporte 50 ROY de plus. Trois minutes par coup, sinon la partie est perdue.', 'moins de trois coups chacun'],
 };
-const HOUSE = ['blackjack', 'roulette', 'baccarat', 'mines', 'cascade', 'pont', 'hilo', 'crash', 'bourse']; // contre la banque ; les autres se jouent entre membres
+const HOUSE = ['blackjack', 'roulette', 'baccarat', 'mines', 'slots', 'cascade', 'pont', 'hilo', 'crash', 'bourse']; // contre la banque ; les autres se jouent entre membres
 const SHARED = ['poker', 'chaos', 'casse', 'pfc', 'echecs', 'puissance4'];
 const DUELS = ['pfc', 'echecs', 'puissance4'];
 const lucky = (k) => jackpots.GAMES.includes(k); // jeu où un jackpot peut tomber
@@ -234,17 +235,17 @@ function roomPage({ user, demo, jeu, state, rules, salle }) {
 }
 
 // Blackjack, mines, cascade, pont, plus haut ou plus bas et crash : contre la banque.
-const RETURNS = { blackjack: '99,4 %', mines: '97 %', cascade: '97 %', pont: '97 %', hilo: '97 %', crash: '97 %' };
+const RETURNS = { blackjack: '99,4 %', mines: '97 %', cascade: '97 %', slots: '96 %', pont: '97 %', hilo: '97 %', crash: '97 %' };
 // La boutique : pas de table ni de mise, des étals. site/public/boutique.js les remplit.
 function shopPage({ user, demo, state }) {
-  const shelfBox = (id, title) => `<section class="sh-box sh-${id}"><h2>${title}</h2><div${id === 'titles' ? '' : ` data-${id}`}>${id === 'titles' ? '<ul data-titles></ul>' : ''}</div></section>`;
+  const shelfBox = (id, glyph, title) => `<section class="sh-box sh-${id}"><h2>${icon(glyph)} ${title}</h2>${id === 'titles' ? '<ul data-titles></ul>' : `<div data-${id}></div>`}</section>`;
   const body = `
 <section class="casino cs-boutique" data-jeu="boutique" data-room data-user="${esc(user.id)}" data-state="${esc(JSON.stringify(state))}">
   <h1>Boutique</h1>
   <p class="lead">Dépense tes ROY : tout va à la banque du Royaume, sauf la pluie, que les autres ramassent. ${COINS}</p>
   ${SAY}
   <noscript>La boutique a besoin de JavaScript.</noscript>
-  <div class="sh-grid">${shelfBox('rain', '🌧️ Pluie de ROY')}${shelfBox('crowns', '👑 Couronnes')}${shelfBox('titles', '🏷️ Titres')}${shelfBox('joker', '🃏 Joker de série')}</div>
+  <div class="sh-grid">${shelfBox('crowns', 'crown', 'Couronnes')}${shelfBox('rain', 'gift', 'Pluie de ROY')}${shelfBox('titles', 'star', 'Titres')}${shelfBox('joker', 'flame', 'Joker de série')}</div>
 </section>`;
   return layout({ title: 'Boutique', active: '/casino?jeu=boutique', jeu: 'boutique', user, demo, body });
 }
@@ -258,6 +259,7 @@ function casino(page) {
       <input type="range" name="mines" min="${rules.mines.min}" max="${rules.mines.max}" value="${rules.mines.start}"></label>`
     : jeu === 'crash' ? `<label class="cs-option cs-auto"><span>Encaissement auto <small>facultatif</small></span>
       <span class="cs-field"><input name="auto" inputmode="decimal" autocomplete="off" maxlength="6" placeholder="à la main"><b aria-hidden="true">×</b></span></label>`
+    : jeu === 'slots' ? '<input type="hidden" name="machine">'
     : jeu === 'cascade' ? `<fieldset class="cs-seg"><legend>Risque</legend><div>${Object.entries(rules.cascade.labels).map(([v, label]) => `<label><input type="radio" name="risque" value="${v}"${v === rules.cascade.risk ? ' checked' : ''}><span>${label}</span></label>`).join('')}</div></fieldset>` : '';
   const panel = `
       ${betField(rules.maxBet)}
