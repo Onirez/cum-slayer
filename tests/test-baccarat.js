@@ -70,7 +70,7 @@ r = bc.place({ channelId: '5', userId: U, bets: [['joueur', 100], ['banque', 100
 bc.sweep(r.deadline); bc.sweep(r.deadline);
 ok(r.winner === 'egalite' && eco.balance(U) === 1080, 'égalité : ×9, joueur et banque rendus');
 
-reset(null, 1250);
+reset(null, 2500);
 const no = bc.place({ channelId: '5', userId: U, bets: [['egalite', 100]], now: NOW });
 ok(no.reason === 'bank' && no.room === 31 && eco.balance(U) === 1000, 'mise que la banque ne pourrait pas payer : refusée avec le maximum');
 ok(bc.place({ channelId: '5', userId: U, bets: [['egalite', no.room]], now: NOW }).ok, 'le maximum annoncé passe');

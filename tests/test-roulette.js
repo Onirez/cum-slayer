@@ -62,7 +62,7 @@ put(A, [['rouge', 100]], NOW + 60_000); eco.open();
 ok(eco.balance(A) === 850, 'redémarrage : mises rendues');
 
 // ---------- banque ----------
-reset(5, 5000); // 20 % de la banque, 1 000 au plus pour toute la table
+reset(5, 10_000); // 10 % de la banque, 1 000 au plus pour toute la table
 cash.credit(A, 9000); cash.credit(B, 9000);
 const no = put(A, [['n5', 100]]);
 ok(no.reason === 'bank' && no.room === 28 && put(A, [['n5', 28]]).ok && put(B, [['n5', 5]]).reason === 'bank' && r.roomFor('n5') === 0, 'numéro : refusé au-delà de ce que la banque peut payer, tous joueurs réunis');
