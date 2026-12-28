@@ -198,6 +198,12 @@ function createCasino({ person = () => ({}), players = () => [], discord = {}, l
 
   // ---------- parties et porte-monnaie ----------
   const pots = () => Object.fromEntries(economy.jackpotsNow().map((j) => [j.key, j.amount])); // { mega, petit } ; vide : pas de jackpot
+  // Plus grosse mise que la banque accepte au jeu ouvert, affichée sous le champ : un nombre, ou un par nombre de mines ou par risque.
+  const most = {
+    blackjack: () => blackjack.maxStake(), pont: () => pont.maxStake(), hilo: () => hilo.maxStake(),
+    mines: () => Object.fromEntries(Array.from({ length: mines.MAX_MINES - mines.MIN_MINES + 1 }, (_, i) => [mines.MIN_MINES + i, mines.maxStake(mines.MIN_MINES + i)])),
+    cascade: () => Object.fromEntries(Object.keys(cascade.RISKS).map((risk) => [risk, cascade.maxBet(risk)])),
+  };
   function wallet(id, jeu, now = Date.now()) {
     const s = economy.summary(id, now);
     const c = economy.casinoOf(id)[jeu];
@@ -205,6 +211,7 @@ function createCasino({ person = () => ({}), players = () => [], discord = {}, l
     return {
       balance: s.balance, bank: economy.bank() || (closed ? null : 0), streak: s.streak, closed, daily: closed ? null : economy.dailyOffer(id, now), dailyAt: economy.nextDailyAt(now), loan: economy.loanButtons(id, null, now).length ? economy.LOAN : 0, loanDue: economy.LOAN_DUE,
       jail: economy.jailedUntil(id, now) || null, jackpots: pots(), airdrop: closed ? null : airdrop.view(id, now),
+      most: economy.bank() && own(most, jeu) ? most[jeu]() : null,
       stats: c ? { games: c.games, net: c.net, best: c.best, mult: c.mult || null } : null,
     };
   }

@@ -136,7 +136,7 @@ function casinoHome({ user, demo, me, boards, last, salle }) {
 // ---------- jeux ----------
 function betField(max, value = max ? 100 : 0, label = 'Mise') {
   return `<label class="cs-bet"><span>${label}</span>
-        <span class="cs-field"><input name="mise" inputmode="text" maxlength="12" value="${value}" aria-describedby="cs-say"><img src="/static/roy.png" alt="" width="20" height="20">${max ? '<button type="button" class="cs-mini" data-half aria-label="Diviser la mise par deux">½</button><button type="button" class="cs-mini" data-double aria-label="Doubler la mise">2×</button><button type="button" class="cs-mini" data-max>Max</button>' : ''}</span></label>`;
+        <span class="cs-field"><input name="mise" inputmode="text" maxlength="12" value="${value}" aria-describedby="cs-say"><img src="/static/roy.png" alt="" width="20" height="20">${max ? '<button type="button" class="cs-mini" data-half aria-label="Diviser la mise par deux">½</button><button type="button" class="cs-mini" data-double aria-label="Doubler la mise">2×</button><button type="button" class="cs-mini" data-max>Max</button>' : ''}</span>${max ? '<small class="cs-limit" data-limit></small>' : ''}</label>`;
 }
 const chipRow = (list, label, text) => `<div class="cs-chips" role="group" aria-label="${label}">${list.map((n) => `<button type="button" class="cs-chip" data-mise="${n}">${text(n)}</button>`).join('')}</div>`;
 const SAY = '<p class="cs-say" id="cs-say" role="status" data-say></p>';

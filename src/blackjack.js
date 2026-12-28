@@ -160,6 +160,7 @@ function stand(id, userId, now = Date.now()) {
 }
 const canDouble = (g) => cur(g).cards.length === 2 && !cur(g).doubled && !cur(g).locked;
 // Doubler ou séparer : la banque doit pouvoir payer le gain de toute la mise, rallonge comprise.
+const maxStake = () => economy.maxStake(2.5, MAX_BET); // un blackjack paie 1,5 fois la mise en plus
 const bankCovers = (g) => economy.maxWin() >= totalBet(g) + cur(g).bet;
 function double(id, userId, now = Date.now()) {
   const c = check(id, userId); if (!c.ok) return c;
@@ -364,7 +365,7 @@ function commandPayload() {
   };
 }
 
-module.exports = {
+module.exports = { maxStake,
   COMMAND_NAME, BUTTON_RE, MODAL_RE, MIN_BET, MAX_BET, DECKS, COOLDOWN_MS, ACTION_MS, DEALER_STEP_MS, EMOJI_KEYS,
   newDeck, total, isSoft, isBlackjack, totalBet, canDouble, canSplit, start, abort, get, busy, of, live, hit, stand, double, split, dealerStep, replay, parseBet, sweep, resetForTests,
   cardIcon, backIcon, phrase, gameMessage, resultMessage, betModal, commandPayload,

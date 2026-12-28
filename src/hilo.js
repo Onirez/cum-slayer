@@ -49,6 +49,9 @@ const current = (g) => g.cards[g.cards.length - 1];
 const multiplier = (g, extra = null) => (g.picks.length || extra ? Math.floor(HOUSE * g.odds * (extra ? 13 / wins(current(g), extra) : 1) * 100 + 1e-9) / 100 : 1);
 const cashValue = (g, extra = null) => Math.min(g.cap, Math.floor(g.bet * multiplier(g, extra) + 1e-9));
 
+// Le plus petit premier gain possible : la seule mise que la banque refuse au départ est celle qui le dépasse.
+const maxStake = () => economy.maxStake(Math.floor(HOUSE * (13 / 12) * 100) / 100, MAX_BET);
+
 // next : cartes imposées (tests).
 function start({ userId, channelId, bet, now = Date.now(), next = null }) {
   if (!Number.isInteger(bet) || bet < MIN_BET || bet > MAX_BET) return { ok: false, reason: 'bet' };
@@ -220,7 +223,7 @@ function commandPayload() {
   };
 }
 
-module.exports = {
+module.exports = { maxStake,
   COMMAND_NAME, BUTTON_RE, MODAL_RE, MAX_STEPS, MIN_BET, MAX_BET, MAX_PAYOUT, ACTION_MS, COOLDOWN_MS, EMOJI_KEYS, RANKS,
   wins, hits, choice, multiplier, cashValue, current, start, abort, get, busy, of, live, guess, cashOut, replay, parseBet, sweep, resetForTests,
   phrase, gameMessage, resultMessage, betModal, commandPayload,

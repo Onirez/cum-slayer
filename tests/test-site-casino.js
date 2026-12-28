@@ -34,6 +34,10 @@ const act = (user, jeu, action, extra = {}) => casino.act(user, { jeu, action, .
 const text = (r) => JSON.stringify(r);
 
 (async () => {
+// ---------- mise max affichée ----------
+const eco0 = require('../src/economy'); const [bj, mi, ca] = ['blackjack', 'mines', 'cascade'].map((k) => casino.state(A, k).me.most);
+ok(bj === blackjack.maxStake() && eco0.maxWin() >= Math.floor(bj * 1.5) && (bj === blackjack.MAX_BET || eco0.maxWin() < Math.floor((bj + 1) * 1.5)) && mi[3] === mines.maxStake(3) && ca.moyen > 0 && casino.state(A, 'crash').me.most === null, 'mise max : celle que la banque accepte, par jeu');
+
 // ---------- mines ----------
 let r = await act(A, 'mines', 'jouer', { mise: '1k', mines: 3 });
 let g = mines.of(A.id);
