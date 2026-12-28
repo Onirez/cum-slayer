@@ -43,7 +43,7 @@ function createChaos({ face, post = () => {}, sync = () => {}, log = () => {} })
     const said = String(g.lastAction || '').replace(/<@(\d+)>/g, (_, who) => face(who).name || 'Quelqu’un').replace(/\*\*/g, '').replace(/'/g, '’');
     return {
       id: g.id, state: g.state, deadline: g.deadline, stake: g.stake, pot: chaos.potOf(g), dir: g.dir, said,
-      top: g.pile[g.pile.length - 1] || null, under: g.pile.slice(-3, -1), family: g.family, pending: g.pending, host: g.seats[0]?.id || null,
+      top: g.pile[g.pile.length - 1] || null, drop: g.dropped || [], family: g.family, pending: g.pending, host: g.seats[0]?.id || null,
       seats: g.seats.map((p, i) => ({ ...named(p.id), cards: p.hand.length, turn: playing && g.turn === i })),
       hand: me && playing ? [...me.hand].sort((a, b) => chaos.CARD_KEYS.indexOf(a) - chaos.CARD_KEYS.indexOf(b)) : null,
       can: me && playing ? chaos.choices(g, id) : [],

@@ -679,8 +679,12 @@ async function pollStats() {
     if (!next || !page.isConnected) return; // session finie, ou autre page ouverte entre-temps
     const sorted = [...page.querySelectorAll('table')].map((table) => table.querySelector('th[aria-sort]'))
       .map((th) => th && [th.closest('table').closest('section')?.querySelector('h2').textContent, th.cellIndex, th.getAttribute('aria-sort')]).filter(Boolean);
+    const opened = [...page.querySelectorAll('details')].map((d) => d.open);
+    const rows = [...page.querySelectorAll('.st-row, .st-views')].map((nav) => nav.scrollLeft);
     const scrolls = [...page.querySelectorAll('.st-scroll')].map((box) => [box.closest('section')?.querySelector('h2').textContent, box.scrollLeft, box.scrollTop]);
     page.replaceWith(next);
+    next.querySelectorAll('details').forEach((d, i) => { d.open = Boolean(opened[i]); });
+    next.querySelectorAll('.st-row, .st-views').forEach((nav, i) => { nav.scrollLeft = rows[i] || 0; });
     const inCard = (title, selector) => [...next.querySelectorAll('section')].find((s) => s.querySelector('h2').textContent === title)?.querySelector(selector);
     for (const [title, column, order] of sorted) {
       const th = inCard(title, 'table[data-sortable]')?.tHead.rows[0].cells[column];

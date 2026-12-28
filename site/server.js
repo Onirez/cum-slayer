@@ -313,6 +313,7 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
       const pick = (name, list, other) => (Object.hasOwn(list, url.searchParams.get(name)) ? url.searchParams.get(name) : other);
       const periode = pick('periode', Stats.PERIODS, 'tout');
       const jeu = pick('jeu', Stats.STAT_GAMES, null);
+      const vue = pick('vue', Stats.VIEWS, 'resume');
       const joueur = /^\d{5,30}$/.test(url.searchParams.get('joueur')) ? url.searchParams.get('joueur') : null;
       const eco = economy.overview();
       economy.syncGifts().catch(() => log('site gifts sync failed')); // sans attendre : la page se mettra à jour toute seule
@@ -322,7 +323,7 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
       const span = Stats.PERIODS[periode][1];
       const stats = casinoStats.compute({ entries: casinoLog.read(), gifts: casinoLog.readGifts(), bilans: eco.bilans, since: span ? Date.now() - span : 0, player: joueur, game: jeu });
       const name = (id) => data.person(id)?.name || 'Membre anonyme';
-      send(res, 200, Stats.casinoStats({ user, demo, stats, money: eco, periode, jeu, joueur, name, rev }));
+      send(res, 200, Stats.casinoStats({ user, demo, stats, money: eco, periode, jeu, joueur, vue, name, rev }));
     } else if (p === '/admin' || p === '/admin/logs' || p === '/admin/logs/feed') {
       if (!user.admin) { send(res, 404, V.notFound({ user, demo })); return true; }
       if (p === '/admin') return redirect(res, '/admin/logs'), true;

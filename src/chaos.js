@@ -119,12 +119,14 @@ function deal(g, now) {
   const at = g.deck.findLastIndex(isNumber);
   const [first] = g.deck.splice(at, 1);
   g.pile = [first]; g.family = familyOf(first);
+  g.seq = 0; g.dropped = [{ n: 0, c: first, by: null }]; // les dernières cartes posées, et par qui (la table du site)
   g.state = 'play'; g.turn = 0; g.deadline = now + TURN_MS;
   note(g, `La partie commence sur ${label(first)}.`);
   g.log.push(`start players=${g.seats.length} stake=${g.stake}`);
   snap(g);
 }
 
+const HEAP = 14; // cartes du tas montrées sur la table du site
 const top = (g) => g.pile[g.pile.length - 1];
 function playable(g, card) {
   if (g.pending) return card === 'bombe' || (valueOf(card) === 'gif' && g.pendingKind === 'gif');
@@ -179,6 +181,7 @@ function play(id, userId, card, { pick = null, all = false } = {}, now = Date.no
   const same = all && isNumber(card) ? p.hand.filter((c) => valueOf(c) === valueOf(card)) : [];
   p.hand = p.hand.filter((c) => !same.includes(c));
   g.pile.push(...same, card); // la carte cliquée reste au-dessus : sa famille compte
+  g.dropped = [...(g.dropped || []), ...[...same, card].map((c) => ({ n: (g.seq = (g.seq || 0) + 1), c, by: p.id }))].slice(-HEAP);
   g.family = familyOf(card) || (card === 'troc' ? g.family : pick);
   if (PENALTY[valueOf(card)]) { g.pending += PENALTY[valueOf(card)]; g.pendingKind = valueOf(card); }
   const chosen = card === 'joker' || card === 'bombe' ? `, famille ${FAMILIES[pick].name}` : foe ? ` avec <@${foe.id}>` : '';
