@@ -101,9 +101,9 @@ roulette.ready(g.id, A); roulette.ready(g.id, B); roulette.sweep(g.deadline);
 ok(g.state === 'done' && !g.players.get(A).jackpots.length && g.players.get(B).jackpots[0].amount === 1000 && T(roulette.gameMessage(g)).includes(`## 🎰 Petit jackpot : +1 000 ROY pour <@${B}>`) && total() === 110_000, 'roulette : payé au bon joueur, nommé dans le message');
 
 // ---- la banque : un jackpot ne paie jamais plus qu'une partie ----
-start({ bank: 2500 }); put({ petit: 0, mega: 1_799_999 });
-ok(eco.jackpotsNow().map((j) => j.amount).join() === '500,100', 'banque basse : les montants affichés sont ceux qu\'elle peut payer (20 %)');
-ok(eco.recordCasino(A, 'pont', 100, 0)[0].amount === 500 && eco.bank() === 2000, 'et ce sont eux qu\'elle paie');
+start({ bank: 5000 }); put({ petit: 0, mega: 1_799_999 });
+ok(eco.jackpotsNow().map((j) => j.amount).join() === '500,100', 'banque basse : les montants affichés sont ceux qu\'elle peut payer (10 %)');
+ok(eco.recordCasino(A, 'pont', 100, 0)[0].amount === 500 && eco.bank() === 4500, 'et ce sont eux qu\'elle paie');
 start({ bank: 0 }); put({ petit: 179_999, mega: 0 });
 ok(!eco.jackpotsNow().length && !eco.recordCasino(A, 'pont', 100, 0).length && eco.load().jackpots.petit === 179_999 && eco.jackpotLine(100) === null && /vide/.test(T(eco.jackpotMessage())), 'banque vide : pas de jackpot, il attend');
 

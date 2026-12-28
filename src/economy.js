@@ -105,7 +105,7 @@ const sum = (list) => list.reduce((t, x) => t + x.amount, 0);
 const bankOf = (doc) => Math.max(0, vault - sum(Object.values(doc.pending)) - sum(Object.values(doc.queue).filter((e) => e.kind === 'payout')) - (paid ? paid.amount : 0));
 const bank = () => bankOf(load());
 // Une partie ne peut pas gagner plus que cette part de la banque : aucun coup de chance ne la vide, et tout le Royaume en dépend.
-const WIN_SHARE = 0.2; // 20 % depuis le 28 déc. 2026, demandé par le créateur (un quart avant)
+const WIN_SHARE = 0.1; // 10 % depuis le 28 déc. 2026, demandé par le créateur (un quart, puis 20 %, avant)
 const maxWin = () => Math.floor(bank() * WIN_SHARE);
 
 // Attente au plus d'un appel dont on peut se passer : la réponse à Discord est due en 3 s.

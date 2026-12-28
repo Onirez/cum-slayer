@@ -265,15 +265,15 @@ ok(g.state === 'coffre' && g.deadline === NOW + casse.EVENT_MS + casse.TRY_MS / 
 g = surprise('badge'); queue.push(0.5); casse.play(g.id, A, 'event', '1', NOW); casse.play(g.id, B, 'event', '0', NOW);
 ok(g.state === 'coffre' && g.safe.max === 5, 'égalité : le spécialiste tranche ; badge utilisé, un essai de plus');
 const crackIt = (x) => { queue.push(0.99); g.safe.secret.forEach((d) => casse.play(x.id, casse.turnOf(x), 'digit', String(d), NOW)); };
-g = surprise('reserve'); ok(g.state === 'coffre', 'imprévu de la fuite : rien avant le coffre'); crackIt(g);
+g = surprise('reserve'); cash.setBank(100_000); ok(g.state === 'coffre', 'imprévu de la fuite : rien avant le coffre'); crackIt(g);
 ok(g.state === 'imprevu', 'imprévu avant la fuite');
 casse.play(g.id, A, 'event', '1', NOW); casse.play(g.id, B, 'event', '1', NOW);
 ok(g.state === 'fuite' && Math.abs(casse.roadChance(g, 'foncer') - 0.25) < 1e-9 && /25 %\*{0,2} · butin/.test(T(casse.gameMessage(g))), 'deuxième coffre : 10 % de chances en moins');
 queue.push(0.1); casse.play(g.id, A, 'road', 'foncer', NOW); casse.play(g.id, B, 'road', 'foncer', NOW);
-ok(g.kept === Math.min(Math.floor(g.loot * 1.5), 10_000), 'deuxième coffre : 50 % de butin en plus');
+ok(g.kept === Math.floor(g.loot * 1.5), 'deuxième coffre : 50 % de butin en plus');
 g = surprise('reserve'); cash.setBank(5000); crackIt(g); casse.play(g.id, A, 'event', '1', NOW); casse.play(g.id, B, 'event', '1', NOW);
 queue.push(0.1); casse.play(g.id, A, 'road', 'foncer', NOW); casse.play(g.id, B, 'road', 'foncer', NOW);
-ok(g.kept === 1000, 'même avec un deuxième coffre, 20 % de la banque au plus');
+ok(g.kept === 500, 'même avec un deuxième coffre, 10 % de la banque au plus');
 
 // ---- trahison ----
 const heist = (roll) => {
@@ -327,9 +327,9 @@ ok(!eco.unlockTitle(A, 'perceur') && eco.chooseTitle(A, 'perceur').action === 'w
 // ---- argent : plafonds et redémarrage ----
 reset(4000);
 g = squad('code', [[A, 'cerveau', 2000], [B, 'hacker', 2000]]);
-ok(/plafond : 20 % du coffre/.test(T(casse.gameMessage(g))), 'butin plafonné affiché');
+ok(/plafond : 10 % du coffre/.test(T(casse.gameMessage(g))), 'butin plafonné affiché');
 go(g);
-ok(g.loot === 800, 'butin : 20 % du coffre au plus');
+ok(g.loot === 400, 'butin : 10 % du coffre au plus');
 ok(eco.open() === 2 && eco.balance(A) === 5000 && eco.balance(B) === 5000, 'redémarrage en plein casse : mises rendues');
 reset(1999);
 ok(casse.open({ channelId: 'c1', userId: A, stake: 500, now: NOW }).reason === 'bank', 'banque presque vide : pas de casse');

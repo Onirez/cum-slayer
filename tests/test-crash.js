@@ -262,29 +262,29 @@ ok(r.ok && r.player.cashed === 2 && r.player.payout === 0 && eco.balance(C) === 
 
 // Banque du Royaume : les mises perdues au crash lui reviennent, elle paie les gains, au plus ce qu'elle a ; un clic de
 // justesse (mise déjà à la banque) n'est pas compté deux fois.
-reset(); cash.setBank(1000);
+reset(); cash.setBank(2000);
 const bk = open(A, 100, { crash: 2 }).game;
 open(B, 100);
 crash.sweep(LAUNCH);
 see(bk, LAUNCH + 6500);
 crash.sweep(bk.crashAt);
-ok(bk.state === 'done' && eco.bank() === 1200, 'mises perdues au crash : à la banque');
+ok(bk.state === 'done' && eco.bank() === 2200, 'mises perdues au crash : à la banque');
 r = crash.cash(bk.id, B, bk.crashAt + 300, bk.crashAt + 100);
-ok(r.ok && r.late && r.player.payout === 190 && eco.bank() === 1010 && eco.balance(B) === 1090 && eco.balance(A) === 900, 'clic de justesse : payé par la banque, mise pas comptée deux fois');
+ok(r.ok && r.late && r.player.payout === 190 && eco.bank() === 2010 && eco.balance(B) === 1090 && eco.balance(A) === 900, 'clic de justesse : payé par la banque, mise pas comptée deux fois');
 // Ce que la banque peut payer : affiché à bord, encaissé d'office à ce multiplicateur ; banque vide : on ne monte pas.
 reset(); cash.setBank(0);
 ok(open(A, 100).reason === 'bank' && eco.balance(A) === 1000, 'banque vide : embarquement refusé');
-cash.setBank(250); // 20 % au plus : 50 de gain
+cash.setBank(500); // 10 % au plus : 50 de gain
 const cp = open(A, 100, { crash: 10 }).game;
 ok(cp.players.get(A).limit === 1.5 && /🏦 max ×1,50/.test(JSON.stringify(crash.gameMessage(cp, NOW).embeds)), 'à bord : maximum que la banque peut payer affiché');
 crash.sweep(LAUNCH);
 ok(crash.nextEvent() === LAUNCH + crash.msFor(1.5), 'prochain événement : l\'encaissement d\'office au maximum de la banque');
 crash.sweep(LAUNCH + crash.msFor(1.5));
 const cpa = cp.players.get(A);
-ok(cpa.cashed === 1.5 && cpa.payout === 150 && !cpa.due && eco.bank() === 200 && eco.balance(A) === 1050 && cp.state === 'done', 'encaissé d\'office à ×1,50, payé en entier');
+ok(cpa.cashed === 1.5 && cpa.payout === 150 && !cpa.due && eco.bank() === 450 && eco.balance(A) === 1050 && cp.state === 'done', 'encaissé d\'office à ×1,50, payé en entier');
 ok(/Encaissé d'office au maximum que la banque pouvait payer/.test(JSON.stringify(crash.gameMessage(cp).embeds)), 'fin de manche : encaissement d\'office par la banque affiché');
 // Filet de sécurité : la banque vidée pendant le vol (autres joueurs), le gain est plafonné et la manche le dit.
-reset(); cash.setBank(1000);
+reset(); cash.setBank(2000);
 const cq = open(A, 100, { crash: 10 }).game;
 crash.sweep(LAUNCH);
 cash.setBank(0);

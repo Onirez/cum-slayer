@@ -28,7 +28,7 @@ const FEE = 0.01;
 const MIN_TRADE = 10;
 const MAX_TRADE = 10_000;
 const MAX_HELD = 20_000; // valeur détenue au plus après un achat, par membre
-const MARKET_SHARE = 0.2; // toutes les positions réunies : au plus cette part de la banque au moment d'un achat
+const MARKET_SHARE = 0.1; // toutes les positions réunies : au plus cette part de la banque au moment d'un achat
 // Short sans levier : il vaut le double de la mise, moins ce que coûterait le rachat. Fermé d'office quand il ne reste que
 // SHORT_STOP de la mise (cours à 1,8 fois l'entrée), bien avant zéro : aucun mouvement ne saute de là à une valeur négative, la
 // valeur suit donc le cours en ligne droite et le pari reste nul en moyenne.
