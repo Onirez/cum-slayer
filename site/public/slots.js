@@ -1,27 +1,44 @@
 'use strict';
 // Les trois machines à sous du site : le choix de la machine, puis les rouleaux et les bonus. Le serveur a déjà réglé le tour
-// (src/slots.js) et envoie ses étapes : la page ne fait que les montrer. casino.js l'ouvre comme ses autres jeux.
+// (src/slots.js) et envoie ses étapes : la page ne fait que les montrer (effets dans slotfx.js). casino.js l'ouvre comme ses autres jeux.
 window.casinoSlots = (ctx) => {
-  const { h, store, calm } = window.casinoKit;
+  const { h, store, calm, fmt } = window.casinoKit;
+  const { stage, tween, anim, shake, rnd } = window.slotFx;
   const { machines, max } = ctx.rules.slots;
   const HOUSES = ['vide', 'paille', 'bois', 'brique', 'villa'];
   const WHEEL = ['x5', 'casques', 'x10', 'mini', 'x20', 'mineur', 'x5', 'casques', 'x10', 'villas', 'x20', 'majeur', 'grand'];
   const WHEEL_TEXT = { x5: '×5', x10: '×10', x20: '×20', mini: 'MINI', mineur: 'MINEUR', majeur: 'MAJEUR', grand: 'GRAND', casques: '⛑️', villas: '🧱' };
+  const SPECIAL = new Set(['casque', 'scie', 'porte', 'etoile', 'cadeau', 'sceau']);
+  // La couleur des éclats de chaque symbole.
+  const TINT = { rubis: '#ff4d6d', saphir: '#4aa3ff', emeraude: '#35d07f', amethyste: '#b06cff', bourse: '#e6a94f', calice: '#ffd75e', sceptre: '#c9a6ff', couronne: '#ffcf33', sceau: '#ff5a5a', orbe: '#c9a6ff' };
+  const STRAW = { 1: ['#ffd75e', '#e6a94f'], 2: ['#b9722f', '#8a4a1c'], 3: ['#d9583b', '#9c3a2a'], 4: ['#8fa7ff', '#ffd75e'] };
+  // Les gros gains, du plus petit au plus gros : à partir de ce multiple de la mise.
+  const TIERS = [[10, 'Gros gain', 'gros', 2600, 18], [30, 'Méga gain', 'mega', 3600, 34], [100, 'Gain légendaire', 'legende', 5200, 60]];
   const src = (s) => `/static/slots/${s[0] === 'x' ? 'orbe' : s}.svg`;
+  const name = (s) => (s[0] === 'x' ? 'orbe' : s);
   const field = ctx.form.elements.namedItem('machine');
   const root = h('div', { class: 'sl' });
   ctx.stage.replaceChildren(root);
 
   let key = null; // machine choisie
   let ui = null;
+  let fx = null;
   let spinning = false;
   let fast = false; // un toucher pendant le tour l'accélère
   let gone = false;
-  const sleep = (ms) => new Promise((r) => { setTimeout(r, calm.matches ? 0 : fast ? ms / 5 : ms); });
-  const x = (v, scale) => `×${(Math.round(v * scale * 100) / 100).toLocaleString('fr-FR')}`;
+  let shown = 0; // le multiplicateur affiché dans la bannière
+  let prev = null; // grille précédente du Trésor, pour faire tomber les bons symboles
+  let played = null; // le tour qu'on vient de montrer, à fêter une fois
+  let drawn = null; // le résultat déjà affiché : la page redessine souvent
+  const rate = () => (fast ? 0.22 : 1);
+  const sleep = (ms) => new Promise((r) => { setTimeout(r, calm.matches ? 0 : ms * rate()); });
+  const run = (el, frames, { duration, delay = 0, ...more }) => anim(el, frames, { duration: duration * rate(), delay: delay * rate(), ...more });
+  const num = (v) => (Math.round(v * 100) / 100).toLocaleString('fr-FR', { maximumFractionDigits: 2 });
+  const x = (v, scale) => `×${num(v * scale)}`;
+  const jolt = (force, ms) => { if (ui) shake(ui.frame, force, ms); };
 
   function cell(s) {
-    const el = h('div', { class: 'sl-cell' }, h('img', { src: src(s), alt: s }));
+    const el = h('div', { class: `sl-cell${SPECIAL.has(s) ? ' special' : ''}`, 'data-s': name(s) }, h('img', { src: src(s), alt: s, draggable: 'false' }));
     if (s[0] === 'x') el.append(h('b', {}, `×${s.slice(1)}`));
     return el;
   }
@@ -32,15 +49,111 @@ window.casinoSlots = (ctx) => {
     ui.board.replaceChildren(...cols.map(column));
     return [...ui.board.children];
   }
-  const sample = (m) => Array.from({ length: m.reels }, () => Array.from({ length: m.rows }, () => m.show[Math.floor(Math.random() * m.show.length)]));
+  const sample = (m, rows = m.rows) => Array.from({ length: m.reels }, () => Array.from({ length: rows }, () => m.show[Math.floor(Math.random() * m.show.length)]));
+  const cellAt = (r, y) => ui.board.children[r]?.children[y];
+
+  // ---------- les liaisons ----------
+  const svg = (tag, attrs) => {
+    const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+    return el;
+  };
+  const clearLinks = () => { if (ui) for (const el of ui.frame.querySelectorAll('.sl-links')) el.remove(); };
+  // Des traits de lumière d'un symbole gagnant à l'autre, qui se dessinent puis restent. parts : des suites de points [x, y].
+  function link(parts, color, dots) {
+    const [w, hgt] = fx.size();
+    const box = svg('svg', { class: 'sl-links', viewBox: `0 0 ${w} ${hgt}`, 'aria-hidden': 'true' });
+    const d = parts.map((list) => list.map(([px, py], i) => `${i ? 'L' : 'M'}${px.toFixed(1)} ${py.toFixed(1)}`).join('')).join('');
+    const lines = [['glow', color], ['core', color], ['flow', '#fff']].map(([kind, stroke]) => svg('path', { class: kind, d, stroke }));
+    box.append(...lines, ...dots.map(([px, py]) => svg('circle', { cx: px, cy: py, r: 5, fill: '#fff', stroke: color })));
+    ui.frame.append(box);
+    const length = lines[0].getTotalLength?.() || 0;
+    // Le halo et le cœur se dessinent d'un bout à l'autre ; les pointillés blancs courent ensuite dessus.
+    for (const line of lines.slice(0, 2)) run(line, [{ strokeDasharray: `${length} ${length}`, strokeDashoffset: length }, { strokeDasharray: `${length} ${length}`, strokeDashoffset: 0 }], { duration: 340, easing: 'ease-out' });
+    run(lines[2], [{ opacity: 0 }, { opacity: 1 }], { duration: 200, delay: 320, fill: 'backwards' });
+    run(ui.frame, [{ borderColor: '#fff' }, { borderColor: color }, { borderColor: '#ffd75e' }], { duration: 520 });
+    return box;
+  }
+  // Aux machines à chemins : chaque case d'un rouleau reliée à celles du suivant, depuis le bord gauche du cadre.
+  function linkWays(win, color) {
+    const reels = [];
+    for (const [r, y] of win.cells) (reels[r] ||= []).push(fx.at(cellAt(r, y)));
+    const parts = reels[0].map(([px, py]) => [[0, py], [px, py]]);
+    for (let r = 0; r + 1 < reels.length; r++) for (const a of reels[r]) for (const b of reels[r + 1]) parts.push([a, b]);
+    return link(parts, color, reels.flat());
+  }
+  // Au Trésor, où les symboles paient n'importe où : un fil qui serpente de colonne en colonne.
+  function linkCluster(cells, color) {
+    const columns = new Map();
+    for (const el of cells) { const p = fx.at(el); const key = Math.round(p[0]); columns.set(key, [...(columns.get(key) || []), p]); }
+    const points = [...columns.keys()].sort((a, b) => a - b).flatMap((key, i) => columns.get(key).sort((a, b) => (i % 2 ? b[1] - a[1] : a[1] - b[1])));
+    return link([points], color, points);
+  }
+  const LINE = ['#4ae3ff', '#ff5fa8', '#7dff8a', '#ffb020'];
+
+  // ---------- la bannière ----------
   function say(big, small = '', kind = '') {
     ui.banner.className = `sl-banner ${kind}`;
     ui.banner.replaceChildren(h('strong', {}, big), h('span', {}, small));
+    run(ui.banner.firstChild, [{ scale: 0.6 }, { offset: 0.6, scale: 1.18 }, { scale: 1 }], { duration: 320 });
   }
-  async function splash(title, text, ms = 1500) {
-    const el = h('div', { class: 'sl-splash' }, h('strong', {}, title), h('span', {}, text));
+  // Le multiplicateur grimpe jusqu'à sa nouvelle valeur.
+  async function count(to, small, kind = 'gold', ms = 650) {
+    const from = shown;
+    shown = to;
+    ui.banner.className = `sl-banner ${kind}`;
+    const big = h('strong', {}, `×${num(from)}`);
+    ui.banner.replaceChildren(big, h('span', {}, small));
+    let tick = 0;
+    await tween(ms * rate(), (t) => {
+      big.textContent = `×${num(from + (to - from) * (1 - (1 - t) ** 3))}`;
+      if (t * 9 > tick) { tick += 1; window.sfx.play('count', { n: tick * 2 }); }
+    });
+    run(big, [{ scale: 1.35 }, { scale: 1 }], { duration: 260 });
+  }
+
+  // ---------- panneaux ----------
+  // Une annonce en grand : des rayons, le titre lettre par lettre et les symboles qui l'ont déclenchée.
+  async function splash(title, text, ms = 1600, icons = []) {
+    const letters = [...title].map((c, i) => h('i', { style: `--i:${i}` }, c === ' ' ? ' ' : c));
+    const el = h('div', { class: 'sl-splash' }, h('div', { class: 'sl-rays' }),
+      icons.length ? h('div', { class: 'sl-icons' }, ...icons.map((s, i) => h('img', { src: src(s), alt: '', style: `--i:${i}` }))) : null,
+      h('strong', { 'aria-label': title }, ...letters), h('span', {}, text));
     ui.frame.append(el);
+    fx.air(key);
+    const [w, hgt] = fx.size();
+    for (let i = 0; i < 3; i++) setTimeout(() => fx?.burst(rnd(w * 0.2, w * 0.8), rnd(hgt * 0.2, hgt * 0.6), { n: 22, speed: 260, size: 8 }), i * 220 * rate());
     await sleep(ms);
+    await run(el, [{ opacity: 1 }, { opacity: 0, scale: 1.15 }], { duration: 220, fill: 'forwards' });
+    el.remove();
+  }
+  // Un gros gain : l'écran entier, le montant qui grimpe et une pluie de pièces. Un toucher le referme.
+  async function bigWin(mult, payout) {
+    const tier = [...TIERS].reverse().find(([from]) => mult >= from);
+    if (!tier || calm.matches) return;
+    const [, title, kind, ms, coins] = tier;
+    const amount = h('b', {}, '0');
+    let closed = false;
+    let close = () => {};
+    const el = h('div', { class: `sl-big ${kind}`, on: () => { closed = true; close(); } }, h('div', { class: 'sl-rays' }),
+      h('strong', {}, title), h('p', {}, amount, payout ? h('small', {}, 'ROY') : null), h('span', {}, `×${num(mult)} la mise`));
+    ui.frame.append(el); // les pièces passent devant : la toile est au-dessus
+    fx.rain(coins);
+    window.sfx.play('big', { n: TIERS.indexOf(tier) });
+    jolt(10 + TIERS.indexOf(tier) * 5, 600);
+    const goal = payout || mult;
+    const wait = new Promise((r) => { close = r; });
+    let tick = 0;
+    tween(ms * 0.65, (t) => {
+      if (closed) return;
+      amount.textContent = payout ? fmt(Math.round(goal * (1 - (1 - t) ** 2.4))) : `×${num(goal * t)}`;
+      if (t * 24 > tick) { tick += 1; window.sfx.play('count', { n: tick }); }
+      if (t === 1) { window.sfx.play('coins'); run(amount, [{ scale: 1.4 }, { scale: 1 }], { duration: 360 }); }
+    });
+    await Promise.race([wait, new Promise((r) => { setTimeout(r, ms); })]);
+    closed = true;
+    fx.rain(0);
+    await run(el, [{ opacity: 1 }, { opacity: 0 }], { duration: 260, fill: 'forwards' });
     el.remove();
   }
 
@@ -48,9 +161,11 @@ window.casinoSlots = (ctx) => {
   function picker() {
     key = null;
     ui = null;
+    fx?.stop();
+    fx = null;
     field.value = '';
     root.dataset.m = '';
-    root.replaceChildren(h('h2', {}, 'Choisis ta machine'), h('div', { class: 'sl-pick' }, ...Object.entries(machines).map(([k, m]) => h('button', { type: 'button', on: () => { window.sfx.play('tap'); open(k); } },
+    root.replaceChildren(h('h2', {}, 'Choisis ta machine'), h('div', { class: 'sl-pick' }, ...Object.entries(machines).map(([k, m], i) => h('button', { type: 'button', style: `--i:${i}`, on: () => { window.sfx.play('tap'); open(k); } },
       h('img', { src: `/static/${m.art}.webp`, alt: '' }), h('strong', {}, m.label), h('small', {}, m.hook)))));
     ctx.refresh();
   }
@@ -62,118 +177,426 @@ window.casinoSlots = (ctx) => {
     root.dataset.m = k;
     ui = { board: h('div', { class: 'sl-board' }), banner: h('div', { class: 'sl-banner' }), extra: h('div', { class: 'sl-extra' }) };
     ui.back = h('button', { type: 'button', class: 'sl-back', on: () => picker() }, '← Machines');
-    ui.frame = h('div', { class: 'sl-frame', on: () => { if (spinning) fast = true; } }, ui.board, ui.extra);
+    ui.frame = h('div', { class: 'sl-frame', on: () => hurry() }, ui.board, ui.extra);
     root.replaceChildren(h('div', { class: 'sl-head' }, ui.back, h('h2', {}, m.label)), ui.banner, ui.frame,
       h('details', { class: 'sl-pays' }, h('summary', {}, 'Gains et bonus'), h('ul', {}, ...m.pays.map(([s, list]) => h('li', {}, h('img', { src: src(s), alt: s }), h('span', {}, list.map((v, i) => `${m.counts[i]} : ×${v.toLocaleString('fr-FR')}`).join(' · '))))), ...m.notes.map((n) => h('p', {}, n))));
+    fx?.stop();
+    fx = stage(ui.frame);
+    fx.air(k);
+    prev = null;
+    shown = 0;
+    drawn = null;
     grid(sample(m));
     say(`jusqu’à ×${max}`, 'mise, puis lance les rouleaux');
     ctx.refresh();
   }
+  // Toucher la machine : tout va plus vite, ce qui bouge déjà compris.
+  function hurry() {
+    if (!spinning || fast) return;
+    fast = true;
+    for (const a of ui.frame.getAnimations({ subtree: true })) if (a.effect?.getTiming().iterations !== Infinity) a.playbackRate = 4;
+  }
 
-  // ---------- un tour ----------
+  // ---------- les rouleaux ----------
+  // Ce qui fait durer un rouleau : le bonus est encore possible et il lui manque peu.
+  function suspense(cols, i) {
+    const before = cols.slice(0, i).flat();
+    const seen = (s) => before.filter((c) => c === s).length;
+    if (key === 'tresor') return i >= 3 && seen('sceau') >= 3;
+    if (key === 'cochons') return seen('casque') >= 4 || (i === 4 && cols[0].includes('scie') && cols[2].includes('scie'));
+    if (key === 'minuit') return i >= 2 && seen('cadeau') >= 2;
+    return false;
+  }
+  function landed(reel, r) {
+    window.sfx.play('reel', { n: r });
+    for (const el of reel.children) {
+      if (!el.classList.contains('special')) continue;
+      const [px, py] = fx.at(el);
+      fx.ring(px, py, '#ffd75e', 190);
+      fx.burst(px, py, { n: 12, speed: 170 });
+      run(el, [{ scale: 1 }, { scale: 1.3, rotate: '-6deg' }, { scale: 1.08, rotate: '5deg' }, { scale: 1, rotate: '0deg' }], { duration: 420 });
+      window.sfx.play('gem', { n: r * 3 + 5 });
+    }
+  }
+  // Chaque rouleau défile de haut en bas, s'arrête après le précédent, dépasse un peu et revient.
   async function roll(cols) {
     const m = machines[key];
-    const reels = grid(sample(m));
+    const old = [...ui.board.children].map((c) => [...c.children].map((el) => el.dataset.s)).filter((c) => c.length === m.rows);
     if (calm.matches) { grid(cols); return; }
-    reels.forEach((r) => r.classList.add('rolling'));
-    const timer = setInterval(() => reels.forEach((r) => { if (r.classList.contains('rolling')) r.replaceChildren(...column(sample({ ...m, reels: 1 })[0]).children); }), 75);
-    window.sfx.play('flip');
-    await sleep(450);
-    for (let i = 0; i < reels.length; i++) {
-      reels[i].classList.remove('rolling');
-      reels[i].classList.add('stop');
-      reels[i].replaceChildren(...column(cols[i]).children);
-      window.sfx.play('tick');
-      await sleep(190);
-    }
-    clearInterval(timer);
+    const before = old.length === m.reels ? old.map((c) => c.map((s) => (s === 'orbe' ? 'x2' : s))) : sample(m);
+    const reels = grid(before);
+    const height = reels[0].offsetHeight;
+    const gap = parseFloat(getComputedStyle(reels[0]).rowGap) || 0;
+    const tile = reels[0].firstChild.offsetHeight + gap;
+    ui.frame.classList.add('spinning');
+    window.sfx.play('whoosh');
+    let time = 650;
+    const stops = cols.map((final, i) => {
+      const slow = suspense(cols, i);
+      time += slow ? 1150 : 230;
+      const length = Math.round(time / 70) + (slow ? 6 : 0);
+      const strip = h('div', { class: 'sl-strip' }, ...[...final, ...sample({ ...m, reels: 1 }, length)[0], ...before[i]].map(cell));
+      const far = (length + m.rows) * tile;
+      reels[i].style.height = `${height}px`;
+      reels[i].classList.add('rolling');
+      reels[i].replaceChildren(strip);
+      return { i, strip, slow, far, time };
+    });
+    await Promise.all(stops.map(async ({ i, strip, far, time: ms }) => {
+      const reel = reels[i];
+      const spin = run(strip, [
+        { transform: `translateY(${-far}px)`, easing: 'cubic-bezier(.45,0,.75,.75)' },
+        { offset: 0.16, transform: `translateY(${-far * 0.9}px)`, easing: 'cubic-bezier(.3,.55,.6,1)' },
+        { offset: 0.9, transform: `translateY(${tile * 0.24}px)`, easing: 'ease-out' },
+        { transform: 'translateY(0)' },
+      ], { duration: ms, fill: 'both' });
+      // Le flou du mouvement tombe un peu avant l'arrêt.
+      setTimeout(() => reel.classList.remove('rolling'), ms * 0.72 * rate());
+      const next = stops[i + 1];
+      await spin;
+      reel.style.height = '';
+      reel.classList.remove('hold', 'rolling');
+      reel.replaceChildren(...column(cols[i]).children);
+      landed(reel, i);
+      if (next?.slow) { reels[i + 1].classList.add('hold'); window.sfx.play('riser'); jolt(2.5, 700); }
+    }));
+    ui.frame.classList.remove('spinning');
   }
-  const light = (cells) => cells.forEach(([r, y]) => ui.board.children[r]?.children[y]?.classList.add('win'));
+  // Les combinaisons, l'une après l'autre : le reste s'efface, les symboles gagnants éclatent.
+  async function wins(list, scale, total) {
+    const cells = [...ui.board.querySelectorAll('.sl-cell')];
+    const sorted = [...list].sort((a, b) => a.mult - b.mult).slice(-4);
+    for (const w of sorted) {
+      cells.forEach((el) => { el.classList.add('dim'); el.classList.remove('win'); });
+      for (const [r, y] of w.cells) {
+        const el = cellAt(r, y);
+        el.classList.remove('dim');
+        el.classList.add('win');
+        const [px, py] = fx.at(el);
+        fx.burst(px, py, { n: 7, speed: 130, size: 5 });
+      }
+      total.v += w.mult;
+      clearLinks();
+      linkWays(w, LINE[sorted.indexOf(w) % LINE.length]);
+      window.sfx.play('gem', { n: sorted.indexOf(w) * 4 + w.n });
+      await count(total.v * scale, `${w.n} rouleaux${w.paths > 1 ? ` · ${w.paths} chemins` : ''}`, 'gold', 380);
+      await sleep(260);
+    }
+    cells.forEach((el) => { el.classList.remove('dim'); el.classList.remove('win'); });
+    clearLinks();
+    list.forEach((w, i) => linkWays(w, LINE[i % LINE.length]));
+    for (const w of list) for (const [r, y] of w.cells) { const el = cellAt(r, y); el.classList.add('win'); const [px, py] = fx.at(el); fx.ring(px, py, '#ffd75e', 130, 3); }
+    // Les combinaisons au-delà de quatre comptent quand même.
+    total.v += list.reduce((t, w) => t + w.mult, 0) - sorted.reduce((t, w) => t + w.mult, 0);
+    await count(total.v * scale, 'sur les symboles', 'gold', 300);
+  }
 
-  function houses(levels, landed = [], prizes = null, scale = 1) {
+  // ---------- les cochons : maisons, loup et roue ----------
+  function houses(levels, up = [], prizes = null, scale = 1) {
     const cols = grid(levels.map((col) => col.map((l) => HOUSES[l])));
     ui.board.classList.add('houses');
-    for (const [r, y] of landed) cols[r].children[y].classList.add('pop');
+    for (const [r, y] of up) cols[r].children[y].classList.add('up');
     if (prizes) prizes.forEach((col, r) => col.forEach((v, y) => { if (v) cols[r].children[y].append(h('b', {}, x(v, scale))); }));
+    return cols;
   }
-  async function wheel(prize, mult, scale) {
+  // Un casque tombe sur la case, la poussière vole et la maison monte.
+  async function helmets(s) {
+    const cols = houses(s.houses);
+    const hats = s.landed.map(([r, y], i) => {
+      const el = cols[r].children[y];
+      const house = el.firstChild;
+      const level = s.houses[r][y];
+      house.style.visibility = 'hidden';
+      const hat = h('img', { class: 'sl-hat', src: src('casque'), alt: '' });
+      el.append(hat);
+      return (async () => {
+        await run(hat, [{ translate: '0 -260%', rotate: `${rnd(-200, 200)}deg`, opacity: 0 }, { offset: 0.2, opacity: 1 }, { translate: '0 0', rotate: '0deg' }], { duration: 430, delay: i * 130, easing: 'cubic-bezier(.5,0,.9,.6)', fill: 'backwards' });
+        hat.remove();
+        house.style.visibility = '';
+        const [px, py] = fx.at(el);
+        fx.burst(px, py + el.offsetHeight / 3, { kind: 'dot', colors: ['#d9c3a0aa', '#fff8'], n: 16, speed: 150, size: 5, gravity: -40, life: 0.5 });
+        fx.burst(px, py, { kind: 'straw', colors: STRAW[level], n: 10, speed: 200, size: 7 });
+        window.sfx.play('knock');
+        window.sfx.play('gem', { n: level * 4 });
+        jolt(3 + level, 220);
+        await run(house, [{ scale: '1.5 0.2' }, { offset: 0.55, scale: '0.85 1.3' }, { scale: '1 1' }], { duration: 380 });
+      })();
+    });
+    await Promise.all(hats);
+  }
+  // Le loup entre, gonfle ses joues, souffle : chaque rouleau de maisons s'envole à son tour et laisse son gain.
+  async function wolf(s, scale, total) {
+    const cols = houses(s.houses);
+    const beast = h('img', { class: 'sl-wolf', src: src('loup'), alt: '' });
+    ui.frame.append(beast);
+    window.sfx.play('alarm');
+    await run(beast, [{ translate: '-130% 0', rotate: '-30deg' }, { offset: 0.7, translate: '6% 0', rotate: '8deg' }, { translate: '0 0', rotate: '0deg' }], { duration: 620, easing: 'ease-out', fill: 'both' });
+    say('Il inspire…', 'accrochez-vous');
+    await run(beast, [{ scale: 1 }, { offset: 0.8, scale: 1.45, rotate: '-9deg' }, { scale: 1.5, rotate: '-10deg' }], { duration: 800, fill: 'forwards' });
+    window.sfx.play('blow');
+    run(beast, [{ scale: 1.5 }, { scale: 0.95, rotate: '9deg', translate: '-8% 0' }], { duration: 260, fill: 'forwards' });
+    fx.wind(46);
+    jolt(12, 1300);
+    ui.frame.classList.add('gust');
+    shown = total.v * scale;
+    for (let r = 0; r < cols.length; r++) {
+      const here = [...cols[r].children].map((el, y) => ({ el, y, level: s.houses[r][y], prize: s.prizes[r][y] })).filter((c) => c.level);
+      if (!here.length) continue;
+      fx.wind(10);
+      let sum = 0;
+      for (const c of here) {
+        const [px, py] = fx.at(c.el);
+        fx.burst(px, py, { kind: 'straw', colors: STRAW[c.level], n: 18, speed: 320, size: 9, gravity: 420, up: 80 });
+        const house = c.el.firstChild;
+        const tag = h('b', { class: 'sl-prize' }, x(c.prize, scale));
+        c.el.append(tag);
+        run(house, [{ translate: '0 0', rotate: '0deg', opacity: 1 }, { translate: '260% -90%', rotate: '540deg', opacity: 0 }], { duration: 560, easing: 'cubic-bezier(.4,0,.9,.5)', fill: 'forwards' });
+        run(tag, [{ scale: 0, rotate: '-40deg' }, { offset: 0.7, scale: 1.35 }, { scale: 1, rotate: '0deg' }], { duration: 440, delay: 180, fill: 'backwards' });
+        if (c.prize * scale >= 10) { fx.ring(px, py, '#ffd75e', 320, 7); fx.burst(px, py, { n: 30, speed: 300, size: 9 }); }
+        sum += c.prize;
+      }
+      total.v += sum;
+      window.sfx.play('gem', { n: r * 4 + 6 });
+      await count(total.v * scale, 'les maisons paient', 'gold', 340);
+      await sleep(180);
+    }
+    ui.frame.classList.remove('gust');
+    await run(beast, [{ translate: '-8% 0' }, { translate: '-160% 0', rotate: '-30deg' }], { duration: 420, fill: 'forwards' });
+    beast.remove();
+    await sleep(900);
+  }
+  async function wheel(prize, mult, scale, total) {
     const n = WHEEL.length;
-    const disc = h('div', { class: 'sl-disc' }, ...WHEEL.map((w, i) => h('span', { style: `transform: rotate(${(i * 360) / n}deg)` }, WHEEL_TEXT[w])));
-    const box = h('div', { class: 'sl-wheel' }, h('i', {}, '▼'), disc);
+    const disc = h('div', { class: 'sl-disc' }, ...WHEEL.map((w, i) => h('span', { class: ['grand', 'majeur'].includes(w) ? 'top' : '', style: `transform: rotate(${(i * 360) / n}deg)` }, WHEEL_TEXT[w])));
+    const pointer = h('i', {}, '▼');
+    const rim = h('div', { class: 'sl-rim' }, ...Array.from({ length: 20 }, (_, i) => h('em', { style: `--i:${i}` })));
+    const box = h('div', { class: 'sl-wheel' }, h('div', { class: 'sl-rays' }), h('div', { class: 'sl-turn' }, pointer, disc, rim));
     ui.frame.append(box);
-    const turn = 360 * 4 - (WHEEL.indexOf(prize) * 360) / n;
-    if (!calm.matches) await Promise.race([disc.animate([{ transform: 'rotate(0deg)' }, { transform: `rotate(${turn}deg)` }], { duration: fast ? 700 : 3200, easing: 'cubic-bezier(.15,.7,.1,1)', fill: 'forwards' }).finished, new Promise((r) => { setTimeout(r, 3600); })]).catch(() => {});
-    else disc.style.transform = `rotate(${turn}deg)`;
-    window.sfx.play('coins');
+    await run(box, [{ opacity: 0, scale: 0.6 }, { offset: 0.7, scale: 1.06 }, { opacity: 1, scale: 1 }], { duration: 380 });
+    const turn = 360 * 5 - (WHEEL.indexOf(prize) * 360) / n;
+    let passed = 0;
+    await tween((fast ? 900 : 4600), (t) => {
+      const angle = turn * (1 - (1 - t) ** 3.4);
+      disc.style.transform = `rotate(${angle}deg)`;
+      const k = Math.floor((angle + 180 / n) / (360 / n));
+      if (k !== passed) { passed = k; window.sfx.play('ball'); pointer.animate?.([{ rotate: '-24deg' }, { rotate: '0deg' }], { duration: 110 }); }
+    });
+    box.classList.add('hit');
+    window.sfx.play(mult >= 100 ? 'big' : 'cash', { n: 2 });
+    const [w, hgt] = fx.size();
+    fx.burst(w / 2, hgt / 2, { n: 70, speed: 420, size: 10, life: 1.1 });
+    fx.burst(w / 2, hgt / 2, { kind: 'confetti', colors: ['#ff8fc8', '#ffe228', '#7dff8a', '#8fd3ff'], n: 60, speed: 380, size: 5, life: 1.4 });
+    jolt(9, 420);
     say(mult ? x(mult, scale) : prize === 'villas' ? 'Maisons de brique !' : 'Les casques !', 'la roue de la scie', 'gold');
-    await sleep(1200);
+    await sleep(1500);
     box.remove();
+    if (mult) { total.v += mult; shown = total.v * scale; }
   }
-  function hotte(s, scale) {
+
+  // ---------- la tournée : la hotte ----------
+  // La hotte reste à l'écran d'un tour à l'autre : seuls le palier, le butin et la boîte changent.
+  function sack(left) {
+    const ladder = [1, 2, 3, 5, 10].map((f) => h('span', {}, `×${f}`));
+    const box = h('div', { class: 'sl-gift' });
+    const loot = h('strong', {}, '×0');
+    const lives = h('div', { class: 'sl-lives' });
     ui.board.className = 'sl-board sack';
-    ui.board.replaceChildren(
-      h('div', { class: 'sl-stages' }, ...[1, 2, 3, 5, 10].map((f, i) => h('span', { class: i + 1 === s.stage ? 'on' : i + 1 < s.stage ? 'past' : '' }, `×${f}`))),
-      h('div', { class: `sl-drop ${s.got || ''}` }, s.got && s.got !== 'rien' ? h('img', { src: src(s.got === 'etage' ? 'etoile' : 'cadeau'), alt: '' }) : h('img', { src: src('vide'), alt: '' }),
-        h('strong', {}, !s.got ? '' : { rien: 'Rien', cadeau: x(s.value || 0, scale), double: 'Butin ×2', etage: 'Palier +1' }[s.got])),
-      h('p', {}, `Butin ${x(s.loot, scale)} · tours ${s.left ?? 0}`));
+    ui.board.replaceChildren(h('div', { class: 'sl-stages' }, ...ladder), box, h('div', { class: 'sl-loot' }, h('small', {}, 'Butin'), loot), lives);
+    ui.sack = { ladder, box, loot, lives, value: 0, stage: 1 };
+    setSack(1, left);
+    return ui.sack;
+  }
+  function setSack(at, left) {
+    ui.sack.ladder.forEach((el, i) => { el.className = i + 1 === at ? 'on' : i + 1 < at ? 'past' : ''; });
+    ui.sack.lives.replaceChildren(...Array.from({ length: 3 }, (_, i) => h('i', { class: i < left ? 'on' : '' })));
+    ui.sack.stage = at;
+  }
+  async function gift(s, scale) {
+    const k = ui.sack?.box.isConnected ? ui.sack : sack(3);
+    const box = h('img', { src: src(s.got === 'rien' ? 'vide' : s.got === 'etage' ? 'etoile' : 'cadeau'), alt: '' });
+    k.box.replaceChildren(box);
+    await run(box, [{ translate: '0 -190px', rotate: '-25deg', opacity: 0 }, { offset: 0.15, opacity: 1 }, { offset: 0.75, translate: '0 8px', scale: '1.18 0.82' }, { translate: '0 0', scale: '1 1', rotate: '0deg' }], { duration: 300, easing: 'ease-in' });
+    if (s.got === 'rien') {
+      const [px, py] = fx.at(box);
+      fx.burst(px, py, { kind: 'snow', n: 14, speed: 90, size: 3, gravity: 120 });
+      window.sfx.play('thump');
+      setSack(s.stage, s.left);
+      await sleep(160);
+      return;
+    }
+    window.sfx.play('knock');
+    await run(box, [{ rotate: '0deg' }, { rotate: '-14deg' }, { rotate: '14deg' }, { rotate: '-10deg' }, { rotate: '10deg', scale: 1.2 }, { rotate: '0deg', scale: 1.3 }], { duration: 300 });
+    const [px, py] = fx.at(box);
+    fx.ring(px, py, '#fff', 340, 6);
+    fx.burst(px, py, { kind: 'confetti', colors: ['#ff4d6d', '#ffd75e', '#35d07f', '#fff'], n: 34, speed: 320, size: 5, up: 90 });
+    fx.burst(px, py, { n: 18, speed: 240 });
+    const text = { cadeau: x(s.value || 0, scale), double: 'Butin ×2 !', etage: 'Palier +1 !' }[s.got];
+    const tag = h('b', {}, text);
+    k.box.append(tag);
+    run(tag, [{ scale: 0, translate: '0 30px' }, { offset: 0.7, scale: 1.3 }, { scale: 1, translate: '0 0' }], { duration: 380 });
+    window.sfx.play('gem', { n: s.stage * 4 });
+    if (s.got !== 'etage') {
+      await sleep(60);
+      await fx.comet(fx.at(box), fx.at(k.loot), '#ffd75e', 280 * rate());
+      const from = k.value;
+      k.value = s.loot;
+      await tween(300 * rate(), (t) => { k.loot.textContent = x(from + (s.loot - from) * t, scale); });
+      run(k.loot, [{ scale: 1.6 }, { scale: 1 }], { duration: 300 });
+      if (s.got === 'double') jolt(8, 320);
+    }
+    if (s.stage > k.stage) {
+      setSack(s.stage, s.left);
+      const on = k.ladder[s.stage - 1];
+      const [lx, ly] = fx.at(on);
+      fx.ring(lx, ly, '#ffd75e', 260, 5);
+      fx.burst(lx, ly, { n: 24, speed: 220 });
+      run(on, [{ scale: 2 }, { scale: 1.12 }], { duration: 420 });
+      window.sfx.play('cash');
+      jolt(6, 300);
+    } else setSack(s.stage, s.left);
+    await count(s.loot * s.factor * scale, `butin × palier ${s.factor}`, 'gold', 260);
+    await sleep(120);
+  }
+  // La livraison : le père Noël passe, le butin est multiplié par le palier.
+  async function delivery(s, scale) {
+    const santa = h('img', { class: 'sl-santa', src: src('noel'), alt: '' });
+    ui.frame.append(santa);
+    window.sfx.play('magic');
+    const [w] = fx.size();
+    const flight = run(santa, [{ translate: '-30px 0', rotate: '-12deg' }, { offset: 0.5, translate: `${w / 2}px -40px`, rotate: '8deg' }, { translate: `${w + 90}px 0`, rotate: '-6deg' }], { duration: 1300, fill: 'both' });
+    const trail = setInterval(() => { if (!santa.isConnected) return; const [px, py] = fx.at(santa); fx.burst(px - 20, py + 14, { n: 4, speed: 60, size: 6, gravity: 90, colors: ['#ffd75e', '#fff', '#8fd3ff'] }); }, 45);
+    await flight;
+    clearInterval(trail);
+    santa.remove();
+    window.sfx.play('coins');
+    await splash('Livraison !', `${x(s.loot, scale)} × ${s.factor} = ${x(s.mult, scale)}`, 1800, ['cadeau', 'noel', 'cadeau']);
+  }
+
+  // ---------- le trésor : les gemmes tombent ----------
+  // Les symboles restés descendent de ce qui manque sous eux, les nouveaux arrivent d'en haut, colonne après colonne.
+  async function tumble(s, scale, first) {
+    clearLinks();
+    let fresh = !prev;
+    if (first) await roll(s.grid); // le tour payé : les rouleaux tournent ; ensuite, les gemmes tombent
+    else if (fresh) {
+      const out = [...ui.board.children].flatMap((c, r) => [...c.children].map((el, y) => run(el, [{ translate: '0 0', opacity: 1 }, { translate: '0 420%', opacity: 0 }], { duration: 300, delay: r * 45 + (c.children.length - y) * 18, easing: 'ease-in', fill: 'forwards' })));
+      window.sfx.play('whoosh');
+      await Promise.all(out);
+    }
+    const cols = first ? [...ui.board.children] : grid(s.grid);
+    if (s.free) ui.board.classList.add('bonus');
+    const tile = cols[0].firstChild.offsetHeight + (parseFloat(getComputedStyle(cols[0]).rowGap) || 0);
+    const drops = [];
+    if (!first) cols.forEach((col, r) => {
+      // Positions d'avant des symboles restés, dans l'ordre : ils glissent vers le bas.
+      const kept = fresh ? [] : prev.grid[r].map((sym, y) => (prev.won.has(sym) ? null : y)).filter((y) => y !== null);
+      const added = s.grid[r].length - kept.length;
+      [...col.children].forEach((el, y) => {
+        const fall = fresh ? s.grid[r].length + 1 : y < added ? added : y - kept[y - added];
+        if (!fall) return;
+        const delay = fresh ? r * 75 + (s.grid[r].length - y) * 30 : r * 30 + (s.grid[r].length - y) * 20;
+        drops.push(run(el, [{ translate: `0 ${-fall * tile}px`, easing: 'cubic-bezier(.45,0,.9,.55)' }, { offset: 0.76, translate: '0 0', scale: '1.1 0.86' }, { offset: 0.88, translate: `0 ${-tile * 0.1}px`, scale: '0.96 1.05' }, { translate: '0 0', scale: '1 1' }], { duration: 260 + fall * 30, delay, fill: 'backwards' }));
+      });
+      drops.push(sleep(r * 75 + 330).then(() => window.sfx.play('reel', { n: r })));
+    });
+    await Promise.all(drops);
+    prev = s.wins.length ? { grid: s.grid, won: new Set(s.wins.map((w) => w.sym)) } : null;
+    for (const el of ui.board.querySelectorAll('.sl-cell.special')) { const [px, py] = fx.at(el); fx.ring(px, py, TINT[el.dataset.s] || '#ffd75e', 120, 3); }
+    if (!s.wins.length) return;
+    const cells = [...ui.board.querySelectorAll('.sl-cell')];
+    const winners = cells.filter((el) => prev.won.has(el.dataset.s));
+    cells.forEach((el) => el.classList.add(winners.includes(el) ? 'win' : 'dim'));
+    window.sfx.play('gem', { n: s.wins.length * 5 });
+    for (const sym of prev.won) linkCluster(winners.filter((el) => el.dataset.s === sym), TINT[sym] || '#ffd75e');
+    say(x(s.mult, scale), s.wins.map((w) => `${w.n} ${{ emeraude: 'émeraude', amethyste: 'améthyste' }[w.sym] || w.sym}`).join(' · '), 'gold');
+    await sleep(560);
+    clearLinks();
+    winners.forEach((el, i) => run(el, [{ scale: 1.1, opacity: 1 }, { offset: 0.35, scale: 1.45 }, { scale: 0, opacity: 0, rotate: '50deg' }], { duration: 300, delay: (i % 6) * 22, fill: 'forwards' }));
+    await sleep(120);
+    for (const el of winners) {
+      const [px, py] = fx.at(el);
+      const tint = TINT[el.dataset.s] || '#ffd75e';
+      fx.burst(px, py, { kind: 'shard', colors: [tint, tint, '#fff'], n: 11, speed: 260, size: 8, gravity: 560, up: 70 });
+      fx.ring(px, py, tint, 150, 3);
+    }
+    window.sfx.play('shatter', { vol: 0.5 });
+    jolt(Math.min(10, winners.length / 2), 260);
+    await sleep(220);
+    cells.forEach((el) => el.classList.remove('dim'));
+  }
+  // Les orbes lâchent leur valeur vers la bannière, puis tout le gain du tour est multiplié.
+  async function orbs(s, scale) {
+    const list = [...ui.board.querySelectorAll('.sl-cell[data-s="orbe"]')];
+    const big = h('strong', {}, x(s.won, scale));
+    const small = h('span', {}, '×0');
+    ui.banner.className = 'sl-banner gold';
+    ui.banner.replaceChildren(big, small);
+    let sum = s.factor - list.reduce((t, el) => t + Number(el.textContent.slice(1)), 0); // en tours gratuits, ce qui était déjà cumulé
+    small.textContent = `multiplicateur ×${num(Math.max(0, sum))}`;
+    for (const el of list) {
+      el.classList.add('win');
+      run(el, [{ scale: 1 }, { scale: 1.4 }, { scale: 1 }], { duration: 320 });
+      window.sfx.play('magic');
+      await fx.comet(fx.at(el), fx.at(small), '#c9a6ff', 420 * rate());
+      sum += Number(el.textContent.slice(1));
+      small.textContent = `multiplicateur ×${num(sum)}`;
+      run(small, [{ scale: 1.7, color: '#fff' }, { scale: 1 }], { duration: 300 });
+    }
+    await sleep(350);
+    const [px, py] = fx.at(big);
+    fx.ring(px, py, '#c9a6ff', 520, 9);
+    fx.burst(px, py, { n: 40, speed: 380, size: 9, colors: ['#c9a6ff', '#ffd75e', '#fff'] });
+    window.sfx.play('boom', { vol: 0.45 });
+    jolt(9, 380);
+    shown = s.won * scale;
+    await count(s.mult * scale, `${x(s.won, scale)} × ${num(s.factor)}`, 'gold', 600);
+    await sleep(500);
   }
 
   async function step(s, scale, total) {
     if (s.type === 'spin') {
       await roll(s.grid);
-      if (s.wins.length) { s.wins.forEach((w) => light(w.cells)); total.v += s.mult; say(x(total.v, scale), 'sur les symboles', 'gold'); window.sfx.play('gem', { n: s.wins.length }); await sleep(900); }
+      if (s.wins.length) await wins(s.wins, scale, total); else say('…', 'aucune combinaison');
+      await sleep(s.wins.length ? 420 : 100);
     } else if (s.type === 'trigger') {
+      clearLinks();
       window.sfx.play('cash');
-      if (s.bonus === 'casques') { await splash('Casques !', 'Tours gratuits : les maisons se construisent'); houses(s.houses); }
-      else if (s.bonus === 'hotte') { await splash('La hotte s’ouvre !', 'Chaque cadeau remet les tours à trois'); hotte({ stage: 1, loot: 0, left: 3 }, scale); }
-      else await splash(`${s.seals} sceaux !`, 'Dix tours gratuits, les multiplicateurs s’additionnent');
+      say('BONUS !', s.bonus === 'casques' ? 'les casques' : s.bonus === 'hotte' ? 'la hotte' : 'les sceaux', 'gold');
+      jolt(8, 400);
+      await sleep(350);
+      if (s.bonus === 'casques') { await splash('Casques !', 'Tours gratuits : les maisons se construisent', 1700, ['casque', 'casque', 'casque']); houses(s.houses); }
+      else if (s.bonus === 'hotte') { await splash('La hotte s’ouvre !', 'Chaque cadeau remet les tours à trois', 1700, ['cadeau', 'cadeau', 'cadeau']); sack(3); }
+      else await splash(`${s.seals} sceaux !`, 'Dix tours gratuits, les multiplicateurs s’additionnent', 1900, ['sceau', 'couronne', 'sceau']);
+      prev = null;
     } else if (s.type === 'hats') {
-      houses(s.houses, s.landed);
       say(`Tours restants : ${s.left}`, s.landed.length ? 'les maisons montent' : 'rien cette fois');
-      if (s.landed.length) window.sfx.play('gem', { n: s.landed.length });
-      await sleep(850);
+      if (s.landed.length) await helmets(s);
+      else { houses(s.houses); await sleep(300); }
+      await sleep(330);
     } else if (s.type === 'blow') {
-      await splash('Le loup souffle !', 'Chaque maison rend ce qu’elle cachait', 1300);
-      window.sfx.play('boom');
-      houses(s.houses, [], s.prizes, scale);
-      total.v += s.mult;
-      say(x(total.v, scale), `maisons : ${x(s.mult, scale)}`, 'gold');
-      await sleep(2400);
+      await splash('Le loup souffle !', 'Chaque maison rend ce qu’elle cachait', 1300, ['loup']);
+      await wolf(s, scale, total);
     } else if (s.type === 'wheel') {
-      await splash('Trois scies !', 'La roue tourne', 900);
+      await splash('Trois scies !', 'La roue tourne', 1000, ['scie', 'scie', 'scie']);
+      await wheel(s.prize, s.mult, scale, total);
+    } else if (s.type === 'sack') await gift(s, scale);
+    else if (s.type === 'delivery') {
       total.v += s.mult;
-      await wheel(s.prize, s.mult, scale);
-    } else if (s.type === 'sack') {
-      hotte(s, scale);
-      say(x(s.loot * s.factor, scale), `butin × palier ${s.factor}`);
-      window.sfx.play(s.got === 'rien' ? 'tap' : 'gem', { n: s.stage * 2 });
-      await sleep(s.got === 'rien' ? 450 : 900);
-    } else if (s.type === 'delivery') {
+      await delivery(s, scale);
+      shown = total.v * scale;
+      say(x(total.v, scale), 'livré', 'gold');
+    } else if (s.type === 'tumble') { await tumble(s, scale, total.first); total.first = false; }
+    else if (s.type === 'total') {
       total.v += s.mult;
-      window.sfx.play('coins');
-      await splash('Livraison !', `${x(s.loot, scale)} × ${s.factor} = ${x(s.mult, scale)}`, 2000);
-    } else if (s.type === 'tumble') {
-      // La première grille d'un tour tombe d'un coup ; les suivantes ne font tomber que les nouveaux symboles.
-      const cols = grid(s.grid);
-      cols.forEach((c) => c.classList.add('fall'));
-      if (s.free) ui.board.classList.add('bonus');
-      window.sfx.play('tick');
-      await sleep(520);
-      if (s.wins.length) {
-        const won = new Set(s.wins.map((w) => w.sym));
-        cols.forEach((c, r) => s.grid[r].forEach((sym, y) => { if (won.has(sym)) c.children[y].classList.add('win'); }));
-        say(x(s.mult, scale), s.wins.map((w) => `${w.n} ${{ emeraude: 'émeraude', amethyste: 'améthyste' }[w.sym] || w.sym}`).join(' · '), 'gold');
-        window.sfx.play('gem', { n: s.wins.length * 3 });
-        await sleep(750);
-        cols.forEach((c) => c.querySelectorAll('.win').forEach((el) => el.classList.add('out')));
-        await sleep(250);
-      }
-    } else if (s.type === 'total') {
-      total.v += s.mult;
-      if (s.factor > 1) { ui.board.querySelectorAll('.sl-cell b').forEach((b) => b.parentNode.classList.add('win')); say(x(s.mult, scale), `${x(s.won, scale)} × ${s.factor}`, 'gold'); window.sfx.play('coins'); await sleep(1100); }
+      if (s.factor > 1) await orbs(s, scale);
+      shown = total.v * scale;
+      say(x(total.v, scale), 'ce tour', 'gold');
+      await sleep(260);
     } else if (s.type === 'free') {
       ui.extra.textContent = `Tours gratuits restants : ${s.left} · multiplicateur cumulé ×${s.bank || 1} · total ${x(s.won, scale)}`;
-      await sleep(450);
+      run(ui.extra, [{ scale: 1.15 }, { scale: 1 }], { duration: 260 });
+      prev = null;
+      await sleep(420);
     }
   }
 
@@ -184,23 +607,31 @@ window.casinoSlots = (ctx) => {
     async drop(g) {
       if (!ui || key !== g.machine) open(g.machine);
       spinning = true;
+      played = g.id;
+      drawn = null;
       fast = false;
+      shown = 0;
+      prev = null;
       ui.back.disabled = true;
       ui.extra.textContent = '';
       say('…', 'les rouleaux tournent');
       ctx.refresh();
-      const total = { v: 0 };
+      const total = { v: 0, first: true };
+      clearLinks();
       for (const s of g.steps) { if (gone) return; await step(s, g.scale, total); }
+      if (!gone && g.result.net > 0) await bigWin(g.result.mult, g.result.payout);
       spinning = false;
       ui.back.disabled = false;
     },
     draw(g) {
       if (spinning) return;
       if (!key) { if (!root.firstChild) picker(); return; }
-      if (!g || g.state !== 'done' || g.machine !== key) return;
+      if (!g || g.state !== 'done' || g.machine !== key || drawn === g.id) return;
+      drawn = g.id;
       const net = g.result.net;
       say(x(g.result.mult, 1), net > 0 ? `gagné : ${net.toLocaleString('fr-FR')} ROY` : net < 0 ? `perdu : ${(-net).toLocaleString('fr-FR')} ROY` : 'mise rendue', net > 0 ? 'win' : net < 0 ? 'lose' : '');
+      if (net > 0 && !gone && played === g.id) { const [w, hgt] = fx.size(); fx.burst(w / 2, hgt * 0.1, { kind: 'coin', n: Math.min(30, 8 + Math.round(g.result.mult * 3)), speed: 260, size: 8, gravity: 620, up: 120, life: 1.1 }); }
     },
-    close() { gone = true; },
+    close() { gone = true; fx?.stop(); },
   };
 };

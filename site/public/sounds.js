@@ -74,6 +74,13 @@
     jackpot: (t, _n, v) => { notes(t, [523, 659, 784, 1047, 784, 1047, 1319, 1568], 0.09, 0.3, { type: 'triangle', vol: 0.17 * v }); SOUNDS.coins(t + 0.75, 0, v); SOUNDS.coins(t + 0.98, 0, v); },
     lose: (t, _n, v) => notes(t, [330, 277, 208], 0.13, 0.28, { type: 'triangle', vol: 0.15 * v }),
     push: (t, _n, v) => notes(t, [440, 440], 0.12, 0.14, { vol: 0.13 * v }),
+    // machines à sous
+    whoosh: (t, _n, v) => noise(t, 0.45, 260, { q: 1.4, vol: 0.34 * v, to: 2600 }),
+    reel: (t, n, v) => { tone(t, step(150, n), 0.13, { vol: 0.34 * v, to: 62 }); noise(t, 0.035, 1700, { q: 2.5, vol: 0.3 * v }); },
+    riser: (t, _n, v) => { tone(t, 220, 1.05, { type: 'sawtooth', vol: 0.07 * v, to: 880 }); noise(t, 1.05, 500, { q: 3, vol: 0.12 * v, to: 3800 }); for (let i = 0; i < 9; i++) tone(t + i * 0.11, step(330, i * 2), 0.08, { type: 'triangle', vol: 0.08 * v }); },
+    count: (t, n, v) => tone(t, step(880, n % 25), 0.05, { type: 'triangle', vol: 0.08 * v }),
+    blow: (t, _n, v) => { noise(t, 1.4, 500, { q: 0.7, vol: 0.75 * v, to: 1800 }); noise(t + 0.1, 1.2, 1900, { q: 2.5, vol: 0.3 * v, to: 600 }); tone(t, 90, 0.9, { vol: 0.3 * v, to: 45 }); },
+    big: (t, n, v) => { const up = 2 ** (n / 12); notes(t, [523, 659, 784, 1047, 1319, 1047, 1319, 1568, 2093].map((f) => f * up), 0.095, 0.34, { type: 'triangle', vol: 0.18 * v }); tone(t, 131, 0.9, { type: 'sawtooth', vol: 0.12 * v }); noise(t, 0.5, 6000, { type: 'highpass', vol: 0.16 * v }); SOUNDS.coins(t + 0.9, 0, v); SOUNDS.coins(t + 1.2, 0, v); },
     // cartes
     card: (t, _n, v) => noise(t, 0.085, 1900, { q: 0.8, vol: 0.42 * v, to: 4200 }),
     flip: (t, _n, v) => { noise(t, 0.07, 2600, { q: 1.2, vol: 0.3 * v }); noise(t + 0.08, 0.05, 1400, { q: 2, vol: 0.35 * v }); },

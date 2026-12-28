@@ -10,7 +10,7 @@ const path = require('path');
 const economy = require('../src/economy');
 
 // Jeton de cache des CSS/JS et dessins (Safari garde sinon les anciennes feuilles).
-const SCRIPTS = ['sounds', 'slots', 'casino', 'duels', 'casse', 'roulette', 'baccarat', 'poker', 'chaos', 'bourse', 'boutique', 'site'];
+const SCRIPTS = ['sounds', 'slotfx', 'slots', 'casino', 'duels', 'casse', 'roulette', 'baccarat', 'poker', 'chaos', 'bourse', 'boutique', 'site'];
 const ASSET_V = (() => {
   try {
     const h = require('crypto').createHash('sha1');
