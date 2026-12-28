@@ -123,6 +123,7 @@ function casinoHome({ user, demo, me, boards, last, salle }) {
   <h1 class="sr-only">Casino</h1>
   ${promos(me, salle)}
   ${jackpotBand(me.jackpots, last)}
+  <a class="sh-banner" href="/casino?jeu=boutique"><span aria-hidden="true">${[1, 4, 7, 10].map((n) => `<img src="/static/crown-${n}.png" alt="">`).join('')}</span><div><strong>Boutique</strong><small>${salle.live.boutique ? '🌧️ Il pleut des ROY, viens ramasser !' : 'Couronnes, titres, pluie de ROY'}</small></div>${icon('next')}</a>
   <div class="cs-find"><label class="field">${icon('search')}<input type="search" data-filter autocomplete="off" placeholder="Chercher un jeu" aria-label="Chercher un jeu"></label>
     <div class="chips" role="group" aria-label="Filtrer les jeux">${chips.map(([v, label, glyph], i) => `<button type="button" class="chip${i ? '' : ' on'}" data-kind-filter="${v}" aria-pressed="${!i}">${icon(glyph)} ${label}</button>`).join('')}</div></div>
   ${row('Contre la banque', 'bank', HOUSE, salle.live)}
@@ -234,8 +235,23 @@ function roomPage({ user, demo, jeu, state, rules, salle }) {
 
 // Blackjack, mines, cascade, pont, plus haut ou plus bas et crash : contre la banque.
 const RETURNS = { blackjack: '99,4 %', mines: '97 %', cascade: '97 %', pont: '97 %', hilo: '97 %', crash: '97 %' };
+// La boutique : pas de table ni de mise, des étals. site/public/boutique.js les remplit.
+function shopPage({ user, demo, state }) {
+  const shelfBox = (id, title) => `<section class="sh-box sh-${id}"><h2>${title}</h2><div${id === 'titles' ? '' : ` data-${id}`}>${id === 'titles' ? '<ul data-titles></ul>' : ''}</div></section>`;
+  const body = `
+<section class="casino cs-boutique" data-jeu="boutique" data-room data-user="${esc(user.id)}" data-state="${esc(JSON.stringify(state))}">
+  <h1>Boutique</h1>
+  <p class="lead">Dépense tes ROY : tout va à la banque du Royaume, sauf la pluie, que les autres ramassent. ${COINS}</p>
+  ${SAY}
+  <noscript>La boutique a besoin de JavaScript.</noscript>
+  <div class="sh-grid">${shelfBox('rain', '🌧️ Pluie de ROY')}${shelfBox('crowns', '👑 Couronnes')}${shelfBox('titles', '🏷️ Titres')}${shelfBox('joker', '🃏 Joker de série')}</div>
+</section>`;
+  return layout({ title: 'Boutique', active: '/casino?jeu=boutique', jeu: 'boutique', user, demo, body });
+}
+
 function casino(page) {
   const { jeu, rules } = page;
+  if (jeu === 'boutique') return shopPage(page);
   if (Object.hasOwn(ROOMS, jeu)) return roomPage(page);
   if (DUELS.includes(jeu)) return duelPage(page);
   const option = jeu === 'mines' ? `<label class="cs-option"><span>Mines <output data-mines-out>${rules.mines.start}</output></span>

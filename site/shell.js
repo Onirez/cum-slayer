@@ -7,9 +7,10 @@
 
 const fs = require('fs');
 const path = require('path');
+const economy = require('../src/economy');
 
 // Jeton de cache des CSS/JS et dessins (Safari garde sinon les anciennes feuilles).
-const SCRIPTS = ['sounds', 'casino', 'duels', 'casse', 'roulette', 'baccarat', 'poker', 'chaos', 'bourse', 'site'];
+const SCRIPTS = ['sounds', 'casino', 'duels', 'casse', 'roulette', 'baccarat', 'poker', 'chaos', 'bourse', 'boutique', 'site'];
 const ASSET_V = (() => {
   try {
     const h = require('crypto').createHash('sha1');
@@ -27,7 +28,13 @@ function fr(n) { return n == null ? '—' : Number(n).toLocaleString('fr-FR'); }
 const linked = (text) => esc(text).replace(/https:\/\/[^\s,&]+/g, (u) => `<a href="${u}">${u.slice(8).replace(/\./g, '.<wbr>')}</a>`);
 function initial(name) { return esc(Array.from(String(name || '?').replace(/^Exemple_/, ''))[0]?.toUpperCase() || '?'); }
 function icon(name) { return `<svg class="icon" aria-hidden="true"><use href="/static/icones.svg?v=${ASSET_V}#${name}"/></svg>`; }
-function avatar(m) { return m.avatar ? `<img class="av" src="${esc(m.avatar)}" alt="" width="68" height="68" loading="lazy">` : `<span class="av" aria-hidden="true">${initial(m.name)}</span>`; }
+// La couronne du membre en pastille sur sa photo, partout sur le site.
+function avatar(m) {
+  const face = m.avatar ? `<img class="av" src="${esc(m.avatar)}" alt="" width="68" height="68" loading="lazy">` : `<span class="av" aria-hidden="true">${initial(m.name)}</span>`;
+  if (!m.id) return face;
+  const level = economy.crownsOf(m.id);
+  return `<span class="crowned">${face}<img class="crown-badge" src="/static/crown-${level}.png" alt="Couronne ${economy.CROWNS[level - 1]}"></span>`;
+}
 function arrowLink(href, label) { return `<a class="more" href="${href}">${label} ${icon('next')}</a>`; }
 // Montant en ROY, suivi de la pièce.
 function amount(n, sign = '') { return `<span class="amount">${sign}${fr(n)}<img src="/static/roy.png" alt=" ROY" width="18" height="18"></span>`; }
@@ -91,12 +98,13 @@ function purse(me) {
       </details>
       <dl class="purse-facts">
         <div><dt>${icon('flame')} Série</dt><dd data-streak></dd></div>
+        <div data-crown hidden><dt><a href="/casino?jeu=boutique">👑 Couronne · boutique</a></dt><dd></dd></div>
         <div><dt>${icon('gift')} Quotidien</dt><dd data-next></dd></div>
         <div><dt>${icon('bank')} Banque</dt><dd data-bank></dd></div>
         <div data-airdrop hidden><dt>${icon('gift')} Airdrop</dt><dd></dd></div>
         <div data-jail hidden><dt>${icon('lock')} Prison</dt><dd></dd></div>
       </dl>
-      <p class="small">Le même solde que sur Discord et dans tous les jeux du Royaume. Titres et braquages : sur Discord, avec /roy et /braquage.</p>
+      <p class="small">Le même solde que sur Discord et dans tous les jeux du Royaume. Braquages : sur Discord, avec /braquage.</p>
     </div>
   </details>`;
 }
@@ -107,13 +115,14 @@ function layout({ title, active = '', jeu = null, user = null, demo = false, bod
   const here = (href) => `href="${href}"${href === active || href === `/casino?jeu=${jeu}` ? ' aria-current="page"' : ''}`;
   const entry = ([href, label, glyph]) => `<a ${here(href)} title="${esc(label)}">${icon(glyph)}<span>${label}</span></a>`;
   const games = casino ? Object.entries(GAMES).map(([k, [name, , short]]) => [`/casino?jeu=${k}`, short || name, k]) : [];
+  const store = ['/casino?jeu=boutique', 'Boutique', 'crown'];
   const royaume = active !== '/casino';
   const rail = `<aside class="rail" id="menu" aria-label="Menu" data-shell>
   <div class="rail-head"><button type="button" class="bar-btn" data-rail aria-label="Réduire ou agrandir le menu">${icon('menu')}</button>
     <div class="rail-tiles">${casino ? `<a class="rail-tile" ${here('/casino')} title="Casino">${icon('casino')}<span>Casino</span></a>` : ''}<a class="rail-tile royaume${royaume ? ' on' : ''}" href="/" title="Royaume">${icon('crown')}<span>Royaume</span></a></div>
   </div>
   <div class="rail-scroll">
-    ${games.length ? `<nav class="rail-box" aria-label="Jeux"><h2>Jeux</h2>${games.map(entry).join('')}</nav>` : ''}
+    ${games.length ? `<nav class="rail-box" aria-label="Jeux"><h2>Jeux</h2>${[store, ...games].map(entry).join('')}</nav>` : ''}
     <nav class="rail-box" aria-label="Navigation"><h2>Le Royaume</h2>${pages.map(entry).join('')}</nav>
   </div>
 </aside>`;

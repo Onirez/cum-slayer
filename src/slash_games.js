@@ -20,6 +20,7 @@ const roulette = require('./roulette');
 const poker = require('./poker');
 const chaos = require('./chaos');
 const reflexe = require('./reflexe');
+const pluie = require('./pluie');
 const quiadit = require('./quiadit');
 const braquage = require('./braquage');
 const balanceChart = require('./balance_chart');
@@ -88,6 +89,7 @@ function createGames({ client, log, slashAllowed }) {
     hilo: (id, user) => hilo.abort(id, user), baccarat: (id, user) => baccarat.clear(id, user),
     crash: (id, user) => crash.abort(id, user), roulette: (id, user) => roulette.clear(id, user), casse: (id, user) => casse.quit(id, user),
     poker: (id, user) => poker.quit(id, user), chaos: (id, user) => chaos.quit(id, user),
+    pluie: (id, user) => pluie.abort(id, user),
     pfc: (id, user) => duel.refuse(id, user), echecs: (id, user) => echecs.refuse(id, user), puissance4: (id, user) => puissance4.refuse(id, user),
   };
   async function unseen(interaction, g, name) {
@@ -98,7 +100,10 @@ function createGames({ client, log, slashAllowed }) {
 
   // ---- /duel : pierre-feuille-ciseaux (src/duel.js) ----
   // Les messages de duel.js sont au format API ; discord.js veut `allowedMentions`.
-  const duelOpts = (m) => ({ content: m.content ?? '', embeds: m.embeds || [], components: m.components, allowedMentions: m.allowed_mentions });
+  const duelOpts = (message) => {
+    const m = economy.crowned(message, client.user?.id);
+    return { content: m.content ?? '', embeds: m.embeds || [], components: m.components, allowedMentions: m.allowed_mentions };
+  };
 
   async function handleDuelCommand(interaction) {
     if (!slashAllowed(interaction)) {
@@ -274,6 +279,25 @@ function createGames({ client, log, slashAllowed }) {
       }
       log(`slash /roy joker user=${interaction.user.id} price=${economy.JOKER_PRICE}`);
       m = economy.jokerMessage(interaction.user.id, res);
+    } else if (sub === 'pluie') {
+      // Pluie de ROY : la somme est prélevée, le message ramasse les inscrits pendant 10 min ; refus en privé.
+      const res = await paying(interaction, 'Pluie de ROY', () => pluie.start({ hostId: interaction.user.id, channelId: interaction.channelId, amount: interaction.options.getInteger('montant') }));
+      if (!res.ok) {
+        await priv(interaction, economy.moneyWhy(res) || { busy: 'Une pluie tombe déjà : attends qu’elle finisse.', closed: res.text, funds: `Il te faut ${economy.money(res.need, false)} : tu n'as que ${economy.money(res.balance, false)}.` }[res.reason] || 'Montant non proposé.');
+        return;
+      }
+      log(`slash /roy pluie user=${interaction.user.id} amount=${res.game.amount} id=${res.game.id}`);
+      await replyGame(interaction, res.game, pluie.gameMessage, 'pluie');
+      return;
+    } else if (sub === 'couronne') {
+      // Couronne : l'argent va à la banque ; refus en privé.
+      const res = await paying(interaction, 'Couronne', () => economy.buyCrown(interaction.user.id));
+      if (!res.ok) {
+        await priv(interaction, economy.moneyWhy(res) || (res.reason === 'max' ? 'Tu portes déjà la dernière couronne.' : null) || `La couronne niveau ${res.level} coûte ${economy.money(res.need, false)} : tu n'as que ${economy.money(res.balance, false)}.`);
+        return;
+      }
+      log(`slash /roy couronne user=${interaction.user.id} level=${res.level} price=${res.price}`);
+      m = economy.crownMessage(interaction.user.id, res);
     } else if (sub === 'caution') {
       // Caution : sortir un autre membre de prison, l'argent va à la banque ; refus en privé.
       const target = interaction.options.getUser('membre');
@@ -757,7 +781,7 @@ function createGames({ client, log, slashAllowed }) {
   // le défié est notifié, comme avec /duel), manches de crash, casses, tours de roulette et de baccarat, tables de poker et de Chaos, avec leurs boutons. post : ce premier message, envoyé par
   // send(corps, message à reprendre). sync : une action faite sur le site met à jour le message, s'il y en a un.
   const pfcMessage = (g) => ({ pending: duel.challengeMessage, playing: duel.roundMessage }[g.state]?.(g) || g.end);
-  const RENDER = { echecs: echecs.gameMessage, puissance4: puissance4.gameMessage, pfc: pfcMessage, crash: crash.render, casse: casse.gameMessage, roulette: roulette.gameMessage, baccarat: baccarat.gameMessage, poker: poker.gameMessage, chaos: chaos.gameMessage };
+  const RENDER = { echecs: echecs.gameMessage, puissance4: puissance4.gameMessage, pfc: pfcMessage, crash: crash.render, casse: casse.gameMessage, roulette: roulette.gameMessage, baccarat: baccarat.gameMessage, poker: poker.gameMessage, chaos: chaos.gameMessage, pluie: pluie.gameMessage };
   function syncSite(name, g, res = {}) {
     if (name === 'casse') casseLog(g);
     if (name === 'poker') { pokerLog(g); showHands(g); }
@@ -1305,6 +1329,18 @@ function createGames({ client, log, slashAllowed }) {
     for (const g of chaos.sweep()) { chaosLog(g); g.dirty = false; pushLive(g, chaos.gameMessage, 'chaos'); showChaosHands(g); }
   }
 
+  // ---- pluie de ROY (src/pluie.js) ----
+  async function handleRainButton(interaction, id) {
+    const res = pluie.click(id, interaction.user.id);
+    if (!res.ok) {
+      await priv(interaction, res.text || { host: 'C’est ta pluie : laisse les autres ramasser.', already: 'Tu es déjà dessous, ta part arrive à la fin.' }[res.reason] || 'La pluie est finie.');
+      return;
+    }
+    if (!res.game.pushing) { pushLive(res.game, pluie.gameMessage, 'pluie', interaction); return; }
+    await interaction.deferUpdate().catch(() => {});
+    pushLive(res.game, pluie.gameMessage, 'pluie');
+  }
+
   // ---- /reflexe (src/reflexe.js) ----
   const REFLEXE_WHY = { busy: 'Une manche de réflexe est déjà en cours dans ce salon.' };
   async function handleReflexeCommand(interaction) {
@@ -1466,6 +1502,7 @@ function createGames({ client, log, slashAllowed }) {
   }
   const crashClock = precise(crash, crashTick);
   function sweepCrash() { crashClock(); }
+  const sweepPluie = liveSweep(pluie, 'pluie', (g) => `players=${g.joiners.length} amount=${g.amount} share=${g.result.share}`);
   const sweepReflexe = liveSweep(reflexe, 'reflexe', (g) => `winner=${g.result.winner ? g.result.winner.id : 'none'} players=${g.result.players}`);
   const sweepQuiadit = liveSweep(quiadit, 'qui-a-dit', (g) => `players=${g.result.players} counted=${g.result.counted ? 'yes' : 'no'}`);
   const rouletteClock = precise(roulette, liveSweep(roulette, 'roulette', (g) => {
@@ -1525,7 +1562,7 @@ function createGames({ client, log, slashAllowed }) {
   let ticks = 0;
   setInterval(() => {
     ticks += 1;
-    for (const job of [bourse.sweep, cascade.sweep, sweepDuel, sweepCrash, sweepReflexe, sweepQuiadit, sweepBlackjack, sweepCasse, sweepRoulette, sweepBaccarat, sweepPoker, sweepChaos, ...(ticks % 2 ? [] : [sweepEchecs, sweepPuissance4, sweepMines, sweepPont, sweepHilo])]) {
+    for (const job of [bourse.sweep, cascade.sweep, sweepDuel, sweepCrash, sweepPluie, sweepReflexe, sweepQuiadit, sweepBlackjack, sweepCasse, sweepRoulette, sweepBaccarat, sweepPoker, sweepChaos, ...(ticks % 2 ? [] : [sweepEchecs, sweepPuissance4, sweepMines, sweepPont, sweepHilo])]) {
       try { job(); } catch (err) { log(`${job.name} error: ${err.message}`); }
     }
   }, 500).unref();
@@ -1632,6 +1669,8 @@ function createGames({ client, log, slashAllowed }) {
     if (cx) { await handleChaosButton(interaction, cx[1], cx[2], cx[3], cx[4]); return true; }
     const pk = poker.BUTTON_RE.exec(id);
     if (pk) { await handlePokerButton(interaction, pk[1], pk[2]); return true; }
+    const pl = pluie.BUTTON_RE.exec(id);
+    if (pl) { await handleRainButton(interaction, pl[1]); return true; }
     const rx = reflexe.BUTTON_RE.exec(id);
     if (rx) { await handleReflexeButton(interaction, rx[1], rx[2]); return true; }
     const qd = quiadit.BUTTON_RE.exec(id);

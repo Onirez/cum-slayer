@@ -27,8 +27,10 @@
   // Une partie à plusieurs est relue sans arrêt : on ne refait un bloc que s'il change, sinon un clic en cours serait perdu.
   const shown = new WeakMap();
   const fresh = (node, ...key) => { const k = JSON.stringify(key); if (shown.get(node) === k) return false; shown.set(node, k); return true; };
-  const face = (p, cls = '') => (p?.ai ? h('span', { class: `du-face ${cls}` }, img('avatar.jpg')) : p?.avatar ? h('span', { class: `du-face ${cls}` }, h('img', { src: p.avatar, alt: '' }))
-    : h('span', { class: `du-face ini ${cls}` }, p?.name ? Array.from(p.name)[0].toUpperCase() : '?'));
+  // La couronne du membre en pastille sur sa photo.
+  const badge = (level) => (level ? img(`crown-${level}.png`, 'crown-badge') : null);
+  const face = (p, cls = '') => (p?.ai ? h('span', { class: `du-face ${cls}` }, img('avatar.jpg')) : p?.avatar ? h('span', { class: `du-face ${cls}` }, h('img', { src: p.avatar, alt: '' }), badge(p.crown))
+    : h('span', { class: `du-face ini ${cls}` }, p?.name ? Array.from(p.name)[0].toUpperCase() : '?', badge(p?.crown)));
   // Mise saisie : « 1 000 », « 2k », « max » ; null si elle est illisible.
   function readBet(text, max) {
     const t = text.toLowerCase().replace(/[\s\u00a0\u202f]/g, '');
@@ -37,7 +39,7 @@
     return k ? Math.round(Number(k[1].replace(',', '.')) * 1000) : /^\d{1,9}$/.test(t) ? Number(t) : null;
   }
 
-  const ROOMS = { casse: 'openCasse', roulette: 'openRoulette', baccarat: 'openBaccarat', poker: 'openPoker', chaos: 'openChaos', bourse: 'openBourse' };
+  const ROOMS = { casse: 'openCasse', roulette: 'openRoulette', baccarat: 'openBaccarat', poker: 'openPoker', chaos: 'openChaos', bourse: 'openBourse', boutique: 'openBoutique' };
   let app = null;
   // swapped : page changée sans rechargement, on relit ce qui bouge ; kept : elle avait été préchargée (site.js), sa partie et son
   // solde peuvent dater, on ne s'y fie pas.
@@ -176,6 +178,9 @@
         for (const b of all('[data-claim]')) { b.hidden = !ready; b.textContent = me.daily ? `Récupérer +${fmt(me.daily)}` : 'Rembourser ton prêt'; }
         pots(me.jackpots);
         for (const b of all('[data-loan]')) { b.hidden = !me.loan; b.textContent = `Emprunter ${fmt(me.loan)}`; b.title = `La banque reprendra ${fmt(me.loanDue)} sur ton prochain quotidien`; }
+        const crown = el.querySelector('[data-crown]');
+        crown.hidden = !me.crown;
+        if (me.crown) crown.querySelector('dd').replaceChildren(img(`crown-${me.crown.level}.png`, 'purse-crown'), `${me.crown.level}/${me.crown.max}${me.crown.level < me.crown.max ? ' · /roy couronne' : ''}`);
         const jail = el.querySelector('[data-jail]');
         jail.hidden = !(me.jail > Date.now());
         jail.querySelector('dd').textContent = jail.hidden ? '' : `jusqu’à ${hour(me.jail)}`;
@@ -385,6 +390,7 @@
   // Mode théâtre : le menu s'efface et la partie prend la largeur.
   function theatre(el) {
     const button = el.querySelector('[data-theatre]');
+    if (!button) { document.body.classList.remove('theatre'); return; } // la boutique n'a pas de table
     const set = (on) => { document.body.classList.toggle('theatre', on); button.setAttribute('aria-pressed', String(on)); store.set('theatre', on ? '1' : ''); window.dispatchEvent(new Event('resize')); };
     set(store.get('theatre') === '1');
     button.addEventListener('click', () => set(!document.body.classList.contains('theatre')));
@@ -1198,7 +1204,7 @@
         seen = key;
         const over = g?.state === 'done';
         list.replaceChildren(...(g ? g.players.map((p) => h('li', { class: p.cashed !== null ? 'out' : over ? 'dead' : null },
-          p.avatar ? h('img', { src: p.avatar, alt: '' }) : h('b', { class: 'ini' }, Array.from(p.name || '?')[0].toUpperCase()),
+          face(p),
           h('span', {}, p.id === ctx.user ? 'Toi' : p.name || 'Quelqu’un'),
           h('strong', {}, p.cashed !== null ? `${times(p.cashed)} · ${signed(p.payout - p.bet)}` : over ? signed(-p.bet) : `${p.bet ? fmt(p.bet) : 'pour le fun'}${p.auto ? ` · auto ${times(p.auto)}` : ''}${p.limit ? ` · max ${times(p.limit)}` : ''}`)))
           : [h('li', { class: 'none' }, 'Personne à bord')]));

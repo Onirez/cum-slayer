@@ -18,10 +18,11 @@ const pont = require('../src/pont');
 const roulette = require('../src/roulette');
 const chaos = require('../src/chaos');
 const bourse = require('../src/bourse');
+const pluie = require('../src/pluie');
 
 // Emojis du /duel (assets/duel-emojis), cartes du /blackjack, pièce des ROY (assets/cards).
 const ASSETS = path.join(__dirname, '..', 'assets');
-const SETS = [['duel-emojis', duel.EMOJI_KEYS], ['cards', blackjack.EMOJI_KEYS], ['cards', economy.EMOJI_KEYS], ['chess-emojis', echecs.EMOJI_KEYS], ['p4-emojis', puissance4.EMOJI_KEYS], ['pont-emojis', pont.EMOJI_KEYS], ['roulette-emojis', roulette.EMOJI_KEYS], ['chaos-emojis', chaos.EMOJI_KEYS], ['bourse-emojis', bourse.EMOJI_KEYS]];
+const SETS = [['duel-emojis', duel.EMOJI_KEYS], ['cards', blackjack.EMOJI_KEYS], ['cards', economy.EMOJI_KEYS], ['chess-emojis', echecs.EMOJI_KEYS], ['p4-emojis', puissance4.EMOJI_KEYS], ['pont-emojis', pont.EMOJI_KEYS], ['roulette-emojis', roulette.EMOJI_KEYS], ['chaos-emojis', chaos.EMOJI_KEYS], ['bourse-emojis', bourse.EMOJI_KEYS], ['crown-emojis', economy.CROWN_KEYS], ['crown-emojis', economy.CROWN_UP_KEYS], ['pluie-emojis', pluie.EMOJI_KEYS]];
 const API = 'https://discord.com/api/v10';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

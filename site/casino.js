@@ -29,6 +29,7 @@ const puissance4 = require('../src/puissance4');
 const roulette = require('../src/roulette');
 const poker = require('../src/poker');
 const chaos = require('../src/chaos');
+const pluie = require('../src/pluie');
 const casse = require('../src/casse');
 const braquage = require('../src/braquage');
 const usermem = require('../src/usermem');
@@ -39,11 +40,12 @@ const punto = require('./baccarat');
 const cards = require('./poker');
 const shed = require('./chaos');
 const market = require('./bourse');
+const shop = require('./boutique');
 
 const { WEB } = crash;
 const ENGINES = { blackjack, mines, cascade, pont, hilo, crash };
 // Une seule table chacun, commune à Discord et au site.
-const ROOMS = { casse: heist.createCasse, roulette: wheel.createRoulette, baccarat: punto.createBaccarat, poker: cards.createPoker, chaos: shed.createChaos, bourse: market.createBourse };
+const ROOMS = { casse: heist.createCasse, roulette: wheel.createRoulette, baccarat: punto.createBaccarat, poker: cards.createPoker, chaos: shed.createChaos, bourse: market.createBourse, boutique: shop.createBoutique };
 const GAMES = [...Object.keys(ENGINES), ...Object.keys(ROOMS), ...duels.GAMES];
 const BOARD = 10; // lignes de chaque classement de l'accueil
 const FEED = 12; // lignes du tableau des parties
@@ -154,7 +156,7 @@ function createCasino({ person = () => ({}), players = () => [], discord = {}, l
     const p = person(id);
     if (!p) return {};
     const s = sessions.get(id) || {};
-    return { name: p.name || s.name || null, avatar: p.avatar || s.avatar || null };
+    return { name: p.name || s.name || null, avatar: p.avatar || s.avatar || null, crown: economy.crownsOf(id) };
   };
   const versusGames = duels.createDuels({ face, players, log, ...discord });
   const rooms = Object.fromEntries(Object.entries(ROOMS).map(([jeu, create]) => [jeu, create({ face, log, ...discord })]));
@@ -210,7 +212,7 @@ function createCasino({ person = () => ({}), players = () => [], discord = {}, l
     const closed = economy.closedFor(id); // pas de quoi miser pour l'instant (pas de compte ROY…) : la page dit pourquoi
     return {
       balance: s.balance, bank: economy.bank() || (closed ? null : 0), streak: s.streak, closed, daily: closed ? null : economy.dailyOffer(id, now), dailyAt: economy.nextDailyAt(now), loan: economy.loanButtons(id, null, now).length ? economy.LOAN : 0, loanDue: economy.LOAN_DUE,
-      jail: economy.jailedUntil(id, now) || null, jackpots: pots(), airdrop: closed ? null : airdrop.view(id, now),
+      jail: economy.jailedUntil(id, now) || null, crown: { level: economy.crownsOf(id), max: economy.CROWNS.length }, jackpots: pots(), airdrop: closed ? null : airdrop.view(id, now),
       most: economy.bank() && own(most, jeu) ? most[jeu]() : null,
       stats: c ? { games: c.games, net: c.net, best: c.best, mult: c.mult || null } : null,
     };
@@ -359,7 +361,7 @@ function createCasino({ person = () => ({}), players = () => [], discord = {}, l
       live: {
         ...Object.fromEntries(Object.entries({ blackjack, mines, pont, hilo, pfc, echecs, puissance4 }).map(([k, m]) => [k, m.live()])),
         crash: round && !done(round) ? round.players.size : 0, roulette: wheelRound ? wheelRound.players.size : 0, baccarat: dealRound ? dealRound.players.size : 0,
-        poker: cards ? poker.seated(cards).length : 0, chaos: mess ? mess.seats.length : 0, casse: crew ? crew.players.size : 0,
+        poker: cards ? poker.seated(cards).length : 0, chaos: mess ? mess.seats.length : 0, casse: crew ? crew.players.size : 0, boutique: pluie.current()?.state === 'open' ? 1 : 0,
       },
     };
   }
@@ -373,7 +375,7 @@ function createCasino({ person = () => ({}), players = () => [], discord = {}, l
     const place = rich.findIndex((r) => r.id === id);
     const s = economy.summary(id);
     return {
-      balance: place < 0 ? null : rich[place].balance, place: place + 1, of: rich.length, streak: s.streak, title: s.title || null, jail: s.jail || null,
+      balance: place < 0 ? null : rich[place].balance, place: place + 1, of: rich.length, streak: s.streak, title: s.title || null, crown: { level: s.crowns || 1, name: economy.crownName(s.crowns || 1), max: economy.CROWNS.length }, jail: s.jail || null,
       games: Object.entries(economy.casinoOf(id)).filter(([, c]) => c.games).map(([k, c]) => ({ k, ...c })).sort((a, b) => b.games - a.games),
       heists: braquage.stats()[id] || null,
     };
