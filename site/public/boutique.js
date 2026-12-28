@@ -75,7 +75,7 @@
       } else {
         if (g) parts.push(h('p', { class: 'sh-ready' }, g.share ? `Dernière pluie : +${fmt(g.share)} ROY chacun pour ${g.joiners.map((p) => p.name || 'quelqu’un').join(', ')}.` : 'Personne n’a ramassé la dernière pluie : elle est rendue.'));
         parts.push(h('p', {}, `Fais pleuvoir des ROY : les autres les ramassent pendant ${s.open} min, à parts égales. La banque garde ${s.cut} %. La pluie s’affiche aussi sur Discord.`),
-          h('div', { class: 'cs-chips', role: 'group', 'aria-label': 'Somme à faire pleuvoir' }, ...s.amounts.map((n) => h('button', { type: 'button', class: `cs-chip${n === amount ? ' on' : ''}`, 'aria-pressed': String(n === amount), on: () => { amount = n; armed = null; draw(); } }, `${n / 1000}k`))),
+          h('div', { class: 'cs-chips', role: 'group', 'aria-label': 'Somme à faire pleuvoir' }, ...s.amounts.map((n) => h('button', { type: 'button', class: `cs-chip${n === amount ? ' on' : ''}`, 'aria-pressed': String(n === amount), on: () => { amount = n; armed = null; draw(); } }, `${(n / 1000).toLocaleString('fr-FR')}k`))),
           buy('pluie', 'Faire pleuvoir', amount, () => ({ action: 'pluie', montant: amount })));
       }
       rainBox.replaceChildren(...parts.filter(Boolean));

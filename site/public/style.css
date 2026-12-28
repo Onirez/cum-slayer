@@ -2222,7 +2222,7 @@ button.denied small { color: #330612; }
 .sh-people .du-face { width: 28px; height: 28px; font-size: .75rem; }
 .sh-clock { font-variant-numeric: tabular-nums; }
 .sh-box .cs-chips .cs-chip.on { outline: 2px solid var(--gold); }
-.sh-box .cs-chips { grid-template-columns: repeat(5, 1fr); }
+.sh-box .cs-chips { grid-template-columns: repeat(3, 1fr); }
 /* Montée de rang : l'ancienne tremble et tourne, la nouvelle éclate dans une gerbe d'étoiles. */
 .sh-up { position: fixed; inset: 0; z-index: 90; display: grid; place-content: center; justify-items: center; gap: 6px; background: #060a18e6; text-align: center; animation: sh-fade .25s both, sh-fade .4s 3.8s reverse forwards; }
 .sh-up strong { font-size: 1.6rem; color: var(--gold); animation: sh-pop .5s 1.05s both; }

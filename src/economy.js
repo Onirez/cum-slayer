@@ -616,7 +616,7 @@ const CROWN_UP_KEYS = CROWNS.slice(1).map((_, i) => `crown_up_${i + 2}`); // l'a
 const crownName = (level) => `Couronne ${CROWNS[level - 1]}`;
 const crownIcon = (level) => appEmojis.markup(`crown_${level}`, `👑${level}`);
 // Pluie de ROY (src/pluie.js) : les sommes proposées.
-const RAIN_AMOUNTS = [5_000, 10_000, 25_000, 50_000, 100_000];
+const RAIN_AMOUNTS = [2_500, 5_000, 10_000, 25_000, 50_000, 100_000];
 const crownPrice = (level) => CROWN_STEP * (level - 1); // prix du niveau `level` ; le premier est offert
 const crownLevel = (p) => p?.crowns || 1;
 const crownsOf = (id) => crownLevel(load().players[id]);
