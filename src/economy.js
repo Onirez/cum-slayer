@@ -50,6 +50,7 @@ function load() {
     recent: Array.isArray(doc.recent) ? doc.recent : [],
     jackpot: Number.isFinite(doc.jackpot) ? doc.jackpot : obj(doc.jackpots) ? jackpots.carried(doc.jackpots) : 0, // mises depuis qu'il est tombé
     jackpotWins: Array.isArray(doc.jackpotWins) ? doc.jackpotWins : [],
+    ...(doc.crownRefund ? { crownRefund: true } : {}), // trop-perçu des couronnes rendu (une seule fois)
   };
 }
 function save(doc) { dataIo.writeJsonAtomic(file(), doc, { space: 1 }); }
@@ -426,6 +427,9 @@ function open(logger = () => {}) {
   for (const key of keys) giveBack(doc, key);
   if (keys.length) save(doc);
   if (local) return keys.length;
+  const paidBack = refundCrowns(doc);
+  save(doc);
+  for (const r of paidBack) log(`economy: crown refund user=${r.id} amount=${r.amount}`);
   if (roy.ready()) roy.events(hear, () => { link++; live = false; });
   let ticks = 0;
   const tick = () => {
@@ -570,13 +574,13 @@ const jailedUntil = (id, now = Date.now()) => jailOf(load().players[id], now);
 const JAIL_TEXT = `🚔 Tu es en prison après un casse raté : pas de casino, sauf pour le fun avec une mise de 0. \`/${COMMAND_NAME} solde\` pour ta date de sortie, ou demande à un pote de payer ta caution (\`/${COMMAND_NAME} caution\`).`;
 // Caution (demandée par le créateur le 23 déc. 2026) : un autre membre, libre, paie la banque et le prisonnier sort tout de suite.
 const BAIL = 150; // par heure de prison restante, entamée comprise
-const bailFor = (until, now) => Math.ceil((until - now) / 3_600_000) * BAIL;
+const bailFor = (until, now, p) => Math.ceil(Math.ceil((until - now) / 3_600_000) * BAIL * perks(crownLevel(p)).bail); // p : le prisonnier
 function bail(payerId, id, now = Date.now()) {
   if (payerId === id) return { ok: false, reason: 'self' };
   const doc = load(); const q = player(doc, id);
   if (!jailOf(q, now)) return { ok: false, reason: 'free' };
   if (jailOf(player(doc, payerId), now)) return { ok: false, reason: 'jail' };
-  const price = bailFor(q.jail, now);
+  const price = bailFor(q.jail, now, q);
   if (!take(doc, payerId, price)) return { ok: false, reason: 'funds', price, need: price, balance: balance(payerId, doc) };
   bankMove(doc, null, price, now); delete q.jail; save(doc);
   return { ok: true, price, balance: balance(payerId, doc) };
@@ -608,7 +612,9 @@ function noteTeamHeist(id, team, success, amount, now = Date.now()) {
 // Couronnes (demandé par le créateur le 28 déc. 2026) : chacun a la marron ; neuf rangs de plus s'achètent, chacun plus cher et d'une
 // autre couleur (assets/crown-emojis, le blason des cases de la cascade), payés à la banque. Affichées à côté du nom, aucun avantage
 // au jeu : de quoi dépenser pour les plus riches.
-const CROWN_STEP = 10_000;
+// Prix des rangs, du marron (offert) à la noire : pensés pour le long terme (première à 8 000, fixée par le créateur le 28 déc. 2026).
+const CROWN_PRICES = [0, 8_000, 11_000, 15_000, 19_000, 24_000, 29_000, 35_000, 42_000, 50_000];
+const OLD_CROWN_STEP = 10_000; // ancien prix : OLD_CROWN_STEP × (rang − 1)
 const CROWNS_SHOWN = 3;
 const CROWNS = ['marron', 'verte', 'bleue', 'indigo', 'violette', 'rose', 'rouge', 'dorée', 'diamant', 'noire'];
 const CROWN_KEYS = CROWNS.map((_, i) => `crown_${i + 1}`);
@@ -617,10 +623,39 @@ const crownName = (level) => `Couronne ${CROWNS[level - 1]}`;
 const crownIcon = (level) => appEmojis.markup(`crown_${level}`, `👑${level}`);
 // Pluie de ROY (src/pluie.js) : les sommes proposées.
 const RAIN_AMOUNTS = [2_500, 5_000, 10_000, 25_000, 50_000, 100_000];
-const crownPrice = (level) => CROWN_STEP * (level - 1); // prix du niveau `level` ; le premier est offert
+const crownPrice = (level) => CROWN_PRICES[level - 1]; // prix du niveau `level` ; le premier est offert
 const crownLevel = (p) => p?.crowns || 1;
 const crownsOf = (id) => crownLevel(load().players[id]);
 const crownTag = (p) => ` · ${crownIcon(crownLevel(p))}`;
+// Avantages des couronnes (demandés par le créateur le 28 déc. 2026) : ils grandissent avec le rang, sans jamais toucher aux gains
+// d'une partie (une partie resterait perdante pour la banque). Cashback : une part de ce que la banque gagne en moyenne sur la mise
+// (EDGE), jamais de ce que le joueur perd, ce qui se farmerait avec de grosses mises ; au crash, EDGE reste sous l'avantage d'un robot.
+const EDGE = { blackjack: 0.006, roulette: 0.027, mines: 0.03, pont: 0.03, crash: 0.01, cascade: 0.03, slots: 0.04, hilo: 0.03, baccarat: 0.011 };
+const JOKERS_AT = 4; const BAIL_AT = 6; const TITLE_AT = 8; const BANNER_AT = 10;
+const perks = (level) => ({
+  daily: 25 * (level - 1), // +5 % du quotidien par rang
+  cashback: 3 * (level - 1) / 100,
+  jackpot: 1 + 5 * (level - 1) / 100,
+  shield: 5 * (level - 1) / 100, // part en moins prise par un braquage
+  jokers: level >= JOKERS_AT ? 2 : 1,
+  bail: level >= BAIL_AT ? 0.5 : 1,
+});
+const MILESTONES = { [JOKERS_AT]: '2 jokers de série en réserve', [BAIL_AT]: 'caution de prison à moitié prix', [TITLE_AT]: 'titre exclusif « Tête couronnée »', [BANNER_AT]: 'bannière royale sur tes gros gains' };
+function perksText(level) {
+  if (level < 2) return 'aucun avantage';
+  const p = perks(level); const pct = (x) => `${Math.round(x * 100)} %`;
+  return [`quotidien +${p.daily}`, `cashback ${pct(p.cashback)}`, `jackpot +${pct(p.jackpot - 1)}`, `braquages -${pct(p.shield)}`,
+    ...Object.entries(MILESTONES).filter(([l]) => level >= Number(l)).map(([, t]) => t)].join(' · ');
+}
+const perksOf = (id) => perks(crownsOf(id));
+// Les couronnes déjà achetées l'ont été à l'ancien prix : la différence est rendue par la banque, une seule fois.
+function refundCrowns(doc, now = Date.now()) {
+  if (doc.crownRefund) return [];
+  const paidBack = Object.entries(doc.players).filter(([, p]) => p.crowns > 1).map(([id, p]) => ({ id, amount: OLD_CROWN_STEP * p.crowns * (p.crowns - 1) / 2 - sum(CROWN_PRICES.slice(0, p.crowns).map((amount) => ({ amount }))) }));
+  for (const { id, amount } of paidBack) { order(doc, { kind: 'payout', id, amount, label: 'Remboursement couronne' }); bankMove(doc, null, -amount, now); }
+  doc.crownRefund = true;
+  return paidBack;
+}
 // Chaque mention d'un membre dans un message de jeu porte sa couronne (demandé par le créateur le 28 déc. 2026), sauf skip (le bot)
 // et tant que les emojis ne sont pas publiés. Un texte qui dépasserait la limite de Discord reste tel quel.
 function crowned(m, skip = null) {
@@ -644,7 +679,9 @@ function buyCrown(id, now = Date.now()) {
   if (level > CROWNS.length) return { ok: false, reason: 'max', balance: balance(id, doc) };
   const price = crownPrice(level);
   if (!take(doc, id, price)) return { ok: false, reason: 'funds', need: price, level, balance: balance(id, doc) };
-  bankMove(doc, null, price, now); p.crowns = level; save(doc);
+  bankMove(doc, null, price, now); p.crowns = level;
+  if (level >= TITLE_AT && !(p.titles || []).includes('couronne')) p.titles = [...(p.titles || []), 'couronne'];
+  save(doc);
   return { ok: true, level, price, balance: balance(id, doc) };
 }
 // Boutique de titres (demandée par le créateur le 23 déc. 2026) : un titre acheté s'affiche à côté du nom dans /roy solde et
@@ -667,6 +704,7 @@ const TITLES = [
 const EARNED = [
   { key: 'perceur', label: 'Perceur de coffres', stat: 'heists', need: 5, unit: 'casses réussis' },
   { key: 'judas', label: 'Judas', stat: 'betrayals', need: 3, unit: 'trahisons réussies' },
+  { key: 'couronne', label: 'Tête couronnée', stat: 'crown', need: TITLE_AT, unit: 'rangs de couronne' },
 ];
 const NO_TITLE = 'aucun';
 // Titre personnalisé (demandé par le créateur le 23 déc. 2026) : le plus cher, acheté une fois, son texte se change ensuite
@@ -787,6 +825,8 @@ function recordCasino(id, game, bet, payout, mult = null, web = false) {
   const casino = p.casino || (p.casino = {});
   const s = casino[game] || (casino[game] = { games: 0, bet: 0, net: 0, best: 0, mult: 0 });
   const net = payout + sum(won) - bet;
+  const back = bet * (EDGE[game] || 0) * perks(crownLevel(p)).cashback;
+  if (back && !unconfirmed(doc, id, game).length) p.cashback = (p.cashback || 0) + back; // versé avec le quotidien
   s.games += 1; s.bet += bet; s.net += net;
   casinoLog.add({ id, game, bet, payout: payout + sum(won), mult: MULT_GAMES.has(game) && payout > 0 ? mult : null, jackpot: sum(won) });
   changed(id);
@@ -838,7 +878,7 @@ function playJackpots(doc, id, game, bet, now = Date.now()) {
   // Un jackpot par membre et par jour de Paris (demandé par le créateur le 28 déc. 2026, après cinq d'affilée au même).
   const p = player(doc, id);
   const amount = potOf(doc);
-  if (p.jackpotDay === parisDay(now) || !jackpots.falls(stake) || !amount) return [];
+  if (p.jackpotDay === parisDay(now) || !jackpots.falls(Math.round(stake * perks(crownLevel(p)).jackpot)) || !amount) return [];
   p.jackpotDay = parisDay(now);
   doc.jackpot = Math.max(0, doc.jackpot - Math.round(amount / jackpots.RATE)); // il repart de 0
   order(doc, { kind: 'payout', id, amount, label: `Jackpot ${WHERE[game]}` });
@@ -884,10 +924,12 @@ const streakOf = (p, now = Date.now()) => {
   const today = parisDay(now);
   return p && (p.daily === today || p.daily === prevDay(today) || jokerSaves(p, today)) ? p.streak || 1 : 0;
 };
+// Cashback versé avec le quotidien : ROY entiers, au plus ce que la banque a ; le reste attend.
+const cashbackDue = (doc, p) => Math.max(0, Math.min(Math.floor(p.cashback || 0), bankOf(doc)));
 // Ce que donnerait le quotidien maintenant, prêt déduit ; null s'il est déjà pris.
 function dailyOffer(id, now = Date.now()) {
   const doc = load(); const p = doc.players[id] || {}; const today = parisDay(now);
-  return p.daily === today ? null : Math.max(0, giftSize(doc, id, DAILY + streakBonus(streakOf(p, now) + 1)) - loanDue(p, today));
+  return p.daily === today ? null : Math.max(0, giftSize(doc, id, DAILY + streakBonus(streakOf(p, now) + 1) + perks(crownLevel(p)).daily) - loanDue(p, today)) + cashbackDue(doc, p);
 }
 function claimDaily(id, now = Date.now()) {
   const doc = load(); const p = player(doc, id); const today = parisDay(now);
@@ -897,18 +939,21 @@ function claimDaily(id, now = Date.now()) {
   const joker = jokerSaves(p, today);
   const owed = loanDue(p, today); // avant de changer p.daily : le retard se compte depuis le dernier quotidien
   p.streak = p.daily === prevDay(today) || joker ? (p.streak || 1) + 1 : 1;
-  if (joker) delete p.joker;
+  if (joker) { p.joker = Number(p.joker) - 1; if (p.joker <= 0) delete p.joker; }
   const bonus = streakBonus(p.streak);
   // Prêt en cours : la banque garde son dû sur cette récompense. Si elle est réduite (rewardRate), le reste attend la suivante.
-  const amount = giftSize(doc, id, DAILY + bonus);
+  const crown = perks(crownLevel(p)).daily;
+  const amount = giftSize(doc, id, DAILY + bonus + crown);
   const repaid = Math.min(owed, amount);
   const late = Math.max(0, repaid - (p.loan || 0));
   delete p.loan;
   if (owed > repaid) p.loan = owed - repaid;
-  gift(doc, id, DAILY + bonus, 'Récompense du jour', now, repaid);
+  gift(doc, id, DAILY + bonus + crown, 'Récompense du jour', now, repaid);
   bankMove(doc, null, repaid, now);
+  const cashback = cashbackDue(doc, p);
+  if (cashback) { order(doc, { kind: 'payout', id, amount: cashback, label: 'Cashback de couronne' }); bankMove(doc, null, -cashback, now); p.cashback -= cashback; }
   p.daily = today; save(doc);
-  return { ok: true, amount, full: DAILY + bonus, bonus, streak: p.streak, balance: balance(id, doc), joker, repaid, late };
+  return { ok: true, amount, full: DAILY + bonus + crown, bonus, crown, cashback, streak: p.streak, balance: balance(id, doc), joker, repaid, late };
 }
 
 // Prêt de la banque (/roy pret, demandé par le créateur le 23 déc. 2026) : pour qui est à sec (moins de LOAN_UNDER) et a déjà
@@ -958,9 +1003,9 @@ function brokeText(id, now = Date.now()) {
 }
 function buyJoker(id, now = Date.now()) {
   const doc = load(); const p = player(doc, id);
-  if (p.joker) return { ok: false, reason: 'owned', balance: balance(id, doc) };
+  if (Number(p.joker || 0) >= perks(crownLevel(p)).jokers) return { ok: false, reason: 'owned', balance: balance(id, doc) };
   if (!take(doc, id, JOKER_PRICE)) return { ok: false, reason: 'funds', need: JOKER_PRICE, balance: balance(id, doc) };
-  bankMove(doc, null, JOKER_PRICE, now); p.joker = true; save(doc);
+  bankMove(doc, null, JOKER_PRICE, now); p.joker = Number(p.joker || 0) + 1; save(doc);
   return { ok: true, balance: balance(id, doc), streak: streakOf(p, now) };
 }
 
@@ -1055,12 +1100,14 @@ function balanceMessage(userId, who = null, now = Date.now(), claimed = null) {
     t ? `${crownIcon(crownLevel(p))} *${t.label}*` : null,
     closed || `## ${coin()} ${fmt(balance(userId, doc))} ${UNIT}`,
     `${crownIcon(crownLevel(p))} **${crownName(crownLevel(p))}**${crownLevel(p) < CROWNS.length ? ' · `/roy couronne`' : ''}`,
-    claimed && claimed.loan ? `-# 🏦 +${fmt(LOAN)} prêtés par la banque` : claimed ? `-# 🎁 +${fmt(claimed.amount)} de quotidien${claimed.joker ? ' · 🃏 joker utilisé' : ''}${claimed.repaid ? ` · 🏦 -${fmt(claimed.repaid)} de prêt` : ''}` : null,
+    crownLevel(p) > 1 ? `-# ${perksText(crownLevel(p))}` : null,
+    p.cashback >= 1 ? `💸 **Cashback** · ${fmt(Math.floor(p.cashback))}, versé avec ton quotidien` : null,
+    claimed && claimed.loan ? `-# 🏦 +${fmt(LOAN)} prêtés par la banque` : claimed ? `-# 🎁 +${fmt(claimed.amount)} de quotidien${claimed.cashback ? ` · 💸 +${fmt(claimed.cashback)} de cashback` : ''}${claimed.joker ? ' · 🃏 joker utilisé' : ''}${claimed.repaid ? ` · 🏦 -${fmt(claimed.repaid)} de prêt` : ''}` : null,
     RULE,
-    jailOf(p, now) ? `🚔 **Prison** · sortie <t:${Math.ceil(p.jail / 1000)}:R> · caution ${fmt(bailFor(p.jail, now))}` : null,
+    jailOf(p, now) ? `🚔 **Prison** · sortie <t:${Math.ceil(p.jail / 1000)}:R> · caution ${fmt(bailFor(p.jail, now, p))}` : null,
     closed ? null : `🎁 **Quotidien** · ${available ? 'prêt, `/roy quotidien`' : `prochain ${nextDaily(now)}`}`,
     `🔥 **Série** · ${streak ? `${plural(streak, 'jour')} · prochain +${fmt(streakBonus(streak + 1))}` : 'aucune'}`,
-    p.joker ? '🃏 **Joker** · prêt, il sauve ta série une fois' : null,
+    p.joker ? `🃏 **Joker** · ${Number(p.joker) > 1 ? `${Number(p.joker)} prêts, chacun sauve` : 'prêt, il sauve'} ta série une fois` : null,
     p.loan ? `🏦 **Prêt** · ${fmt(loanDue(p, parisDay(now)))} repris au quotidien` : !loanRefusal(doc, userId, now) ? `🏦 **Prêt** · ${fmt(LOAN)} possibles, \`/roy pret\`` : null,
     closed ? null : `💬 **En parlant** · ${fmt(talked)} / ${fmt(TALK_DAILY_CAP)} aujourd'hui`,
     ...extraLines.map((line) => line(userId, now)),
@@ -1084,7 +1131,7 @@ function balanceMessage(userId, who = null, now = Date.now(), claimed = null) {
 // userId : nommé dans le message (sans ping) quand le quotidien est pris avec un bouton, où Discord n'affiche pas qui a cliqué.
 function dailyMessage(res, now = Date.now(), userId = null) {
   return res.ok
-    ? msg({ color: 0x57f287, title: `${coin()} Récompense du jour`, description: `${userId ? `<@${userId}> · ` : ''}**+${fmt(res.amount)}** ${UNIT}${res.amount < res.full ? ` au lieu de ${fmt(res.full)} : la banque est basse, ses récompenses aussi` : res.bonus ? ` (dont +${fmt(res.bonus)} de série)` : ''}${res.joker ? '\n🃏 Joker utilisé : ta série continue malgré le jour raté.' : ''}${res.repaid ? `\n🏦 Prêt remboursé : **-${fmt(res.repaid)}** pour la banque${res.late ? ` (dont ${fmt(res.late)} de retard)` : ''}.` : ''}\nNouveau solde : ${money(res.balance)}\n\n🔥 Série de ${res.streak} jour${res.streak > 1 ? 's' : ''}${res.bonus < STREAK_MAX ? ` · demain +${fmt(streakBonus(res.streak + 1))}` : ' · bonus maximum'}\nProchaine récompense ${nextDaily(now)}` })
+    ? msg({ color: 0x57f287, title: `${coin()} Récompense du jour`, description: `${userId ? `<@${userId}> · ` : ''}**+${fmt(res.amount)}** ${UNIT}${res.amount < res.full ? ` au lieu de ${fmt(res.full)} : la banque est basse, ses récompenses aussi` : res.bonus || res.crown ? ` (dont ${[res.bonus ? `+${fmt(res.bonus)} de série` : null, res.crown ? `+${fmt(res.crown)} de couronne` : null].filter(Boolean).join(', ')})` : ''}${res.cashback ? `\n💸 Cashback de couronne : **+${fmt(res.cashback)}**` : ''}${res.joker ? '\n🃏 Joker utilisé : ta série continue malgré le jour raté.' : ''}${res.repaid ? `\n🏦 Prêt remboursé : **-${fmt(res.repaid)}** pour la banque${res.late ? ` (dont ${fmt(res.late)} de retard)` : ''}.` : ''}\nNouveau solde : ${money(res.balance)}\n\n🔥 Série de ${res.streak} jour${res.streak > 1 ? 's' : ''}${res.bonus < STREAK_MAX ? ` · demain +${fmt(streakBonus(res.streak + 1))}` : ' · bonus maximum'}\nProchaine récompense ${nextDaily(now)}` })
     : msg({ color: 0x4f545c, title: `${coin()} Déjà récupéré`, description: `Tu as déjà pris ta récompense aujourd'hui.\nSolde : ${money(res.balance)}\nProchaine récompense ${nextDaily(now)} (minuit, heure de Paris), à demain.` });
 }
 // Don public : seul celui qui reçoit est notifié.
@@ -1199,11 +1246,12 @@ function shopView(id, stats = {}) {
   const owned = new Set(p.titles || []);
   const item = (t) => ({ key: t.key, label: t.label, price: t.price, owned: owned.has(t.key), worn: p.title === t.key });
   const level = crownLevel(p);
+  const have = { ...stats, crown: level };
   return {
-    crown: { level, names: CROWNS, price: level < CROWNS.length ? crownPrice(level + 1) : null },
-    titles: [...TITLES.map(item), ...EARNED.map((t) => ({ ...item(t), price: null, need: t.need, unit: t.unit, have: Math.min(stats[t.stat] || 0, t.need) }))],
+    crown: { level, names: CROWNS, price: level < CROWNS.length ? crownPrice(level + 1) : null, prices: CROWNS.map((_, i) => crownPrice(i + 1)), perks: perksText(level), next: level < CROWNS.length ? perksText(level + 1) : null },
+    titles: [...TITLES.map(item), ...EARNED.map((t) => ({ ...item(t), price: null, need: t.need, unit: t.unit, have: Math.min(have[t.stat] || 0, t.need) }))],
     custom: { ...item(CUSTOM_TITLE), text: p.customTitle || null },
-    joker: { price: JOKER_PRICE, owned: Boolean(p.joker) },
+    joker: { price: JOKER_PRICE, owned: Number(p.joker || 0) >= perks(level).jokers, count: Number(p.joker || 0), max: perks(level).jokers },
   };
 }
 // /roy boutique : les titres, le titre personnalisé et le joker, prix alignés, ce qu'on a et ce qu'on porte.
@@ -1216,7 +1264,7 @@ function shopMessage(userId, stats = {}) {
   const cell = (key, price, have = owned.has(key)) => `\`${(have ? 'à toi' : fmt(price)).replace(/\s/g, ' ').padStart(width, ' ')}\` ${p.title === key ? '👑' : have ? '✅' : '🏷️'}`;
   const titles = TITLES.map((t) => `${cell(t.key, t.price)} ${t.label}`);
   const custom = owned.has(CUSTOM_TITLE.key);
-  const earned = EARNED.map((t) => (owned.has(t.key) ? cell(t.key, 0) : `\`${`${Math.min(stats[t.stat] || 0, t.need)}/${t.need}`.padStart(width, ' ')}\` 🔒`) + ` ${t.label} · ${t.need} ${t.unit}`);
+  const earned = EARNED.map((t) => (owned.has(t.key) ? cell(t.key, 0) : `\`${`${Math.min(t.stat === 'crown' ? crownLevel(p) : stats[t.stat] || 0, t.need)}/${t.need}`.padStart(width, ' ')}\` 🔒`) + ` ${t.label} · ${t.need} ${t.unit}`);
   const level = crownLevel(p); const next = level + 1;
   const kings = Object.entries(doc.players).filter(([id, q]) => q.crowns && onServer.here(id)).sort((a, b) => b[1].crowns - a[1].crowns).slice(0, CROWNS_SHOWN);
   return msg({
@@ -1229,12 +1277,13 @@ function shopMessage(userId, stats = {}) {
         next <= CROWNS.length ? `\`${fmt(crownPrice(next)).replace(/\s/g, ' ').padStart(width, ' ')}\` 🏷️ ${crownIcon(next)} ${crownName(next)}` : 'C\'est la dernière : personne ne fait mieux.',
         `-# La marron est offerte à tous, chaque rang coûte plus que le précédent · \`/roy couronne\``,
         ...(kings.length ? kings.map(([id, q], i) => `${MEDALS[i]} <@${id}> ${crownIcon(q.crowns)}`) : ['-# Personne n\'est encore monté.']),
-      ].join('\n') },
+      ].filter(Boolean).join('\n') },
       { name: '🌧️ Pluie de ROY', value: `\`/roy pluie\` : ${RAIN_AMOUNTS.map(fmt).join(' · ')}\n-# Tu paies, les autres ramassent pendant 10 min. La banque garde 20 %.` },
       { name: '🏷️ Titres', value: `${titles.join('\n')}\n-# \`/roy titre\` pour acheter ou porter un titre, affiché à côté de ton nom dans /roy solde et /roy classement` },
-      { name: '🔒 Titres à débloquer', value: `${earned.join('\n')}\n-# Pas à vendre : ils se gagnent avec \`/casse\`` },
+      { name: '🔒 Titres à débloquer', value: `${earned.join('\n')}\n-# Pas à vendre : ils se gagnent avec \`/casse\` ou avec la couronne` },
       { name: '✏️ Titre personnalisé', value: `${cell(CUSTOM_TITLE.key, CUSTOM_TITLE.price)} ${custom ? `*${p.customTitle}*` : 'Ton propre texte'}\n-# ${CUSTOM_MAX} caractères · unique, personne d'autre ne peut le prendre · texte modifiable gratuitement\n-# \`/roy titre\` choix ${CUSTOM_TITLE.label}, option texte` },
-      { name: '🃏 Joker de série', value: `${cell('joker', JOKER_PRICE, Boolean(p.joker))} ${p.joker ? 'Prêt à servir' : 'Sauve ta série une fois si tu rates un jour'}\n-# Un seul à la fois · \`/roy joker\`` },
+      { name: '🃏 Joker de série', value: `${cell('joker', JOKER_PRICE, Number(p.joker || 0) >= perks(level).jokers)} ${p.joker ? (Number(p.joker) > 1 ? `${Number(p.joker)} prêts à servir` : 'Prêt à servir') : 'Sauve ta série une fois si tu rates un jour'}\n-# ${perks(level).jokers > 1 ? '2 au plus en réserve' : 'Un seul à la fois'} · \`/roy joker\`` },
+      { name: '✨ Avantages de ta couronne', value: [perksText(level), next <= CROWNS.length ? `-# Au rang suivant : ${perksText(next)}` : null].filter(Boolean).join('\n') },
     ],
     footer: { text: '👑 porté · ✅ à toi · 🏷️ à acheter · 🔒 à débloquer' },
   });
@@ -1260,7 +1309,7 @@ function buyAskMessage(userId, id, what, price) {
 function crownQuote(userId) {
   const level = crownsOf(userId) + 1;
   if (level > CROWNS.length) return null;
-  return { level, price: crownPrice(level), what: `${crownIcon(level - 1)} → ${crownIcon(level)} Acheter la **${crownName(level).toLowerCase()}** (niveau ${level} sur ${CROWNS.length})` };
+  return { level, price: crownPrice(level), what: `${crownIcon(level - 1)} → ${crownIcon(level)} Acheter la **${crownName(level).toLowerCase()}** (niveau ${level} sur ${CROWNS.length}), avec : ${perksText(level)}` };
 }
 // Ce que chooseTitle ferait payer : { what, price }. null s'il ne prélève rien (déjà à soi, à débloquer, texte refusé ou pris…).
 function titleQuote(userId, key, text = null) {
@@ -1276,7 +1325,7 @@ function titleQuote(userId, key, text = null) {
 // que Discord l'affiche en grand).
 function crownMessage(userId, res) {
   const move = appEmojis.markup(`crown_up_${res.level}`, '');
-  const text = `<@${userId}> s'offre la **${crownName(res.level).toLowerCase()}** (niveau ${res.level} sur ${CROWNS.length}) pour ${money(res.price)}. La banque encaisse.\nNouveau solde : ${money(res.balance)}`;
+  const text = `<@${userId}> s'offre la **${crownName(res.level).toLowerCase()}** (niveau ${res.level} sur ${CROWNS.length}) pour ${money(res.price)}. La banque encaisse.\nAvantages : ${perksText(res.level)}\nNouveau solde : ${money(res.balance)}`;
   return { ...msg({ color: 0xfee75c, title: `👑 ${crownName(res.level)}`, description: move ? text : `# ${crownIcon(res.level)}\n${text}` }), content: move };
 }
 
@@ -1292,10 +1341,11 @@ function loanMessage(userId, res, now = Date.now()) {
 
 // Annonce d'un gros gain du site : { id, game, bet, net, mult }.
 function bigWinMessage(w) {
+  const royal = crownsOf(w.id) >= BANNER_AT; // avantage de la dernière couronne
   return { ...msg({
     color: 0xf5b400,
-    title: `${coin()} Gros gain sur le site`,
-    description: `<@${w.id}> empoche **+${fmt(w.net)}** ${UNIT}\n${gameIcon(w.game)} ${gameName(w.game)}${w.mult ? ` · **${multText(w.mult)}**` : ''} · mise de ${fmt(w.bet)}`,
+    title: royal ? `${crownIcon(BANNER_AT)} Gros gain royal ${crownIcon(BANNER_AT)}` : `${coin()} Gros gain sur le site`,
+    description: `${royal ? `# ${Array(5).fill(crownIcon(BANNER_AT)).join(' ')}\n` : ''}<@${w.id}> empoche **+${fmt(w.net)}** ${UNIT}\n${gameIcon(w.game)} ${gameName(w.game)}${w.mult ? ` · **${multText(w.mult)}**` : ''} · mise de ${fmt(w.bet)}`,
   }), components: siteRow(w.game) };
 }
 // Jackpots dans les messages des jeux : la ligne des montants en jeu (pas pour une partie à 0), et celle du gagnant.
@@ -1318,7 +1368,7 @@ function jackpotMessage() {
     description: pot ? `## ${coin()} ${fmt(pot.amount)} ${UNIT}\nSans maximum : il monte jusqu'à ce que quelqu'un le prenne.`
       : known() ? 'La banque du Royaume est vide : pas de jackpot pour l\'instant.' : moneyWhy({ reason: 'api' }),
     fields: [
-      { name: 'Comment le gagner', value: `Joue aux mines, au pont de verre, au blackjack, à la cascade ou à plus haut ou plus bas avec une mise, ici ou sur le site. Chaque partie peut le faire tomber, **gagnée ou perdue**, et plus tu mises, plus tu as de chances. **Un jackpot par personne et par jour.**\n-# Chances : 1 sur ${fmt(jackpots.ODDS / 100)} pour 100 ${UNIT} misés, quel que soit le montant. Au blackjack, une mise compte cinq fois moins.` },
+      { name: 'Comment le gagner', value: `Joue aux mines, au pont de verre, au blackjack, à la cascade ou à plus haut ou plus bas avec une mise, ici ou sur le site. Chaque partie peut le faire tomber, **gagnée ou perdue**, et plus tu mises, plus tu as de chances. **Un jackpot par personne et par jour.**\n-# Chances : 1 sur ${fmt(jackpots.ODDS / 100)} pour 100 ${UNIT} misés, quel que soit le montant ; chaque rang de couronne les augmente de 5 %. Au blackjack, une mise compte cinq fois moins.` },
       { name: 'Derniers gagnants', value: last.join('\n') || 'Personne pour l\'instant.' },
     ],
     footer: { text: `${jackpots.RATE * 100} % de chaque mise le fait monter (${String(jackpots.RATE * jackpots.WEIGHT.blackjack * 100).replace('.', ',')} % au blackjack) · mis de côté pour lui seul` },
@@ -1424,7 +1474,7 @@ function commandPayload() {
       { type: 1, name: 'braqueurs', description: 'Classement des braqueurs : butin, braquages réussis, trahisons' },
       { type: 1, name: 'boutique', description: 'Voir les titres et le joker de série à acheter' },
       { type: 1, name: 'joker', description: `Acheter un joker de série (${fmt(JOKER_PRICE)} ${UNIT}) : sauve ta série si tu rates un jour` },
-      { type: 1, name: 'couronne', description: 'Acheter le niveau de couronne suivant, affiché à côté de ton nom' },
+      { type: 1, name: 'couronne', description: 'Acheter la couronne suivante : quotidien, cashback, jackpot et plus' },
       { type: 1, name: 'pluie', description: 'Faire pleuvoir des ROY : les autres les ramassent', options: [{ type: 4, name: 'montant', description: 'Ce que tu paies', required: true, choices: RAIN_AMOUNTS.map((n) => ({ name: `${fmt(n)} ${UNIT}`, value: n })) }] },
       { type: 1, name: 'pret', description: `Moins de ${LOAN_UNDER} ${UNIT} ? La banque te prête ${LOAN} et reprend ${LOAN_DUE} sur ton prochain quotidien` },
       { type: 1, name: 'caution', description: `Sortir un membre de prison (${BAIL} ${UNIT} par heure restante, pour la banque)`, options: [{ type: 6, name: 'membre', description: 'Qui sort', required: true }] },
@@ -1440,6 +1490,6 @@ module.exports = {
   COMMAND_NAME, BUTTON_RE, UNIT, DAILY, CHIP, EMOJI_KEYS, TALK, TALK_EVERY_MS, TALK_DAILY_CAP, fmt, money, coin,
   overview, jail, jailedUntil, JAIL_TEXT, BAIL, bail, bailMessage, EARNED, unlockTitle, noteTeamHeist, MEDALS, plural, CASINO, recordCasino, recentGames, casinoOf, summary, nextDailyAt, nextDaily,
   invest, divest, grant, onCasino, onBalance, bankView, balanceExtra, history, syncGifts, curveMessage, CURVE_BUTTON_RE, BACK_BUTTON_RE, open, onVoid, useLocal, flush, refresh, fresh, balance, hasAccount, bank, maxWin, charge, hold, refund, settle, settleTable, transfer, reward, noReward, moneyWhy, closedFor,
-  DUEL_FEE, shareOn, winShare, sharePct, maxStake, crownPrice, crownsOf, crowned, shopView, buyCrown, crownMessage, buyAskMessage, BUY_BUTTON_RE, crownQuote, titleQuote, crownName, CROWNS, CROWN_KEYS, CROWN_UP_KEYS, RAIN_AMOUNTS, splitHold, RICH_BANK, payPot, TITLES, NO_TITLE, CUSTOM_TITLE, CUSTOM_MAX, cleanTitle: cleanTitleText, chooseTitle, STREAK_STEP, STREAK_MAX, JOKER_PRICE, buyJoker, jokerMessage, LOAN, LOAN_DUE, LOAN_LATE, LOAN_MAX_DUE, LOAN_UNDER, borrow, loanMessage, LOAN_BUTTON_RE, loanButtons, loanRow, brokeText, RETURNS, statsMessage, PAY_NAME, payPayload, takeBankReport, shopMessage, titleMessage, casinoBoards, casinoBoardMessage, onBigWin, bigWinMessage, jackpotsNow, jackpotWins, onJackpot, jackpotLine, jackpotWonLine, jackpotNewsMessage, jackpotMessage, siteButtons, siteRow, dailyOffer, claimDaily, ladder, load, parseBet, give, talk, resetTalkForTests,
+  DUEL_FEE, shareOn, winShare, sharePct, maxStake, crownPrice, crownsOf, crowned, shopView, buyCrown, crownMessage, buyAskMessage, BUY_BUTTON_RE, crownQuote, titleQuote, crownName, perks, perksOf, perksText, refundCrowns, CROWNS, CROWN_KEYS, CROWN_UP_KEYS, RAIN_AMOUNTS, splitHold, RICH_BANK, payPot, TITLES, NO_TITLE, CUSTOM_TITLE, CUSTOM_MAX, cleanTitle: cleanTitleText, chooseTitle, STREAK_STEP, STREAK_MAX, JOKER_PRICE, buyJoker, jokerMessage, LOAN, LOAN_DUE, LOAN_LATE, LOAN_MAX_DUE, LOAN_UNDER, borrow, loanMessage, LOAN_BUTTON_RE, loanButtons, loanRow, brokeText, RETURNS, statsMessage, PAY_NAME, payPayload, takeBankReport, shopMessage, titleMessage, casinoBoards, casinoBoardMessage, onBigWin, bigWinMessage, jackpotsNow, jackpotWins, onJackpot, jackpotLine, jackpotWonLine, jackpotNewsMessage, jackpotMessage, siteButtons, siteRow, dailyOffer, claimDaily, ladder, load, parseBet, give, talk, resetTalkForTests,
   balanceMessage, dailyMessage, giveMessage, leaderboardMessage, bankMessage, cappedLine, bankShort, commandPayload,
 };

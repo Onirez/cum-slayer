@@ -51,14 +51,16 @@
     const wear = (label, key, cls = '') => h('button', { type: 'button', class: `sh-wear ${cls}`, disabled: room.busy, on: () => room.act({ action: 'titre', titre: key }) }, label);
 
     function crowns(s) {
-      const { level, names, price } = s.crown;
+      const { level, names, price, prices } = s.crown;
       const next = level < names.length;
       crownBox.replaceChildren(
         // Sous chaque couronne : ce qu'elle coûte, ou qu'on l'a déjà.
         h('ol', { class: 'sh-ladder' }, ...names.map((name, i) => h('li', { class: i + 1 === level ? 'on' : i + 1 < level ? 'had' : i === level ? 'next' : 'locked' },
-          crown(i + 1), h('b', {}, name), h('small', {}, i + 1 === level ? 'portée' : i + 1 < level ? 'obtenue' : short(i * 10_000))))),
+          crown(i + 1), h('b', {}, name), h('small', {}, i + 1 === level ? 'portée' : i + 1 < level ? 'obtenue' : short(prices[i]))))),
         h('div', { class: 'sh-next' },
           h('p', {}, h('strong', {}, `Tu portes la ${names[level - 1]}`), ` (${level} sur ${names.length}). Elle s’affiche sur ta photo et à côté de ton nom sur Discord.`),
+          h('p', {}, `Tes avantages : ${s.crown.perks}`),
+          s.crown.next ? h('p', {}, `Au rang suivant : ${s.crown.next}`) : null,
           next ? buy('crown', `Acheter la ${names[level]}`, price, () => ({ action: 'couronne' })) : h('p', { class: 'sh-ready' }, 'La dernière : personne ne fait mieux.')));
     }
     function titles(s) {
@@ -73,7 +75,7 @@
             : buy('perso', 'Créer', s.custom.price, () => ({ action: 'titre', titre: 'perso', texte: custom.value }))));
     }
     function joker(s) {
-      jokerBox.replaceChildren(h('p', {}, 'Sauve ta série de quotidiens une fois si tu rates un jour. Un seul à la fois.'),
+      jokerBox.replaceChildren(h('p', {}, `Sauve ta série de quotidiens une fois si tu rates un jour. ${s.joker.max > 1 ? `${s.joker.count} en réserve sur ${s.joker.max}.` : 'Un seul à la fois.'}`),
         s.joker.owned ? h('p', { class: 'sh-ready' }, 'Prêt à servir') : buy('joker', 'Acheter', s.joker.price, () => ({ action: 'joker' })));
     }
     const left = (until) => { const s = Math.max(0, Math.ceil((until - room.clock()) / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
