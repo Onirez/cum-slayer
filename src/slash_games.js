@@ -25,6 +25,7 @@ const braquage = require('./braquage');
 const balanceChart = require('./balance_chart');
 const bourse = require('./bourse');
 const airdrop = require('./airdrop');
+const replay = require('./replay');
 const casse = require('./casse');
 const stakes = require('./duel_stakes');
 const scope = require('./scope');
@@ -305,8 +306,24 @@ function createGames({ client, log, slashAllowed }) {
       const member = interaction.options.getMember?.('membre') || (target.id === interaction.user.id ? interaction.member : null);
       await economy.fresh(target.bot ? null : target.id);
       m = target.bot ? economy.bankMessage(undefined, [`${casse.openText()}\n${braquage.alarmText(braquage.alarm())}`]) : economy.balanceMessage(target.id, whoOf(target, member));
+      if (!target.bot) watch(target.id, interaction, whoOf(target, member));
     }
     await interaction.reply(duelOpts(m)).catch((err) => log(`slash /roy ${sub} reply failed: ${err.message}`));
+  }
+
+  // ---- /replay : revoir une partie, coup par coup ----
+  const NO_REPLAY = 'Pas de partie à ce numéro : mines, pont et Chaos seulement, et les plus vieilles s\'oublient.';
+  async function handleReplayCommand(interaction) {
+    if (!(await allowed(interaction))) return;
+    const m = replay.message(interaction.options.getInteger('numero'), interaction.user.id);
+    if (!m) { await priv(interaction, NO_REPLAY); return; }
+    await interaction.reply(duelOpts(m)).catch((err) => log(`slash /replay reply failed: ${err.message}`));
+  }
+  async function handleReplayButton(interaction, no, step) {
+    if (!(await allowed(interaction))) return;
+    const m = replay.message(no, interaction.user.id, step);
+    if (!m) { await priv(interaction, NO_REPLAY); return; }
+    await interaction.update(duelOpts(m)).catch((err) => log(`replay button failed: ${err.message}`));
   }
 
   // « Attraper » sous un airdrop : le message montre qui est sur le coup, les refus sont privés.
@@ -320,6 +337,28 @@ function createGames({ client, log, slashAllowed }) {
     await interaction.update(duelOpts(res.message)).catch((err) => log(`airdrop grab update failed: ${err.message}`));
   }
 
+  // Stats instantanées (demandé par le créateur le 28 déc. 2026) : le dernier /roy solde affiché d'un membre suit ses changements de
+  // solde et de bilan, tant que Discord laisse modifier la réponse (15 min). Une modification au plus toutes les 2 s.
+  const WATCH_MS = 14 * 60_000;
+  const watched = new Map(); // membre -> { interaction, who, until, timer }
+  function watch(id, interaction, who, claimed = null) { // claimed : la ligne du quotidien ou du prêt pris à l'instant, gardée
+    clearTimeout(watched.get(id)?.timer);
+    watched.set(id, { interaction, who, claimed, until: Date.now() + WATCH_MS, timer: null });
+    if (watched.size > 200) watched.delete(watched.keys().next().value);
+  }
+  const unwatch = (id) => { clearTimeout(watched.get(id)?.timer); watched.delete(id); };
+  economy.onBalance((id) => {
+    const w = watched.get(id);
+    if (!w || w.timer) return;
+    if (Date.now() > w.until) { unwatch(id); return; }
+    w.timer = setTimeout(() => {
+      w.timer = null;
+      if (watched.get(id) !== w) return;
+      w.interaction.editReply(duelOpts(economy.balanceMessage(id, w.who, undefined, w.claimed))).catch(() => unwatch(id));
+    }, 2000);
+    w.timer.unref?.();
+  });
+
   // « Prendre mon quotidien » : sous son propre solde, le message se met à jour ; ailleurs (rapport de minuit, solde d'un autre),
   // réponse publique sans ping. Déjà pris : refus privé.
   async function handleDailyButton(interaction, ownerId) {
@@ -330,7 +369,10 @@ function createGames({ client, log, slashAllowed }) {
     if (res.reason) { await priv(interaction, economy.moneyWhy(res)); return; }
     if (res.ok) log(`roy daily button user=${userId} amount=${res.amount}`);
     const failed = (err) => log(`roy daily button failed: ${err.message}`);
-    if (ownerId === userId) await interaction.update(duelOpts(economy.balanceMessage(userId, whoOf(interaction.user, interaction.member), undefined, res.ok ? res : null))).catch(failed);
+    if (ownerId === userId) {
+      await interaction.update(duelOpts(economy.balanceMessage(userId, whoOf(interaction.user, interaction.member), undefined, res.ok ? res : null))).catch(failed);
+      watch(userId, interaction, whoOf(interaction.user, interaction.member), res.ok ? res : null);
+    }
     else if (res.ok) await interaction.reply(duelOpts(economy.dailyMessage(res, undefined, userId))).catch(failed);
     else await priv(interaction, `Tu as déjà pris ton quotidien : prochain ${economy.nextDaily()}.`);
   }
@@ -347,6 +389,7 @@ function createGames({ client, log, slashAllowed }) {
     if (!(await allowed(interaction))) return;
     const failed = (err) => log(`roy curve button failed: ${err.message}`);
     const mine = holds(interaction, ownerId);
+    if (mine) unwatch(ownerId); // la courbe prend la place du solde
     await (mine ? interaction.deferUpdate() : interaction.deferReply({ flags: 64 })).catch(failed); // l'API et le dessin peuvent dépasser les 3 s
     const sorry = (content) => (mine ? interaction.followUp({ content, flags: 64 }) : interaction.editReply({ content })).catch(failed);
     try {
@@ -362,6 +405,7 @@ function createGames({ client, log, slashAllowed }) {
     await economy.fresh(ownerId);
     const who = await memberOf(interaction, ownerId);
     await interaction.update({ ...duelOpts(economy.balanceMessage(ownerId, who)), attachments: [] }).catch((err) => log(`roy back button failed: ${err.message}`));
+    watch(ownerId, interaction, who);
   }
 
   // ---- /bourse (src/bourse.js) : un seul message public, dont les boutons changent la vue ; seuls les refus sont privés ----
@@ -421,7 +465,7 @@ function createGames({ client, log, slashAllowed }) {
     const failed = (err) => log(`roy loan button failed: ${err.message}`);
     const done = duelOpts(economy.loanMessage(userId, res));
     if (ownerId !== userId) { await interaction.reply(done).catch(failed); return; }
-    if (where === 'solde') { await interaction.update(duelOpts(economy.balanceMessage(userId, whoOf(interaction.user, interaction.member), undefined, { loan: true }))).catch(failed); return; }
+    if (where === 'solde') { await interaction.update(duelOpts(economy.balanceMessage(userId, whoOf(interaction.user, interaction.member), undefined, { loan: true }))).catch(failed); watch(userId, interaction, whoOf(interaction.user, interaction.member), { loan: true }); return; }
     const rows = interaction.message.components.map((r) => (r.toJSON ? r.toJSON() : r)).map((r) => ({
       ...r, components: r.components.filter((b) => b.custom_id !== interaction.customId).map((b) => (/^\w+:again:/.test(b.custom_id || '') ? { ...b, disabled: false } : b)),
     }));
@@ -1504,6 +1548,7 @@ function createGames({ client, log, slashAllowed }) {
     [poker.COMMAND_NAME]: handlePokerCommand,
     [chaos.COMMAND_NAME]: handleChaosCommand,
     [reflexe.COMMAND_NAME]: handleReflexeCommand,
+    [replay.COMMAND_NAME]: handleReplayCommand,
     [quiadit.COMMAND_NAME]: handleQuiaditCommand,
   };
   // Commande slash d'un jeu : vrai si elle est traitée ici.
@@ -1551,6 +1596,8 @@ function createGames({ client, log, slashAllowed }) {
     if (!interaction.isButton()) return false;
     const bb = bourse.BUTTON_RE.exec(id);
     if (bb) { await handleBourseButton(interaction, bb[1], bb[2]); return true; }
+    const rp = replay.BUTTON_RE.exec(id);
+    if (rp) { await handleReplayButton(interaction, Number(rp[1]), Number(rp[2])); return true; }
     const ad = airdrop.BUTTON_RE.exec(id);
     if (ad) { await handleAirdropButton(interaction, ad[1]); return true; }
     const dy = economy.BUTTON_RE.exec(id);

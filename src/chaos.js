@@ -14,6 +14,7 @@ const { newId, WEB } = require('./game_table');
 const appEmojis = require('./app_emojis');
 const config = require('./config');
 const economy = require('./economy');
+const replayLog = require('./replay_log');
 
 const COMMAND_NAME = 'chaos';
 const BUTTON_RE = /^cx:(hand|join|start|quit|shout|play|all|draw|pass):([a-f0-9]{8})(?::([a-z0-9]{2,6}))?(?::([rjvb]|\d{1,20}))?$/;
@@ -76,6 +77,8 @@ const holdKey = (g, id) => `${g.id}:${id}`;
 const seatOf = (g, userId) => g.seats.find((p) => p.id === userId) || null;
 const potOf = (g) => g.stake * g.entered.length;
 const note = (g, text) => { g.lastAction = text; g.dirty = true; };
+// Vue de la table après un coup, pour /replay : ce qui s'est passé, la carte du dessus et les mains.
+const snap = (g) => g.frames.push({ s: g.lastAction, c: top(g), h: g.seats.map((p) => [p.id, sorted(p.hand)]) });
 
 // Ouvre la table, ou s'y assoit. stake : null = celle de la table (ou DEFAULT_BET à l'ouverture), 0 = pour le fun.
 function join({ channelId, userId, stake = null, now = Date.now() }) {
@@ -87,7 +90,7 @@ function join({ channelId, userId, stake = null, now = Date.now() }) {
   if (cur && cur.seats.length >= SEATS) return { ok: false, reason: 'full', game: cur };
   const bet = cur ? cur.stake : stake ?? DEFAULT_BET;
   if (bet && economy.jailedUntil(userId, now)) return { ok: false, reason: 'jail' };
-  const g = cur || { id: newId(), channelId, stake: bet, state: 'wait', seats: [], entered: [], deck: [], pile: [], family: null, turn: 0, dir: 1, pending: 0, pendingKind: null, drawn: null, shout: null, turns: 0, deadline: now + LOBBY_MS, lastAction: null, result: null, log: [], message: null, dirty: false };
+  const g = cur || { id: newId(), channelId, stake: bet, state: 'wait', seats: [], entered: [], deck: [], pile: [], family: null, turn: 0, dir: 1, pending: 0, pendingKind: null, drawn: null, shout: null, turns: 0, deadline: now + LOBBY_MS, lastAction: null, result: null, frames: [], log: [], message: null, dirty: false };
   if (bet) {
     const held = economy.hold(userId, holdKey(g, userId), bet, COMMAND_NAME);
     if (!held.ok) return { ok: false, reason: 'funds', balance: held.balance, need: bet };
@@ -119,6 +122,7 @@ function deal(g, now) {
   g.state = 'play'; g.turn = 0; g.deadline = now + TURN_MS;
   note(g, `La partie commence sur ${label(first)}.`);
   g.log.push(`start players=${g.seats.length} stake=${g.stake}`);
+  snap(g);
 }
 
 const top = (g) => g.pile[g.pile.length - 1];
@@ -187,6 +191,7 @@ function play(id, userId, card, { pick = null, all = false } = {}, now = Date.no
   if (valueOf(card) === 'ret') g.dir = -g.dir;
   const skip = valueOf(card) === 'gel' || (valueOf(card) === 'ret' && g.seats.length === 2);
   advance(g, now, skip ? 2 : 1);
+  if (g.state === 'play') snap(g);
   return { ok: true, game: g };
 }
 function draw(id, userId, now = Date.now()) {
@@ -206,6 +211,7 @@ function draw(id, userId, now = Date.now()) {
     note(g, `<@${p.id}> pioche.`);
     if (got && playable(g, card)) g.drawn = card; else advance(g, now);
   }
+  if (g.state === 'play') snap(g);
   return { ok: true, game: g };
 }
 // Garder la carte piochée et laisser la main.
@@ -227,6 +233,7 @@ function shout(id, userId) {
   if (one.id === userId) note(g, `<@${userId}> : « **Dernière !** »`);
   else { take(g, one, 2); note(g, `<@${userId}> contre <@${one.id}> : **+2**.`); }
   g.log.push(`shout user=${userId} target=${one.id}`);
+  snap(g);
   return { ok: true, game: g };
 }
 function quit(id, userId, now = Date.now()) {
@@ -247,6 +254,7 @@ function quit(id, userId, now = Date.now()) {
   if (!playing) return { ok: true, game: g };
   if (g.shout?.id === userId) g.shout = null;
   if (g.seats.length === 1) { finish(g, g.seats[0].id, 'alone', now); return { ok: true, game: g }; }
+  snap(g);
   if (at < g.turn) g.turn -= 1;
   if (theirs) { g.turn = g.dir > 0 ? at % g.seats.length : (at - 1 + g.seats.length) % g.seats.length; g.drawn = null; g.pending = 0; g.pendingKind = null; g.deadline = now + TURN_MS; }
   return { ok: true, game: g };
@@ -261,6 +269,8 @@ function finish(g, winnerId, why, now) {
   }
   g.result = { winner: winnerId, why, pot: paid ? paid.paid : 0, fee: paid ? paid.fee : 0, left: g.seats.map((p) => ({ id: p.id, cards: p.hand.length })).sort((a, b) => a.cards - b.cards) };
   g.state = 'done'; g.endedAt = now; g.shout = null; g.dirty = true;
+  snap(g);
+  g.result.no = replayLog.add({ g: COMMAND_NAME, players: g.entered, stake: g.stake, winner: winnerId, pot: g.result.pot, frames: g.frames });
   g.log.push(`end winner=${winnerId || 'tie'} why=${why} pot=${g.result.pot} turns=${g.turns}`);
 }
 
@@ -320,7 +330,7 @@ function gameMessage(g) {
       r.winner ? `## 🏆 <@${r.winner}>` : null,
       r.winner ? `${how}${r.pot ? ` et empoche **${fmt(r.pot)}** ${economy.UNIT} (${fmt(r.fee)} pour la banque)` : ''}.` : `Égalité au bout de 200 tours${g.stake ? ' : mises rendues' : ''}.`, '',
       ...r.left.filter((x) => x.id !== r.winner).map((x) => `<@${x.id}> · ${economy.plural(x.cards, 'carte')}`),
-      '', said, '-# `/chaos` pour rejouer',
+      '', said, r.no ? `-# Revoir : \`/replay ${r.no}\`` : null, '-# `/chaos` pour rejouer',
     ], economy.siteRow(COMMAND_NAME), g.pile.length ? top(g) : null);
   }
   const p = g.seats[g.turn];
@@ -385,7 +395,7 @@ function commandPayload() {
 
 module.exports = {
   COMMAND_NAME, BUTTON_RE, MIN_BET, MAX_BET, DEFAULT_BET, SEATS, HAND, LOBBY_MS, TURN_MS, MAX_TURNS, COOLDOWN_MS, WEB,
-  FAMILIES, CARD_KEYS, EMOJI_KEYS, familyOf, valueOf, isNumber, label, newDeck,
+  FAMILIES, icon, CARD_KEYS, EMOJI_KEYS, familyOf, valueOf, isNumber, label, newDeck,
   join, start, play, draw, pass, shout, quit, sweep, takeLog, get, current, seatOf, choices, potOf, resetForTests,
   gameMessage, handMessage, commandPayload,
 };

@@ -53,6 +53,7 @@ const duel = require('./duel');
 const economy = require('./economy');
 const bourse = require('./bourse');
 const airdrop = require('./airdrop');
+const replay = require('./replay');
 const onServer = require('./on_server');
 const blackjack = require('./blackjack');
 const mines = require('./mines');
@@ -998,7 +999,7 @@ async function registerSlashCommands(c) {
         rafaleMod.commandPayload(), rafaleMod.massacreCommandPayload(), modelSwitchMod.commandPayload(),
         modelProvenanceMod.commandPayload(), silenceMod.commandPayload(),
         protegeMod.commandPayload(), mesDonnees.commandPayload(), duel.commandPayload(), economy.commandPayload(), economy.payPayload(), bourse.commandPayload(), braquage.commandPayload(), casse.commandPayload(), blackjack.commandPayload(),
-        mines.commandPayload(), cascade.commandPayload(), pont.commandPayload(), hilo.commandPayload(), baccarat.commandPayload(), crashGame.commandPayload(), rouletteGame.commandPayload(), pokerGame.commandPayload(), chaosGame.commandPayload(), reflexe.commandPayload(), quiadit.commandPayload(),
+        mines.commandPayload(), cascade.commandPayload(), pont.commandPayload(), hilo.commandPayload(), baccarat.commandPayload(), crashGame.commandPayload(), rouletteGame.commandPayload(), pokerGame.commandPayload(), chaosGame.commandPayload(), replay.commandPayload(), reflexe.commandPayload(), quiadit.commandPayload(),
       ],
       log,
     });

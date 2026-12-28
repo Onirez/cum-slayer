@@ -48,9 +48,9 @@ g = play(['2', '9']);
 hilo.guess(g.id, U, 'up', NOW);
 ok(hilo.sweep(NOW + hilo.ACTION_MS + 1)[0].result.outcome === 'cash' && eco.balance(U) > 900, 'délai après une réponse : encaissé');
 
-reset(4000);
+reset(5000);
 g = play(['K', 'A', 'K', 'A', 'K', 'A', 'K', 'A'], 500);
-ok(g.cap === 1500, 'plafond : un quart de la banque en plus de la mise');
+ok(g.cap === 1500, 'plafond : 20 % de la banque en plus de la mise');
 for (let i = 0; i < 7 && g.state === 'playing'; i++) hilo.guess(g.id, U, i % 2 ? 'up' : 'down');
 for (let i = 0; i < 30 && g.state === 'playing'; i++) { g.queue.push({ ...hilo.current(g) }); hilo.guess(g.id, U, hilo.current(g).r === 'A' ? 'down' : 'up'); }
 ok(g.result.outcome === 'cap' && g.result.payout === 1500, 'plafond atteint : encaissé d\'office');

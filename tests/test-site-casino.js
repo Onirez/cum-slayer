@@ -61,7 +61,7 @@ cash.credit(B.id, 500 - eco.balance(B.id));
 r = await act(B, 'cascade', 'jouer', { mise: '100', risque: 'eleve' });
 ok(r.ok && r.game.state === 'done' && r.game.path.length === 12 && r.game.slot === r.game.path.reduce((a, b) => a + b, 0) && r.game.risk === 'eleve' && r.me.balance === 400 + r.game.result.payout && r.game.result.phrase, 'cascade : réglée d\'un coup, chemin, case et solde');
 ok(!(await act(B, 'cascade', 'jouer', { mise: '1', risque: 'constructor' })).ok && !(await act(B, 'cascade', 'encaisser', { id: r.game.id })).ok, 'cascade : risque ou action inconnue refusée');
-cash.setBank(10_000);
+cash.setBank(12_500);
 ok(/pas plus de 23/.test((await act(B, 'cascade', 'jouer', { mise: '100', risque: 'eleve' })).error), 'cascade : mise que la banque ne suit pas, maximum donné');
 cash.setBank(BANK); cash.credit(B.id, 1000 - eco.balance(B.id));
 

@@ -137,18 +137,18 @@ mines.sweep(NOW + mines.ACTION_MS + 1);
 const cs = eco.casinoOf(U).mines;
 ok(cs.games === 2 && cs.bet === 200 && cs.net === mines.multiplier(1, 1) * 100 - 200 && cs.mult === mines.multiplier(1, 1), 'bilan casino : parties jouées, bilan, meilleur multiplicateur (remboursement exclu)');
 
-// Banque du Royaume : une mine lui donne la mise ; un gain ne dépasse pas un quart de ce qu'elle a, et la partie le dit.
+// Banque du Royaume : une mine lui donne la mise ; un gain ne dépasse pas 20 % de ce qu'elle a, et la partie le dit.
 reset(); cash.setBank(10);
 ok(play(100).reason === 'bank' && eco.balance(U) === 1000, 'banque qui ne peut même pas payer la première case : partie refusée');
-cash.setBank(120);
+cash.setBank(150);
 g = play(100).game;
 ok(g.cap === 130 && /130 .*ce que la banque peut payer/.test(JSON.stringify(mines.gameMessage(g).embeds)), 'plafond de la partie : ce que la banque peut payer, affiché');
 mines.reveal(g.id, U, 5);
-ok(g.state === 'playing' && mines.cashOut(g.id, U).ok === true && g.result.payout === 114 && eco.bank() === 106, 'gain sous le plafond : payé par la banque');
-cash.setBank(120);
+ok(g.state === 'playing' && mines.cashOut(g.id, U).ok === true && g.result.payout === 114 && eco.bank() === 136, 'gain sous le plafond : payé par la banque');
+cash.setBank(150);
 g = play(100).game;
 mines.reveal(g.id, U, 5); mines.reveal(g.id, U, 6);
-ok(g.state === 'done' && g.result.outcome === 'cap' && g.result.payout === 130 && !g.result.due && eco.bank() === 90, 'plafond de la banque atteint : encaissé d\'office');
+ok(g.state === 'done' && g.result.outcome === 'cap' && g.result.payout === 130 && !g.result.due && eco.bank() === 120, 'plafond de la banque atteint : encaissé d\'office');
 g = (cash.setBank(1000), play(100)).game;
 mines.reveal(g.id, U, 0);
 ok(g.result.outcome === 'boom' && eco.bank() === 1100, 'mine : la mise va à la banque');

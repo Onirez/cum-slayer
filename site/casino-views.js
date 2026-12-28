@@ -196,7 +196,7 @@ const ROOMS = {
   bourse: (r) => ({
     go: 'Long', max: r.maxTrade, bet: 100, chips: [100, 500, 1000, 5000], label: 'Montant', back: `Frais ${r.fee} % à l’entrée et à la sortie`,
     extra: '<fieldset class="cs-seg"><legend>Sens</legend><div><label><input type="radio" name="sens" value="long" checked><span>Long : ça monte</span></label><label><input type="radio" name="sens" value="short"><span>Short : ça baisse</span></label></div></fieldset>' + ['take', 'stop'].map((n) => `<label class="cs-option cs-auto"><span>${n === 'take' ? 'Gain auto à' : 'Stop à'} <small>facultatif</small></span><span class="cs-field"><input name="${n}" inputmode="decimal" autocomplete="off" maxlength="6" placeholder="non"><b aria-hidden="true">%</b></span></label>`).join(''),
-    rule: `Chaque mouvement est nul en moyenne : aucune technique ne permet de gagner à coup sûr, et les frais de ${r.fee} % vont à la banque. Long : tu gagnes quand le cours monte. Short : tu gagnes quand il baisse, sans levier, et ta position est fermée d’office si le cours atteint 1,8 fois son prix d’entrée. « Gain auto » et « Stop » : de combien le cours doit bouger pour toi ou contre toi. De ${r.minTrade} à ${fr(r.maxTrade)} par position prise, ${fr(r.maxHeld)} détenus au plus. Le même portefeuille qu’avec /bourse sur Discord. Une position qui dépasse un quart de la banque est vendue d’office.`,
+    rule: `Chaque mouvement est nul en moyenne : aucune technique ne permet de gagner à coup sûr, et les frais de ${r.fee} % vont à la banque. Long : tu gagnes quand le cours monte. Short : tu gagnes quand il baisse, sans levier, et ta position est fermée d’office si le cours atteint 1,8 fois son prix d’entrée. « Gain auto » et « Stop » : de combien le cours doit bouger pour toi ou contre toi. De ${r.minTrade} à ${fr(r.maxTrade)} par position prise, ${fr(r.maxHeld)} détenus au plus. Le même portefeuille qu’avec /bourse sur Discord. Une position qui dépasse 20 % de la banque est vendue d’office.`,
   }),
   casse: (r) => ({
     go: 'Monter le casse', max: r.maxStake, bet: r.minStake, chips: [r.minStake, 1000, 2500, r.maxStake], back: `De ${r.minTeam} à ${r.roles.length} complices`,
@@ -252,7 +252,7 @@ function casino(page) {
       <div class="cs-moves" data-moves hidden></div>
       ${SAY}`;
   return gamePage({ ...page, attrs: ` data-rules="${esc(JSON.stringify(rules))}"`, panel, back: `Rend ${RETURNS[jeu]} des mises`,
-    rule: `${TEXTS[jeu][0]} ${jeu === 'blackjack' ? 'Bien joué, il rend' : 'Il rend'} ${RETURNS[jeu]} des mises en moyenne. Mise de 0 à ${fr(rules.maxBet)}, 0 pour jouer pour le fun. Une partie ne peut pas gagner plus d’un quart de la banque. Même solde, même banque et mêmes règles que sur Discord.` });
+    rule: `${TEXTS[jeu][0]} ${jeu === 'blackjack' ? 'Bien joué, il rend' : 'Il rend'} ${RETURNS[jeu]} des mises en moyenne. Mise de 0 à ${fr(rules.maxBet)}, 0 pour jouer pour le fun. Une partie ne peut pas gagner plus de 20 % de la banque. Même solde, même banque et mêmes règles que sur Discord.` });
 }
 
 module.exports = { casino, casinoHome, casinoFeed, shelf };

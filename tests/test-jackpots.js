@@ -89,6 +89,10 @@ ok(['blackjack', 'crash', 'poker'].every((k) => !eco.recordCasino(A, k, 1000, 0)
 g = pont.start({ userId: A, channelId: WEB, bet: 50 }).game; pont.step(g.id, A, g.solid[0] ? 'R' : 'L'); pont.cashOut(g.id, A);
 ok(g.result.outcome === 'cash' && g.result.net === 47 && g.result.jackpots[0].amount === 1000 && T(pont.resultMessage(g)).includes('## 🎰 Petit jackpot : +1 000 ROY') && news.at(-1).game === 'pont', 'pont : jackpot en plus du gain, sur le site aussi');
 
+// Un par membre et par jour : ensuite sa mise fait seulement monter.
+put({ petit: 179_999, mega: 0 });
+ok(!eco.recordCasino(A, 'mines', 100, 0).length && eco.load().jackpots.petit === 180_099 && eco.recordCasino(B, 'mines', 100, 0).length === 1, 'un jackpot par membre et par jour');
+
 // Roulette : chaque mise de la table compte, celle qui passe le seuil gagne.
 start(); put({ petit: 179_850, mega: 0 });
 g = roulette.place({ channelId: 'c', userId: A, bets: [['rouge', 100]] }).game; roulette.place({ channelId: 'c', userId: B, bets: [['noir', 100]] });
@@ -97,9 +101,9 @@ roulette.ready(g.id, A); roulette.ready(g.id, B); roulette.sweep(g.deadline);
 ok(g.state === 'done' && !g.players.get(A).jackpots.length && g.players.get(B).jackpots[0].amount === 1000 && T(roulette.gameMessage(g)).includes(`## 🎰 Petit jackpot : +1 000 ROY pour <@${B}>`) && total() === 110_000, 'roulette : payé au bon joueur, nommé dans le message');
 
 // ---- la banque : un jackpot ne paie jamais plus qu'une partie ----
-start({ bank: 2000 }); put({ petit: 0, mega: 1_799_999 });
-ok(eco.jackpotsNow().map((j) => j.amount).join() === '500,100', 'banque basse : les montants affichés sont ceux qu\'elle peut payer (un quart)');
-ok(eco.recordCasino(A, 'pont', 100, 0)[0].amount === 500 && eco.bank() === 1500, 'et ce sont eux qu\'elle paie');
+start({ bank: 2500 }); put({ petit: 0, mega: 1_799_999 });
+ok(eco.jackpotsNow().map((j) => j.amount).join() === '500,100', 'banque basse : les montants affichés sont ceux qu\'elle peut payer (20 %)');
+ok(eco.recordCasino(A, 'pont', 100, 0)[0].amount === 500 && eco.bank() === 2000, 'et ce sont eux qu\'elle paie');
 start({ bank: 0 }); put({ petit: 179_999, mega: 0 });
 ok(!eco.jackpotsNow().length && !eco.recordCasino(A, 'pont', 100, 0).length && eco.load().jackpots.petit === 179_999 && eco.jackpotLine(100) === null && /vide/.test(T(eco.jackpotMessage())), 'banque vide : pas de jackpot, il attend');
 

@@ -7,6 +7,7 @@
 const crypto = require('crypto');
 const { WEB, newId, createTable } = require('./game_table');
 const economy = require('./economy');
+const replayLog = require('./replay_log');
 const appEmojis = require('./app_emojis');
 
 const COMMAND_NAME = 'pont';
@@ -73,6 +74,7 @@ function settle(g, outcome, { fell = null, timeout = false } = {}) {
   finished.set(g.id, { userId: g.userId, channelId: g.channelId, bet: g.bet, at: Date.now() });
   g.state = 'done';
   g.result = { outcome, payout, net: payout - g.bet, balance: jackpots.length ? economy.balance(g.userId) : balance, fell, timeout, mult: multiplier(g.steps.length), due: capped ? due : null, jackpots };
+  if (outcome !== 'refund') g.result.no = replayLog.add({ g: COMMAND_NAME, u: g.userId, b: g.bet, p: payout, o: outcome, solid: g.solid, steps: g.steps, fell });
   return g;
 }
 
@@ -202,7 +204,7 @@ function resultMessage(g, rand = Math.random) {
         bridge(g),
         `*${phrase(g, rand)}*`,
         `${economy.coin()} Mise **${fmt(g.bet)}** → **${signed(r.net)}**${r.jackpots.length ? ` · avec le jackpot **${signed(r.net + r.jackpots.reduce((t, j) => t + j.amount, 0))}**` : ''} · Solde ${economy.money(r.balance)}${broke ? `\n${broke}` : ''}${r.due ? `\n${economy.cappedLine(r.due, r.payout)}` : ''}`,
-        [`-# ${legend()}`, economy.jackpotLine(g.bet)].filter(Boolean).join('\n'),
+        [`-# ${legend()}`, economy.jackpotLine(g.bet), r.no ? `-# Revoir : \`/replay ${r.no}\`` : null].filter(Boolean).join('\n'),
       ].filter(Boolean).join('\n\n'),
     }],
     components: [{ type: 1, components: [
@@ -236,6 +238,7 @@ function commandPayload() {
 }
 
 module.exports = {
+  bridge,
   COMMAND_NAME, BUTTON_RE, MODAL_RE, STEPS, MIN_BET, MAX_BET, MAX_PAYOUT, ACTION_MS, COOLDOWN_MS, EMOJI_KEYS,
   multiplier, cashValue, start, abort, get, busy, of, live, step, cashOut, replay, parseBet, sweep, resetForTests,
   phrase, gameMessage, resultMessage, betModal, commandPayload,

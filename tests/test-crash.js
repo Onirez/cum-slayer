@@ -274,14 +274,14 @@ ok(r.ok && r.late && r.player.payout === 190 && eco.bank() === 1010 && eco.balan
 // Ce que la banque peut payer : affiché à bord, encaissé d'office à ce multiplicateur ; banque vide : on ne monte pas.
 reset(); cash.setBank(0);
 ok(open(A, 100).reason === 'bank' && eco.balance(A) === 1000, 'banque vide : embarquement refusé');
-cash.setBank(200); // un quart au plus : 50 de gain
+cash.setBank(250); // 20 % au plus : 50 de gain
 const cp = open(A, 100, { crash: 10 }).game;
 ok(cp.players.get(A).limit === 1.5 && /🏦 max ×1,50/.test(JSON.stringify(crash.gameMessage(cp, NOW).embeds)), 'à bord : maximum que la banque peut payer affiché');
 crash.sweep(LAUNCH);
 ok(crash.nextEvent() === LAUNCH + crash.msFor(1.5), 'prochain événement : l\'encaissement d\'office au maximum de la banque');
 crash.sweep(LAUNCH + crash.msFor(1.5));
 const cpa = cp.players.get(A);
-ok(cpa.cashed === 1.5 && cpa.payout === 150 && !cpa.due && eco.bank() === 150 && eco.balance(A) === 1050 && cp.state === 'done', 'encaissé d\'office à ×1,50, payé en entier');
+ok(cpa.cashed === 1.5 && cpa.payout === 150 && !cpa.due && eco.bank() === 200 && eco.balance(A) === 1050 && cp.state === 'done', 'encaissé d\'office à ×1,50, payé en entier');
 ok(/Encaissé d'office au maximum que la banque pouvait payer/.test(JSON.stringify(crash.gameMessage(cp).embeds)), 'fin de manche : encaissement d\'office par la banque affiché');
 // Filet de sécurité : la banque vidée pendant le vol (autres joueurs), le gain est plafonné et la manche le dit.
 reset(); cash.setBank(1000);

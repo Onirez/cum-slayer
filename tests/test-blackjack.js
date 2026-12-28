@@ -67,17 +67,17 @@ ok(stand(g.id, U).reason === 'gone', 'partie finie : plus d\'action');
 reset();
 g = play(100, ['A♠', 'K♥', '9♦', '7♣']).game;
 ok(g.state === 'done' && g.result.outcome === 'blackjack' && g.result.net === 150 && eco.balance(U) === 1150, 'blackjack payé 3:2');
-// Banque du Royaume : un quart de ce qu'elle a doit couvrir un blackjack (3:2) pour qu'on joue, et toute la mise pour doubler ou séparer.
-reset(); cash.setBank(599);
+// Banque du Royaume : 20 % de ce qu'elle a doivent couvrir un blackjack (3:2) pour qu'on joue, et toute la mise pour doubler ou séparer.
+reset(); cash.setBank(749);
 ok(play(100, ['A♠', 'K♥', '9♦', '7♣']).reason === 'bank' && eco.balance(U) === 1000, 'banque trop pauvre pour payer un blackjack : partie refusée, rien de débité');
-cash.setBank(600);
+cash.setBank(750);
 g = play(100, ['A♠', 'K♥', '9♦', '7♣']).game;
-ok(g.result.outcome === 'blackjack' && g.result.payout === 250 && eco.bank() === 450 && eco.balance(U) === 1150, 'blackjack payé par la banque');
-cash.setBank(600);
+ok(g.result.outcome === 'blackjack' && g.result.payout === 250 && eco.bank() === 600 && eco.balance(U) === 1150, 'blackjack payé par la banque');
+cash.setBank(750);
 g = play(100, ['6♠', '5♥', 'K♦', '7♣', '10♠']).game;
 ok(bj.double(g.id, U, NOW).reason === 'bank' && /"disabled":true/.test(JSON.stringify(bj.gameMessage(g).components[0].components[2])), 'doubler refusé si la banque ne couvre pas toute la mise');
 fin(bj.stand(g.id, U, NOW));
-ok(g.result.outcome === 'lose' && eco.bank() === 700, 'main perdue : la mise va à la banque');
+ok(g.result.outcome === 'lose' && eco.bank() === 850, 'main perdue : la mise va à la banque');
 // Filet de sécurité : la banque vidée pendant la partie (autres joueurs), le gain est plafonné et la partie le dit.
 g = play(100, ['10♠', '9♥', 'K♦', '7♣']).game;
 cash.setBank(0);

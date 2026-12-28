@@ -45,7 +45,7 @@ const fresh = (rand) => { fs.rmSync(path.join(tmp, 'bourse.json'), { force: true
   eco.useLocal({ bank: 0, start: 50_000 }).setBank(1000);
   fresh();
   const full = bourse.buy(A, 500, {}, NOW);
-  ok(full.reason === 'market' && full.max === 250, 'le marché ne dépasse pas un quart de la banque');
+  ok(full.reason === 'market' && full.max === 200, 'le marché ne dépasse pas 20 % de la banque');
   eco.useLocal({ bank: 1_000_000, start: 50_000 });
   eco.jail(B, NOW + 3_600_000);
   ok(bourse.buy(B, 100, {}, NOW).reason === 'jail', 'pas d\'achat en prison');
