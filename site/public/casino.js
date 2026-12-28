@@ -436,6 +436,8 @@
         const r = await send(body);
         ok = Boolean(r?.ok);
         if (ok && game.drop && !closed) await game.drop(r.game); // la bille tombe avant que le solde bouge
+        // Mise refusée : la table reste vide. Réafficher la partie finie rejouait sa perte, comme si on venait de reperdre.
+        if (reset && r && !r.ok) r.game = null;
         if (r) apply(r);
         else if (reset) game.draw(state.game);
       } catch {
@@ -623,7 +625,7 @@
       result(g, title) {
         const r = g.result;
         const named = g.bet && !r.phrase.startsWith(title); // « Crac. Crac. Mauvaise vitre. »
-        this.set(g.bet ? signed(r.net) : title, `${named ? `${title}. ` : ''}${r.phrase}${r.due ? ` La banque n’avait que ${fmt(r.payout)} sur ${fmt(r.due)}.` : ''}${r.jackpots ? ` ${wonNames(r.jackpots)} : +${fmt(wonSum(r.jackpots))}.` : ''}`, LOSE.has(r.outcome) ? 'lose' : r.net > 0 || !g.bet ? 'win' : 'even');
+        this.set(g.bet ? signed(r.net) : title, `${named ? `${title}. ` : ''}${r.phrase}${r.due ? ` La banque n’avait que ${fmt(r.payout)} sur ${fmt(r.due)}.` : ''}${r.jackpots ? ` ${wonNames(r.jackpots)} : +${fmt(wonSum(r.jackpots))}.` : ''}${r.no ? ` Replay n° ${r.no}.` : ''}`, LOSE.has(r.outcome) ? 'lose' : r.net > 0 || !g.bet ? 'win' : 'even');
       },
     };
   }

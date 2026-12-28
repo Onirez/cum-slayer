@@ -92,7 +92,7 @@
         colour.replaceChildren(...(playing ? [h('b', {}, FAMILIES[g.family]), h('span', {}, g.dir > 0 ? 'sens ↻' : 'sens ↺'), g.pending ? h('strong', {}, `+${g.pending}`) : null].filter(Boolean) : []));
       }
       let end = '';
-      if (g?.result) end = g.result.winner ? `${nameOf(g.result.winner)} gagne${g.result.pot ? ` ${fmt(g.result.pot)} ROY` : ''} !` : 'Égalité, mises rendues.';
+      if (g?.result) end = g.result.winner ? `${nameOf(g.result.winner)} gagne${g.result.pot ? ` ${fmt(g.result.pot)} ROY` : ''} !${g.result.no ? ` Replay n° ${g.result.no}.` : ''}` : 'Égalité, mises rendues.';
       said.classList.toggle('end', Boolean(end));
       said.textContent = !g ? 'Ouvre une table : tes potes s’assoient d’ici ou de Discord.' : end || g.said;
     }

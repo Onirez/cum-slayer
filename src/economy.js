@@ -105,7 +105,7 @@ const sum = (list) => list.reduce((t, x) => t + x.amount, 0);
 const bankOf = (doc) => Math.max(0, vault - sum(Object.values(doc.pending)) - sum(Object.values(doc.queue).filter((e) => e.kind === 'payout')) - (paid ? paid.amount : 0));
 const bank = () => bankOf(load());
 // Une partie ne peut pas gagner plus que cette part de la banque : aucun coup de chance ne la vide, et tout le Royaume en dépend.
-const WIN_SHARE = 0.25;
+const WIN_SHARE = 0.2; // 20 % depuis le 28 déc. 2026, demandé par le créateur (un quart avant)
 const maxWin = () => Math.floor(bank() * WIN_SHARE);
 
 // Attente au plus d'un appel dont on peut se passer : la réponse à Discord est due en 3 s.
@@ -152,7 +152,11 @@ async function refresh(id = null) {
   }
   return list.ok ? safe : list;
 }
-function learn(key, value) { moved.set(key, Date.now()); if (key === 'bank') vault = value; else accounts.set(key, value); }
+function learn(key, value) { moved.set(key, Date.now()); if (key === 'bank') vault = value; else { const was = accounts.get(key); accounts.set(key, value); if (was !== value) changed(key); } }
+// Solde ou bilan d'un membre qui bouge : /roy solde encore affiché se met à jour (src/slash_games.js).
+let balanceNews = null;
+const onBalance = (fn) => { balanceNews = fn; };
+const changed = (id) => { if (balanceNews) balanceNews(id); };
 // Soldes donnés par la réponse d'un mouvement. Déjà appliqué (duplicate) : l'API ne les redonne pas, on les relit.
 async function learnMove(e, r) {
   if (r.reason === 'funds') learn(e.id, r.balance);
@@ -179,6 +183,7 @@ function order(doc, e) {
     if (e.to) accounts.set(e.id, own(e.id) - e.amount); else vault -= e.amount;
     const to = e.to || e.id;
     accounts.set(to, own(to) + e.amount);
+    changed(e.id); if (e.to) changed(e.to);
     return null;
   }
   const tx = crypto.randomUUID();
@@ -716,6 +721,7 @@ function recordCasino(id, game, bet, payout, mult = null, web = false) {
   const net = payout + sum(won) - bet;
   s.games += 1; s.bet += bet; s.net += net;
   casinoLog.add({ id, game, bet, payout: payout + sum(won), mult: MULT_GAMES.has(game) && payout > 0 ? mult : null, jackpot: sum(won) });
+  changed(id);
   if (casinoNews) casinoNews({ game, bet, net: payout - bet, jackpot: won.length > 0 });
   s.seen = (s.seen || 0) + 1; s.wins = (s.wins || 0) + (net > 0 ? 1 : 0);
   s.won = (s.won || 0) + Math.max(0, net); s.lost = (s.lost || 0) + Math.max(0, -net);
@@ -760,8 +766,11 @@ const onJackpot = (fn) => { jackpotNews = fn; };
 function playJackpots(doc, id, game, bet, now = Date.now()) {
   const cap = jackpotCap(doc);
   if (!cap || !jackpots.GAMES.includes(game)) return [];
-  const { fed, won } = jackpots.play(doc.jackpots, bet);
+  // Un jackpot par membre et par jour de Paris (demandé par le créateur le 28 déc. 2026, après cinq d'affilée au même).
+  const p = player(doc, id);
+  const { fed, won } = jackpots.play(doc.jackpots, bet, p.jackpotDay !== parisDay(now));
   doc.jackpots = fed;
+  if (won.length) p.jackpotDay = parisDay(now);
   return won.map(({ key, name, start, amount: full }) => {
     const amount = Math.min(full, cap);
     order(doc, { kind: 'payout', id, amount, label: `${name} ${WHERE[game]}` });
@@ -1168,7 +1177,7 @@ function jackpotMessage() {
     description: pots.length ? pots.map((j) => `**${j.name}**\n## ${coin()} ${fmt(j.amount)} ${UNIT}\n${bar(j)} tombe avant ${fmt(j.max)}`).join('\n\n')
       : known() ? 'La banque du Royaume est vide : pas de jackpot pour l\'instant.' : moneyWhy({ reason: 'api' }),
     fields: [
-      { name: 'Comment les gagner', value: `Joue aux mines, au pont de verre ou à la roulette avec une mise, ici ou sur le site. Chaque partie peut en faire tomber un, **gagnée ou perdue**. Plus tu mises, plus tu as de chances, et plus un jackpot est haut, plus il est près de tomber.${odds ? `\n-# Pour 100 ${UNIT} misés, en ce moment : ${odds}.` : ''}` },
+      { name: 'Comment les gagner', value: `Joue aux mines, au pont de verre ou à la roulette avec une mise, ici ou sur le site. Chaque partie peut en faire tomber un, **gagnée ou perdue**. Plus tu mises, plus tu as de chances, et plus un jackpot est haut, plus il est près de tomber. **Un jackpot par personne et par jour.**${odds ? `\n-# Pour 100 ${UNIT} misés, en ce moment : ${odds}.` : ''}` },
       { name: 'Derniers gagnants', value: last.join('\n') || 'Personne pour l\'instant.' },
     ],
     footer: { text: `${jackpots.RATE * jackpots.POTS.length * 100} % de chaque mise les fait monter · payés par la banque du Royaume` },
@@ -1286,7 +1295,7 @@ function commandPayload() {
 module.exports = {
   COMMAND_NAME, BUTTON_RE, UNIT, DAILY, CHIP, EMOJI_KEYS, TALK, TALK_EVERY_MS, TALK_DAILY_CAP, fmt, money, coin,
   overview, jail, jailedUntil, JAIL_TEXT, BAIL, bail, bailMessage, EARNED, unlockTitle, noteTeamHeist, MEDALS, plural, CASINO, recordCasino, recentGames, casinoOf, summary, nextDailyAt, nextDaily,
-  invest, divest, grant, onCasino, balanceExtra, history, syncGifts, curveMessage, CURVE_BUTTON_RE, BACK_BUTTON_RE, open, onVoid, useLocal, flush, refresh, fresh, balance, hasAccount, bank, maxWin, charge, hold, refund, settle, settleTable, transfer, reward, noReward, moneyWhy, closedFor,
+  invest, divest, grant, onCasino, onBalance, balanceExtra, history, syncGifts, curveMessage, CURVE_BUTTON_RE, BACK_BUTTON_RE, open, onVoid, useLocal, flush, refresh, fresh, balance, hasAccount, bank, maxWin, charge, hold, refund, settle, settleTable, transfer, reward, noReward, moneyWhy, closedFor,
   DUEL_FEE, WIN_SHARE, RICH_BANK, payPot, TITLES, NO_TITLE, CUSTOM_TITLE, CUSTOM_MAX, cleanTitle: cleanTitleText, chooseTitle, STREAK_STEP, STREAK_MAX, JOKER_PRICE, buyJoker, jokerMessage, LOAN, LOAN_DUE, LOAN_LATE, LOAN_MAX_DUE, LOAN_UNDER, borrow, loanMessage, LOAN_BUTTON_RE, loanButtons, loanRow, brokeText, RETURNS, statsMessage, PAY_NAME, payPayload, takeBankReport, shopMessage, titleMessage, casinoBoards, casinoBoardMessage, onBigWin, bigWinMessage, jackpotsNow, jackpotWins, onJackpot, jackpotLine, jackpotWonLine, jackpotNewsMessage, jackpotMessage, siteButtons, siteRow, dailyOffer, claimDaily, ladder, load, parseBet, give, talk, resetTalkForTests,
   balanceMessage, dailyMessage, giveMessage, leaderboardMessage, bankMessage, cappedLine, BANK_SHORT, commandPayload,
 };

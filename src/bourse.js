@@ -28,7 +28,7 @@ const FEE = 0.01;
 const MIN_TRADE = 10;
 const MAX_TRADE = 10_000;
 const MAX_HELD = 20_000; // valeur détenue au plus après un achat, par membre
-const MARKET_SHARE = 0.25; // toutes les positions réunies : au plus cette part de la banque au moment d'un achat
+const MARKET_SHARE = 0.2; // toutes les positions réunies : au plus cette part de la banque au moment d'un achat
 // Short sans levier : il vaut le double de la mise, moins ce que coûterait le rachat. Fermé d'office quand il ne reste que
 // SHORT_STOP de la mise (cours à 1,8 fois l'entrée), bien avant zéro : aucun mouvement ne saute de là à une valeur négative, la
 // valeur suit donc le cours en ligne droite et le pari reste nul en moyenne.
@@ -40,7 +40,7 @@ const RUMOR = 1 / 360; // par minute : environ quatre par jour
 const HEAT_MS = 15 * 60_000;
 const HEAT_FULL = 150; // points d'activité sur 15 min pour le marché le plus agité
 const MOVE = { braquage: 0.03, casse: 0.08 };
-// Une partie pèse ce que la banque a gagné en plus de son dû, divisé par SWING fois la banque : aucun gain possible (un quart de
+// Une partie pèse ce que la banque a gagné en plus de son dû, divisé par SWING fois la banque : aucun gain possible (20 % de
 // la banque au plus) ne dépasse SWING_MAX, la pesée reste donc exacte.
 const SWING = 25;
 const SWING_MAX = 0.01;

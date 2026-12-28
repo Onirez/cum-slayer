@@ -399,7 +399,7 @@ function enableNavigation(main) {
   // affiche sans attendre. Ce qui bouge au casino (solde, partie en cours) est relu juste après par casino.js.
   const pages = new Map(); // adresse -> { at, got }
   const pageKey = (url) => url.pathname + url.search;
-  const keepMs = (url) => (url.pathname !== '/casino' ? 60_000 : url.searchParams.has('jeu') ? 30 * 60_000 : 2 * 60_000);
+  const keepMs = (url) => (url.pathname !== '/casino' ? (/^\/(moi|membres\/\d)/.test(url.pathname) ? 5_000 : 60_000) : url.searchParams.has('jeu') ? 30 * 60_000 : 2 * 60_000);
   const keepable = (url) => !url.pathname.startsWith('/admin') && !url.searchParams.has('redirect');
   const images = new Set();
   function warmImage(src) {
@@ -626,6 +626,22 @@ document.addEventListener('click', (event) => {
     }
   }
 });
+
+// Fiches en direct (demandé par le créateur le 28 déc. 2026) : solde et bloc casino relus toutes les 4 s tant que la fiche est à l'écran.
+async function pollProfile() {
+  const path = location.pathname;
+  if (document.hidden || !/^\/(moi|membres\/\d)/.test(path) || !document.querySelector('#casino')) return;
+  try {
+    const response = await fetch(path, { cache: 'no-store', credentials: 'same-origin', headers: { 'X-Navigation': '1' } });
+    if (!response.ok || location.pathname !== path) return;
+    const fresh = new DOMParser().parseFromString(await response.text(), 'text/html');
+    for (const selector of ['#casino', '.pf-purse']) {
+      const [now, next] = [document.querySelector(selector), fresh.querySelector(selector)];
+      if (now && next && now.innerHTML !== next.innerHTML) now.innerHTML = next.innerHTML;
+    }
+  } catch { /* réseau coupé : au prochain tour */ }
+}
+setInterval(pollProfile, 4000);
 
 // Tables des stats du casino : un clic sur un titre trie la colonne, un second l'inverse.
 document.addEventListener('click', (event) => {

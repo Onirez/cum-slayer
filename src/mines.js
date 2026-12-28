@@ -7,6 +7,7 @@
 const crypto = require('crypto');
 const { WEB, newId, createTable } = require('./game_table');
 const economy = require('./economy');
+const replayLog = require('./replay_log');
 
 const COMMAND_NAME = 'mines';
 const BUTTON_RE = /^mn:(c|cash|again|other):([a-f0-9]{8})(?::(\d{1,2}))?$/;
@@ -85,6 +86,7 @@ function settle(g, outcome, { hit = null, timeout = false } = {}) {
   finished.set(g.id, { userId: g.userId, channelId: g.channelId, bet: g.bet, mines: g.mines, at: Date.now() });
   g.state = 'done';
   g.result = { outcome, payout, net: payout - g.bet, balance: jackpots.length ? economy.balance(g.userId) : balance, hit, timeout, mult: multiplier(g.mines, g.picks.length), due: capped ? due : null, jackpots };
+  if (outcome !== 'refund') g.result.no = replayLog.add({ g: COMMAND_NAME, u: g.userId, b: g.bet, p: payout, o: outcome, mines: g.mines, board: [...g.board], picks: g.picks, hit });
   return g;
 }
 
@@ -199,6 +201,7 @@ function resultMessage(g, rand = Math.random) {
         `*${phrase(g, rand)}*`,
         `${economy.coin()} Mise **${fmt(g.bet)}** → **${signed(r.net)}**${r.jackpots.length ? ` · avec le jackpot **${signed(r.net + r.jackpots.reduce((t, j) => t + j.amount, 0))}**` : ''} · Solde ${economy.money(r.balance)}${broke ? `\n${broke}` : ''}${r.due ? `\n${economy.cappedLine(r.due, r.payout)}` : ''}`,
         economy.jackpotLine(g.bet),
+        r.no ? `-# Revoir : \`/replay ${r.no}\`` : null,
       ].filter(Boolean).join('\n\n'),
     }],
     components: [...grid(g, true), { type: 1, components: [
@@ -238,7 +241,7 @@ function commandPayload() {
 }
 
 module.exports = {
-  COMMAND_NAME, BUTTON_RE, MODAL_RE, CELLS, MIN_BET, MAX_BET, MIN_MINES, MAX_MINES, DEFAULT_MINES, MAX_PAYOUT, ACTION_MS, COOLDOWN_MS,
+  COMMAND_NAME, BUTTON_RE, MODAL_RE, CELLS, COLS, MIN_BET, MAX_BET, MIN_MINES, MAX_MINES, DEFAULT_MINES, MAX_PAYOUT, ACTION_MS, COOLDOWN_MS,
   multiplier, cashValue, start, abort, get, busy, of, live, reveal, cashOut, replay, parseBet, sweep, resetForTests,
   phrase, gameMessage, resultMessage, betModal, commandPayload,
 };

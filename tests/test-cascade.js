@@ -41,7 +41,7 @@ r = start({ bet: 10_000 }); ok(r.ok, 'grosse mise acceptée quand la banque suit
 reset(BANK, 50);
 r = start({});
 ok(r.reason === 'funds' && r.need === 100 && eco.balance(A) === 50, 'pas assez de ROY : refusé, rien débité');
-reset(10_000);
+reset(12_500);
 ok(cascade.maxBet('eleve') === Math.floor(2500 / 107) && start({ risk: 'eleve' }).reason === 'bank' && start({ risk: 'eleve' }).max === 23 && eco.balance(A) === 10_000, 'bord impayable : mise refusée avec le maximum');
 r = start({ risk: 'eleve', bet: 23, path: way(12) });
 ok(r.ok && r.game.result.payout === 2484 && r.game.result.due === null, 'à la mise maximale, le bord est payé en entier');
@@ -70,7 +70,7 @@ ok(/5 billes/.test(salvo.embeds[0].title) && salvo.embeds[0].description.split('
 r = cascade.replay(r.game.id, A);
 ok(r.ok && r.game.balls === 5, 'rejouer garde le nombre de billes');
 ok(start({ balls: 0 }).reason === 'balls' && start({ balls: 11 }).reason === 'balls' && start({ balls: 2.5 }).reason === 'balls', 'de 1 à 10 billes');
-reset(10_000);
+reset(12_500);
 ok(start({ risk: 'eleve', bet: 5, balls: 10 }).reason === 'bank' && start({ risk: 'eleve', bet: 5, balls: 10 }).max === 2 && start({ risk: 'eleve', bet: 2, balls: 10 }).ok, 'toutes les billes au bord doivent être payables');
 
 if (fail) { console.log(`${fail} échec(s)`); process.exit(1); }

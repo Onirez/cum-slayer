@@ -29,9 +29,10 @@ const now = (fed) => POTS.map((p) => {
   const staked = fed[p.key] || 0;
   return { ...p, amount: Math.min(p.max, p.start + Math.floor(staked * RATE)), left: Math.max(1, span(p) - staked) };
 });
-// Une partie jouée avec cette mise : { fed, won }, won = les jackpots tombés, mise du gagnant comprise.
-function play(fed, bet) {
-  const fell = new Set(now(fed).filter((p) => bet >= p.left || draw(p.left) < bet).map((p) => p.key));
+// Une partie jouée avec cette mise : { fed, won }, won = les jackpots tombés, mise du gagnant comprise. open : ce membre peut en
+// gagner un ; sinon sa mise les fait seulement monter.
+function play(fed, bet, open = true) {
+  const fell = new Set(now(fed).filter((p) => open && (bet >= p.left || draw(p.left) < bet)).map((p) => p.key));
   const next = Object.fromEntries(POTS.map((p) => [p.key, (fed[p.key] || 0) + bet]));
   const won = now(next).filter((p) => fell.has(p.key));
   for (const key of fell) next[key] = 0;
