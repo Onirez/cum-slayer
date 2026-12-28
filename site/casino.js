@@ -41,9 +41,10 @@ const cards = require('./poker');
 const shed = require('./chaos');
 const market = require('./bourse');
 const shop = require('./boutique');
+const slots = require('../src/slots');
 
 const { WEB } = crash;
-const ENGINES = { blackjack, mines, cascade, pont, hilo, crash };
+const ENGINES = { blackjack, mines, cascade, slots, pont, hilo, crash };
 // Une seule table chacun, commune à Discord et au site.
 const ROOMS = { casse: heist.createCasse, roulette: wheel.createRoulette, baccarat: punto.createBaccarat, poker: cards.createPoker, chaos: shed.createChaos, bourse: market.createBourse, boutique: shop.createBoutique };
 const GAMES = [...Object.keys(ENGINES), ...Object.keys(ROOMS), ...duels.GAMES];
@@ -105,6 +106,8 @@ const VIEWS = {
     cards: g.cards, picks: g.picks.length, cash: hilo.cashValue(g), deadline: g.deadline, mult: hilo.multiplier(g),
     sides: Object.fromEntries(['up', 'down'].map((s) => [s, { label: hilo.choice(hilo.current(g), s), mult: hilo.multiplier(g, s), wins: hilo.wins(hilo.current(g), s) }])),
   }),
+  // Tour déjà réglé : la page reçoit ses étapes et les montre.
+  slots: (g) => ({ machine: g.machine, steps: g.result.steps, scale: g.result.scale }),
   blackjack: (g) => {
     const shown = done(g) || g.revealed ? g.dealer : g.dealer.slice(0, 1);
     const hand = (cards) => ({ cards, total: blackjack.total(cards), soft: blackjack.isSoft(cards) });
@@ -130,6 +133,7 @@ function viewOf(jeu, g) {
 
 const MOVES = {
   cascade: {}, // une mise, une bille : rien d'autre à faire
+  slots: {},
   mines: { case: (id, user, b) => mines.reveal(id, user, int(b.n)), encaisser: (id, user) => mines.cashOut(id, user) },
   pont: { pas: (id, user, b) => pont.step(id, user, b.cote === 'L' ? 'L' : b.cote === 'R' ? 'R' : ''), encaisser: (id, user) => pont.cashOut(id, user) },
   hilo: { choisir: (id, user, b) => hilo.guess(id, user, String(b.cote)), encaisser: (id, user) => hilo.cashOut(id, user) },
@@ -204,6 +208,7 @@ function createCasino({ person = () => ({}), players = () => [], discord = {}, l
   const most = {
     blackjack: () => blackjack.maxStake(), pont: () => pont.maxStake(), hilo: () => hilo.maxStake(),
     mines: () => Object.fromEntries(Array.from({ length: mines.MAX_MINES - mines.MIN_MINES + 1 }, (_, i) => [mines.MIN_MINES + i, mines.maxStake(mines.MIN_MINES + i)])),
+    slots: () => slots.maxBet(),
     cascade: () => Object.fromEntries(Object.keys(cascade.RISKS).map((risk) => [risk, cascade.maxBet(risk)])),
   };
   function wallet(id, jeu, now = Date.now()) {
@@ -232,7 +237,9 @@ function createCasino({ person = () => ({}), players = () => [], discord = {}, l
     const bet = economy.parseBet(b.mise, economy.balance(user.id), blackjack.MAX_BET) ?? -1;
     const base = { userId: user.id, channelId: WEB, bet };
     const res = await economy.charge(user.id, jeu, () => (jeu === 'crash' ? crash.open({ ...base, auto: crash.parseAuto(b.auto) })
-      : ENGINES[jeu].start(jeu === 'mines' ? { ...base, mines: int(b.mines) } : jeu === 'cascade' ? { ...base, risk: String(b.risque) } : base)));
+      : ENGINES[jeu].start(jeu === 'mines' ? { ...base, mines: int(b.mines) } : jeu === 'cascade' ? { ...base, risk: String(b.risque) } : jeu === 'slots' ? { ...base, machine: String(b.machine) } : base)));
+    if (res.reason === 'bank' && res.max > 0 && jeu === 'slots') return { ...res, error: `La banque ne suit pas plus de ${economy.fmt(res.max)} de mise aux machines à sous en ce moment : mise moins, ou joue avec 0.` };
+    if (res.reason === 'machine') return { ...res, error: 'Choisis une machine.' };
     if (res.reason === 'bank' && res.max > 0) return { ...res, error: `À ce risque, la banque ne suit pas plus de ${economy.fmt(res.max)} de mise en ce moment : mise moins, baisse le risque, ou joue avec 0.` };
     if (res.ok) {
       if (jeu !== 'crash') seats.set(`${jeu}:${user.id}`, res.game);
@@ -384,7 +391,22 @@ function createCasino({ person = () => ({}), players = () => [], discord = {}, l
   return { record, act, state, stream, lobby, salle, wallet, challenges: (user) => versusGames.pending(user.id), fresh: economy.fresh };
 }
 
+// Ce que la page montre de chaque machine : son nom, ses gains (déjà réglés) et ses bonus.
+const SLOT_PAGE = {
+  cochons: { art: 'slot-cochons', hook: 'Casques, maisons et grand méchant loup', counts: ['3', '4', '5'], notes: ['Gains par chemin (243) : un symbole doit se suivre depuis le rouleau de gauche ; la porte remplace tous les symboles.', '6 casques : 6 tours gratuits. Chaque casque pose une maison de paille ou la fait monter (bois, brique, villa) ; 3 casques sur un tour en ajoutent un. Puis le loup souffle et chaque maison paie, jusqu’à la villa à ×500.', '3 scies (rouleaux 1, 3 et 5) : la roue, avec des multiplicateurs, MINI ×25, MINEUR ×50, MAJEUR ×100, GRAND ×500, ou des maisons offertes.'] },
+  minuit: { art: 'slot-minuit', hook: 'La hotte à cinq paliers', counts: ['3', '4', '5'], notes: ['Gains par chemin (243) : l’étoile remplace tous les symboles.', '3 cadeaux : la hotte s’ouvre pour 3 tours. Un cadeau s’ajoute au butin et remet les tours à 3. Tous les 3 cadeaux, un palier de plus : le butin est multiplié par ×1, ×2, ×3, ×5 puis ×10.'] },
+  tresor: { art: 'slot-tresor', hook: 'Les symboles tombent, les orbes multiplient', counts: ['8-9', '10-11', '12+'], notes: ['8 symboles identiques n’importe où : ils paient, disparaissent et d’autres tombent.', 'Les orbes (×2 à ×100) s’additionnent et multiplient le gain du tour.', '4 sceaux : 10 tours gratuits, où les multiplicateurs s’ajoutent d’un tour à l’autre ; 3 sceaux en ajoutent 5.'] },
+};
+const slotRules = () => ({
+  max: slots.MAX_WIN,
+  machines: Object.fromEntries(Object.entries(slots.MACHINES).map(([k, m]) => [k, {
+    label: m.label, ...SLOT_PAGE[k], reels: m.rules.reels, rows: m.rules.rows, show: m.rules.symbols.map(([sym]) => sym).filter((sym) => sym !== 'scie'),
+    pays: Object.entries(m.rules.pays).map(([sym, list]) => [sym, list.map((v) => Math.round(v * m.SCALE * 100) / 100)]),
+  }])),
+});
+
 const RULES = {
+  get slots() { return slotRules(); },
   minBet: blackjack.MIN_BET, maxBet: blackjack.MAX_BET,
   cascade: { rows: cascade.ROWS, risk: cascade.DEFAULT_RISK, slots: Object.fromEntries(Object.keys(cascade.RISKS).map((k) => [k, cascade.slots(k)])), labels: Object.fromEntries(Object.entries(cascade.RISKS).map(([k, r]) => [k, r.label])) },
   mines: { cells: mines.CELLS, min: mines.MIN_MINES, max: mines.MAX_MINES, start: mines.DEFAULT_MINES, first: Array.from({ length: mines.MAX_MINES }, (_, i) => mines.multiplier(i + 1, 1)) },

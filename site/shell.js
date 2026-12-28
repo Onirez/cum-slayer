@@ -10,7 +10,7 @@ const path = require('path');
 const economy = require('../src/economy');
 
 // Jeton de cache des CSS/JS et dessins (Safari garde sinon les anciennes feuilles).
-const SCRIPTS = ['sounds', 'casino', 'duels', 'casse', 'roulette', 'baccarat', 'poker', 'chaos', 'bourse', 'boutique', 'site'];
+const SCRIPTS = ['sounds', 'slots', 'casino', 'duels', 'casse', 'roulette', 'baccarat', 'poker', 'chaos', 'bourse', 'boutique', 'site'];
 const ASSET_V = (() => {
   try {
     const h = require('crypto').createHash('sha1');
@@ -45,6 +45,7 @@ const GAMES = {
   roulette: ['Roulette', 'Rouge, noir, ou le 17'],
   baccarat: ['Baccarat', 'Vise le 9'],
   mines: ['Mines', 'Un clic de trop, boum'],
+  slots: ['Machines à sous', 'Trois machines, trois bonus', 'Slots'],
   cascade: ['Cascade', 'Lâche la bille'],
   pont: ['Pont', 'Gauche ou droite ?'],
   hilo: ['Plus haut ou plus bas', 'Devine la carte', 'Haut ou bas'],
@@ -98,7 +99,7 @@ function purse(me) {
       </details>
       <dl class="purse-facts">
         <div><dt>${icon('flame')} Série</dt><dd data-streak></dd></div>
-        <div data-crown hidden><dt><a href="/casino?jeu=boutique">👑 Couronne · boutique</a></dt><dd></dd></div>
+        <div data-crown hidden><dt><a href="/casino?jeu=boutique">${icon('crown')} Couronne</a></dt><dd></dd></div>
         <div><dt>${icon('gift')} Quotidien</dt><dd data-next></dd></div>
         <div><dt>${icon('bank')} Banque</dt><dd data-bank></dd></div>
         <div data-airdrop hidden><dt>${icon('gift')} Airdrop</dt><dd></dd></div>
@@ -132,7 +133,7 @@ function layout({ title, active = '', jeu = null, user = null, demo = false, bod
         <form method="post" action="/logout"><button>${icon('logout')} Se déconnecter</button></form></div></details>` : '';
   // Dessins des jeux en fond (style) : ce ne sont que des vignettes.
   const finder = `<dialog class="finder" data-finder aria-label="Rechercher">
-  <form method="get" action="/membres" class="field">${icon('search')}<input type="search" name="q" maxlength="60" autocomplete="off" placeholder="Jeu, page ou membre" aria-label="Rechercher"><button type="button" class="cs-mini" data-close>Fermer</button></form>
+  <form method="get" action="/membres" class="field">${icon('search')}<input type="search" name="q" maxlength="60" autocomplete="off" placeholder="Jeu, page ou membre" aria-label="Rechercher"><button type="button" class="cs-mini" data-close autofocus>Fermer</button></form>
   <div class="finder-list">${games.length ? `<div class="finder-games">${games.map(([href, , k]) => `<a href="${href}" data-name="${esc(GAMES[k][0])}"><i style="background-image:url(/static/casino-${k}.webp?v=${ASSET_V})"></i><span>${GAMES[k][0]}</span></a>`).join('')}</div>` : ''}
     <div class="finder-pages">${[...(casino ? [['/casino', 'Casino', 'casino']] : []), ...pages, ['/moi', 'Ma fiche', 'user']].map(([href, label, glyph]) => `<a href="${href}" data-name="${esc(label)}">${icon(glyph)}<span>${label}</span></a>`).join('')}
       <button type="button" data-members hidden>${icon('people')}<span></span></button></div></div>

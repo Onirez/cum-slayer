@@ -366,7 +366,8 @@ function enableShell() {
     input.value = '';
     sift();
     finder.showModal();
-    input.focus();
+    // Au doigt, le clavier ne s'ouvre qu'en touchant le champ (le bouton « Fermer » prend le focus, voir shell.js).
+    if (window.matchMedia('(pointer: fine)').matches) input.focus();
   });
   input.addEventListener('input', sift);
   members.addEventListener('click', goMembers);

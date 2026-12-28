@@ -411,11 +411,12 @@
     async function pick() {
       const search = h('input', { type: 'search', placeholder: 'Chercher un membre', 'aria-label': 'Chercher un membre' });
       const list = h('ul', {}, h('li', { class: 'none' }, 'Chargement…'));
-      const box = h('dialog', { class: 'du-picker', 'aria-label': 'Choisir un adversaire' }, h('div', { class: 'du-find' }, search, h('button', { type: 'button', class: 'cs-mini', on: () => box.close() }, 'Fermer')), list);
+      const box = h('dialog', { class: 'du-picker', 'aria-label': 'Choisir un adversaire' }, h('div', { class: 'du-find' }, search, h('button', { type: 'button', class: 'cs-mini', autofocus: true, on: () => box.close() }, 'Fermer')), list);
       box.addEventListener('close', () => { box.remove(); foeButton.focus(); });
       box.addEventListener('click', (e) => { if (e.target === box) box.close(); });
       el.append(box);
       box.showModal();
+      if (window.matchMedia('(pointer: fine)').matches) search.focus(); // au doigt, pas de clavier tant qu'on ne touche pas le champ
       const r = await ask(jeu, { action: 'membres' }).catch(() => null);
       const all = r?.membres || [];
       const plain = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();

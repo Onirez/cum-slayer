@@ -12,6 +12,7 @@ const echecs = require('./echecs');
 const puissance4 = require('./puissance4');
 const mines = require('./mines');
 const cascade = require('./cascade');
+const slots = require('./slots');
 const pont = require('./pont');
 const hilo = require('./hilo');
 const baccarat = require('./baccarat');
@@ -941,6 +942,55 @@ function createGames({ client, log, slashAllowed }) {
     await interaction.update(duelOpts(mines.gameMessage(g))).catch((err) => log(`mines update failed: ${err.message}`));
     g.message = interaction.message;
   }
+  // ---- /slots (src/slots.js) ----
+  // Le tour est déjà réglé : le message montre les rouleaux qui tournent, les grands moments, puis le résultat.
+  const SLOT_STEP_MS = 1_100;
+  const SLOT_STOP_MS = 700; // entre deux rouleaux qui s'arrêtent
+  const slotsWhy = (res) => (res.reason === 'bank' && res.max > 0
+    ? `🏦 La banque du Royaume ne suit pas plus de ${economy.fmt(res.max)} de mise aux machines à sous en ce moment : mise moins, ou joue avec 0.`
+    : { gone: 'Cette partie est trop vieille : relance avec `/slots`.', not_player: 'Seul le joueur de cette partie peut la relancer. Lance la tienne avec `/slots`.', bank: economy.bankShort(), jail: economy.JAIL_TEXT, bet: `Mise entre ${slots.MIN_BET} et ${economy.fmt(slots.MAX_BET)}.`, machine: 'Machine : cochons, minuit ou trésor.' }[res.reason]);
+  async function showSlots(interaction, g, first) {
+    try {
+      await interaction[first](duelOpts(slots.spinning(g)));
+    } catch (err) {
+      log(`slots show failed: ${err.message}`);
+      return;
+    }
+    const bodies = [...slots.frames(g).map((scene) => slots.frameMessage(g, scene)), slots.gameMessage(g)];
+    for (const [i, body] of bodies.entries()) {
+      await new Promise((done) => { setTimeout(done, i < 3 ? SLOT_STOP_MS : SLOT_STEP_MS); });
+      await interaction.editReply(duelOpts(body)).catch((err) => log(`slots edit failed: ${err.message}`));
+    }
+  }
+  async function handleSlotsCommand(interaction) {
+    if (!(await ready(interaction, slots, 'Doucement, les rouleaux tournent encore.'))) return;
+    const bet = interaction.options.getInteger('mise');
+    const machine = interaction.options.getString('machine') || slots.DEFAULT_MACHINE;
+    const res = await paying(interaction, slots.COMMAND_NAME, () => slots.start({ userId: interaction.user.id, channelId: interaction.channelId, bet, machine }));
+    if (!res.ok) { await refuseGame(interaction, res, slotsWhy(res)); return; }
+    log(`slash /slots user=${interaction.user.id} bet=${bet} machine=${machine} channel=${interaction.channelId} id=${res.game.id} net=${res.game.result.net}`);
+    slash.markCooldown(slots.COMMAND_NAME, interaction.user.id);
+    await showSlots(interaction, res.game, 'reply');
+  }
+  async function replaySlots(interaction, id, bet, machine) {
+    if (!(await ready(interaction, slots, 'Doucement, les rouleaux tournent encore.'))) return;
+    const res = await paying(interaction, slots.COMMAND_NAME, () => slots.replay(id, interaction.user.id, bet, machine));
+    if (!res.ok) { await refuseGame(interaction, res, slotsWhy(res)); return; }
+    log(`slots replay user=${interaction.user.id} bet=${res.game.bet} machine=${res.game.machine} id=${res.game.id} net=${res.game.result.net}`);
+    slash.markCooldown(slots.COMMAND_NAME, interaction.user.id);
+    await showSlots(interaction, res.game, 'update');
+  }
+  async function handleSlotsModal(interaction, id) {
+    const bet = slots.parseBet(interaction.fields.getTextInputValue('bet'), economy.balance(interaction.user.id));
+    await replaySlots(interaction, id, bet ?? -1, slots.parseMachine(interaction.fields.getTextInputValue('machine')) ?? '');
+  }
+  async function handleSlotsButton(interaction, action, id) {
+    if (action === 'again') { await replaySlots(interaction, id, null, null); return; }
+    const modal = slots.betModal(id, interaction.user.id);
+    if (!modal) { await priv(interaction, slotsWhy({ reason: 'not_player' })); return; }
+    await interaction.showModal(modal).catch((err) => log(`slots modal failed: ${err.message}`));
+  }
+
   // ---- /cascade (src/cascade.js) ----
   const cascadeWhy = (res) => (res.reason === 'balls' ? `De 1 à ${cascade.MAX_BALLS} billes.` : res.reason === 'bank' && res.max > 0
     ? `🏦 À ce risque, la banque du Royaume ne suit pas plus de ${economy.fmt(res.max)} de mise par bille en ce moment : mise moins, lâche moins de billes, baisse le risque, ou joue avec 0.`
@@ -1559,7 +1609,7 @@ function createGames({ client, log, slashAllowed }) {
   let ticks = 0;
   setInterval(() => {
     ticks += 1;
-    for (const job of [bourse.sweep, cascade.sweep, sweepDuel, sweepCrash, sweepPluie, sweepReflexe, sweepQuiadit, sweepBlackjack, sweepCasse, sweepRoulette, sweepBaccarat, sweepPoker, sweepChaos, ...(ticks % 2 ? [] : [sweepEchecs, sweepPuissance4, sweepMines, sweepPont, sweepHilo])]) {
+    for (const job of [bourse.sweep, cascade.sweep, slots.sweep, sweepDuel, sweepCrash, sweepPluie, sweepReflexe, sweepQuiadit, sweepBlackjack, sweepCasse, sweepRoulette, sweepBaccarat, sweepPoker, sweepChaos, ...(ticks % 2 ? [] : [sweepEchecs, sweepPuissance4, sweepMines, sweepPont, sweepHilo])]) {
       try { job(); } catch (err) { log(`${job.name} error: ${err.message}`); }
     }
   }, 500).unref();
@@ -1574,6 +1624,7 @@ function createGames({ client, log, slashAllowed }) {
     [blackjack.COMMAND_NAME]: handleBlackjackCommand,
     [mines.COMMAND_NAME]: handleMinesCommand,
     [cascade.COMMAND_NAME]: handleCascadeCommand,
+    [slots.COMMAND_NAME]: handleSlotsCommand,
     [pont.COMMAND_NAME]: handlePontCommand,
     [hilo.COMMAND_NAME]: handleHiloCommand,
     [baccarat.COMMAND_NAME]: handleBaccaratCommand,
@@ -1632,6 +1683,8 @@ function createGames({ client, log, slashAllowed }) {
       if (bm) { await handleBlackjackModal(interaction, bm[1]); return true; }
       const em = echecs.MODAL_RE.exec(id);
       if (em) { await handleEchecsModal(interaction, em[1]); return true; }
+      const slm = slots.MODAL_RE.exec(id);
+      if (slm) { await handleSlotsModal(interaction, slm[1]); return true; }
       const cam = cascade.MODAL_RE.exec(id);
       if (cam) { await handleCascadeModal(interaction, cam[1]); return true; }
       const mm = mines.MODAL_RE.exec(id);
@@ -1678,6 +1731,8 @@ function createGames({ client, log, slashAllowed }) {
     if (p4) { await handlePuissance4Button(interaction, p4[1], p4[2], p4[3]); return true; }
     const bj = blackjack.BUTTON_RE.exec(id);
     if (bj) { await handleBlackjackButton(interaction, bj[1], bj[2]); return true; }
+    const sl = slots.BUTTON_RE.exec(id);
+    if (sl) { await handleSlotsButton(interaction, sl[1], sl[2]); return true; }
     const cd = cascade.BUTTON_RE.exec(id);
     if (cd) { await handleCascadeButton(interaction, cd[1], cd[2]); return true; }
     const mn = mines.BUTTON_RE.exec(id);
@@ -1731,6 +1786,7 @@ function createGames({ client, log, slashAllowed }) {
         getUser: (k) => (users[k] ? users[k].user : null), getMember: (k) => (users[k] ? users[k].member : null), getSubcommand: () => sub,
       },
       reply: send, followUp: send, fetchReply: async () => sent,
+      editReply: async (o) => sent?.edit(o), // /slots anime son message
     };
   }
   async function chatGame(stdin, stdout, now = Date.now()) {
