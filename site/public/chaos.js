@@ -18,18 +18,20 @@
 
     const info = h('p', { class: 'cx-info' });
     const clock = h('div', { class: 'cx-clock', 'aria-hidden': 'true' }, h('i'));
-    const players = h('ul', { class: 'cx-players' });
+    const players = h('ul', { class: 'cx-seats' });
     // La pioche se clique : c'est piocher (ou encaisser).
     const deck = h('button', { type: 'button', class: 'cx-deck', on: () => send('piocher') }, art('dos'), h('span'));
     const discard = h('div', { class: 'cx-discard' });
     const colour = h('p', { class: 'cx-colour' });
     const pile = h('div', { class: 'cx-pile' }, deck, discard, colour);
+    // La table : le tas au milieu, chacun à sa place autour (la sienne en bas).
+    const felt = h('div', { class: 'cx-table' }, h('div', { class: 'cx-felt' }), pile, players);
     const said = h('p', { class: 'cx-said', 'aria-live': 'polite' });
     const cry = h('button', { type: 'button', class: 'cx-cry', hidden: true, on: () => send('crier') });
     const ask = h('div', { class: 'cx-ask', hidden: true });
     const mine = h('div', { class: 'cx-hand' });
     const stage = $('[data-stage]');
-    stage.replaceChildren(info, clock, players, pile, said, cry, mine, ask);
+    stage.replaceChildren(info, clock, felt, said, cry, mine, ask);
     const quit = h('button', { type: 'button', class: 'cx-quit', hidden: true });
     say.after(quit);
 
@@ -52,13 +54,15 @@
     function took(was) {
       const [a, g] = [was.game, room.state.game];
       if (!a || !g) return;
+      dealt(a, g);
       if (g.seats.length > a.seats.length) window.sfx.play('join');
       if (a.state === 'wait' && g.state === 'play') window.sfx.play('shuffle');
       if (a.state === 'play') {
-        if (JSON.stringify([a.top, a.under]) !== JSON.stringify([g.top, g.under]) && g.top) {
-          window.sfx.play('flip');
+        if (g.drop?.at(-1)?.n !== a.drop?.at(-1)?.n && g.top) {
+          window.sfx.play('card');
+          window.sfx.play('flip', { at: 0.45 }); // la carte se retourne en touchant le tas
           const sound = SPECIAL[wild(g.top) ? g.top : g.top.slice(1)];
-          if (sound) window.sfx.play(sound, { at: 0.1, vol: sound === 'boom' ? 0.6 : 1 });
+          if (sound) window.sfx.play(sound, { at: 0.6, vol: sound === 'boom' ? 0.6 : 1 });
         }
         const drawn = (g.hand?.length || 0) - (a.hand?.length || 0);
         for (let i = 0; i < Math.min(drawn, 6); i++) window.sfx.play('card', { at: 0.1 + i * 0.09 });
@@ -76,18 +80,80 @@
 
     // Les cartes des autres : des dos en éventail, et le compte.
     const backs = (n) => h('span', { class: 'cx-backs' }, ...Array.from({ length: Math.min(n, 8) }, (_, i) => h('i', { style: `--i:${i - (Math.min(n, 8) - 1) / 2}` })));
+    // Places autour de la table, dans le sens du jeu en partant de la sienne ; en partie, on les écarte selon le nombre de joueurs.
+    const PLACES = { 1: [0], 2: [0, 3], 3: [0, 2, 4], 4: [0, 1, 3, 5], 5: [0, 1, 2, 4, 5], 6: [0, 1, 2, 3, 4, 5] };
+    const calm = matchMedia('(prefers-reduced-motion: reduce)');
+    const seatNode = (id) => [...players.children].find((n) => n.dataset.id === id);
+    const gap = (from, to) => { const [a, b] = [from.getBoundingClientRect(), to.getBoundingClientRect()]; return [a.x + a.width / 2 - b.x - b.width / 2, a.y + a.height / 2 - b.y - b.height / 2]; };
+    // Jamais posées droites : chaque carte a son angle et son décalage, toujours les mêmes d'une relecture à l'autre.
+    let seed = 0;
+    const jitter = (n, k, span) => ((Math.imul(n * 31 + k + seed, 2654435761) >>> 8) % (2 * span + 1)) - span;
+    const lie = (n) => { const r = jitter(n, 1, 48); return { r: r + (r < 0 ? -7 : 7), x: jitter(n, 2, 24), y: jitter(n, 3, 19) }; };
+    // La carte part de la place de qui la pose, face cachée, et se retourne au moment de toucher le tas.
+    function heapCard(d, delay) {
+      const at = lie(d.n);
+      const flip = h('span', { class: 'cx-flip' }, art(d.c), h('img', { class: 'cx-card back', src: '/static/chaos/dos.svg?v=2', alt: '', draggable: 'false' }));
+      const node = h('div', { class: 'cx-heap', style: `translate:${at.x}px ${at.y}px;rotate:${at.r}deg;z-index:${d.n + 1}` }, flip);
+      discard.append(node);
+      const from = d.by && seatNode(d.by);
+      if (delay === null || !from || calm.matches || !node.animate) return;
+      const [x, y] = gap(from, discard);
+      const time = { duration: 620, delay, fill: 'backwards' };
+      node.animate([{ translate: `${x}px ${y}px`, rotate: `${at.r - 150}deg`, scale: 0.6 }, { offset: 0.8, scale: 1.18 }, { translate: `${at.x}px ${at.y}px`, rotate: `${at.r}deg`, scale: 1 }], { ...time, easing: 'cubic-bezier(.3,.7,.4,1)' });
+      flip.animate([{ transform: 'rotateY(180deg)' }, { offset: 0.7, transform: 'rotateY(180deg)' }, { transform: 'rotateY(0deg)' }], time);
+    }
+    let shown = null; // { id, n } : la partie dont le tas est à l'écran, et sa dernière carte
+    function heap(g) {
+      const drop = g?.drop || [];
+      const last = drop.length ? drop[drop.length - 1].n : -1;
+      if (shown && shown.id === g?.id && shown.n === last) return;
+      const known = shown && shown.id === g?.id ? shown.n : null;
+      if (known === null) { discard.replaceChildren(); seed = [...String(g?.id || '')].reduce((s, c) => s + c.charCodeAt(0), 0); }
+      shown = g && drop.length ? { id: g.id, n: last } : null;
+      let k = 0;
+      for (const d of drop) if (known === null || d.n > known) heapCard(d, known === null ? null : 140 * k++);
+      while (discard.children.length > drop.length) discard.firstChild.remove();
+      for (const n of discard.children) n.classList.toggle('top', n === discard.lastChild);
+    }
+    // Pioche et donne : des dos partent de la pioche vers la place qui les reçoit.
+    function toSeat(node, count, start = 0) {
+      if (!node || calm.matches) return;
+      const [x, y] = gap(node, deck);
+      for (let i = 0; i < Math.min(count, 7); i++) {
+        const back = h('img', { class: 'cx-card cx-fly', src: '/static/chaos/dos.svg?v=2', alt: '' });
+        deck.append(back);
+        if (!back.animate) { back.remove(); return; }
+        back.animate([{ translate: '0 0', rotate: '0deg', opacity: 1 }, { offset: 0.85, opacity: 1 }, { translate: `${x}px ${y}px`, rotate: `${jitter(i, 4, 40)}deg`, scale: 0.55, opacity: 0 }], { duration: 480, delay: start + i * 110, easing: 'ease-in-out', fill: 'backwards' }).finished.then(() => back.remove(), () => back.remove());
+      }
+    }
+    function dealt(was, g) {
+      if (!was || !g || was.id !== g.id || g.state !== 'play') return;
+      g.seats.forEach((p, i) => {
+        const before = was.state === 'wait' ? 0 : was.seats.find((q) => q.id === p.id)?.cards ?? p.cards;
+        // Un Troc échange les mains : rien ne vient de la pioche.
+        const swapped = (g.drop || []).some((d) => d.c === 'troc' && d.n > (was.drop?.at(-1)?.n ?? 0));
+        if (p.cards > before && !swapped) toSeat(seatNode(p.id), p.cards - before, was.state === 'wait' ? i * 60 : 0);
+      });
+    }
     function table(g) {
       const playing = g?.state === 'play';
       stage.dataset.family = playing ? g.family : '';
       if (fresh(players, g?.seats, g?.state)) {
-        players.replaceChildren(...(g?.seats || []).map((p) => h('li', { class: `${p.turn ? 'turn' : ''}${p.cards === 1 && g.state === 'play' ? ' last' : ''}` }, face(p),
-          h('span', { class: 'cx-who' }, h('b', {}, nameOf(p)), h('small', {}, g.state === 'wait' ? 'prêt' : `${p.cards} carte${p.cards > 1 ? 's' : ''}`)),
-          playing && p.id !== user ? backs(p.cards) : null)));
+        const list = g?.seats || [];
+        const mineAt = Math.max(0, list.findIndex((p) => p.id === user));
+        const around = list.map((_, i) => list[(mineAt + i) % list.length]);
+        const open = !g || g.state === 'wait'; // avant la partie, les places libres restent visibles
+        const places = open ? PLACES[rules.seats] : PLACES[Math.min(6, around.length)] || [];
+        players.replaceChildren(...places.map((at, i) => {
+          const p = around[i];
+          if (!p) return h('li', { class: 'cx-seat free', 'data-at': at }, h('span', {}, 'libre'));
+          return h('li', { class: `cx-seat${p.turn ? ' turn' : ''}${p.cards === 1 && g.state === 'play' ? ' last' : ''}`, 'data-at': at, 'data-id': p.id }, face(p),
+            h('span', { class: 'cx-who' }, h('b', {}, nameOf(p)), h('small', {}, g.state === 'wait' ? 'prêt' : `${p.cards} carte${p.cards > 1 ? 's' : ''}`)),
+            playing && p.id !== user ? backs(p.cards) : null);
+        }));
       }
       pile.hidden = !playing && !g?.result;
-      if (fresh(discard, g?.top, g?.under)) {
-        discard.replaceChildren(...[...(g?.under || []), ...(g?.top ? [g.top] : [])].map(art));
-      }
+      heap(g);
       if (fresh(colour, g?.family, g?.pending, g?.dir, playing)) {
         colour.replaceChildren(...(playing ? [h('b', {}, FAMILIES[g.family]), h('span', {}, g.dir > 0 ? 'sens ↻' : 'sens ↺'), g.pending ? h('strong', {}, `+${g.pending}`) : null].filter(Boolean) : []));
       }
