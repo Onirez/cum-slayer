@@ -103,8 +103,10 @@ function knock(id) {
 const sum = (list) => list.reduce((t, x) => t + x.amount, 0);
 // Ce que la banque peut payer : les mises en jeu y sont déjà, mais ne lui appartiennent pas encore.
 const fundsOf = (doc) => Math.max(0, vault - sum(Object.values(doc.pending)) - sum(Object.values(doc.queue).filter((e) => e.kind === 'payout')) - (paid ? paid.amount : 0));
-// Le jackpot en jeu est mis de côté : ni les gains, ni les récompenses, ni les prêts ne peuvent le dépenser.
-const bankOf = (doc) => Math.max(0, fundsOf(doc) - jackpots.amount(doc.jackpot));
+// Le jackpot en jeu est mis de côté : ni les gains, ni les récompenses, ni les prêts ne peuvent le dépenser. Il ne prend jamais plus
+// de la moitié de ce que la banque a : sinon, une banque basse ne pouvait plus rien payer et toutes les mises étaient refusées.
+const potOf = (doc) => Math.min(jackpots.amount(doc.jackpot), Math.floor(fundsOf(doc) / 2));
+const bankOf = (doc) => fundsOf(doc) - potOf(doc);
 const bank = () => bankOf(load());
 // Une partie ne peut pas gagner plus que cette part de la banque : aucun coup de chance ne la vide, et tout le Royaume en dépend.
 // La part descend d'un point par semaine, de 10 % le 28 déc. 2026 à 5 % à partir du 1er févr. 2027 (demandé par le créateur).
@@ -762,11 +764,9 @@ function announceWin(w, now = Date.now()) {
 const casinoOf = (id) => (load().players[id] || {}).casino || {};
 
 // ---------- jackpots ----------
-// Règle et tirage dans src/jackpots.js. Le montant affiché est celui qu'on gagne : tout le jackpot, sans la limite par partie puisqu'il
-// est mis de côté ; seulement moins si le Royaume a été vidé ailleurs. Chaque jackpot tombé est annoncé sans ping dans le salon du
-// casino (src/bridge.js), Discord et site confondus.
+// Règle et tirage dans src/jackpots.js. Le montant affiché est celui qu'on gagne (potOf), sans la limite par partie puisqu'il est mis
+// de côté. Chaque jackpot tombé est annoncé sans ping dans le salon du casino (src/bridge.js), Discord et site confondus.
 const JACKPOTS_KEPT = 5;
-const potOf = (doc) => Math.min(jackpots.amount(doc.jackpot), fundsOf(doc));
 // Vide quand la banque est vide ou pas encore lue : pas de jackpot, il attend.
 const jackpotsNow = (doc = load()) => (fundsOf(doc) ? [{ key: 'jackpot', name: 'Jackpot', amount: potOf(doc) }] : []);
 const jackpotWins = () => load().jackpotWins.filter((w) => onServer.here(w.id)); // derniers gagnants, le plus récent d'abord

@@ -91,11 +91,12 @@ const ago = (at) => { const min = Math.floor((Date.now() - at) / 60_000); return
 // last : dernier gagnant { id, name, avatar, amount, game, at }, sans id ni nom s'il est en opt-out.
 function jackpotBand(now, last) {
   return `<section class="jk" data-jackpots aria-label="Jackpot"${now.jackpot === undefined ? ' hidden' : ''}><div class="jk-in">
+    <img class="jk-art" src="/static/deco-jackpot.webp" alt="" width="640" height="673">
     ${counters(now)}
     <div class="jk-how"><p>Chaque partie misée à l’un de ces jeux peut le faire tomber, <b>même perdue</b>.</p>
       <div class="jk-games">${jackpots.GAMES.map((k) => `<a class="btn dark" href="/casino?jeu=${k}">${icon(k)}${GAMES[k][0]}</a>`).join('')}</div>
       <p class="jk-last">${last ? `Dernier gagnant : ${last.id ? `<a href="/membres/${esc(last.id)}">${esc(last.name || 'Quelqu’un')}</a>` : 'quelqu’un'}, <b>+${fr(last.amount)}</b> ${AT[last.game]}, ${ago(last.at)}.` : 'Personne ne l’a encore fait tomber. À toi l’honneur.'}</p></div>
-  </div><img class="jk-art" src="/static/deco-jackpot.webp" alt="" width="640" height="673"></section>`;
+  </div></section>`;
 }
 
 // ---------- accueil ----------

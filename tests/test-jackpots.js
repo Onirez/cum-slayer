@@ -90,11 +90,11 @@ ok(eco.load().jackpot === 200, 'blackjack : une mise de 1 000 compte pour 200');
 ok(!eco.recordCasino(B, 'roulette', 1000, 0).length && eco.load().jackpot === 200, 'roulette : plus de jackpot');
 
 // ---- la banque ----
-// Au-delà de la part d'une partie, puisqu'il est mis de côté ; moins seulement si le Royaume a été vidé ailleurs.
+// Au-delà de la part d'une partie, puisqu'il est mis de côté ; jamais plus de la moitié de la banque, qui doit pouvoir payer les parties.
 start({ bank: 5000 }); put(400_000);
-ok(eco.jackpotsNow()[0].amount === 4000 && eco.bank() === 1000 && eco.maxWin() === 100, 'il dépasse la part d\'une partie, la banque garde le reste');
+ok(eco.jackpotsNow()[0].amount === 2500 && eco.bank() === 2500 && eco.maxWin() === 250, 'il dépasse la part d\'une partie, la banque garde le reste');
 start({ bank: 3000 }); put(400_000); win();
-ok(eco.recordCasino(A, 'pont', 100, 0)[0].amount === 3000 && eco.load().jackpot === 100_100, 'Royaume presque vide : il paie ce qu\'il y a, le reste attend');
+ok(eco.recordCasino(A, 'pont', 100, 0)[0].amount === 1500 && eco.load().jackpot === 250_100, 'banque basse : il en paie la moitié au plus, le reste attend');
 start({ bank: 0 }); put(400_000);
 ok(!eco.jackpotsNow().length && !eco.recordCasino(A, 'pont', 100, 0).length && eco.load().jackpot === 400_000 && eco.jackpotLine(100) === null && /vide/.test(T(eco.jackpotMessage())), 'banque vide : pas de jackpot, il attend');
 
