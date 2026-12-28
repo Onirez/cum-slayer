@@ -1580,6 +1580,43 @@ button.denied small { color: #330612; }
 .st-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; }
 .st-head h1 { margin: 0; }
 .st-page .chips, .st-tabs { flex: none; }
+.st-page { gap: 14px; }
+.st-filters { display: grid; gap: 8px; padding: 10px 12px; border-radius: 10px; background: var(--card); }
+.st-page .st-row { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.st-row .chip { flex: none; white-space: nowrap; }
+.st-page .st-views { display: flex; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.st-views .tab { flex: none; white-space: nowrap; }
+.st-hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); gap: 8px; }
+.st-main { display: grid; align-content: center; gap: 4px; padding: 16px 20px; border-radius: 12px; background: var(--card); border-left: 5px solid var(--control); }
+.st-main span { color: var(--muted); font-size: .85rem; font-weight: 600; }
+.st-main strong { font-size: 2.6rem; line-height: 1.1; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.st-main.up { border-color: var(--green); }
+.st-main.down { border-color: #ff6480; }
+.st-hero .st-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.st-hero .st-tiles dd { font-size: 1.35rem; }
+.st-rank { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.st-rank li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; font-size: .88rem; font-variant-numeric: tabular-nums; }
+.st-rank li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-rank a { color: var(--text); font-weight: 600; }
+.st-rank i { grid-column: 1 / -1; height: 6px; border-radius: 9px; background: var(--control); }
+.st-rank i.up { background: var(--green); }
+.st-rank i.down { background: #ff6480; }
+.st-games { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
+.st-games a { display: grid; gap: 2px; height: 100%; padding: 14px; border: 1px solid transparent; border-radius: 12px; background: var(--card); color: var(--text); }
+.st-games a, .st-games a:hover, .st-rank a { text-decoration: none; }
+.st-games a:hover { border-color: var(--control); }
+.st-page .st-flow { display: flex; flex-wrap: wrap; }
+.st-flow > div { flex: 1 1 130px; }
+.st-games small { color: var(--muted); font-size: .74rem; }
+.st-game { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.st-big { margin-top: 8px; font-size: 1.7rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.st-games dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 10px 0 0; }
+.st-games dt { color: var(--muted); font-size: .72rem; }
+.st-games dd { margin: 0; font-size: .92rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.st-games dd small { display: block; font-weight: 500; }
+.st-more summary { margin-top: 10px; color: var(--muted); font-size: .84rem; font-weight: 650; cursor: pointer; }
+.st-more[open] summary { margin-bottom: 8px; }
+.st-scope { margin: 0; }
 .st-who { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0; font-size: 1.15rem; }
 .st-who a { font-size: .85rem; align-self: center; }
 .st-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; margin: 0; }
@@ -1745,7 +1782,9 @@ button.denied small { color: #330612; }
   .banner:has(.hof-jumps) > div { max-width: none; }
   .banner:has(.hof-jumps) .lead { max-width: 62%; }
   .banner:has(.hof-jumps) .banner-art { inset: 10px 0 auto auto; }
-  .grid2, .grid3, .lg-cards, .st-grid { grid-template-columns: minmax(0, 1fr); }
+  .grid2, .grid3, .lg-cards, .st-grid, .st-hero { grid-template-columns: minmax(0, 1fr); }
+  .st-main strong { font-size: 2.1rem; }
+  .st-games { grid-template-columns: minmax(0, 1fr); }
   /* Détail ouvert : sur toute la largeur de la carte, et la page s'allonge au lieu d'écraser la boîte de logs. */
   .lg-card.open { grid-template-columns: minmax(0, 1fr) auto; }
   .lg-card.open > :is(.logs-stats, .logs-health) { grid-column: 1 / -1; grid-row: 2; }

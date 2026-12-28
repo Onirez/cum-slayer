@@ -76,8 +76,10 @@ assert.strictEqual(compute({ gifts: given, since: Date.now() + 1 }).gifts.count,
 
 // La page se construit, noms échappés.
 const views = require('../site/stats-views');
-const html = views.casinoStats({ user: { id: A, name: 'x', admin: true }, demo: false, stats: compute({ entries: casinoLog.read(), gifts: given }), money: economy.overview(), periode: 'tout', jeu: null, joueur: null, name: () => '<b>méchant</b>' });
-assert.ok(html.includes('Ceux qui donnent le plus') && html.includes('% gagnées') && html.includes('Stats du casino') && html.includes('&lt;b&gt;méchant') && !html.includes('<b>méchant'));
+const page = (vue, joueur = null) => views.casinoStats({ user: { id: A, name: 'x', admin: true }, demo: false, stats: compute({ entries: casinoLog.read(), gifts: given, player: joueur }), money: economy.overview(), periode: 'tout', jeu: null, joueur, vue, name: () => '<b>méchant</b>', rev: '1' });
+for (const vue of Object.keys(views.VIEWS)) assert.ok(page(vue).includes('Stats du casino') && !page(vue).includes('<b>méchant') && !page(vue, A).includes('<b>méchant'), vue);
+assert.ok(page('dons').includes('Ceux qui donnent le plus') && page('resume').includes('% gagnées') && page('resume').includes('&lt;b&gt;méchant') && page('jeux').includes('pour la banque') && page('joueurs').includes('Toutes les statistiques'));
+assert.ok(!page('royaume', A).includes('L’argent') && page('royaume', A).includes('Bilan du joueur'), 'une vue qui ne se filtre pas par joueur revient au résumé');
 
 fs.rmSync(dir, { recursive: true, force: true });
 console.log('test-casino-stats OK');
