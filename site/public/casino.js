@@ -47,7 +47,7 @@
     const el = root.querySelector('.casino');
     if (kept && el?.dataset.state) {
       const old = JSON.parse(el.dataset.state);
-      el.dataset.state = JSON.stringify({ ...old, game: null, ...(wallet?.me ? { me: { ...old.me, ...wallet.me, stats: old.me.stats } } : {}) });
+      el.dataset.state = JSON.stringify({ ...old, game: null, ...(wallet?.me ? { me: { ...old.me, ...wallet.me, stats: old.me.stats, most: old.me.most } } : {}) });
     }
     room.start(root, swapped);
     if (el) app = 'duel' in el.dataset ? window.openDuel(el) : 'room' in el.dataset ? window[ROOMS[el.dataset.jeu]](el) : el.dataset.jeu ? open(el) : home(el);
@@ -55,10 +55,37 @@
     if (swapped) { if (app?.refresh) app.refresh(); else wallet?.refresh(); }
   };
 
+  // Demande refusée : le bouton pressé, la mise et le message virent au rouge et tremblent, avec un buzz (demandé par le créateur
+  // le 28 déc. 2026). Les lectures, que la page fait seule, n'en ont pas.
+  const READS = new Set(['etat', 'salle', 'courbe', 'membres', 'donnables']);
+  let pressed = null;
+  for (const type of ['pointerdown', 'click']) document.addEventListener(type, (e) => { const b = e.target.closest?.('button'); if (b) pressed = { b, text: b.textContent }; }, true);
+  function deny() {
+    window.sfx.play('error');
+    const was = pressed;
+    setTimeout(() => { // après le redessin, qui peut avoir recréé le bouton
+      const button = was?.b.isConnected ? was.b : [...document.querySelectorAll('.casino button')].find((b) => b.textContent === was?.text);
+      for (const node of [button, document.querySelector('.casino [name=mise]')?.closest('.cs-field'), ...document.querySelectorAll('.casino .cs-say.bad')]) {
+        if (!node) continue;
+        node.classList.remove('denied');
+        node.getBoundingClientRect(); // un second refus relance la secousse
+        node.classList.add('denied');
+        setTimeout(() => node.classList.remove('denied'), 700);
+      }
+    }, 40);
+  }
   async function ask(jeu, body) {
-    const res = await fetch('/casino/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jeu, ...body }) });
-    if (!res.headers.get('content-type')?.includes('json')) { location.reload(); return null; } // session expirée
-    return res.json();
+    const quiet = READS.has(body.action);
+    try {
+      const res = await fetch('/casino/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jeu, ...body }) });
+      if (!res.headers.get('content-type')?.includes('json')) { location.reload(); return null; } // session expirée
+      const r = await res.json();
+      if (r?.ok === false && !quiet) deny();
+      return r;
+    } catch (err) {
+      if (!quiet) deny();
+      throw err;
+    }
   }
   // La réponse à une demande faite depuis le portefeuille s'affiche aussi dans son panneau.
   function write(say, text, bad = false) {
@@ -434,8 +461,9 @@
         const r = await send(body);
         ok = Boolean(r?.ok);
         if (ok && game.drop && !closed) await game.drop(r.game); // la bille tombe avant que le solde bouge
-        // Mise refusée : la table reste vide. Réafficher la partie finie rejouait sa perte, comme si on venait de reperdre.
-        if (reset && r && !r.ok) r.game = null;
+        // Mise refusée : la table reste vide. Réafficher une partie finie la rejouait, comme si on venait de reperdre ou de regagner,
+        // y compris au refus suivant, la table déjà vide.
+        if (body.action === 'jouer' && r && !r.ok && r.game?.state === 'done') r.game = null;
         if (r) apply(r);
         else if (reset) game.draw(state.game);
       } catch {
@@ -475,7 +503,7 @@
       ended(before, state.game);
       draw();
     }
-    const tell = (text, bad) => { if (bad && text && text !== say.textContent) window.sfx.play('error'); write(say, text, bad); };
+    const tell = (text, bad) => write(say, text, bad);
     // Son de fin, une fois par partie (le crash a les siens).
     let sounded = null;
     function ended(before, g) {
@@ -497,7 +525,12 @@
 
     // ---------- mise et bouton principal ----------
     const bet = form.elements.namedItem('mise');
-    const parse = () => readBet(bet.value, Math.min(state.me.balance, rules.maxBet));
+    // Plus grosse mise que la banque accepte à ce jeu, avec les réglages choisis ; null si elle n'est pas connue.
+    const most = () => {
+      const m = state.me.most;
+      return m && typeof m === 'object' ? m[(form.elements.namedItem('mines') || form.elements.namedItem('risque'))?.value] ?? null : m ?? null;
+    };
+    const parse = () => readBet(bet.value, Math.min(state.me.balance, rules.maxBet, most() ?? rules.maxBet));
     const setBet = (n) => { bet.value = String(Math.max(0, Math.min(rules.maxBet, Math.floor(n)))); store.set('mise', bet.value); tell(''); panel(); };
     const live = () => Boolean(state.game && state.game.state !== 'done');
 
@@ -509,6 +542,12 @@
       form.classList.toggle('locked', locked);
       // Le risque peint les cases : on n'en change pas tant que des billes tombent.
       if (game.spam) for (const input of form.querySelectorAll('[name=risque]')) input.disabled = flying > 0;
+      const top = most();
+      const limit = form.querySelector('[data-limit]');
+      if (limit) {
+        limit.textContent = top === null ? '' : `Mise max : ${fmt(top)}`;
+        limit.classList.toggle('over', top !== null && (readBet(bet.value, top) ?? 0) > top);
+      }
       const list = game.moves?.(state.game) || null;
       moves.hidden = !list;
       go.hidden = Boolean(list);
@@ -597,13 +636,14 @@
       input.addEventListener('input', () => { store.set(name, input.value); game.option?.(input.value); });
     }
     bet.addEventListener('input', () => { store.set('mise', bet.value); tell(''); panel(); });
+    form.addEventListener('change', () => panel()); // le nombre de mines ou le risque change la mise max
     form.addEventListener('click', (e) => {
       const chip = e.target.closest('button');
       if (!chip || chip.disabled) return;
       if (chip.dataset.mise) setBet(Number(chip.dataset.mise));
       else if ('half' in chip.dataset) setBet((parse() || 0) / 2);
       else if ('double' in chip.dataset) setBet(Math.min(state.me.balance, (parse() || 0) * 2));
-      else if ('max' in chip.dataset) setBet(state.me.balance);
+      else if ('max' in chip.dataset) setBet(Math.min(state.me.balance, most() ?? rules.maxBet));
     });
 
     draw();

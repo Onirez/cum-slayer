@@ -56,6 +56,8 @@ function layout(count, randomInt = crypto.randomInt) {
   return new Set(cells.slice(0, count));
 }
 
+const maxStake = (count) => economy.maxStake(multiplier(count, 1), MAX_BET);
+
 function start({ userId, channelId, bet, mines = DEFAULT_MINES, now = Date.now(), minesAt = null }) {
   if (!Number.isInteger(bet) || bet < MIN_BET || bet > MAX_BET) return { ok: false, reason: 'bet' };
   if (!Number.isInteger(mines) || mines < MIN_MINES || mines > MAX_MINES) return { ok: false, reason: 'mines' };
@@ -240,7 +242,7 @@ function commandPayload() {
   };
 }
 
-module.exports = {
+module.exports = { maxStake,
   COMMAND_NAME, BUTTON_RE, MODAL_RE, CELLS, COLS, MIN_BET, MAX_BET, MIN_MINES, MAX_MINES, DEFAULT_MINES, MAX_PAYOUT, ACTION_MS, COOLDOWN_MS,
   multiplier, cashValue, start, abort, get, busy, of, live, reveal, cashOut, replay, parseBet, sweep, resetForTests,
   phrase, gameMessage, resultMessage, betModal, commandPayload,

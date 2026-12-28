@@ -808,6 +808,14 @@ html:has(:is(.context-media-viewer, .finder)[open]) { overflow: hidden; }
 .cs-say { margin: 0; color: var(--green); font-size: .84rem; line-height: 1.4; }
 .cs-say.bad { color: var(--red); }
 .cs-say:empty { display: none; }
+.cs-limit { color: var(--muted); font-size: .76rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.cs-limit:empty { display: none; }
+.cs-limit.over { color: var(--red); }
+/* Refusé (casino.js, deny) : le bouton pressé, la mise et le message en rouge, qui tremblent. */
+button.denied, button.denied:disabled, button.denied:hover { background: var(--red) !important; color: #330612 !important; opacity: 1 !important; box-shadow: 0 0 0 3px #ff5c7a66, 0 0 24px #ff5c7a8c !important; }
+button.denied small { color: #330612; }
+.cs-field.denied { border-color: var(--red); box-shadow: 0 0 0 3px #ff5c7a40; }
+@media (prefers-reduced-motion: no-preference) { :is(button, .cs-field, .cs-say).denied { animation: cs-shake .45s !important; } }
 
 .cs-hud { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 84px; text-align: center; }
 .cs-big { font: 800 2.6rem/1 var(--font); font-variant-numeric: tabular-nums; }

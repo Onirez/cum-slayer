@@ -61,7 +61,7 @@
   const SOUNDS = {
     // interface
     tap: (t, _n, v) => tone(t, 620, 0.05, { type: 'triangle', vol: 0.09 * v }),
-    error: (t, _n, v) => notes(t, [220, 175], 0.09, 0.13, { type: 'triangle', vol: 0.16 * v }),
+    error: (t, _n, v) => { for (const d of [0, 0.13]) { tone(t + d, 160, 0.11, { type: 'sawtooth', vol: 0.18 * v, to: 118 }); tone(t + d, 168, 0.11, { type: 'square', vol: 0.07 * v, to: 124 }); } tone(t, 95, 0.24, { vol: 0.26 * v, to: 48 }); }, // demande refusée
     turn: (t, _n, v) => notes(t, [660, 990], 0.11, 0.22, { vol: 0.16 * v }),
     alert: (t, _n, v) => notes(t, [880, 660, 880], 0.12, 0.16, { type: 'triangle', vol: 0.16 * v }),
     join: (t, _n, v) => notes(t, [440, 660], 0.07, 0.14, { vol: 0.13 * v }),

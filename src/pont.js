@@ -47,6 +47,8 @@ const multiplier = (steps) => Math.floor(HOUSE * 2 ** steps * 100 + 1e-9) / 100;
 // Plafond de la partie : MAX_PAYOUT, ou moins si la banque ne peut pas payer plus (fixé au départ, mise comprise).
 const cashValue = (g, steps = g.steps.length) => Math.min(g.cap, Math.floor(g.bet * multiplier(steps) + 1e-9));
 
+const maxStake = () => economy.maxStake(multiplier(1), MAX_BET);
+
 // solid : côté de la vitre qui tient dans chaque rangée (0 = gauche, 1 = droite), tiré au départ.
 function start({ userId, channelId, bet, now = Date.now(), solid = null }) {
   if (!Number.isInteger(bet) || bet < MIN_BET || bet > MAX_BET) return { ok: false, reason: 'bet' };
@@ -237,7 +239,7 @@ function commandPayload() {
   };
 }
 
-module.exports = {
+module.exports = { maxStake,
   bridge,
   COMMAND_NAME, BUTTON_RE, MODAL_RE, STEPS, MIN_BET, MAX_BET, MAX_PAYOUT, ACTION_MS, COOLDOWN_MS, EMOJI_KEYS,
   multiplier, cashValue, start, abort, get, busy, of, live, step, cashOut, replay, parseBet, sweep, resetForTests,
