@@ -1228,6 +1228,29 @@ function titleMessage(userId, res) {
 }
 
 // Achat d'une couronne : public, sans ping.
+// /roy couronne, /roy titre et /roy joker ne prélèvent rien tout de suite (demandé par le créateur le 28 déc. 2026) : ce qu'on
+// achète et son prix, puis Confirmer ou Annuler, en privé (src/slash_games.js, askBuy).
+const BUY_BUTTON_RE = /^buy:(ok|no):([a-f0-9]{8}):(\d{15,20})$/;
+function buyAskMessage(userId, id, what, price) {
+  const button = (verb, style, label) => ({ type: 2, style, label, custom_id: `buy:${verb}:${id}:${userId}` });
+  return { content: `${what} pour ${money(price)} ? L'achat est définitif.`, components: [{ type: 1, components: [button('ok', 3, 'Confirmer'), button('no', 2, 'Annuler')] }] };
+}
+// Le prochain rang à confirmer : { level, what, price }, null au dernier.
+function crownQuote(userId) {
+  const level = crownsOf(userId) + 1;
+  if (level > CROWNS.length) return null;
+  return { level, price: crownPrice(level), what: `${crownIcon(level - 1)} → ${crownIcon(level)} Acheter la **${crownName(level).toLowerCase()}** (niveau ${level} sur ${CROWNS.length})` };
+}
+// Ce que chooseTitle ferait payer : { what, price }. null s'il ne prélève rien (déjà à soi, à débloquer, texte refusé ou pris…).
+function titleQuote(userId, key, text = null) {
+  const doc = load(); const p = doc.players[userId] || {};
+  const t = key === CUSTOM_TITLE.key ? CUSTOM_TITLE : titleByKey(key);
+  if (!t || t.need || (p.titles || []).includes(t.key)) return null;
+  if (t !== CUSTOM_TITLE) return { price: t.price, what: `Acheter le titre **${t.label}**` };
+  const clean = text ? cleanTitleText(text) : p.customTitle;
+  if (!clean || clean.length < 2 || titleTaken(doc, userId, clean)) return null;
+  return { price: t.price, what: `Acheter ton titre personnalisé **${clean}**` };
+}
 // Achat d'une couronne : public, sans ping, avec l'ancienne qui se change en la nouvelle (emoji animé, seul dans le texte pour
 // que Discord l'affiche en grand).
 function crownMessage(userId, res) {
@@ -1395,6 +1418,6 @@ module.exports = {
   COMMAND_NAME, BUTTON_RE, UNIT, DAILY, CHIP, EMOJI_KEYS, TALK, TALK_EVERY_MS, TALK_DAILY_CAP, fmt, money, coin,
   overview, jail, jailedUntil, JAIL_TEXT, BAIL, bail, bailMessage, EARNED, unlockTitle, noteTeamHeist, MEDALS, plural, CASINO, recordCasino, recentGames, casinoOf, summary, nextDailyAt, nextDaily,
   invest, divest, grant, onCasino, onBalance, balanceExtra, history, syncGifts, curveMessage, CURVE_BUTTON_RE, BACK_BUTTON_RE, open, onVoid, useLocal, flush, refresh, fresh, balance, hasAccount, bank, maxWin, charge, hold, refund, settle, settleTable, transfer, reward, noReward, moneyWhy, closedFor,
-  DUEL_FEE, shareOn, winShare, sharePct, maxStake, crownPrice, crownsOf, crowned, shopView, buyCrown, crownMessage, crownName, CROWNS, CROWN_KEYS, CROWN_UP_KEYS, RAIN_AMOUNTS, splitHold, RICH_BANK, payPot, TITLES, NO_TITLE, CUSTOM_TITLE, CUSTOM_MAX, cleanTitle: cleanTitleText, chooseTitle, STREAK_STEP, STREAK_MAX, JOKER_PRICE, buyJoker, jokerMessage, LOAN, LOAN_DUE, LOAN_LATE, LOAN_MAX_DUE, LOAN_UNDER, borrow, loanMessage, LOAN_BUTTON_RE, loanButtons, loanRow, brokeText, RETURNS, statsMessage, PAY_NAME, payPayload, takeBankReport, shopMessage, titleMessage, casinoBoards, casinoBoardMessage, onBigWin, bigWinMessage, jackpotsNow, jackpotWins, onJackpot, jackpotLine, jackpotWonLine, jackpotNewsMessage, jackpotMessage, siteButtons, siteRow, dailyOffer, claimDaily, ladder, load, parseBet, give, talk, resetTalkForTests,
+  DUEL_FEE, shareOn, winShare, sharePct, maxStake, crownPrice, crownsOf, crowned, shopView, buyCrown, crownMessage, buyAskMessage, BUY_BUTTON_RE, crownQuote, titleQuote, crownName, CROWNS, CROWN_KEYS, CROWN_UP_KEYS, RAIN_AMOUNTS, splitHold, RICH_BANK, payPot, TITLES, NO_TITLE, CUSTOM_TITLE, CUSTOM_MAX, cleanTitle: cleanTitleText, chooseTitle, STREAK_STEP, STREAK_MAX, JOKER_PRICE, buyJoker, jokerMessage, LOAN, LOAN_DUE, LOAN_LATE, LOAN_MAX_DUE, LOAN_UNDER, borrow, loanMessage, LOAN_BUTTON_RE, loanButtons, loanRow, brokeText, RETURNS, statsMessage, PAY_NAME, payPayload, takeBankReport, shopMessage, titleMessage, casinoBoards, casinoBoardMessage, onBigWin, bigWinMessage, jackpotsNow, jackpotWins, onJackpot, jackpotLine, jackpotWonLine, jackpotNewsMessage, jackpotMessage, siteButtons, siteRow, dailyOffer, claimDaily, ladder, load, parseBet, give, talk, resetTalkForTests,
   balanceMessage, dailyMessage, giveMessage, leaderboardMessage, bankMessage, cappedLine, bankShort, commandPayload,
 };
