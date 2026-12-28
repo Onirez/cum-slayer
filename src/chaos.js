@@ -14,6 +14,7 @@ const { newId, WEB } = require('./game_table');
 const appEmojis = require('./app_emojis');
 const config = require('./config');
 const economy = require('./economy');
+const ranked = require('./ranked');
 const replayLog = require('./replay_log');
 
 const COMMAND_NAME = 'chaos';
@@ -119,6 +120,7 @@ function deal(g, now) {
   const at = g.deck.findLastIndex(isNumber);
   const [first] = g.deck.splice(at, 1);
   g.pile = [first]; g.family = familyOf(first);
+  g.moves = {}; // coups joués par chacun (pas ceux du délai passé) : il faut avoir joué pour toucher la récompense
   g.seq = 0; g.dropped = [{ n: 0, c: first, by: null }]; // les dernières cartes posées, et par qui (la table du site)
   g.state = 'play'; g.turn = 0; g.deadline = now + TURN_MS;
   note(g, `La partie commence sur ${label(first)}.`);
@@ -176,7 +178,7 @@ function play(id, userId, card, { pick = null, all = false } = {}, now = Date.no
   if ((card === 'joker' || card === 'bombe') && !Object.hasOwn(FAMILIES, pick || '')) return { ok: false, reason: 'family', game: g };
   const foe = card === 'troc' && p.hand.length > 1 ? g.seats.find((q) => q.id === pick && q !== p) : null;
   if (card === 'troc' && p.hand.length > 1 && !foe) return { ok: false, reason: 'target', game: g };
-  g.shout = null; p.missed = 0;
+  g.shout = null; p.missed = 0; g.moves[p.id] = (g.moves[p.id] || 0) + 1;
   p.hand.splice(p.hand.indexOf(card), 1);
   const same = all && isNumber(card) ? p.hand.filter((c) => valueOf(c) === valueOf(card)) : [];
   p.hand = p.hand.filter((c) => !same.includes(c));
@@ -202,7 +204,7 @@ function draw(id, userId, now = Date.now()) {
   if (!t.ok) return t;
   const { g, p } = t;
   if (g.drawn !== null) return { ok: false, reason: 'drawn', game: g };
-  g.shout = null; p.missed = 0;
+  g.shout = null; p.missed = 0; g.moves[p.id] = (g.moves[p.id] || 0) + 1;
   if (g.pending) {
     const got = take(g, p, g.pending);
     note(g, `<@${p.id}> encaisse **+${got}** et passe son tour.`);
@@ -273,6 +275,11 @@ function finish(g, winnerId, why, now) {
   g.result = { winner: winnerId, why, pot: paid ? paid.paid : 0, fee: paid ? paid.fee : 0, left: g.seats.map((p) => ({ id: p.id, cards: p.hand.length })).sort((a, b) => a.cards - b.cards) };
   g.state = 'done'; g.endedAt = now; g.shout = null; g.dirty = true;
   snap(g);
+  // Récompense de la banque comme aux duels, mise ou pas (demandée par le créateur le 28 déc. 2026) : au moins deux joueurs ayant joué
+  // deux coups, puis le gagnant et ceux encore à table qui ont joué.
+  const moves = (id) => g.moves[id] || 0;
+  g.result.reward = g.entered.filter((id) => moves(id) >= 2).length < 2 ? { short: true }
+    : ranked.table(COMMAND_NAME, g.entered, g.seats.map((p) => p.id).filter((id) => id === winnerId || moves(id)), winnerId, { now });
   g.result.no = replayLog.add({ g: COMMAND_NAME, players: g.entered, stake: g.stake, winner: winnerId, pot: g.result.pot, frames: g.frames });
   g.log.push(`end winner=${winnerId || 'tie'} why=${why} pot=${g.result.pot} turns=${g.turns}`);
 }
@@ -289,9 +296,11 @@ function sweep(now = Date.now()) {
       } else {
         const p = g.seats[g.turn];
         const missed = p.missed + 1;
+        const moves = g.moves[p.id] || 0;
         if (g.drawn !== null) pass(g.id, p.id, now); else draw(g.id, p.id, now);
         if (g.state === 'play' && g.drawn !== null) pass(g.id, p.id, now);
         p.missed = missed;
+        g.moves[p.id] = moves;
         if (g.state === 'play' && missed >= MAX_MISSED) { quit(g.id, p.id, now); if (g.state === 'play') note(g, `<@${p.id}> ne répond plus et sort de la partie.`); }
       }
     }
@@ -307,6 +316,8 @@ const { fmt } = economy;
 const until = (ms) => `<t:${Math.ceil(ms / 1000)}:R>`;
 const row = (...components) => ({ type: 1, components });
 const btn = (g, style, text, emoji, action, rest = '', disabled = false) => ({ type: 2, style, label: text, ...(emoji ? { emoji: typeof emoji === 'string' ? { name: emoji } : emoji } : {}), custom_id: `cx:${action}:${g.id}${rest}`, disabled });
+const rewardLine = (r) => (!r ? null : r.short ? '-# Partie trop courte : pas de récompense.' : !r.paid ? `-# ${ranked.PAIR_PER_DAY} parties récompensées aujourd'hui entre vous : pas de récompense pour celle-ci.`
+  : `${economy.coin()} ${economy.UNIT} : ${Object.entries(r.rewards).map(([id, n]) => `<@${id}> **+${n}**`).join(' · ')}`);
 const stakeText = (g) => (g.stake ? `Mise **${fmt(g.stake)}** ${economy.UNIT} chacun` : 'Partie pour le fun');
 
 // La carte en grand dans le message, servie par le site (Discord n'affiche pas le SVG).
@@ -333,6 +344,7 @@ function gameMessage(g) {
       r.winner ? `## 🏆 <@${r.winner}>` : null,
       r.winner ? `${how}${r.pot ? ` et empoche **${fmt(r.pot)}** ${economy.UNIT} (${fmt(r.fee)} pour la banque)` : ''}.` : `Égalité au bout de 200 tours${g.stake ? ' : mises rendues' : ''}.`, '',
       ...r.left.filter((x) => x.id !== r.winner).map((x) => `<@${x.id}> · ${economy.plural(x.cards, 'carte')}`),
+      '', rewardLine(r.reward),
       '', said, r.no ? `-# Revoir : \`/replay ${r.no}\`` : null, '-# `/chaos` pour rejouer',
     ], economy.siteRow(COMMAND_NAME), g.pile.length ? top(g) : null);
   }

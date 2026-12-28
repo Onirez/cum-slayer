@@ -155,6 +155,23 @@ let at;
 for (let i = 0; i < 8 && g.state === 'play'; i++) { at = g.deadline; chaos.sweep(at); }
 assert.ok(g.state === 'done' && g.result.why === 'alone', 'un joueur absent finit par sortir');
 
+// ---------- récompense de la banque, comme aux duels, même sans mise ----------
+const full = () => { const t = table([['j2', 'j4', 'b9'], ['j1', 'j3', 'b8'], ['v4', 'v6']]); fs.rmSync(path.join(tmp, 'rewards.json'), { force: true }); return t; };
+const finishOne = (t) => { for (const [id, c] of [[A, 'j2'], [B, 'j1'], [C, null], [A, 'j4'], [B, 'j3']]) { if (c) chaos.play(t.id, id, c); else chaos.draw(t.id, id); } t.seats[0].hand = ['j7']; t.turn = 0; chaos.play(t.id, A, 'j7'); };
+g = full();
+eco.useLocal({ bank: 200_000 }); // sous 100 000, les récompenses baissent en proportion
+finishOne(g);
+assert.deepEqual(g.result.reward, { paid: true, rewards: { [A]: 100, [B]: 20, [C]: 20 } });
+assert.deepEqual([eco.balance(A), eco.balance(B), eco.balance(C)], [1100, 1020, 1020]);
+assert.ok(JSON.stringify(chaos.gameMessage(g)).includes(`<@${A}> **+100**`));
+// Une partie finie au premier coup, ou avec des joueurs qui n'ont rien joué : rien.
+g = table([['j2'], ['b1', 'b3']]);
+chaos.play(g.id, A, 'j2');
+assert.deepEqual([g.result.reward, eco.balance(A), eco.balance(B)], [{ short: true }, 1000, 1000]);
+g = table([['b1', 'b2'], ['b3', 'b4']]);
+for (let i = 0; i < 8 && g.state === 'play'; i++) chaos.sweep(g.deadline);
+assert.deepEqual(g.result.reward, { short: true }, 'les tours passés au délai ne comptent pas');
+
 // ---------- messages : la main n'est montrée qu'à son joueur ----------
 g = table([['j2', 'joker'], ['b1', 'b3']]);
 const pub = JSON.stringify(chaos.gameMessage(g));
