@@ -48,7 +48,7 @@ function load() {
     bankTrend: Array.isArray(doc.bankTrend) ? doc.bankTrend : [], // son solde aux derniers rapports de minuit
     heists: Array.isArray(doc.heists) ? doc.heists : [],
     recent: Array.isArray(doc.recent) ? doc.recent : [],
-    jackpots: obj(doc.jackpots) || {}, // mises depuis que chacun est tombé (src/jackpots.js)
+    jackpot: Number.isFinite(doc.jackpot) ? doc.jackpot : obj(doc.jackpots) ? jackpots.carried(doc.jackpots) : 0, // mises depuis qu'il est tombé
     jackpotWins: Array.isArray(doc.jackpotWins) ? doc.jackpotWins : [],
   };
 }
@@ -102,11 +102,18 @@ function knock(id) {
 }
 const sum = (list) => list.reduce((t, x) => t + x.amount, 0);
 // Ce que la banque peut payer : les mises en jeu y sont déjà, mais ne lui appartiennent pas encore.
-const bankOf = (doc) => Math.max(0, vault - sum(Object.values(doc.pending)) - sum(Object.values(doc.queue).filter((e) => e.kind === 'payout')) - (paid ? paid.amount : 0));
+const fundsOf = (doc) => Math.max(0, vault - sum(Object.values(doc.pending)) - sum(Object.values(doc.queue).filter((e) => e.kind === 'payout')) - (paid ? paid.amount : 0));
+// Le jackpot en jeu est mis de côté : ni les gains, ni les récompenses, ni les prêts ne peuvent le dépenser.
+const bankOf = (doc) => Math.max(0, fundsOf(doc) - jackpots.amount(doc.jackpot));
 const bank = () => bankOf(load());
 // Une partie ne peut pas gagner plus que cette part de la banque : aucun coup de chance ne la vide, et tout le Royaume en dépend.
-const WIN_SHARE = 0.1; // 10 % depuis le 28 déc. 2026, demandé par le créateur (un quart, puis 20 %, avant)
-const maxWin = () => Math.floor(bank() * WIN_SHARE);
+// La part descend d'un point par semaine, de 10 % le 28 déc. 2026 à 5 % à partir du 1er févr. 2027 (demandé par le créateur).
+const SHARE_FROM = '2026-12-28';
+const shareOn = (day) => Math.max(5, 10 - Math.max(0, Math.floor((Date.parse(day) - Date.parse(SHARE_FROM)) / (7 * 86_400_000)))) / 100;
+let pinned = null; // tests et démo : part fixe, quelle que soit la date
+const winShare = (now = Date.now()) => pinned ?? shareOn(parisDay(now));
+const sharePct = () => Math.round(winShare() * 100);
+const maxWin = () => Math.floor(bank() * winShare());
 
 // Attente au plus d'un appel dont on peut se passer : la réponse à Discord est due en 3 s.
 const within = (p, ms = 500) => Promise.race([p, new Promise((r) => { setTimeout(r, ms).unref(); })]);
@@ -424,7 +431,7 @@ function open(logger = () => {}) {
 // Démo du site et tests : la caisse en mémoire. players : soldes de départ ; start : celui d'un membre jamais vu ; luck : tirage des
 // jackpots (par défaut, aucun par hasard : ils ne tombent qu'à leur maximum). Renvoie de quoi la remplir.
 function useLocal({ bank: n = 0, start = 1000, players = {}, luck = () => Infinity } = {}) {
-  local = { start }; accounts.clear(); vault = n; jackpots.setDraw(luck);
+  local = { start }; accounts.clear(); vault = n; jackpots.setDraw(luck); pinned = 0.1;
   for (const [id, amount] of Object.entries(players)) accounts.set(id, amount);
   return {
     credit(id, amount) { accounts.set(id, own(id) + amount); return own(id); },
@@ -755,30 +762,31 @@ function announceWin(w, now = Date.now()) {
 const casinoOf = (id) => (load().players[id] || {}).casino || {};
 
 // ---------- jackpots ----------
-// Règle et tirage dans src/jackpots.js. Un jackpot ne paie jamais plus qu'une partie (WIN_SHARE de la banque) : le montant affiché est
-// celui qu'on gagne. Chaque jackpot tombé est annoncé sans ping dans le salon du casino (src/bridge.js), Discord et site confondus.
+// Règle et tirage dans src/jackpots.js. Le montant affiché est celui qu'on gagne : tout le jackpot, sans la limite par partie puisqu'il
+// est mis de côté ; seulement moins si le Royaume a été vidé ailleurs. Chaque jackpot tombé est annoncé sans ping dans le salon du
+// casino (src/bridge.js), Discord et site confondus.
 const JACKPOTS_KEPT = 5;
-const jackpotCap = (doc) => Math.floor(bankOf(doc) * WIN_SHARE); // 0 : banque vide, ou pas encore lue ; pas de jackpot
-const jackpotsNow = (doc = load()) => (jackpotCap(doc) ? jackpots.now(doc.jackpots).map((j) => ({ ...j, amount: Math.min(j.amount, jackpotCap(doc)) })) : []);
+const potOf = (doc) => Math.min(jackpots.amount(doc.jackpot), fundsOf(doc));
+// Vide quand la banque est vide ou pas encore lue : pas de jackpot, il attend.
+const jackpotsNow = (doc = load()) => (fundsOf(doc) ? [{ key: 'jackpot', name: 'Jackpot', amount: potOf(doc) }] : []);
 const jackpotWins = () => load().jackpotWins.filter((w) => onServer.here(w.id)); // derniers gagnants, le plus récent d'abord
 let jackpotNews = null;
 const onJackpot = (fn) => { jackpotNews = fn; };
 function playJackpots(doc, id, game, bet, now = Date.now()) {
-  const cap = jackpotCap(doc);
-  if (!cap || !jackpots.GAMES.includes(game)) return [];
+  if (!fundsOf(doc) || !jackpots.GAMES.includes(game)) return [];
+  const stake = jackpots.part(game, bet);
+  doc.jackpot += stake; // la mise du gagnant compte dans ce qu'il gagne
   // Un jackpot par membre et par jour de Paris (demandé par le créateur le 28 déc. 2026, après cinq d'affilée au même).
   const p = player(doc, id);
-  const { fed, won } = jackpots.play(doc.jackpots, bet, p.jackpotDay !== parisDay(now));
-  doc.jackpots = fed;
-  if (won.length) p.jackpotDay = parisDay(now);
-  return won.map(({ key, name, start, amount: full }) => {
-    const amount = Math.min(full, cap);
-    order(doc, { kind: 'payout', id, amount, label: `${name} ${WHERE[game]}` });
-    bankMove(doc, id, -amount, now);
-    doc.jackpotWins = [{ id, key, amount, game, at: now }, ...doc.jackpotWins].slice(0, JACKPOTS_KEPT);
-    log(`jackpot ${key} user=${id} amount=${amount} game=${game} bet=${bet}`);
-    return { key, name, start, amount };
-  });
+  const amount = potOf(doc);
+  if (p.jackpotDay === parisDay(now) || !jackpots.falls(stake) || !amount) return [];
+  p.jackpotDay = parisDay(now);
+  doc.jackpot = Math.max(0, doc.jackpot - Math.round(amount / jackpots.RATE)); // il repart de 0
+  order(doc, { kind: 'payout', id, amount, label: `Jackpot ${WHERE[game]}` });
+  bankMove(doc, id, -amount, now);
+  doc.jackpotWins = [{ id, amount, game, at: now }, ...doc.jackpotWins].slice(0, JACKPOTS_KEPT);
+  log(`jackpot user=${id} amount=${amount} game=${game} bet=${bet}`);
+  return [{ key: 'jackpot', name: 'Jackpot', amount }];
 }
 const multText = (m) => `×${String(m).replace('.', ',')}`;
 // /roy solde, compact : peu de lignes, colonnes alignées (chiffres dans une étiquette à largeur fixe, comme la boutique).
@@ -981,7 +989,7 @@ function balanceMessage(userId, who = null, now = Date.now(), claimed = null) {
   const code = (cmds) => cmds.map((c) => `\`${c}\``).join(' ');
   const t = titleOf(p);
   const casino = casinoField(userId);
-  const mega = jackpotsNow(doc).find((j) => j.key === 'mega');
+  const [pot] = jackpotsNow(doc);
   const available = !closed && p.daily !== parisDay(now);
   const lines = [
     who ? null : `<@${userId}>`,
@@ -1004,7 +1012,7 @@ function balanceMessage(userId, who = null, now = Date.now(), claimed = null) {
     fields: [
       casino,
       // Les commandes sous un séparateur (dans le nom du champ : pas de ligne vide au-dessus).
-      { name: RULE, value: [`🎲 ${code(GAMES)}`, `⚔️ ${code(CHALLENGES)}`, `🃏 ${code(CARDS)}`, `🎡 ${code(TABLES)}`, `🎉 ${code(PARTY)}`, `🎰 ${code(['/roy jackpot'])}${mega ? ` · méga à **${fmt(mega.amount)}**` : ''}`, `🏆 ${code(['/roy classement', '/roy casino'])}`, `🛒 ${code(['/roy boutique', '/roy stats', `/${PAY_NAME}`])}`].join('\n') },
+      { name: RULE, value: [`🎲 ${code(GAMES)}`, `⚔️ ${code(CHALLENGES)}`, `🃏 ${code(CARDS)}`, `🎡 ${code(TABLES)}`, `🎉 ${code(PARTY)}`, `🎰 ${code(['/roy jackpot'])}${pot ? ` · à **${fmt(pot.amount)}**` : ''}`, `🏆 ${code(['/roy classement', '/roy casino'])}`, `🛒 ${code(['/roy boutique', '/roy stats', `/${PAY_NAME}`])}`].join('\n') },
     ].filter(Boolean),
     ...(who ? { author: { name: who.name, ...(who.avatar ? { icon_url: who.avatar } : {}) } } : { title: `${coin()} Solde` }),
     footer: { text: `Quotidien : ${DAILY} + jusqu'à ${STREAK_MAX} de série, remis à minuit (Paris)` },
@@ -1062,7 +1070,7 @@ function bankMessage(now = Date.now(), extra = []) {
   const b = doc.bankDay && doc.bankDay.day === parisDay(now) ? doc.bankDay : { in: 0, out: 0, net: {} };
   const lines = [
     known() ? money(bankOf(doc)) : moneyWhy({ reason: 'api' }),
-    `Commune à tous les jeux du Royaume. Elle encaisse ce que vous perdez au casino, la boutique et 5 % des mises de duel gagnées ; elle paie vos gains (au plus ${Math.round(WIN_SHARE * 100)} % de ce qu'elle a par partie) et vos récompenses.`,
+    `Commune à tous les jeux du Royaume. Elle encaisse ce que vous perdez au casino, la boutique et 5 % des mises de duel gagnées ; elle paie vos gains (au plus ${sharePct()} % de ce qu'elle a par partie) et vos récompenses.`,
     ...dayLines(b, 'Avec cûm slayer aujourd\'hui'),
     ...extra,
     doc.heists.length ? `**Derniers braquages**\n${doc.heists.map((h) => `${h.success ? '🔫' : '🚨'} <@${h.id}>${h.team > 1 ? ` et ${plural(h.team - 1, 'complice')}` : ''} **${h.success ? '+' : '-'}${fmt(h.amount)}** · <t:${Math.floor(h.at / 1000)}:R>`).join('\n')}` : null,
@@ -1155,32 +1163,29 @@ function bigWinMessage(w) {
   }), components: siteRow(w.game) };
 }
 // Jackpots dans les messages des jeux : la ligne des montants en jeu (pas pour une partie à 0), et celle du gagnant.
-const jackpotLine = (bet) => { const l = bet > 0 ? jackpotsNow() : []; return l.length ? `-# 🎰 Jackpots : ${l.map((j) => `${j.name.split(' ')[0].toLowerCase()} **${fmt(j.amount)}**`).join(' · ')}` : null; };
+const jackpotLine = (bet) => { const [j] = bet > 0 ? jackpotsNow() : []; return j ? `-# 🎰 Jackpot : **${fmt(j.amount)}** ${UNIT}` : null; };
 const jackpotWonLine = (won, id = null) => (won.length ? won.map((j) => `## 🎰 ${j.name} : +${fmt(j.amount)} ${UNIT}${id ? ` pour <@${id}>` : ''}`).join('\n') : null);
 // Annonce d'un jackpot tombé : { id, game, bet, won }.
 function jackpotNewsMessage(w) {
-  const names = w.won.map((j) => `le **${j.name.toLowerCase()}**`).join(' et ');
   return { ...msg({
     color: 0xf5b400,
-    title: `🎰 ${w.won.map((j) => j.name).join(' et ')}`,
-    description: `<@${w.id}> fait tomber ${names} ${WHERE[w.game]}, avec une mise de ${fmt(w.bet)}\u00a0!\n## ${coin()} +${fmt(sum(w.won))} ${UNIT}\n-# ${w.won.map((j) => `Le ${j.name.toLowerCase()} repart de ${fmt(j.start)}.`).join(' ')} Montants en jeu et règles : \`/${COMMAND_NAME} jackpot\``,
+    title: '🎰 Jackpot',
+    description: `<@${w.id}> fait tomber le **jackpot** ${WHERE[w.game]}, avec une mise de ${fmt(w.bet)}\u00a0!\n## ${coin()} +${fmt(sum(w.won))} ${UNIT}\n-# Le jackpot repart de 0. Montant en jeu et règles : \`/${COMMAND_NAME} jackpot\``,
   }), components: siteRow(w.game) };
 }
-// /roy jackpot : les montants, la règle, les derniers gagnants.
+// /roy jackpot : le montant, la règle, les derniers gagnants.
 function jackpotMessage() {
-  const pots = jackpotsNow();
-  const bar = (j) => { const n = Math.min(10, Math.floor((j.amount / j.max) * 10)); return '▰'.repeat(n) + '▱'.repeat(10 - n); };
-  const odds = pots.map((j) => `1 chance sur ${fmt(Math.ceil(j.left / 100))} pour le ${j.name.split(' ')[0].toLowerCase()}`).reverse().join(', ');
-  const last = jackpotWins().map((w) => `${gameIcon(w.game)} <@${w.id}> **+${fmt(w.amount)}** · ${jackpots.POTS.find((p) => p.key === w.key).name.toLowerCase()} · <t:${Math.floor(w.at / 1000)}:R>`);
+  const [pot] = jackpotsNow();
+  const last = jackpotWins().map((w) => `${gameIcon(w.game)} <@${w.id}> **+${fmt(w.amount)}** · <t:${Math.floor(w.at / 1000)}:R>`);
   return { ...msg({
-    color: 0xf5b400, title: '🎰 Jackpots',
-    description: pots.length ? pots.map((j) => `**${j.name}**\n## ${coin()} ${fmt(j.amount)} ${UNIT}\n${bar(j)} tombe avant ${fmt(j.max)}`).join('\n\n')
+    color: 0xf5b400, title: '🎰 Jackpot',
+    description: pot ? `## ${coin()} ${fmt(pot.amount)} ${UNIT}\nSans maximum : il monte jusqu'à ce que quelqu'un le prenne.`
       : known() ? 'La banque du Royaume est vide : pas de jackpot pour l\'instant.' : moneyWhy({ reason: 'api' }),
     fields: [
-      { name: 'Comment les gagner', value: `Joue aux mines, au pont de verre ou à la roulette avec une mise, ici ou sur le site. Chaque partie peut en faire tomber un, **gagnée ou perdue**. Plus tu mises, plus tu as de chances, et plus un jackpot est haut, plus il est près de tomber. **Un jackpot par personne et par jour.**${odds ? `\n-# Pour 100 ${UNIT} misés, en ce moment : ${odds}.` : ''}` },
+      { name: 'Comment le gagner', value: `Joue aux mines, au pont de verre, au blackjack, à la cascade ou à plus haut ou plus bas avec une mise, ici ou sur le site. Chaque partie peut le faire tomber, **gagnée ou perdue**, et plus tu mises, plus tu as de chances. **Un jackpot par personne et par jour.**\n-# Chances : 1 sur ${fmt(jackpots.ODDS / 100)} pour 100 ${UNIT} misés, quel que soit le montant. Au blackjack, une mise compte cinq fois moins.` },
       { name: 'Derniers gagnants', value: last.join('\n') || 'Personne pour l\'instant.' },
     ],
-    footer: { text: `${jackpots.RATE * jackpots.POTS.length * 100} % de chaque mise les fait monter · payés par la banque du Royaume` },
+    footer: { text: `${jackpots.RATE * 100} % de chaque mise le fait monter (${String(jackpots.RATE * jackpots.WEIGHT.blackjack * 100).replace('.', ',')} % au blackjack) · mis de côté pour lui seul` },
   }), components: siteRow() };
 }
 // Bouton vers le casino du site (demandé par le créateur le 24 déc. 2026) : sous /roy solde et en fin de partie. Rien si le site
@@ -1253,7 +1258,7 @@ function statsMessage(userId = null, who = null) {
 }
 
 // Refus d'une partie que la banque ne pourrait pas payer (blackjack, mines, pont, crash, roulette).
-const BANK_SHORT = `🏦 La banque du Royaume ne paie pas plus de ${Math.round(WIN_SHARE * 100)} % de ce qu'elle a sur une partie : mise moins, ou joue pour le fun avec 0 (\`/roy solde\` sur le bot pour voir la banque).`;
+const bankShort = () => `🏦 La banque du Royaume ne paie pas plus de ${sharePct()} % de ce qu'elle a sur une partie : mise moins, ou joue pour le fun avec 0 (\`/roy solde\` sur le bot pour voir la banque).`;
 // Ligne ajoutée à la fin d'une partie quand la banque n'a pas pu tout payer.
 const cappedLine = (due, paid) => `🏦 La banque n'avait pas assez : ${money(paid, false)} versés au lieu de ${money(due, false)}.`;
 
@@ -1278,7 +1283,7 @@ function commandPayload() {
         { type: 3, name: 'jeu', description: 'Par défaut, tous les jeux', required: false, choices: Object.entries(CASINO).map(([value, name]) => ({ name, value })) },
       ] },
       { type: 1, name: 'stats', description: 'Stats de chaque jeu de casino : victoires, gains, pertes', options: [{ type: 6, name: 'membre', description: 'Par défaut, tout le serveur', required: false }] },
-      { type: 1, name: 'jackpot', description: 'Les deux jackpots du casino : montants, règle, derniers gagnants' },
+      { type: 1, name: 'jackpot', description: 'Le jackpot du casino : montant, règle, derniers gagnants' },
       { type: 1, name: 'braqueurs', description: 'Classement des braqueurs : butin, braquages réussis, trahisons' },
       { type: 1, name: 'boutique', description: 'Voir les titres et le joker de série à acheter' },
       { type: 1, name: 'joker', description: `Acheter un joker de série (${fmt(JOKER_PRICE)} ${UNIT}) : sauve ta série si tu rates un jour` },
@@ -1296,6 +1301,6 @@ module.exports = {
   COMMAND_NAME, BUTTON_RE, UNIT, DAILY, CHIP, EMOJI_KEYS, TALK, TALK_EVERY_MS, TALK_DAILY_CAP, fmt, money, coin,
   overview, jail, jailedUntil, JAIL_TEXT, BAIL, bail, bailMessage, EARNED, unlockTitle, noteTeamHeist, MEDALS, plural, CASINO, recordCasino, recentGames, casinoOf, summary, nextDailyAt, nextDaily,
   invest, divest, grant, onCasino, onBalance, balanceExtra, history, syncGifts, curveMessage, CURVE_BUTTON_RE, BACK_BUTTON_RE, open, onVoid, useLocal, flush, refresh, fresh, balance, hasAccount, bank, maxWin, charge, hold, refund, settle, settleTable, transfer, reward, noReward, moneyWhy, closedFor,
-  DUEL_FEE, WIN_SHARE, RICH_BANK, payPot, TITLES, NO_TITLE, CUSTOM_TITLE, CUSTOM_MAX, cleanTitle: cleanTitleText, chooseTitle, STREAK_STEP, STREAK_MAX, JOKER_PRICE, buyJoker, jokerMessage, LOAN, LOAN_DUE, LOAN_LATE, LOAN_MAX_DUE, LOAN_UNDER, borrow, loanMessage, LOAN_BUTTON_RE, loanButtons, loanRow, brokeText, RETURNS, statsMessage, PAY_NAME, payPayload, takeBankReport, shopMessage, titleMessage, casinoBoards, casinoBoardMessage, onBigWin, bigWinMessage, jackpotsNow, jackpotWins, onJackpot, jackpotLine, jackpotWonLine, jackpotNewsMessage, jackpotMessage, siteButtons, siteRow, dailyOffer, claimDaily, ladder, load, parseBet, give, talk, resetTalkForTests,
-  balanceMessage, dailyMessage, giveMessage, leaderboardMessage, bankMessage, cappedLine, BANK_SHORT, commandPayload,
+  DUEL_FEE, shareOn, winShare, sharePct, RICH_BANK, payPot, TITLES, NO_TITLE, CUSTOM_TITLE, CUSTOM_MAX, cleanTitle: cleanTitleText, chooseTitle, STREAK_STEP, STREAK_MAX, JOKER_PRICE, buyJoker, jokerMessage, LOAN, LOAN_DUE, LOAN_LATE, LOAN_MAX_DUE, LOAN_UNDER, borrow, loanMessage, LOAN_BUTTON_RE, loanButtons, loanRow, brokeText, RETURNS, statsMessage, PAY_NAME, payPayload, takeBankReport, shopMessage, titleMessage, casinoBoards, casinoBoardMessage, onBigWin, bigWinMessage, jackpotsNow, jackpotWins, onJackpot, jackpotLine, jackpotWonLine, jackpotNewsMessage, jackpotMessage, siteButtons, siteRow, dailyOffer, claimDaily, ladder, load, parseBet, give, talk, resetTalkForTests,
+  balanceMessage, dailyMessage, giveMessage, leaderboardMessage, bankMessage, cappedLine, bankShort, commandPayload,
 };

@@ -65,7 +65,7 @@ const WHY = {
   mines: `Entre ${mines.MIN_MINES} et ${mines.MAX_MINES} mines.`,
   auto: `Encaissement auto entre ×1,01 et ×${crash.MAX_MULT}, ou vide.`,
   jail: 'Tu es en prison après un casse raté : joue pour le fun avec une mise de 0, ou demande à un pote de payer ta caution (/roy caution sur Discord).',
-  bank: 'La banque ne paie pas plus de 10 % de ce qu\'elle a sur une partie : mise moins, ou joue pour le fun avec 0.',
+  get bank() { return `La banque ne paie pas plus de ${economy.sharePct()} % de ce qu'elle a sur une partie : mise moins, ou joue pour le fun avec 0.`; },
   busy: 'Tu as déjà une partie de ce jeu en cours dans un salon de Discord : finis-la là-bas.',
   joined: 'Tu es déjà à bord.',
   flying: 'La manche est en vol : attends la prochaine.',

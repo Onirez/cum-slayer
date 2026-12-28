@@ -7,6 +7,7 @@ const path = require('path');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cascade-'));
 process.env.ECONOMY_FILE = path.join(tmp, 'economy.json');
 const eco = require('../src/economy');
+require('../src/jackpots').GAMES.length = 0; // jackpot testé dans test-jackpots.js : ici la banque ne met rien de côté
 const cascade = require('../src/cascade');
 
 let fail = 0;

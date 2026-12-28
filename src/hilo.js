@@ -70,11 +70,11 @@ function settle(g, outcome, { timeout = false } = {}) {
   const mult = multiplier(g);
   const due = outcome === 'lose' ? 0 : outcome === 'refund' ? g.bet : cashValue(g);
   const { payout, balance, capped } = economy.settle(g.userId, g.id, due, COMMAND_NAME);
-  if (outcome !== 'refund') economy.recordCasino(g.userId, COMMAND_NAME, g.bet, payout, mult, g.channelId === WEB);
+  const jackpots = outcome === 'refund' ? [] : economy.recordCasino(g.userId, COMMAND_NAME, g.bet, payout, mult, g.channelId === WEB);
   games.delete(g.id);
   finished.set(g.id, { userId: g.userId, channelId: g.channelId, bet: g.bet, at: Date.now() });
   g.state = 'done';
-  g.result = { outcome, payout, net: payout - g.bet, balance, timeout, mult, due: capped ? due : null };
+  g.result = { outcome, payout, net: payout - g.bet, balance: jackpots.length ? economy.balance(g.userId) : balance, jackpots, timeout, mult, due: capped ? due : null };
   return g;
 }
 
@@ -157,6 +157,7 @@ function gameMessage(g, rand = Math.random) {
         steps ? `💰 Encaisser maintenant : **${fmt(now)}** (${x(multiplier(g))})` : '💰 La carte suivante : plus haute, ou plus basse ?',
         `🔼 ${choice(c, 'up')} : **${x(multiplier(g, 'up'))}** · ${wins(c, 'up')} cartes sur 13\n🔽 ${choice(c, 'down')} : **${x(multiplier(g, 'down'))}** · ${wins(c, 'down')} cartes sur 13`,
         `⏱️ Fin du tour <t:${Math.floor(g.deadline / 1000)}:R>`,
+        economy.jackpotLine(g.bet),
       ].filter(Boolean).join('\n\n'),
       footer: { text: `L'as est la plus basse · gain plafonné à ${fmt(g.cap)} ${economy.UNIT}` },
     }],
@@ -180,11 +181,13 @@ function resultMessage(g, rand = Math.random) {
       color: COLOR[r.outcome],
       title: `${TITLE[r.outcome]} · ${signed(r.net)}`,
       description: [
+        economy.jackpotWonLine(r.jackpots),
         `Partie de <@${g.userId}> · ${n} bonne${n > 1 ? 's' : ''} réponse${n > 1 ? 's' : ''}${r.outcome === 'lose' || r.outcome === 'refund' ? '' : ` (${x(r.mult)})`}`,
         `# ${icon(current(g))}`,
         g.cards.length > 1 ? trail(g) : null,
         `*${phrase(g, rand)}*`,
         `${economy.coin()} Mise **${fmt(g.bet)}** → **${signed(r.net)}** · Solde ${economy.money(r.balance)}${broke ? `\n${broke}` : ''}${r.due ? `\n${economy.cappedLine(r.due, r.payout)}` : ''}`,
+        economy.jackpotLine(g.bet),
       ].filter(Boolean).join('\n\n'),
     }],
     components: [{ type: 1, components: [

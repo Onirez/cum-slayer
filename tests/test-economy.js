@@ -8,6 +8,7 @@ const path = require('path');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'economy-'));
 process.env.ECONOMY_FILE = path.join(tmp, 'economy.json');
 const eco = require('../src/economy');
+require('../src/jackpots').GAMES.length = 0; // jackpot testé dans test-jackpots.js : ici la banque ne met rien de côté
 const cash = eco.useLocal({ bank: 1_000_000, start: 1000 });
 
 let fail = 0;
@@ -112,7 +113,7 @@ ok(eco.settle(BK, 'k6', 0, 'mines').payout === 0 && eco.bank() === 850, 'partie 
 ok(T(eco.leaderboardMessage()).includes('Banque du Royaume') && T(eco.leaderboardMessage()).includes('850') && /850/.test(T(eco.bankMessage())), 'banque affichée sous le classement et sur /roy solde du bot');
 ok(/n'avait pas assez/.test(eco.cappedLine(5000, 1100)) && eco.cappedLine(5000, 1100).includes(eco.money(1100, false)) && eco.cappedLine(5000, 1100).includes(eco.money(5000, false)), 'ligne de gain plafonné');
 cash.setBank(1000);
-ok(eco.maxWin() === 100 && eco.WIN_SHARE === 0.1, 'une partie gagne au plus 10 % de la banque');
+ok(eco.maxWin() === 100 && eco.winShare() === 0.1, 'une partie gagne au plus 10 % de la banque');
 cash.setBank(1_000_000);
 
 ok(eco.commandPayload().name === 'roy' && eco.UNIT === 'ROY' && T(eco.balanceMessage(A)).includes(' ROY') && !/CUM|jetons/.test(T(eco.balanceMessage(A)) + JSON.stringify(eco.commandPayload())), 'monnaie affichée en ROY, commande /roy, plus de $CUM');

@@ -131,8 +131,8 @@ function build(dir = path.join(os.tmpdir(), 'cum-slayer-site-demo')) {
   const gifts = Array.from({ length: 25 }, (_, i) => ({ t: now - (25 - i) * 9_000_000, from: who(), to: who(), n: [50, 100, 500, 1000][Math.floor(rand() * 4)] })).filter((g) => g.from !== g.to);
   fs.writeFileSync(path.join(dir, 'casino_gifts.jsonl'), `${gifts.map((g) => JSON.stringify(g)).join('\n')}\n`);
   fs.writeFileSync(path.join(dir, 'economy.json'), JSON.stringify({
-    players: each((p) => ({ casino: p.casino })), jackpots: { mega: 1_122_000, petit: 91_400 }, // 6 610 et 557
-    jackpotWins: [{ id: '100000000000000004', key: 'petit', amount: 684, game: 'mines', at: now - 5 * 3_600_000 }],
+    players: each((p) => ({ casino: p.casino })), jackpot: 716_700, // 7 167
+    jackpotWins: [{ id: '100000000000000004', amount: 684, game: 'mines', at: now - 5 * 3_600_000 }],
   }));
   // Member directory cache (what the bridge's SITE_MEMBERS_EXPORT would write). No real avatars: demo placeholders.
   fs.mkdirSync(path.join(dir, 'site'), { recursive: true });

@@ -144,7 +144,7 @@ function settle(g, now) {
     const res = economy.settle(p.id, holdKey(g, p.id), due, COMMAND_NAME);
     p.payout = p.stake ? res.payout : 0;
     if (res.capped) p.due = due;
-    p.jackpots = economy.recordCasino(p.id, COMMAND_NAME, p.stake, p.payout, p.stake ? Math.floor((p.payout / p.stake) * 100) / 100 : null, !g.message);
+    economy.recordCasino(p.id, COMMAND_NAME, p.stake, p.payout, p.stake ? Math.floor((p.payout / p.stake) * 100) / 100 : null, !g.message);
   }
   g.state = 'done'; g.endedAt = now; g.dirty = true;
   g.result = { n: g.n, color: colorOf(g.n) };
@@ -277,13 +277,12 @@ function board(g) {
 const FOOTER = `Numéro ×36 · douzaine et colonne ×3 · le reste ×2 · ${MIN_BET} à ${fmt(MAX_BET)} ${economy.UNIT}`;
 function gameMessage(g, now = Date.now(), rand = Math.random) {
   const art = wheelOf(g, now);
-  const jackpots = economy.jackpotLine(Math.max(0, ...players(g).map((p) => p.stake)));
   const embed = (color, title, lines, footer = FOOTER) => ({ content: art || '', embeds: [{ color, title, description: lines.filter(Boolean).join('\n\n'), ...(footer ? { footer: { text: footer } } : {}) }], components: board(g), allowed_mentions: NO_PING });
   if (g.state === 'bets') {
     return embed(0x1f7a4d, '🎡 Roulette · faites vos jeux', [
       `La bille part <t:${Math.ceil(g.deadline / 1000)}:R>, ou dès que tous les joueurs ont cliqué « Lancer ».`,
       listed(players(g).map((p) => `${p.ready ? '✅' : chip(p.stake)} <@${p.id}>${siteTag(p)} · ${betsText(p)}`)),
-      pastText(), jackpots,
+      pastText(),
     ]);
   }
   if (g.state === 'spin') {
@@ -293,10 +292,9 @@ function gameMessage(g, now = Date.now(), rand = Math.random) {
   const rows = players(g).map((p) => `${p.payout > p.stake ? '🏆' : p.stake && p.payout === p.stake ? '🤝' : p.stake ? '💀' : '🎈'} <@${p.id}>${siteTag(p)} **${p.stake ? signed(p.payout - p.stake) : 'pour le fun'}** · ${betsText(p, g.n)}`);
   const capped = players(g).filter((p) => p.due);
   return embed(COLOR[g.result.color], `🎡 ${g.n} ${g.result.color}`, [
-    ...players(g).map((p) => economy.jackpotWonLine(p.jackpots, p.id)),
     art ? null : `## ${puck(g.n)}`, listed(rows), `*${phrase(g, rand)}*`,
     capped.length ? `🏦 La banque n'avait pas assez : gain plafonné pour ${capped.map((p) => `<@${p.id}>`).join(', ')}.` : null,
-    pastText(), jackpots,
+    pastText(),
   ]);
 }
 

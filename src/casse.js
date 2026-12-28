@@ -24,7 +24,6 @@ const MIN_STAKE = 300;
 const MAX_STAKE = 5000;
 const MIN_TEAM = 2;
 const MIN_BANK = 2000;
-const LOOT_SHARE = 0.1; // butin plafonné à cette part du coffre de la banque
 const MAX_MULT = 10;
 const RTP = { 2: 0.84, 3: 0.88, 4: 0.92 }; // part des mises rendue en moyenne à une équipe parfaite, selon sa taille
 const LOBBY_MS = 3 * 60_000;
@@ -155,7 +154,7 @@ function odds(g, alarm = braquage.alarm()) {
   const mult = Math.floor(lo * 100) / 100;
   return { chance: entry * perfect(g, mult, ['foncer']).chance * (1 - braquage.ALARM_RISK * alarm) ** 3, mult };
 }
-const lootFor = (g, mult) => Math.min(Math.floor(potOf(g) * (mult - 1)), Math.floor(economy.bank() * LOOT_SHARE));
+const lootFor = (g, mult) => Math.min(Math.floor(potOf(g) * (mult - 1)), Math.floor(economy.bank() * economy.winShare()));
 
 // ---------- équipe ----------
 // Refus d'un membre avant de prendre un rôle, ou null.
@@ -316,8 +315,8 @@ function resolveVote(g, now) {
   phase(g, 'partage', SHARE_MS, now);
 }
 
-// Butin gardé par une route : jamais plus de LOOT_SHARE du coffre, même avec un deuxième coffre.
-const keptBy = (g, k) => Math.min(Math.floor(g.loot * g.mod.loot * ROADS[k].keep), Math.floor(economy.bank() * LOOT_SHARE));
+// Butin gardé par une route : jamais plus que la part d'une partie (economy.winShare), même avec un deuxième coffre.
+const keptBy = (g, k) => Math.min(Math.floor(g.loot * g.mod.loot * ROADS[k].keep), Math.floor(economy.bank() * economy.winShare()));
 
 const tryMs = (g) => (g.mod.quick ? TRY_MS / 2 : TRY_MS);
 function openSafe(g, now) {
@@ -486,7 +485,7 @@ function lobbyMessage(g) {
     `Départ ${until(g.deadline)} · 2 à 4 complices, chacun son rôle et sa mise.`, '',
     ...roles, '',
     `${g.kind === 'code' ? '🔐 **Coffre à code**' : '🛠️ **Coffre à percer**'} · ${triesFor(g)} ${g.kind === 'code' ? 'essais' : 'mèches'}${withRole(g, SAFES[g.kind].role) ? '' : `, ${triesFor(g) + 1} avec un ${ROLES[SAFES[g.kind].role].name.toLowerCase()}`}`,
-    alone ? '💰 **Butin** · affiché dès que vous êtes deux' : `💰 **Butin** · ${economy.money(lootFor(g, o.mult))}${lootFor(g, o.mult) < Math.floor(potOf(g) * (o.mult - 1)) ? ` (plafond : ${pct(LOOT_SHARE)} du coffre)` : ''}`,
+    alone ? '💰 **Butin** · affiché dès que vous êtes deux' : `💰 **Butin** · ${economy.money(lootFor(g, o.mult))}${lootFor(g, o.mult) < Math.floor(potOf(g) * (o.mult - 1)) ? ` (plafond : ${pct(economy.winShare())} du coffre)` : ''}`,
     alone ? null : `🎯 **Chances** · ${pct(o.chance)} si vous jouez parfaitement`,
     braquage.alarmText(alarm),
     g.viaBraquage ? '-# 💡 Plus rapide : `/casse`, avec ta mise et ton rôle' : null,
@@ -611,7 +610,7 @@ function commandPayload() {
 }
 
 module.exports = {
-  COMMAND_NAME, BUTTON_RE, MODAL_RE, MIN_STAKE, MAX_STAKE, MIN_TEAM, MIN_BANK, LOOT_SHARE, MAX_MULT, RTP, ROLES, DOORS, GUARDS, SAFES, TRIES, CODE_LEN, GRID_W, GRID_H, ROADS,
+  COMMAND_NAME, BUTTON_RE, MODAL_RE, MIN_STAKE, MAX_STAKE, MIN_TEAM, MIN_BANK, MAX_MULT, RTP, ROLES, DOORS, GUARDS, SAFES, TRIES, CODE_LEN, GRID_W, GRID_H, ROADS,
   DRIVER_BONUS, LOBBY_MS, VOTE_MS, TRY_MS, SHARE_MS, JAIL_MS, TRAITOR_JAIL_MS, CLUE_MS, BETRAY_MAX, WATCH_FEE, CLUES, EVENTS, EVENT_MS, perfect, COOLDOWN_MS, betrayChance, clueText, place, openText, odds, roadChance, hintsFor, near, turnOf,
   refusal, triesFor, lootFor, keptBy, CHOICES, open, pickRole, join, quit, launch, play, sweep, takeLog, get, current, resetForTests, gameMessage, stakeModal, parseStake, commandPayload,
 };

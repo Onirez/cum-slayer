@@ -355,7 +355,8 @@ function memberPage({ user, p, mem, fiche = null, demo, own = false, filters = n
     ${record && record.balance !== null ? `<div class="pf-purse"><span>Solde</span><b>${roy(record.balance)}</b><small>${record.place}${record.place === 1 ? 'er' : 'e'} fortune sur ${record.of}${record.streak > 1 ? ` · série de ${record.streak} jours` : ''}</small></div>` : ''}
   </div>
 </div>`;
-  const activity = `<section class="card pf-section" id="activite" aria-labelledby="activite-title">
+  // p.count absent : membre qui n'a jamais écrit, seulement vu au casino.
+  const activity = p.count === undefined ? '' : `<section class="card pf-section" id="activite" aria-labelledby="activite-title">
   <h2 id="activite-title">Sur le Royaume</h2>
   <div class="stat-tiles">
     ${tile('Rang aux messages', p.rank ? `#${p.rank} sur ${p.of}` : '—')}
