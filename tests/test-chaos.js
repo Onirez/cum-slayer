@@ -1,4 +1,5 @@
 'use strict';
+const { classic } = require('./v2-view');
 // /chaos : règles (familles, symboles, cartes d'action, cumul, « Dernière ! », pioche), mises et pot, délais, puis une partie
 // par les boutons Discord.
 const assert = require('node:assert/strict');
@@ -221,11 +222,11 @@ assert.ok(chaos.handMessage(g.id, A, { ask: 'joker' }).components[0].components.
   });
   const wait = () => new Promise((res) => setTimeout(res, 30));
   const out = []; const edits = [];
-  const message = { id: 'm0', edit: async (o) => { edits.push(o); }, delete: async () => {}, flags: { has: () => false } };
+  const message = { id: 'm0', edit: async (o) => { edits.push(classic(o)); }, delete: async () => {}, flags: { has: () => false } };
   const guild = { members: { cache: new Map() }, channels: { cache: new Map() }, roles: { everyone: {} } };
   const base = (user) => ({
     user: { id: user }, guildId: '1', guild, channelId: 'j1', message, createdTimestamp: Date.now(),
-    reply: async (x) => { out.push({ reply: x }); }, update: async (x) => { out.push({ update: x }); }, deferUpdate: async () => {}, editReply: async (x) => { edits.push(x); },
+    reply: async (x) => { out.push({ reply: classic(x) }); }, update: async (x) => { out.push({ update: classic(x) }); }, deferUpdate: async () => {}, editReply: async (x) => { edits.push(classic(x)); },
     fetchReply: async () => message, followUp: async () => message,
     isChatInputCommand: () => false, isButton: () => false, isStringSelectMenu: () => false, isModalSubmit: () => false,
   });

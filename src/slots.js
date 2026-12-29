@@ -139,9 +139,10 @@ function gameMessage(g) {
     embeds: [{
       ...BASE(g),
       color: r.outcome === 'win' ? 0x57f287 : r.outcome === 'push' ? 0x4f545c : 0xed4245,
-      title: `${BASE(g).title} · ${signed(r.net)}`,
+      title: BASE(g).title,
       description: [
         economy.jackpotWonLine(r.jackpots),
+        economy.netLine(r.net),
         `Partie de <@${g.userId}>${bonus ? ' · **bonus !**' : ''}`,
         shown.text,
         `${economy.coin()} Mise **${fmt(g.bet)}** · ${x(r.mult)} → **${signed(r.net)}** · Solde ${economy.money(r.balance)}${broke ? `\n${broke}` : ''}${r.due ? `\n${economy.cappedLine(r.due, r.payout)}` : ''}`,

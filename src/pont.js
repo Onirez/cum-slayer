@@ -173,7 +173,7 @@ function gameMessage(g, rand = Math.random) {
       description: [
         `Partie de <@${g.userId}> · mise ${economy.coin()} ${economy.money(g.bet)}`,
         bridge(g),
-        steps ? `💰 Encaisser maintenant : **${fmt(now)}** (${x(multiplier(steps))})` : '💰 Choisis ta première vitre.',
+        steps ? `## 💰 Encaisser maintenant : **${fmt(now)}** (${x(multiplier(steps))})` : '💰 Choisis ta première vitre.',
         `➡️ Rangée ${steps + 1}/${STEPS} : **${fmt(next)}** (${x(g.bet ? Math.min(multiplier(steps + 1), g.cap / g.bet) : multiplier(steps + 1))}) · une vitre sur deux casse`,
         `⏱️ Fin du tour <t:${Math.floor(g.deadline / 1000)}:R>`,
         economy.jackpotLine(g.bet),
@@ -199,9 +199,10 @@ function resultMessage(g, rand = Math.random) {
     content: '',
     embeds: [{
       color: r.jackpots.length ? COLOR.cross : COLOR[r.outcome],
-      title: `${TITLE[r.outcome]} · ${signed(r.net)}`,
+      title: TITLE[r.outcome],
       description: [
         economy.jackpotWonLine(r.jackpots),
+        economy.netLine(r.net),
         `Partie de <@${g.userId}> · ${steps} rangée${steps > 1 ? 's' : ''} traversée${steps > 1 ? 's' : ''}${r.outcome === 'fall' || r.outcome === 'refund' ? '' : ` (${x(r.mult)})`}`,
         bridge(g),
         `*${phrase(g, rand)}*`,

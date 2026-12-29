@@ -1,4 +1,5 @@
 'use strict';
+const { classic } = require('./v2-view');
 // Échecs, puissance 4 et pierre-feuille-ciseaux du site : mêmes parties que /duel (récompenses, mises, délais), jouables depuis le site ou Discord, message Discord
 // tenu à jour, et rien qu'un joueur ne puisse faire à la place de l'autre.
 const fs = require('fs');
@@ -26,7 +27,7 @@ const people = [A, B, C];
 const lines = [];
 const sent = []; // messages Discord : { body, edits }
 const { site: discord } = createGames({ client: { user: { id: '9' } }, log: (l) => lines.push(l), slashAllowed: () => true });
-const send = async (body) => { const m = { id: String(sent.length + 1), body, edits: [], edit: async (x) => { m.edits.push(x); return m; } }; sent.push(m); return m; };
+const send = async (body) => { const m = { id: String(sent.length + 1), body, edits: [], edit: async (x) => { m.edits.push(classic(x)); return m; } }; sent.push(m); return m; };
 const open = () => createCasino({
   person: (id) => (usermem.loadOptoutFresh().has(id) ? null : { name: people.find((p) => p.id === id)?.name || null, avatar: null }),
   players: () => people, discord: { post: (jeu, g) => discord.post(jeu, g, send), sync: discord.sync }, log: (l) => lines.push(l),
