@@ -127,16 +127,15 @@ const PHRASES = {
 };
 // Public : seule la victime est notifiée.
 function resultMessage(thiefId, targetId, res, rand = Math.random) {
-  const coin = economy.coin();
   const description = res.success
-    ? `<@${thiefId}> braque <@${targetId}> et repart avec ${coin} **${economy.fmt(res.amount)}** ${economy.UNIT}.`
-    : `<@${thiefId}> s'est fait attraper par <@${targetId}> et lui paie une amende de ${coin} **${economy.fmt(res.amount)}** ${economy.UNIT}.`;
+    ? `<@${thiefId}> braque <@${targetId}> et repart avec **${economy.fmt(res.amount)}** ${economy.UNIT}.`
+    : `<@${thiefId}> s'est fait attraper par <@${targetId}> et lui paie une amende de **${economy.fmt(res.amount)}** ${economy.UNIT}.`;
   return {
     content: `<@${targetId}>`,
     embeds: [{
       color: res.success ? 0x57f287 : 0xed4245,
       title: res.success ? '🔫 Braquage réussi' : '🚨 Braquage raté',
-      description: `${description}\n*${pick(res.success ? PHRASES.win : PHRASES.lose, rand)}*\n\nSoldes : <@${thiefId}> ${economy.money(res.thief)} · <@${targetId}> ${economy.money(res.target)}`,
+      description: `${description}\n*${pick(res.success ? PHRASES.win : PHRASES.lose, rand)}*\n\n**Soldes**\n<@${thiefId}> ${economy.money(res.thief)}\n<@${targetId}> ${economy.money(res.target)}`,
       footer: { text: `${Math.round(SUCCESS * 100)} % de réussite · raté, tu paies la moitié · une tentative par heure` },
     }],
     components: [],

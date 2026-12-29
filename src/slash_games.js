@@ -1,5 +1,5 @@
 'use strict';
-// Commandes et boutons des jeux : /duel (pierre-feuille-ciseaux, échecs, puissance 4), /roy, /braquage, /casse, /blackjack, /mines, /pont, /hilo, /crash, /roulette,
+// Commandes et boutons des jeux : /pfc, /echecs, /puissance4, /roy, /braquage, /casse, /blackjack, /mines, /pont, /hilo, /crash, /roulette,
 // /baccarat, /poker, /chaos, /reflexe, /qui-a-dit, avec une minuterie commune pour les délais. Extrait de slash_handlers.js ;
 // le pont fournit client, log et slashAllowed. Aucun modèle, aucune modification Discord. chatGame lance aussi ces commandes
 // depuis la conversation (src/jeux_chat.js).
@@ -102,7 +102,7 @@ function createGames({ client, log, slashAllowed }) {
     await interaction.reply({ content: 'La partie n’a pas pu s’afficher : elle est annulée et ta mise est rendue.', flags: 64 }).catch(() => {});
   }
 
-  // ---- /duel : pierre-feuille-ciseaux (src/duel.js) ----
+  // ---- /pfc : pierre-feuille-ciseaux (src/duel.js) ----
   // Les messages de duel.js sont au format API ; discord.js veut `allowedMentions`.
   const duelOpts = (message) => {
     const m = v2.fromEmbed(economy.coins(economy.crowned(message, client.user?.id)));
@@ -111,20 +111,17 @@ function createGames({ client, log, slashAllowed }) {
     return { content: m.content ?? '', embeds: m.embeds || [], components: m.components, allowedMentions: m.allowed_mentions };
   };
 
-  async function handleDuelCommand(interaction) {
+  async function handlePfcCommand(interaction) {
     if (!slashAllowed(interaction)) {
       await interaction.reply({ content: 'Serveur non autorisé.', flags: 64 }).catch(() => {});
       return;
     }
-    const jeu = interaction.options.getString('jeu');
-    if (jeu === 'echecs') { await handleEchecsCommand(interaction); return; }
-    if (jeu === 'puissance4') { await handlePuissance4Command(interaction); return; }
     const userId = interaction.user.id;
     const target = interaction.options.getUser('membre');
     const refuse = (content) => interaction.reply({ content, flags: 64 }).catch(() => {});
-    if (!target) { await refuse('Choisis un membre à défier. Contre mon IA : `/duel jeu:Échecs` ou `/duel jeu:Puissance 4` sans membre.'); return; }
+    if (!target) { await refuse('Choisis un membre à défier. Contre mon IA : `/echecs` ou `/puissance4` sans membre.'); return; }
     if (target.id === userId) { await refuse('Te battre contre toi-même, très fort. Choisis quelqu\'un d\'autre.'); return; }
-    if (target.bot) { await refuse('Au pierre-feuille-ciseaux, je ne duelle pas contre les bots. Contre mon IA : `/duel jeu:Échecs` ou `/duel jeu:Puissance 4`.'); return; }
+    if (target.bot) { await refuse('Au pierre-feuille-ciseaux, je ne duelle pas contre les bots. Contre mon IA : `/echecs` ou `/puissance4`.'); return; }
     const cd = slash.checkCooldown(duel.COMMAND_NAME, userId, duel.COOLDOWN_MS);
     if (!cd.ok) { await refuse('Doucement, laisse-moi respirer entre deux duels.'); return; }
     const names = { [userId]: nameOf(interaction.user, interaction.member), [target.id]: nameOf(target, interaction.options.getMember('membre')) };
@@ -132,15 +129,15 @@ function createGames({ client, log, slashAllowed }) {
     const res = await paying(interaction, 'duel', () => duel.challenge({ channelId: interaction.channelId, a: userId, b: target.id, names, stake }));
     if (!res.ok) { await refuse(res.reason === 'busy' ? 'Toi ou lui avez déjà un duel en cours. Finissez-le d\'abord.' : stakeText(res)); return; }
     slash.markCooldown(duel.COMMAND_NAME, userId);
-    log(`slash /duel pfc user=${userId} target=${target.id}${stake ? ` stake=${stake}` : ''} channel=${interaction.channelId} id=${res.game.id}`);
+    log(`slash /pfc user=${userId} target=${target.id}${stake ? ` stake=${stake}` : ''} channel=${interaction.channelId} id=${res.game.id}`);
     try {
       await interaction.reply(duelOpts(duel.challengeMessage(res.game)));
     } catch (err) {
-      log(`slash /duel reply failed: ${err.message}`);
+      log(`slash /pfc reply failed: ${err.message}`);
       await unseen(interaction, res.game, 'pfc');
       return;
     }
-    res.game.message = await interaction.fetchReply().catch((err) => { log(`slash /duel fetch failed: ${err.message}`); return null; });
+    res.game.message = await interaction.fetchReply().catch((err) => { log(`slash /pfc fetch failed: ${err.message}`); return null; });
   }
 
   async function handleDuelButton(interaction, action, id, moveKey) {
@@ -151,12 +148,14 @@ function createGames({ client, log, slashAllowed }) {
       if (!slash.checkCooldown(duel.COMMAND_NAME, clicker, duel.COOLDOWN_MS).ok) { await priv('Doucement, laisse-moi respirer entre deux duels.'); return; }
       const res = await paying(interaction, 'duel', () => duel.rematch(id, clicker));
       if (!res.ok) {
-        await priv({ gone: 'Ce duel est trop vieux : relance avec `/duel`.', not_player: 'Seuls les deux joueurs de ce duel peuvent rejouer.', busy: 'Toi ou ton adversaire avez déjà un duel en cours.' }[res.reason] || stakeText(res));
+        await priv({ gone: 'Ce duel est trop vieux : relance avec `/pfc`.', not_player: 'Seuls les deux joueurs de ce duel peuvent rejouer.', busy: 'Toi ou ton adversaire avez déjà un duel en cours.' }[res.reason] || stakeText(res));
         return;
       }
       slash.markCooldown(duel.COMMAND_NAME, clicker);
       log(`duel rematch user=${clicker} id=${res.game.id} from=${id}`);
-      await interaction.update({ components: [] }).catch((err) => log(`duel rematch update failed: ${err.message}`));
+      // Le bouton seul : le bloc est fait de composants, les retirer tous viderait le message (refusé par Discord).
+      const rows = v2.mapButtons(interaction.message.components.map((r) => (r.toJSON ? r.toJSON() : r)), (buttons) => buttons.filter((b) => b.custom_id !== `duel:again:${id}`));
+      await interaction.update({ components: rows }).catch((err) => log(`duel rematch update failed: ${err.message}`));
       res.game.message = await interaction.followUp(duelOpts(duel.challengeMessage(res.game))).catch((err) => { log(`duel rematch reply failed: ${err.message}`); return null; });
       await unseen(interaction, res.game, 'pfc');
       return;
@@ -264,10 +263,10 @@ function createGames({ client, log, slashAllowed }) {
       m = await board(interaction, 'casino', interaction.options.getString('jeu'));
     } else if (sub === 'stats') {
       const target = interaction.options.getUser('membre');
-      m = economy.statsMessage(target?.id, target ? whoOf(target, interaction.options.getMember('membre')) : null);
+      m = economy.statsMessage(target?.id, target ? whoOf(target, interaction.options.getMember('membre')) : null, null, interaction.user.id);
     } else if (sub === 'jackpot') {
       await economy.fresh(null); // les montants dépendent aussi de la banque
-      m = economy.jackpotMessage();
+      m = economy.jackpotMessage('pot', interaction.user.id);
     } else if (sub === 'braqueurs') {
       m = await board(interaction, 'braqueurs');
     } else if (sub === 'boutique') {
@@ -475,7 +474,8 @@ function createGames({ client, log, slashAllowed }) {
     const kind = closing ? bourse.closeKind(userId) : ['buy', 'short', 'orders', 'sorders'].includes(action) ? action : null;
     if (closing && !kind) { await priv(interaction, 'Tu n\'as aucune position à fermer.'); return; }
     if (kind) { await interaction.showModal(bourse.modal(kind)).catch((err) => log(`bourse modal ${kind} failed: ${err.message}`)); return; }
-    if (action === 'refresh') { await show(interaction, marketOpts()); return; }
+    if (action === 'refresh' || action === 'market') { await show(interaction, marketOpts()); return; }
+    if (action === 'news') { await show(interaction, duelOpts(bourse.newsMessage())); return; }
     if (action === 'life') { await show(interaction, { ...duelOpts(bourse.lifeMessage()), files: chartFile('tout') }); return; }
     if (action === 'top') { await show(interaction, duelOpts(bourse.topMessage())); return; }
     await economy.fresh(userId, null);
@@ -610,7 +610,7 @@ function createGames({ client, log, slashAllowed }) {
     await interaction.reply(duelOpts(braquage.resultMessage(interaction.user.id, target.id, res))).catch((err) => log(`slash /braquage reply failed: ${err.message}`));
   }
 
-  // ---- échecs, lancés par /duel jeu:Échecs (src/echecs.js, src/echecs_ai.js) ----
+  // ---- échecs, /echecs (src/echecs.js, src/echecs_ai.js) ----
   const ECHECS_WHY = {
     gone: 'Cette partie est terminée (ou le bot a redémarré).', not_player: 'Pas touche : tu ne joues pas cette partie.', not_turn: 'Ce n\'est pas ton tour.',
     thinking: 'L\'IA réfléchit, patience.', cant: 'Action impossible maintenant.', illegal: 'Coup impossible. Regarde les cases marquées ou utilise le menu.', not_target: 'Ce défi n\'est pas pour toi.',
@@ -644,26 +644,54 @@ function createGames({ client, log, slashAllowed }) {
       log(`echecs ai failed: ${err.message}`);
     }
   }
-  // Échecs et puissance 4 se lancent pareil : contre un membre (défi), ou contre l'IA si `membre` est vide ou le bot lui-même.
-  // Renvoie la partie créée, ou null après un refus privé. /duel a déjà vérifié le serveur.
+  // Échecs et puissance 4 se lancent pareil : un membre = défi ; sans membre (ou le bot lui-même) = le panneau contre l'IA.
+  // Renvoie le défi créé, ou null après un refus privé ou l'envoi du panneau.
   async function startVersus(interaction, game, name, label) {
+    if (!(await allowed(interaction))) return null;
     const userId = interaction.user.id;
     const target = interaction.options.getUser('membre');
-    const vsAI = !target || target.id === client.user?.id;
     const refuse = (content) => interaction.reply({ content, flags: 64 }).catch(() => {});
-    if (!vsAI && target.id === userId) { await refuse('Jouer contre toi-même : même ton cerveau ne veut pas. Choisis quelqu\'un d\'autre ou laisse vide pour affronter l\'IA.'); return null; }
-    if (!vsAI && target.bot) { await refuse('Je ne fais jouer que les humains (et moi-même). Laisse vide pour affronter mon IA.'); return null; }
     const stake = interaction.options.getInteger('mise') || 0;
-    if (vsAI && stake) { await refuse('La mise se joue entre deux membres : contre mon IA, c\'est pour l\'honneur.'); return null; }
+    if (!target || target.id === client.user?.id) {
+      if (stake) { await refuse('La mise se joue entre deux membres : contre mon IA, c\'est pour l\'honneur.'); return null; }
+      await interaction.reply(duelOpts(duel.aiPanel(name, userId))).catch((err) => log(`slash /${name} panel failed: ${err.message}`));
+      return null;
+    }
+    if (target.id === userId) { await refuse('Jouer contre toi-même : même ton cerveau ne veut pas. Choisis quelqu\'un d\'autre ou laisse vide pour affronter l\'IA.'); return null; }
+    if (target.bot) { await refuse('Je ne fais jouer que les humains (et moi-même). Laisse vide pour affronter mon IA.'); return null; }
     const cd = slash.checkCooldown(game.COMMAND_NAME, userId, game.COOLDOWN_MS);
     if (!cd.ok) { await refuse('Doucement, une partie à la fois.'); return null; }
-    const res = vsAI
-      ? game.startAI({ channelId: interaction.channelId, userId, level: interaction.options.getString('niveau') || 'moyen', color: interaction.options.getString('couleur') || 'w' })
-      : await paying(interaction, 'duel', () => game.challenge({ channelId: interaction.channelId, a: userId, b: target.id, stake }));
+    const res = await paying(interaction, 'duel', () => game.challenge({ channelId: interaction.channelId, a: userId, b: target.id, stake }));
     if (!res.ok) { await refuse(res.reason === 'busy' ? `Toi ou ton adversaire avez déjà une partie ${label} en cours, ici ou sur le site. Finissez-la d'abord.` : stakeText(res)); return null; }
     slash.markCooldown(game.COMMAND_NAME, userId);
-    log(`slash /duel ${name} user=${userId} ${vsAI ? `ia=${res.game.level}` : `target=${target.id}`}${stake ? ` stake=${stake}` : ''} channel=${interaction.channelId} id=${res.game.id}`);
+    log(`slash /${name} user=${userId} target=${target.id}${stake ? ` stake=${stake}` : ''} channel=${interaction.channelId} id=${res.game.id}`);
     return res.game;
+  }
+  // Boutons du panneau contre l'IA : réservés à qui l'a ouvert ; « Jouer » remplace le panneau par le plateau.
+  async function handleAIPanel(interaction, name, ownerId, kind, level, color) {
+    if (!(await allowed(interaction))) return;
+    const userId = interaction.user.id;
+    const refuse = (content) => interaction.reply({ content, flags: 64 }).catch(() => {});
+    if (userId !== ownerId) { await refuse(`Ce panneau n'est pas à toi : tape \`/${name}\`.`); return; }
+    if (kind !== 'go') { await interaction.update(duelOpts(duel.aiPanel(name, userId, level, color))).catch((err) => log(`${name} panel update failed: ${err.message}`)); return; }
+    const game = name === 'echecs' ? echecs : puissance4;
+    if (!slash.checkCooldown(game.COMMAND_NAME, userId, game.COOLDOWN_MS).ok) { await refuse('Doucement, une partie à la fois.'); return; }
+    const res = game.startAI({ channelId: interaction.channelId, userId, level, color });
+    if (!res.ok) { await refuse('Tu as déjà une partie de ce jeu en cours, ici ou sur le site. Finis-la d\'abord.'); return; }
+    slash.markCooldown(game.COMMAND_NAME, userId);
+    const g = res.game;
+    log(`slash /${name} user=${userId} ia=${g.level} channel=${interaction.channelId} id=${g.id}`);
+    const thinking = game === echecs && echecs.aiToMove(g) ? echecs.aiMove(g.id) : null; // humain aux noirs : l'IA ouvre
+    try {
+      await interaction.update(duelOpts(game.gameMessage(g)));
+      g.message = interaction.message;
+    } catch (err) {
+      log(`slash /${name} update failed: ${err.message}`);
+      await unseen(interaction, g, name);
+    }
+    if (game !== echecs) return;
+    if (g.message) g.shown = echecs.signature(g);
+    await echecsFinish(g, thinking);
   }
   // Abandon en deux temps (échecs, puissance 4) : le bouton ouvre une confirmation privée ; « Oui, j'abandonne » termine la
   // partie et met à jour son message. Un clic de travers (au puissance 4, le bouton touche la colonne 7) ne coûte plus la partie.
@@ -679,16 +707,14 @@ function createGames({ client, log, slashAllowed }) {
   async function handleEchecsCommand(interaction) {
     const g = await startVersus(interaction, echecs, 'echecs', 'd\'échecs');
     if (!g) return;
-    const thinking = echecs.aiToMove(g) ? echecs.aiMove(g.id) : null; // humain aux noirs : l'IA ouvre
     try {
       await interaction.reply(duelOpts(echecs.gameMessage(g)));
-      g.message = await interaction.fetchReply().catch((err) => { log(`slash /duel echecs fetch failed: ${err.message}`); return null; });
+      g.message = await interaction.fetchReply().catch((err) => { log(`slash /echecs fetch failed: ${err.message}`); return null; });
     } catch (err) {
-      log(`slash /duel echecs reply failed: ${err.message}`);
-      await unseen(interaction, g, 'echecs'); // défi : annulé, mise rendue (contre l'IA, rien n'est en jeu)
+      log(`slash /echecs reply failed: ${err.message}`);
+      await unseen(interaction, g, 'echecs'); // défi annulé, mise rendue
     }
     if (g.message) g.shown = echecs.signature(g);
-    await echecsFinish(g, thinking);
   }
 
   async function handleEchecsButton(interaction, action, id) {
@@ -750,7 +776,7 @@ function createGames({ client, log, slashAllowed }) {
     }
   }
 
-  // ---- puissance 4, lancé par /duel jeu:Puissance 4 (src/puissance4.js) ----
+  // ---- puissance 4, /puissance4 (src/puissance4.js) ----
   const P4_WHY = { gone: 'Cette partie est terminée (ou le bot a redémarré).', not_player: 'Pas touche : tu ne joues pas cette partie.', not_turn: 'Ce n\'est pas ton tour.', full: 'Cette colonne est pleine.', not_target: 'Ce défi n\'est pas pour toi.' };
   async function handlePuissance4Command(interaction) {
     const g = await startVersus(interaction, puissance4, 'puissance4', 'de puissance 4');
@@ -758,11 +784,11 @@ function createGames({ client, log, slashAllowed }) {
     try {
       await interaction.reply(duelOpts(puissance4.gameMessage(g)));
     } catch (err) {
-      log(`slash /duel puissance4 reply failed: ${err.message}`);
+      log(`slash /puissance4 reply failed: ${err.message}`);
       await unseen(interaction, g, 'puissance4');
       return;
     }
-    g.message = await interaction.fetchReply().catch((err) => { log(`slash /duel puissance4 fetch failed: ${err.message}`); return null; });
+    g.message = await interaction.fetchReply().catch((err) => { log(`slash /puissance4 fetch failed: ${err.message}`); return null; });
   }
   async function handlePuissance4Button(interaction, action, id, col) {
     const user = interaction.user.id;
@@ -799,7 +825,7 @@ function createGames({ client, log, slashAllowed }) {
 
   // ---- jeux à plusieurs joués depuis le site (site/) : même partie, même message dans le salon ----
   // Tout jeu à plusieurs lancé sur le site est publié dans le salon du casino (demandé par le créateur le 24 déc. 2026) : défis (seul
-  // le défié est notifié, comme avec /duel), manches de crash, casses, tours de roulette et de baccarat, tables de poker et de Chaos, avec leurs boutons. post : ce premier message, envoyé par
+  // le défié est notifié, comme avec /pfc), manches de crash, casses, tours de roulette et de baccarat, tables de poker et de Chaos, avec leurs boutons. post : ce premier message, envoyé par
   // send(corps, message à reprendre). sync : une action faite sur le site met à jour le message, s'il y en a un.
   const pfcMessage = (g) => ({ pending: duel.challengeMessage, playing: duel.roundMessage }[g.state]?.(g) || g.end);
   const RENDER = { echecs: echecs.gameMessage, puissance4: puissance4.gameMessage, pfc: pfcMessage, crash: crash.render, casse: casse.gameMessage, roulette: roulette.gameMessage, baccarat: baccarat.gameMessage, poker: poker.gameMessage, chaos: chaos.gameMessage, pluie: pluie.gameMessage };
@@ -1638,7 +1664,9 @@ function createGames({ client, log, slashAllowed }) {
   }, 500).unref();
 
   const COMMANDS = {
-    [duel.COMMAND_NAME]: handleDuelCommand,
+    [duel.COMMAND_NAME]: handlePfcCommand,
+    [echecs.COMMAND_NAME]: handleEchecsCommand,
+    [puissance4.COMMAND_NAME]: handlePuissance4Command,
     [bourse.COMMAND_NAME]: handleBourseCommand,
     [economy.COMMAND_NAME]: handleRoyCommand,
     [economy.PAY_NAME]: handleGiveCommand,
@@ -1751,6 +1779,28 @@ function createGames({ client, log, slashAllowed }) {
     if (interaction.user.id !== ownerId) await interaction.reply({ ...shown, flags: shown.flags | 64 }).catch(failed);
     else await interaction.update(shown).catch(failed);
   }
+  // Menu de /roy stats : le jeu choisi remplace la vue ; le menu d'un autre répond en privé.
+  async function handleStatsView(interaction, ownerId, member) {
+    if (!(await allowed(interaction))) return;
+    if (!onServer.home(interaction.user.id)) { await priv(interaction, 'Les stats sont réservées aux membres du Royaume et de ROY Community.'); return; }
+    const picked = interaction.values[0];
+    const id = member === 'all' ? null : member;
+    const user = id && (client.users?.cache.get(id) || (id === interaction.user.id ? interaction.user : null));
+    const who = user ? whoOf(user, interaction.guild?.members?.cache.get(id)) : null;
+    const shown = duelOpts(economy.statsMessage(id, who, picked === 'all' ? null : picked, interaction.user.id));
+    const failed = (err) => log(`roy stats view failed: ${err.message}`);
+    if (interaction.user.id !== ownerId) await interaction.reply({ ...shown, flags: shown.flags | 64 }).catch(failed);
+    else await interaction.update(shown).catch(failed);
+  }
+  // Onglets de /roy jackpot, sur le même message ; ceux d'un autre répondent en privé.
+  async function handleJackpotView(interaction, tab, ownerId) {
+    if (!(await allowed(interaction))) return;
+    await economy.fresh(null);
+    const shown = duelOpts(economy.jackpotMessage(tab, interaction.user.id));
+    const failed = (err) => log(`roy jackpot view failed: ${err.message}`);
+    if (interaction.user.id !== ownerId) await interaction.reply({ ...shown, flags: shown.flags | 64 }).catch(failed);
+    else await interaction.update(shown).catch(failed);
+  }
   async function handleBuyButton(interaction, verb, id, ownerId) {
     if (interaction.user.id !== ownerId) return;
     const close = (content) => interaction.update({ content, components: [] }).catch((err) => log(`buy button failed: ${err.message}`));
@@ -1796,6 +1846,8 @@ function createGames({ client, log, slashAllowed }) {
       if (pk) { await handlePokerModal(interaction, pk[1]); return true; }
       return false;
     }
+    const ia = duel.AI_RE.exec(id);
+    if (ia && interaction.isButton()) { await handleAIPanel(interaction, ...ia.slice(1)); return true; }
     const ec = echecs.BUTTON_RE.exec(id);
     if (ec && (interaction.isButton() || (interaction.isStringSelectMenu && interaction.isStringSelectMenu()))) {
       await handleEchecsButton(interaction, ec[1], ec[2]);
@@ -1805,7 +1857,13 @@ function createGames({ client, log, slashAllowed }) {
     if (sh && (interaction.isButton() || interaction.isStringSelectMenu?.())) { await handleShopView(interaction, sh[1], sh[2], sh[3]); return true; }
     const bd = economy.BOARD_RE.exec(id); // onglets et menu des classements
     if (bd && (interaction.isButton() || interaction.isStringSelectMenu?.())) { await handleBoardView(interaction, bd[1], bd[2], bd[3]); return true; }
+    const st = economy.STATS_RE.exec(id); // menu de /roy stats
+    if (st && interaction.isStringSelectMenu?.()) { await handleStatsView(interaction, st[1], st[2]); return true; }
+    const rs = roulette.BUTTON_RE.exec(id); // menu des paris de la roulette
+    if (rs && interaction.isStringSelectMenu?.()) { await handleRouletteButton(interaction, 'bet', rs[2], interaction.values[0]); return true; }
     if (!interaction.isButton()) return false;
+    const jk = economy.JACKPOT_RE.exec(id);
+    if (jk) { await handleJackpotView(interaction, jk[1], jk[2]); return true; }
     const bb = bourse.BUTTON_RE.exec(id);
     if (bb) { await handleBourseButton(interaction, bb[1], bb[2]); return true; }
     const rp = replay.BUTTON_RE.exec(id);

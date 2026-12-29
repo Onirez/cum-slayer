@@ -1,17 +1,17 @@
 'use strict';
-// /duel : pierre-feuille-ciseaux entre deux membres, directement dans le salon (boutons secrets, jamais en DM),
+// /pfc : pierre-feuille-ciseaux entre deux membres, directement dans le salon (boutons secrets, jamais en DM),
 // Une partie : premier à 2 manches. Les parties en cours vivent en mémoire ; le vainqueur et
 // le perdant touchent des ROY (src/ranked.js). Mise en ROY facultative entre les deux joueurs (src/duel_stakes.js). Pas de modèle, pas de
 // Discord ici : slash_handlers.js applique les messages.
 const phrases = require('./duel_phrases');
 const appEmojis = require('./app_emojis');
 const economy = require('./economy');
-const { newId, createTable } = require('./game_table');
+const { newId, createTable, challengeMessage: challengeCard } = require('./game_table');
 const stakes = require('./duel_stakes');
 const ranked = require('./ranked');
 const { LEVELS: AI_LEVELS } = require('./echecs_ai'); // les niveaux de l'IA (facile, moyen, difficile) sont communs aux jeux
 
-const COMMAND_NAME = 'duel';
+const COMMAND_NAME = 'pfc';
 const BUTTON_RE = /^duel:(acc|ref|mv|again):([a-f0-9]{8})(?::([pfc]))?$/;
 
 const WIN_ROUNDS = 2;
@@ -156,27 +156,7 @@ function moveButtons(g, off = false) {
   })), ...economy.siteButtons('pfc')] }];
 }
 
-// Défi : la mention du défié est dans le contenu (c'est elle qui le notifie), l'embed attend sa réponse.
-function challengeMessage(g) {
-  return {
-    content: `${mention(g.b)}, on te défie !`,
-    embeds: [{
-      color: COLOR.challenge,
-      title: '⚔️ Défi de duel',
-      description: blocks(
-        `${who(g, g.a)} défie ${who(g, g.b)} au **pierre-feuille-ciseaux**.`,
-        `🎯 Premier à **${WIN_ROUNDS}** manches\n🪙 ${economy.UNIT} à la clé${g.stake ? `\n${stakes.line(g)}` : ''}\n⏱️ Réponse <t:${unix(g.deadline)}:R>`,
-        `_${plain(g, g.b)}, accepte ou dégonfle-toi avec les boutons._`,
-      ),
-    }],
-    components: [{ type: 1, components: [
-      { type: 2, style: 3, label: 'Accepter', emoji: buttonEmoji('duel_epees'), custom_id: `duel:acc:${g.id}` },
-      { type: 2, style: 4, label: 'Refuser', emoji: { name: '🏳️' }, custom_id: `duel:ref:${g.id}` },
-      ...economy.siteButtons('pfc'),
-    ] }],
-    allowed_mentions: { users: [g.b] },
-  };
-}
+const challengeMessage = (g) => challengeCard(g, { prefix: 'duel', title: '✊ Défi chifoumi', text: `Pierre-feuille-ciseaux, premier à **${WIN_ROUNDS}** manches, coups secrets.`, site: 'pfc' });
 
 // Manches jouées, une par ligne.
 function historyBlock(g, title, list = g.history) {
@@ -244,26 +224,44 @@ function declinedMessage(g, rand = Math.random, cancelled = false) {
   return msg({ color: COLOR.grey, title: '🏳️ Défi refusé', description: blocks(phrases.fill(phrases.pick(phrases.DECLINED, rand), { t: who(g, g.b), c: who(g, g.a) }), back) });
 }
 
-// Jeux proposés par /duel : « pfc » est joué ici (src/duel.js), les autres dans leur module (src/echecs.js, src/puissance4.js).
-const GAMES = [{ value: 'pfc', label: '✊ Pierre-feuille-ciseaux' }, { value: 'echecs', label: '♟️ Échecs' }, { value: 'puissance4', label: '🔴 Puissance 4' }];
-
-function commandPayload() {
+// Une commande par jeu (demandé par le créateur le 29 déc. 2026, à la place de /duel et de ses options) : le membre et la mise,
+// rien d'autre. Sans membre, échecs et puissance 4 se jouent contre l'IA, réglée par les boutons d'un panneau (aiPanel).
+function versus(name, description, required, hint) {
   return {
-    name: COMMAND_NAME,
-    description: 'Défie un membre (ou l\'IA du bot) à un jeu, pour des ROY',
+    name,
+    description,
     dm_permission: false,
     options: [
-      { type: 6, name: 'membre', description: 'Ton adversaire (échecs, puissance 4 : vide = l\'IA du bot, sans ROY)', required: false },
-      { type: 3, name: 'jeu', description: 'Le jeu (par défaut : pierre-feuille-ciseaux)', required: false, choices: GAMES.map((g) => ({ name: g.label, value: g.value })) },
-      { type: 3, name: 'niveau', description: 'Contre l\'IA : son niveau (par défaut : moyen)', required: false, choices: Object.entries(AI_LEVELS).map(([value, l]) => ({ name: l.label, value })) },
-      { type: 3, name: 'couleur', description: 'Contre l\'IA : qui commence (par défaut : toi)', required: false, choices: [{ name: 'Je commence (blancs / rouge)', value: 'w' }, { name: 'L\'IA commence (noirs / jaune)', value: 'b' }, { name: 'Au hasard', value: 'r' }] },
-      { type: 4, name: 'mise', description: `Contre un membre : ta mise en ${economy.UNIT}, il mise pareil, le gagnant empoche tout (${stakes.MIN} à ${economy.fmt(stakes.MAX)})`, required: false, min_value: stakes.MIN, max_value: stakes.MAX },
+      { type: 6, name: 'membre', description: hint, required },
+      { type: 4, name: 'mise', description: `Ta mise en ${economy.UNIT} : il mise pareil, le gagnant empoche tout (${stakes.MIN} à ${economy.fmt(stakes.MAX)})`, required: false, min_value: stakes.MIN, max_value: stakes.MAX },
     ],
   };
+}
+const commandPayload = () => versus(COMMAND_NAME, 'Défie un membre à pierre-feuille-ciseaux, pour des ROY', true, 'Ton adversaire');
+
+// ---------- panneau contre l'IA (échecs, puissance 4) ----------
+// Tout est dans les identifiants des boutons : rien en mémoire, le panneau marche encore après un redémarrage.
+const AI_GAMES = {
+  echecs: { title: '♟️ Échecs · IA', colors: { w: 'Blancs', b: 'Noirs', r: 'Au hasard' } },
+  puissance4: { title: '🔴 Puissance 4 · IA', colors: { w: 'Je commence', b: 'L\'IA commence', r: 'Au hasard' } },
+};
+const AI_RE = /^ia:(echecs|puissance4):(\d+):(l|c|go):(facile|moyen|difficile):([wbr])$/;
+function aiPanel(game, userId, level = 'moyen', color = 'w') {
+  const { title, colors } = AI_GAMES[game];
+  const button = (kind, l, c, label, chosen) => ({ type: 2, style: chosen ? 1 : 2, label, custom_id: `ia:${game}:${userId}:${kind}:${l}:${c}` });
+  return msg({
+    color: COLOR.round,
+    title,
+    description: `<@${userId}>, choisis le niveau et ${game === 'echecs' ? 'ta couleur' : 'qui commence'}.\n-# Contre mon IA : pour l'honneur, sans ${economy.UNIT}.`,
+  }, [
+    { type: 1, components: Object.entries(AI_LEVELS).map(([k, l]) => button('l', k, color, l.label, k === level)) },
+    { type: 1, components: Object.entries(colors).map(([k, label]) => button('c', level, k, label, k === color)) },
+    { type: 1, components: [{ ...button('go', level, color, 'Jouer', false), style: 3, emoji: { name: '▶️' } }, ...economy.siteButtons(game)] },
+  ]);
 }
 
 module.exports = {
   COMMAND_NAME, BUTTON_RE, COOLDOWN_MS, MAX_ROUNDS, MOVES, EMOJI_KEYS, setEmojis, emoji,
   WIN_ROUNDS, challenge, rematch, get, accept, refuse, move, sweep, busy, of, live, resetForTests,
-  challengeMessage, roundMessage, afterMove, sweepMessage, declinedMessage, commandPayload, moveButtons,
+  challengeMessage, roundMessage, afterMove, sweepMessage, declinedMessage, commandPayload, versus, aiPanel, AI_RE, moveButtons,
 };

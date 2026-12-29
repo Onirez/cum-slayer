@@ -1,5 +1,5 @@
 'use strict';
-// Puissance 4 (lancé par /duel jeu:Puissance 4) : une partie dans le salon contre un autre membre ou contre l'IA du bot.
+// Puissance 4 (/puissance4) : une partie dans le salon contre un autre membre ou contre l'IA du bot.
 // Plateau 7×6 en emojis d'application (assets/p4-emojis, publiés avec scripts/duel_emojis.js ; repli Unicode), un seul message
 // édité à chaque coup, un bouton par colonne. ROY comme les autres jeux (membres seulement). Contre l'IA le coup de
 // l'IA est joué tout de suite : un seul affichage par tour. Parties en mémoire, aucun modèle, aucune modification Discord.
@@ -149,7 +149,8 @@ function buttons(g) {
 }
 
 const CHALLENGE_TITLE = '🔴 Défi de Puissance 4';
-const challengeMessage = (g) => table.challengeMessage(g, { prefix: 'p4', title: CHALLENGE_TITLE, game: 'au Puissance 4', text: 'Le premier à aligner 4 jetons gagne, et en aligner plus rapporte un bonus. Qui commence est tiré au sort.', site: 'puissance4' });
+const commandPayload = () => duel.versus(COMMAND_NAME, 'Un puissance 4, contre un membre ou contre mon IA', false, 'Ton adversaire (vide = mon IA, sans ROY)');
+const challengeMessage = (g) => table.challengeMessage(g, { prefix: 'p4', title: CHALLENGE_TITLE, text: 'Le premier à aligner 4 jetons gagne, et en aligner plus rapporte un bonus. Qui commence est tiré au sort.', site: 'puissance4' });
 
 const AI_WIN = ['Une IA de niveau {level} t\'a battu. Réfléchis à tes choix de vie.', 'Quatre jetons alignés, zéro cerveau de ton côté.'];
 const AI_LOSS = ['Tu as battu une IA de niveau {level}. Ne prends pas la grosse tête.', 'Bravo, tu as gagné contre un programme qui joue au hasard avec style.'];
@@ -225,6 +226,6 @@ function endMessage(g, head, rand) {
 }
 
 module.exports = {
-  COMMAND_NAME, BUTTON_RE, COOLDOWN_MS, MOVE_MS, CHALLENGE_MS, EMOJI_KEYS, BONUS, LEVELS: ai.LEVELS, alignText,
+  commandPayload, COMMAND_NAME, BUTTON_RE, COOLDOWN_MS, MOVE_MS, CHALLENGE_MS, EMOJI_KEYS, BONUS, LEVELS: ai.LEVELS, alignText,
   challenge, startAI, accept, refuse, get, busy, of, live, checkPlayer, play, resign, sweep, resetForTests, gameMessage, boardText,
 };

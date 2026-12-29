@@ -78,7 +78,7 @@ function createSlash(deps) {
     return allowedGuilds.has(interaction.guildId);
   }
 
-  // Jeux (/duel, /roy, /braquage, /casse, /blackjack, /mines, /cascade, /pont, /hilo, /baccarat, /crash, /roulette, /poker, /chaos, /reflexe, /qui-a-dit) : src/slash_games.js.
+  // Jeux (/pfc, /echecs, /puissance4, /roy, /braquage, /casse, /blackjack, /mines, /cascade, /pont, /hilo, /baccarat, /crash, /roulette, /poker, /chaos, /reflexe, /qui-a-dit) : src/slash_games.js.
   // Les jeux s'ouvrent à tous les serveurs (demandé par le créateur le 29 déc. 2026) ; les autres commandes, non.
   const games = createGames({ client, log, slashAllowed: (interaction) => Boolean(interaction.guildId) });
 

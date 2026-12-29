@@ -14,6 +14,7 @@
 const crypto = require('crypto');
 const { newId, WEB } = require('./game_table');
 const economy = require('./economy');
+const appEmojis = require('./app_emojis');
 
 const COMMAND_NAME = 'crash';
 const BUTTON_RE = /^cr:(bet|cash):([a-f0-9]{8})$/;
@@ -297,6 +298,31 @@ function sweep(now = Date.now()) {
 }
 
 // ---------- messages ----------
+// La courbe (demandée par le créateur le 29 déc. 2026), en emojis d'application d'assets/crash-emojis (publiés avec
+// scripts/duel_emojis.js) : une aire qui monte, la fusée et les étoiles animées, l'explosion au crash. La fusée avance d'une case
+// quand le multiplicateur gagne ×1,19 et arrive en haut à droite à ×4 ; au-delà, les étoiles continuent de défiler. La couleur
+// monte avec lui (vert, or à ×2, violet à ×5, diamant à ×10), rouge au crash. Sans les emojis publiés : pas de dessin.
+const SKY_COLS = 9;
+const SKY_ROWS = 6;
+const TINTS = ['v', 'o', 'p', 'd', 'r'];
+const EMOJI_KEYS = ['k0', 'ke', 'kf', 'kb', ...TINTS.map((t) => `kt${t}`), ...TINTS.map((t) => `ka${t}`)];
+const STARS = [[1, 5], [6, 4], [3, 3], [8, 1]];
+const height = (col) => Math.round((SKY_ROWS - 1) * (col / (SKY_COLS - 1)) ** 2);
+function sky(m, boom = false) {
+  const e = Object.fromEntries(EMOJI_KEYS.map((k) => [k, appEmojis.markup(k, '')]));
+  if (!EMOJI_KEYS.every((k) => e[k])) return null;
+  const climbed = Math.log2(Math.max(1, m));
+  const head = Math.min(SKY_COLS - 1, Math.floor(climbed * 4));
+  const tint = boom ? 'r' : m < 2 ? 'v' : m < 5 ? 'o' : m < 10 ? 'p' : 'd';
+  const drift = Math.floor(climbed * 12);
+  const tile = (col, row) => {
+    if (col === head && row === height(col)) return boom ? e.kb : e.kf;
+    if (col <= head && row < height(col)) return e[`ka${tint}`];
+    if (col < head && row === height(col)) return e[`kt${tint}`];
+    return STARS.some(([c, r]) => r === row && (c + SKY_COLS - (drift % SKY_COLS)) % SKY_COLS === col) ? e.ke : e.k0;
+  };
+  return [...Array(SKY_ROWS).keys()].map((i) => [...Array(SKY_COLS).keys()].map((col) => tile(col, SKY_ROWS - 1 - i)).join('')).join('\n');
+}
 const NO_PING = { parse: [] };
 const fmt = economy.fmt;
 const x = (m) => `×${m.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -306,7 +332,7 @@ const SHOWN = 15;
 const PHRASES = {
   crash: ['Crash. Les mains moites ont eu raison.', 'Boum. Les gourmands paient la tournée.', 'Ça devait monter jusqu\'à la lune, paraît-il.'],
   instant: ['Crash au décollage. Même pas le temps de cligner des yeux.'],
-  all: ['Tout le monde a encaissé. Bande de froussards.'],
+  all: ['Bande de froussards.'],
   max: ['×100. La fusée est sortie de l\'atmosphère.'],
 };
 function list(lines) {
@@ -328,7 +354,7 @@ function gameMessage(g, now = Date.now(), rand = Math.random) {
         title: '🚀 Crash · embarquement',
         description: [
           `Décollage <t:${Math.ceil(g.launchAt / 1000)}:R> · monte à bord avec \`/crash\` ou le bouton.`,
-          `**Passagers (${g.players.size})**\n${list(players(g).map((p) => `<@${p.id}>${siteTag(p)} · ${fmt(p.bet)}${autoTag(p)}`))}`,
+          `**Passagers (${g.players.size})**\n${list(players(g).map((p) => `<@${p.id}>${siteTag(p)} · ${fmt(p.bet)} ${economy.UNIT}${autoTag(p)}`))}`,
           'Le multiplicateur double toutes les 7 s. Encaisse avant le crash (ou d\'office avec l\'encaissement auto), sinon ta mise part en fumée.',
           pastText(),
         ].filter(Boolean).join('\n\n'),
@@ -340,11 +366,11 @@ function gameMessage(g, now = Date.now(), rand = Math.random) {
   }
   const m = Math.min(multAt(now - g.flyAt), g.crash);
   const lines = players(g).map((p) => (p.cashed !== null
-    ? `✅ <@${p.id}> ${x(p.cashed)} · **${signed(p.payout - p.bet)}**`
-    : `🚀 <@${p.id}>${siteTag(p)} ${fmt(p.bet)} → ${fmt(Math.floor(p.bet * m + 1e-9))}${autoTag(p)}`));
+    ? `✅ <@${p.id}> ${x(p.cashed)} · **${signed(p.payout - p.bet)}** ${economy.UNIT}`
+    : `🚀 <@${p.id}>${siteTag(p)} ${fmt(p.bet)} → ${fmt(Math.floor(p.bet * m + 1e-9))} ${economy.UNIT}${autoTag(p)}`));
   return {
     content: '',
-    embeds: [{ color: 0x57f287, title: `🚀 ${x(m)}`, description: list(lines), footer: { text: 'Encaisse avant le crash : tu touches ce qui est affiché.' } }],
+    embeds: [{ color: 0x57f287, title: `🚀 ${x(m)}`, description: [sky(m), list(lines)].filter(Boolean).join('\n'), footer: { text: 'Encaisse avant le crash : tu touches ce qui est affiché.' } }],
     components: [{ type: 1, components: [{ type: 2, style: 3, label: 'Encaisser', emoji: { name: '💰' }, custom_id: `cr:cash:${g.id}` }] }],
     allowed_mentions: NO_PING,
   };
@@ -358,16 +384,16 @@ const phrase = (g, rand = Math.random) => {
 function resultMessage(g, rand = Math.random) {
   const r = g.result || { crash: g.crash, early: false }; // crash affiché, manche réglée dans un instant
   const lines = players(g).map((p) => (p.cashed !== null
-    ? `✅ <@${p.id}> ${x(p.cashed)} · **${signed(p.payout - p.bet)}**${p.due || p.banked ? ' 🏦' : ''}`
-    : `💥 <@${p.id}> **${signed(-p.bet)}**`));
+    ? `✅ <@${p.id}> ${x(p.cashed)} · **${signed(p.payout - p.bet)}** ${economy.UNIT}${p.due || p.banked ? ' 🏦' : ''}`
+    : `💥 <@${p.id}> **${signed(-p.bet)}** ${economy.UNIT}`));
   const capped = players(g).filter((p) => p.due);
   const banked = players(g).filter((p) => p.banked && !p.due);
   return {
     content: '',
     embeds: [{
       color: r.crash >= MAX_MULT ? 0xfee75c : 0xed4245,
-      title: r.early ? `🛬 Tout le monde a encaissé · ça allait crasher à ${x(r.crash)}` : r.crash >= MAX_MULT ? `🏆 ${x(MAX_MULT)} atteint` : `💥 Crash à ${x(r.crash)}`,
-      description: `${list(lines)}\n\n*${phrase(g, rand)}*${banked.length ? `\n\n🏦 Encaissé d'office au maximum que la banque pouvait payer : ${banked.map((p) => `<@${p.id}>`).join(', ')}.` : ''}${capped.length ? `\n\n🏦 La banque n'avait pas assez : gain plafonné pour ${capped.map((p) => `<@${p.id}>`).join(', ')}.` : ''}${past.length ? `\n\n-# ${pastText()}` : ''}`,
+      title: r.early ? '🛬 Tous encaissés' : r.crash >= MAX_MULT ? `🏆 ${x(MAX_MULT)} atteint` : `💥 Crash à ${x(r.crash)}`,
+      description: `${[r.early ? `La fusée allait crasher à **${x(r.crash)}**\n` : null, sky(r.crash, !r.early), list(lines)].filter(Boolean).join('\n')}\n\n*${phrase(g, rand)}*${banked.length ? `\n\n🏦 Encaissé d'office au maximum que la banque pouvait payer : ${banked.map((p) => `<@${p.id}>`).join(', ')}.` : ''}${capped.length ? `\n\n🏦 La banque n'avait pas assez : gain plafonné pour ${capped.map((p) => `<@${p.id}>`).join(', ')}.` : ''}${past.length ? `\n\n-# ${pastText()}` : ''}`,
     }],
     // Juste après le crash : « Encaisser » passe en second, à l'écart du doigt, pour que les clics déjà partis arrivent, et
     // « Nouvelle manche » attend (sinon un clic pour encaisser ouvrait la fenêtre de mise).
@@ -410,6 +436,7 @@ function commandPayload() {
 }
 
 module.exports = {
+  EMOJI_KEYS,
   COMMAND_NAME, BUTTON_RE, MODAL_RE, MIN_BET, MAX_BET, BOARD_MS, MAX_MULT, MIN_AUTO, MAX_PLAYERS, COOLDOWN_MS,
   FRAME_MS, SLOW_FRAME_MS, SEEN_MS, LATE_MS, CLOSE_MS, HANG_MS, STATS_MS, multAt, msFor, crashPoint, history, fmtMult: x, open, join, abort, cash, cashWeb, watch, publish, viewing, isViewing, WEB, WEB_SEEN_MS, WEB_LATE_MS, sweep, nextEvent, get, busy, of, parseBet, parseAuto, resetForTests,
   phrase, render, gameMessage, resultMessage, betModal, commandPayload,

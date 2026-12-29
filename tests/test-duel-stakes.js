@@ -36,7 +36,7 @@ ok(/mise 300/.test(T(duel.roundMessage(c.game))), 'manche : mise rappelée');
 duel.move(c.game.id, A, 'p', NOW); duel.move(c.game.id, B, 'c', NOW);
 duel.move(c.game.id, A, 'p', NOW); let res = duel.move(c.game.id, B, 'c', NOW);
 ok(res.status === 'done' && res.winner === A && eco.balance(A) - 700 === 570 + res.result.rewards.w.amount && eco.balance(B) - 700 === res.result.rewards.l.amount, 'victoire : le gagnant empoche les deux mises moins 5 % (570)');
-ok(/empoche \*\*570\*\*/.test(T(duel.afterMove(res))) && /30 pour la banque/.test(T(duel.afterMove(res))), 'fin : « empoche 570 (30 pour la banque) » affiché');
+ok(/empoche \*\*570\*\*/.test(T(duel.afterMove(res))) && /30 ROY pour la banque/.test(T(duel.afterMove(res))), 'fin : « empoche 570 (30 pour la banque) » affiché');
 // Rejouer : même mise.
 const again = duel.rematch(c.game.id, B, NOW + 1000);
 ok(again.ok && again.game.stake.amount === 300, 'rejouer : même mise');

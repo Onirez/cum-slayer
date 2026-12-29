@@ -51,8 +51,8 @@ function fromEmbed(m) {
     head.length ? section(face ? thumbnail(face) : link, block(...head).content) : null,
     ...(m.tabs ? [...m.tabs, sep()] : []),
     m.tabs && e.description ? block(e.description) : null,
-    // m.spaced : de l'air entre les champs, sans trait.
-    ...fields.flatMap((lines, i) => [m.spaced && i ? { type: 14, divider: false, spacing: 1 } : null, { ...block(...lines), id: FIELD + i }]),
+    // m.spaced : de l'air entre les champs, sans trait ; m.ruled : un trait avant chaque champ.
+    ...fields.flatMap((lines, i) => [m.ruled ? sep() : m.spaced && i ? { type: 14, divider: false, spacing: 1 } : null, { ...block(...lines), id: FIELD + i }]),
     e.image?.url ? image(e.image.url) : null,
     foot,
     rows.length ? sep() : null,

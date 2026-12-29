@@ -478,10 +478,10 @@ function lobbyMessage(g) {
   const o = odds(g, alarm);
   const roles = Object.entries(ROLES).map(([k, r]) => {
     const p = withRole(g, k);
-    return `${r.icon} **${r.name}** · ${p ? `<@${p.id}> · ${fmt(p.stake)}` : `*libre*, ${r.bonus}`}`;
+    return `${r.icon} **${r.name}** · ${p ? `<@${p.id}> · ${fmt(p.stake)} ${economy.UNIT}` : `*libre*, ${r.bonus}`}`;
   });
   const alone = g.players.size < MIN_TEAM;
-  return embed(0x5865f2, '🏦 Casse de la banque · l\'équipe', [
+  return embed(0x5865f2, '🏦 Casse · l\'équipe', [
     `Départ ${until(g.deadline)} · 2 à 4 complices, chacun son rôle et sa mise.`, '',
     ...roles, '',
     `${g.kind === 'code' ? '🔐 **Coffre à code**' : '🛠️ **Coffre à percer**'} · ${triesFor(g)} ${g.kind === 'code' ? 'essais' : 'mèches'}${withRole(g, SAFES[g.kind].role) ? '' : `, ${triesFor(g) + 1} avec un ${ROLES[SAFES[g.kind].role].name.toLowerCase()}`}`,
@@ -496,7 +496,7 @@ function lobbyMessage(g) {
 }
 function doorMessage(g) {
   const chief = withRole(g, 'cerveau');
-  return embed(0xf5b400, '🔍 Étape 1/3 · Repérage', [
+  return embed(0xf5b400, '🔍 Repérage · 1/3', [
     `${DOORS.length} entrées, ${GUARDS} gardes. Votez pour la vôtre, fin du vote ${until(g.deadline)}.`,
     chief ? `🧠 <@${chief.id}> a repéré un garde : ${DOORS[g.spotted][0]} ${DOORS[g.spotted][1]}.` : null, '',
     ...DOORS.map(([icon, name], i) => `${icon} ${i === g.spotted ? `~~${name}~~ · 👮` : `${name}${voters(g, i)}`}`),
@@ -520,7 +520,7 @@ function safeMessage(g) {
     const known = new Map();
     for (const t of s.tries) if (t.value) t.value.forEach((d, i) => known.set(d, Math.max(known.get(d) ?? 0, t.hint[i])));
     const key = (d) => btn(known.has(d) ? [4, 1, 3][known.get(d)] : 2, String(d), null, `cs:digit:${g.id}:${d}`, s.entry.includes(d));
-    return embed(0xf5b400, '🔐 Étape 2/3 · Le code du coffre', [
+    return embed(0xf5b400, '🔐 Le code · 2/3', [
       ...history(g), '',
       '3 chiffres, tous différents.', '🟩 bien placé · 🟨 présent, mal placé · ⬛ absent', CLUE_LINE, '',
       ...s.tries.map((t) => (t.value ? `\`${t.value.join(' ')}\` ${t.hint.map((h) => HINT[h]).join('')}` : `\`- - -\` <@${t.by}> n'a pas joué`)),
@@ -528,7 +528,7 @@ function safeMessage(g) {
     ], [row(...[1, 2, 3, 4, 5].map(key)), row(...[6, 7, 8, 9, 0].map(key)), row(btn(2, 'Effacer', '↩️', `cs:del:${g.id}`, !s.entry.length), btn(2, 'Mon indice', '🤫', `cs:clue:${g.id}`))]);
   }
   const at = new Map(s.tries.filter((t) => t.value !== null).map((t) => [t.value, t.hint]));
-  return embed(0xf5b400, '🛠️ Étape 2/3 · La perceuse', [
+  return embed(0xf5b400, '🛠️ La perceuse · 2/3', [
     ...history(g), '',
     'Le point faible du coffre est sous une case. Perce-la.', '🔥 il est juste à côté (diagonales comprises) · 🧊 il est plus loin', CLUE_LINE, '',
     ...s.tries.filter((t) => t.value === null).map((t) => `⏱️ <@${t.by}> n'a pas joué, une mèche perdue.`), left,
@@ -538,17 +538,17 @@ function safeMessage(g) {
   }))), row(btn(2, 'Mon indice', '🤫', `cs:clue:${g.id}`))]);
 }
 function roadMessage(g) {
-  return embed(0xf5b400, '🚐 Étape 3/3 · La fuite', [
+  return embed(0xf5b400, '🚐 La fuite · 3/3', [
     ...history(g), '',
     `Votez pour la route, fin du vote ${until(g.deadline)}.${withRole(g, 'chauffeur') ? ` 🚐 Chauffeur : +${pct(DRIVER_BONUS)} partout.` : ''}`, '',
-    ...Object.entries(ROADS).map(([k, r]) => `${r.icon} **${r.name}** · ${pct(roadChance(g, k))} · butin ${fmt(keptBy(g, k))}${voters(g, k)}`),
+    ...Object.entries(ROADS).map(([k, r]) => `${r.icon} **${r.name}** · ${pct(roadChance(g, k))} · butin ${fmt(keptBy(g, k))} ${economy.UNIT}${voters(g, k)}`),
   ], [row(...Object.entries(ROADS).map(([k, r]) => btn(2, r.name, r.icon, `cs:road:${g.id}:${k}`)))]);
 }
 function shareMessage(g) {
-  return embed(0x57f287, '💰 Le butin est sur la table', [
+  return embed(0x57f287, '💰 Le butin', [
     ...history(g), '',
     `${economy.money(g.kept)} à partager selon les mises :`,
-    ...team(g).map((p) => `${ROLES[p.role].icon} <@${p.id}> · **+${fmt(Math.floor((g.kept * p.stake) / g.pot))}** · 🗡️ ${pct(betrayChance(g, p))}${g.votes.has(p.id) ? ' · ✅ a choisi' : ''}`), '',
+    ...team(g).map((p) => `${ROLES[p.role].icon} <@${p.id}> · **+${fmt(Math.floor((g.kept * p.stake) / g.pot))}** ${economy.UNIT} · 🗡️ ${pct(betrayChance(g, p))}${g.votes.has(p.id) ? ' · ✅ a choisi' : ''}`), '',
     `**Choix secrets, révélés ensemble** ${until(g.deadline)} (sans choix, tu partages)`,
     '🤝 **Partager** · tu prends ta part.',
     `👀 **Surveiller** · ta part moins ${pct(WATCH_FEE)}, mais un traître est pris à coup sûr.`,
@@ -558,7 +558,7 @@ function shareMessage(g) {
 function doneMessage(g) {
   const r = g.result;
   if (r.outcome === 'cancel') return embed(0x4f545c, '🏦 Casse annulé', [{ host: `<@${g.hostId}> a annulé le casse.`, alone: 'Personne n\'a rejoint l\'équipe à temps.', bank: 'Il ne reste presque rien dans le coffre.' }[r.why], 'Mises rendues.'], []);
-  const list = r.rows.map((x) => `${ROLES[g.players.get(x.id).role].icon} <@${x.id}>${x.choice ? ` ${CHOICES[x.choice]}` : ''} · **${signed(x.net)}**`);
+  const list = r.rows.map((x) => `${ROLES[g.players.get(x.id).role].icon} <@${x.id}>${x.choice ? ` ${CHOICES[x.choice]}` : ''} · **${signed(x.net)}** ${economy.UNIT}`);
   if (r.outcome === 'fail') {
     return embed(0xed4245, '🚔 Casse raté', [...history(g), '', `*${pick(PHRASES.fail)}*`, '', ...list, '', `Prison pour toute l'équipe, sortie ${until(r.jail)} : ni casino, ni braquage.\n-# Un pote peut payer la caution : \`/roy caution\``], []);
   }
@@ -572,7 +572,7 @@ function doneMessage(g) {
     : r.traitors.length > 1
       ? `🗡️ ${who} ont trahi en même temps et se sont fait prendre : mises et parts aux autres. ${out} *${pick(PHRASES.caught)}*`
       : `🗡️ ${who} a voulu trahir${r.watched ? ', mais quelqu\'un surveillait' : ' et s\'est fait prendre'} : sa mise et sa part vont aux autres. ${out} *${pick(PHRASES.caught)}*`;
-  return embed(0x57f287, `🏦 Casse réussi · ${economy.coin()} ${fmt(r.loot)}`, [
+  return embed(0x57f287, `🏦 Casse réussi · ${fmt(r.loot)} ${economy.UNIT}`, [
     ...history(g), '', plot, '', ...list, '',
     `${who && !r.stolen ? '' : 'Mises rendues. '}La banque est à l'abri ${braquage.BANK_SHIELD_MS / 3_600_000} h et son alarme monte d'un cran.`,
     ...r.unlocked.map((u) => `🏷️ <@${u.id}> débloque le titre **${u.label}**, à porter avec \`/roy titre\`.`),

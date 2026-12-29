@@ -193,8 +193,8 @@ const DOT = { rouge: '🔴', noir: '⚫', vert: '🟢' };
 const puck = (n) => appEmojis.markup(`rl_${n}`, `${DOT[colorOf(n)]}\u2060${n}`);
 // Jeton de la couleur de la mise, comme sur le site : gris (pour le fun), bleu, rose, vert, violet, or.
 const chip = (n) => appEmojis.markup(`ro_j${[1, 100, 500, 1000, 5000].filter((v) => n >= v).length}`, '🪙');
-// La roue vue de près, 5 cases de large : le bord et la piste de la bille, les numéros, les cases. Dans le texte du message, fait
-// seulement d'emojis, donc affichés en grand par Discord. null tant que les emojis ne sont pas tous publiés.
+// La roue vue de près, 5 cases de large : le bord et la piste de la bille, les numéros, les cases. Dans un bloc de texte à elle,
+// fait seulement d'emojis. null tant que les emojis ne sont pas tous publiés.
 // at : place au repère sur le cylindre ; ball : colonne de la bille sur la piste ; mode : 'vite' (la roue défile) ou 'fin' (bille tombée).
 function wheel(at, { ball = null, mode = null } = {}) {
   if (!WHEEL_KEYS.every((k) => appEmojis.markup(k, null))) return null;
@@ -221,7 +221,7 @@ const signed = (n) => (n > 0 ? `+${fmt(n)}` : n < 0 ? `-${fmt(-n)}` : '±0');
 const pick = (list, rand = Math.random) => list[Math.floor(rand() * list.length)];
 const spotText = (key) => { const { number, icon = '', name } = SPOTS[key]; return number !== undefined ? puck(number) : `${appEmojis.markup(`ro_${key}`, icon)} ${name}`.trim(); };
 const betsText = (p, n = null) => [...p.bets].map(([key, amount]) => {
-  const text = `${amount ? `${fmt(amount)} sur ` : ''}${spotText(key)}`;
+  const text = `${amount ? `${fmt(amount)} ${economy.UNIT} sur ` : ''}${spotText(key)}`;
   return n !== null && SPOTS[key].has(n) ? `**${text}**` : text;
 }).join(' · ');
 const siteTag = (p) => (p.web ? ' 🌐' : '');
@@ -255,31 +255,39 @@ function spinText(g, now) {
 }
 
 const btn = (g, style, label, action, arg, disabled, emoji) => ({ type: 2, style, label, ...(emoji ? { emoji } : {}), custom_id: `ro:${action}:${g.id}${arg ? `:${arg}` : ''}`, disabled });
-// Le tapis : une case par bouton, toujours à la même place. Tour fini, il sert à miser pour le suivant. Une rangée par sorte de
-// pari, assez courte pour ne pas passer à la ligne sur un téléphone ; les commandes en dernier (demandé par le créateur le 25 déc. 2026).
+// Le tapis : les paris courants en boutons, les autres dans un menu (demandé par le créateur le 29 déc. 2026, quatorze boutons
+// passaient à la ligne n'importe comment), les commandes en dernier. Tour fini, il sert à miser pour le suivant.
+const MENU = OUTSIDE.filter((key) => !['rouge', 'noir'].includes(key));
 function board(g) {
   const off = g.state === 'spin';
   const icon = (key, fallback) => { const e = appEmojis.button(`ro_${key}`, fallback); return e.id || e.name ? e : null; };
   const spot = (key) => btn(g, 2, SPOTS[key].name, 'bet', key, off, icon(key, SPOTS[key].icon));
+  const menu = { type: 3, custom_id: `ro:bet:${g.id}:menu`, placeholder: 'Autre pari : pair, douzaine, colonne…', disabled: off, options: MENU.map((key) => {
+    const emoji = icon(key, SPOTS[key].icon);
+    return { label: SPOTS[key].name, value: key, description: `Paie ×${SPOTS[key].mult}`, ...(emoji && { emoji }) };
+  }) };
   const row = (...components) => ({ type: 1, components });
   const actions = g.state === 'done'
     ? (g.result.cancelled ? [] : [btn(g, 3, 'Rejouer mes mises', 'again', null, false, icon('rejouer', '🔁'))])
     : [btn(g, 3, 'Lancer', 'go', null, off, icon('roue', '🎡')), btn(g, 2, 'Reprendre', 'clear', null, off, icon('reprendre', '↩️'))];
   const last = [...actions, ...economy.siteButtons(COMMAND_NAME).map((b) => ({ ...b, label: 'Sur le site' }))];
   return [
-    row(spot('rouge'), spot('noir'), spot('pair'), spot('impair')),
-    row(spot('manque'), spot('passe'), btn(g, 1, 'Numéro', 'bet', 'num', off, icon('numero', '🎯'))),
-    row(spot('d1'), spot('d2'), spot('d3')),
-    row(spot('c1'), spot('c2'), spot('c3')),
+    row(spot('rouge'), spot('noir'), btn(g, 1, 'Numéro', 'bet', 'num', off, icon('numero', '🎯'))),
+    row(menu),
     ...(last.length ? [row(...last)] : []),
   ];
 }
 const FOOTER = `Numéro ×36 · douzaine et colonne ×3 · le reste ×2 · ${MIN_BET} à ${fmt(MAX_BET)} ${economy.UNIT}`;
 function gameMessage(g, now = Date.now(), rand = Math.random) {
   const art = wheelOf(g, now);
-  const embed = (color, title, lines, footer = FOOTER) => ({ content: art || '', embeds: [{ color, title, description: lines.filter(Boolean).join('\n\n'), ...(footer ? { footer: { text: footer } } : {}) }], components: board(g), allowed_mentions: NO_PING });
+  // La roue est dans le bloc, entre deux traits (demandé par le créateur le 29 déc. 2026, au-dessus elle faisait bizarre).
+  const embed = (color, title, lines, footer = FOOTER) => {
+    const text = lines.filter(Boolean).join('\n');
+    const body = art ? { fields: [{ name: '\u200b', value: art }, { name: '\u200b', value: text }] } : { description: text };
+    return { content: '', embeds: [{ color, title, ...body, ...(footer ? { footer: { text: footer } } : {}) }], components: board(g), allowed_mentions: NO_PING, ...(art && { ruled: true }) };
+  };
   if (g.state === 'bets') {
-    return embed(0x1f7a4d, '🎡 Roulette · faites vos jeux', [
+    return embed(0x1f7a4d, '🎡 Roulette', [
       `La bille part <t:${Math.ceil(g.deadline / 1000)}:R>, ou dès que tous les joueurs ont cliqué « Lancer ».`,
       listed(players(g).map((p) => `${p.ready ? '✅' : chip(p.stake)} <@${p.id}>${siteTag(p)} · ${betsText(p)}`)),
       pastText(),
@@ -289,7 +297,7 @@ function gameMessage(g, now = Date.now(), rand = Math.random) {
     return embed(0xfee75c, '🎡 Rien ne va plus…', [art ? null : strip(g, now), spinText(g, now), listed(players(g).map((p) => `${chip(p.stake)} <@${p.id}>${siteTag(p)} · ${betsText(p)}`))]);
   }
   if (g.result.cancelled) return embed(0x4f545c, '🎡 Roulette · table vide', [`<@${g.result.by}> a repris ses mises. Mise sur une case pour relancer.`, pastText()]);
-  const rows = players(g).map((p) => `${p.payout > p.stake ? '🏆' : p.stake && p.payout === p.stake ? '🤝' : p.stake ? '💀' : '🎈'} <@${p.id}>${siteTag(p)} **${p.stake ? signed(p.payout - p.stake) : 'pour le fun'}** · ${betsText(p, g.n)}`);
+  const rows = players(g).map((p) => `${p.payout > p.stake ? '🏆' : p.stake && p.payout === p.stake ? '🤝' : p.stake ? '💀' : '🎈'} <@${p.id}>${siteTag(p)} **${p.stake ? `${signed(p.payout - p.stake)} ${economy.UNIT}` : 'pour le fun'}**\n-# ${betsText(p, g.n)}`);
   const capped = players(g).filter((p) => p.due);
   return embed(COLOR[g.result.color], `🎡 ${g.n} ${g.result.color}`, [
     art ? null : `## ${puck(g.n)}`, listed(rows), `*${phrase(g, rand)}*`,

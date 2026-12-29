@@ -5,7 +5,7 @@
  *
  * Mêmes moteurs que /duel (src/echecs.js, src/puissance4.js, src/duel.js), donc mêmes récompenses, mêmes mises et mêmes délais. Une partie est un seul
  * objet en mémoire : chacun la joue depuis le site ou depuis son message Discord, comme il veut. Un défi lancé ici s'affiche dans
- * le salon du casino (post), sauf choix contraire sur la page, et il y notifie le défié comme /duel ; un coup joué ici met ce message à jour (sync).
+ * le salon du casino (post), sauf choix contraire sur la page, et il y notifie le défié comme /pfc ; un coup joué ici met ce message à jour (sync).
  *
  * La page n'envoie que des intentions. Le serveur vérifie tout, ne donne les coups possibles qu'au joueur au trait, et ne montre le
  * coup de l'autre à pierre-feuille-ciseaux qu'une fois la manche finie.
@@ -143,7 +143,7 @@ function createDuels({ face, players = () => [], post = () => {}, sync = () => {
 
   async function play(user, jeu, b) {
     const engine = ENGINES[jeu];
-    const cd = slash.checkCooldown(engine.COMMAND_NAME, user.id, engine.COOLDOWN_MS); // le même délai que /duel
+    const cd = slash.checkCooldown(engine.COMMAND_NAME, user.id, engine.COOLDOWN_MS); // le même délai que sur Discord
     if (!cd.ok) return { ok: false, error: `Doucement, un défi toutes les ${engine.COOLDOWN_MS / 1000} secondes.` };
     let res;
     let what;

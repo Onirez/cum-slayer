@@ -1,5 +1,5 @@
 'use strict';
-// Phrases préécrites du /duel (aucun modèle). {w} = vainqueur, {l} = perdant (mentions Discord).
+// Phrases préécrites des duels (aucun modèle). {w} = vainqueur, {l} = perdant (mentions Discord).
 const ROUND_WIN = [
   '{w} prend la manche, {l} a joué comme un sac.',
   'Point pour {w}. {l}, même le hasard te déteste.',

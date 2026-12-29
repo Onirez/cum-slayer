@@ -7,6 +7,7 @@
 const crypto = require('crypto');
 const { WEB, newId, createTable } = require('./game_table');
 const economy = require('./economy');
+const appEmojis = require('./app_emojis');
 const replayLog = require('./replay_log');
 
 const COMMAND_NAME = 'mines';
@@ -149,12 +150,18 @@ const PHRASES = {
   timeout: ['Tu t\'es endormi, j\'ai encaissé pour toi.'],
 };
 
+// Tuiles en pixel art (demandées par le créateur le 29 déc. 2026), emojis d'application d'assets/mines-emojis (publiées avec
+// scripts/duel_emojis.js), repli sur les emojis standard. Le jeu reste le même : une case, un bouton.
+const FALLBACK = { mine_tuile: '▫️', mine_diamant: '💎', mine_bombe: '💣', mine_boum: '💥', mine_vide: '▫️' };
+const EMOJI_KEYS = Object.keys(FALLBACK);
+const face = (key) => appEmojis.button(key, FALLBACK[key]);
+const icon = (key) => appEmojis.markup(key, FALLBACK[key]);
 function cell(g, i, done) {
   const custom_id = `mn:c:${g.id}:${i}`;
-  if (g.picks.includes(i)) return { type: 2, style: 3, emoji: { name: '💎' }, custom_id, disabled: true };
-  if (!done) return { type: 2, style: 2, emoji: { name: '▫️' }, custom_id };
-  if (i === g.result.hit) return { type: 2, style: 4, emoji: { name: '💥' }, custom_id, disabled: true };
-  return { type: 2, style: 2, emoji: { name: g.board.has(i) ? '💣' : '▫️' }, custom_id, disabled: true };
+  if (g.picks.includes(i)) return { type: 2, style: 3, emoji: face('mine_diamant'), custom_id, disabled: true };
+  if (!done) return { type: 2, style: 2, emoji: face('mine_tuile'), custom_id };
+  if (i === g.result.hit) return { type: 2, style: 4, emoji: face('mine_boum'), custom_id, disabled: true };
+  return { type: 2, style: 2, emoji: face(g.board.has(i) ? 'mine_bombe' : 'mine_vide'), custom_id, disabled: true };
 }
 function grid(g, done) {
   return [...Array(ROWS).keys()].map((r) => ({ type: 1, components: [...Array(COLS).keys()].map((c) => cell(g, r * COLS + c, done)) }));
@@ -169,12 +176,12 @@ function gameMessage(g, rand = Math.random) {
     content: '',
     embeds: [{
       color: COLOR.playing,
-      title: '💣 Mines',
+      title: `${icon('mine_bombe')} Mines`,
       description: [
         `Partie de <@${g.userId}> · ${g.mines} mine${g.mines > 1 ? 's' : ''} cachée${g.mines > 1 ? 's' : ''} dans ${CELLS} cases`,
-        `💎 ${picks} case${picks > 1 ? 's' : ''} sûre${picks > 1 ? 's' : ''} · mise ${economy.coin()} ${economy.money(g.bet)}`,
-        picks ? `## 💰 Encaisser maintenant : **${fmt(now)}** (${x(multiplier(g.mines, picks))})` : '💰 Choisis une première case.',
-        `➡️ Case suivante : **${fmt(next)}** (${x(shownMult(g, multiplier(g.mines, picks + 1)))}) · risque ${(Math.floor((g.mines * 1000) / (CELLS - picks)) / 10).toLocaleString('fr-FR')} %`,
+        `${icon('mine_diamant')} ${picks} case${picks > 1 ? 's' : ''} sûre${picks > 1 ? 's' : ''}\nMise ${economy.money(g.bet)}`,
+        picks ? `## 💰 **${fmt(now)}** ${economy.UNIT}\nÀ encaisser maintenant · ${x(multiplier(g.mines, picks))}` : '💰 Choisis une première case.',
+        `➡️ Case suivante : **${fmt(next)}** ${economy.UNIT} \n-# ${x(shownMult(g, multiplier(g.mines, picks + 1)))} · risque ${(Math.floor((g.mines * 1000) / (CELLS - picks)) / 10).toLocaleString('fr-FR')} %`,
         `⏱️ Fin du tour <t:${Math.floor(g.deadline / 1000)}:R>`,
         economy.jackpotLine(g.bet),
       ].filter(Boolean).join('\n'),
@@ -200,9 +207,9 @@ function resultMessage(g, rand = Math.random) {
       description: [
         economy.jackpotWonLine(r.jackpots),
         economy.netLine(r.net),
-        `Partie de <@${g.userId}> · ${g.mines} mine${g.mines > 1 ? 's' : ''} · 💎 ${g.picks.length} case${g.picks.length > 1 ? 's' : ''} sûre${g.picks.length > 1 ? 's' : ''}${r.outcome === 'boom' || r.outcome === 'refund' ? '' : ` (${x(r.mult)})`}`,
+        `Partie de <@${g.userId}> · ${g.mines} mine${g.mines > 1 ? 's' : ''} · ${icon('mine_diamant')} ${g.picks.length} case${g.picks.length > 1 ? 's' : ''} sûre${g.picks.length > 1 ? 's' : ''}${r.outcome === 'boom' || r.outcome === 'refund' ? '' : ` (${x(r.mult)})`}`,
         `*${phrase(g, rand)}*`,
-        `${economy.coin()} Mise **${fmt(g.bet)}** → **${signed(r.net)}**${r.jackpots.length ? ` · avec le jackpot **${signed(r.net + r.jackpots.reduce((t, j) => t + j.amount, 0))}**` : ''} · Solde ${economy.money(r.balance)}${broke ? `\n${broke}` : ''}${r.due ? `\n${economy.cappedLine(r.due, r.payout)}` : ''}`,
+        `Mise **${fmt(g.bet)}** ${economy.UNIT} → **${signed(r.net)}** ${economy.UNIT}${r.jackpots.length ? `\nAvec le jackpot **${signed(r.net + r.jackpots.reduce((t, j) => t + j.amount, 0))}** ${economy.UNIT}` : ''}\nSolde ${economy.money(r.balance)}${broke ? `\n${broke}` : ''}${r.due ? `\n${economy.cappedLine(r.due, r.payout)}` : ''}`,
         economy.jackpotLine(g.bet),
         r.no ? `-# Revoir : \`/replay ${r.no}\`` : null,
       ].filter(Boolean).join('\n\n'),
@@ -243,7 +250,8 @@ function commandPayload() {
   };
 }
 
-module.exports = { maxStake,
+module.exports = {
+  EMOJI_KEYS, maxStake,
   COMMAND_NAME, BUTTON_RE, MODAL_RE, CELLS, COLS, MIN_BET, MAX_BET, MIN_MINES, MAX_MINES, DEFAULT_MINES, MAX_PAYOUT, ACTION_MS, COOLDOWN_MS,
   multiplier, cashValue, start, abort, get, busy, of, live, reveal, cashOut, replay, parseBet, sweep, resetForTests,
   phrase, gameMessage, resultMessage, betModal, commandPayload,

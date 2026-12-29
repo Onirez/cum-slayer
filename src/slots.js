@@ -62,7 +62,6 @@ function sweep(now = Date.now()) {
 const NO_PING = { parse: [] };
 const fmt = economy.fmt;
 const x = (m) => `×${m.toLocaleString('fr-FR')}`;
-const signed = (n) => (n > 0 ? `+${fmt(n)}` : n < 0 ? `-${fmt(-n)}` : '±0');
 
 // Emojis d'application (assets/slot-emojis, sl_<symbole>), repli sur un emoji standard.
 const FALLBACK = {
@@ -81,8 +80,7 @@ const PRIZE_NAMES = { x5: '×5', x10: '×10', x20: '×20', mini: 'MINI ×25', mi
 
 const houseGrid = (levels) => gridText(levels.map((c) => c.map((l) => HOUSES[l])));
 
-// Les images d'un tour, dans l'ordre, pour Discord : { grid, text, key }. La grille va dans le texte du message, seule, pour que
-// Discord affiche les emojis en grand ; le reste dans l'encadré. key : grand moment.
+// Les images d'un tour, dans l'ordre, pour Discord : { grid, text, key }. key : grand moment.
 function scenes(g) {
   const k = g.result.scale;
   const m = (v) => x(Math.round(v * k * 100) / 100);
@@ -118,9 +116,13 @@ function frames(g, max = 4) {
 }
 
 const BASE = (g) => ({ title: `${MACHINES[g.machine].emoji} ${MACHINES[g.machine].label}`, footer: { text: `Gain maximal ×${MAX_WIN} · rend 96 % des mises sur la durée` } });
+// Tout est dans le bloc (demandé par le créateur le 29 déc. 2026, la grille au-dessus faisait bizarre) : la machine entre deux
+// traits, emojis en grand, puis ce qui se passe. Les deux parties sont toujours là, pour que le message ne saute pas.
+const big = (grid) => grid.split('\n').map((l) => `# ${l}`).join('\n');
+const reelsFields = (grid, lines) => [{ name: '\u200b', value: big(grid) }, { name: '\u200b', value: lines.filter(Boolean).join('\n') }];
 // Une image en cours de tour : pas de résultat ni de boutons.
 function frameMessage(g, scene) {
-  return { content: scene.grid, embeds: [{ ...BASE(g), color: 0x4f545c, description: [`Partie de <@${g.userId}> · mise **${fmt(g.bet)}**`, scene.text].filter(Boolean).join('\n\n') }], components: [], allowed_mentions: NO_PING };
+  return { content: '', embeds: [{ ...BASE(g), color: 0x4f545c, fields: reelsFields(scene.grid, [`<@${g.userId}> · mise **${fmt(g.bet)}** ${economy.UNIT}`, scene.text]) }], components: [], ruled: true, allowed_mentions: NO_PING };
 }
 const spinning = (g) => {
   const { reels, rows } = MACHINES[g.machine].rules;
@@ -135,19 +137,21 @@ function gameMessage(g) {
   const shown = bonus ? all.filter((s) => s.key).pop() : all.filter((s) => s.grid).pop();
   const broke = economy.brokeText(g.userId);
   return {
-    content: shown.grid,
+    content: '',
+    ruled: true,
     embeds: [{
       ...BASE(g),
       color: r.outcome === 'win' ? 0x57f287 : r.outcome === 'push' ? 0x4f545c : 0xed4245,
-      title: BASE(g).title,
-      description: [
+      fields: reelsFields(shown.grid, [
         economy.jackpotWonLine(r.jackpots),
         economy.netLine(r.net),
-        `Partie de <@${g.userId}>${bonus ? ' · **bonus !**' : ''}`,
+        `<@${g.userId}> · mise **${fmt(g.bet)}** ${economy.UNIT} · ${x(r.mult)}${bonus ? ' · **bonus !**' : ''}`,
         shown.text,
-        `${economy.coin()} Mise **${fmt(g.bet)}** · ${x(r.mult)} → **${signed(r.net)}** · Solde ${economy.money(r.balance)}${broke ? `\n${broke}` : ''}${r.due ? `\n${economy.cappedLine(r.due, r.payout)}` : ''}`,
+        `Solde ${economy.money(r.balance)}`,
+        broke,
+        r.due ? economy.cappedLine(r.due, r.payout) : null,
         economy.jackpotLine(g.bet),
-      ].filter(Boolean).join('\n\n'),
+      ]),
     }],
     components: [{ type: 1, components: [
       { type: 2, style: 3, label: `Relancer (${fmt(g.bet)})`, emoji: { name: '🎰' }, custom_id: `sl:again:${g.id}`, disabled: r.balance < g.bet },

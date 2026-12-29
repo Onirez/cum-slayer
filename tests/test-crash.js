@@ -119,7 +119,7 @@ const h = open(A, 100, { crash: 50 }).game;
 crash.sweep(LAUNCH);
 crash.cash(h.id, A, LAUNCH + 3500);
 ok(h.state === 'done' && h.result.early, 'tout le monde a encaissé : fin sans attendre le crash');
-ok(/ça allait crasher à ×50,00/.test(crash.gameMessage(h).embeds[0].title), 'fin anticipée : point de crash dévoilé');
+ok(crash.gameMessage(h).embeds[0].title === '🛬 Tous encaissés' && /^La fusée allait crasher à \*\*×50,00\*\*\n/.test(crash.gameMessage(h).embeds[0].description), 'fin anticipée : point de crash dévoilé');
 
 // Crash immédiat
 reset();
@@ -172,7 +172,7 @@ m = crash.gameMessage(k, NOW);
 ok(/embarquement/.test(m.embeds[0].title) && m.components[0].components[0].custom_id === `cr:bet:${k.id}` && crash.BUTTON_RE.test(`cr:bet:${k.id}`), 'embarquement : bouton Miser');
 crash.sweep(LAUNCH);
 m = crash.gameMessage(k, LAUNCH + 7000);
-ok(m.embeds[0].title === '🚀 ×2,00' && m.components[0].components[0].custom_id === `cr:cash:${k.id}` && /100 → 200/.test(m.embeds[0].description), 'en vol : multiplicateur et gain possible');
+ok(m.embeds[0].title === '🚀 ×2,00' && m.components[0].components[0].custom_id === `cr:cash:${k.id}` && /100 → 200 ROY/.test(m.embeds[0].description), 'en vol : multiplicateur et gain possible');
 ok(crash.commandPayload().name === 'crash' && crash.commandPayload().dm_permission === false, 'commande /crash');
 ok(crash.sweep(LAUNCH + 31 * 60_000 + 10_000).length >= 0 && crash.get(k.id) && crash.get(k.id).state === 'done', 'crash pendant l\'absence de minuterie : réglé au passage suivant');
 crash.sweep(LAUNCH + 62 * 60_000);
@@ -291,6 +291,20 @@ cash.setBank(0);
 see(cq, LAUNCH + crash.msFor(2));
 r = crash.cash(cq.id, A, LAUNCH + crash.msFor(2) + crash.SEEN_MS);
 ok(r.ok && r.player.payout === 100 && r.player.due === 200 && /n'avait pas assez/.test(JSON.stringify(crash.gameMessage(cq).embeds)), 'banque vidée pendant le vol : gain plafonné, affiché');
+
+// La courbe en emojis, une fois publiés : 6 lignes de 9 cases au-dessus des passagers, l'explosion au crash, et 20 passagers
+// tiennent encore dans la limite de Discord.
+{
+  const emojis = require('../src/app_emojis');
+  emojis.set(crash.EMOJI_KEYS.map((name, i) => ({ name, id: String(1000000000000000000n + BigInt(i)) })));
+  const players = new Map([...Array(20).keys()].map((i) => { const id = String(100000000000000000n + BigInt(i)); return [id, { id, bet: 10000, cashed: null, payout: 0, auto: null, limit: null }]; }));
+  const fly = crash.gameMessage({ id: 'aaaaaaaa', state: 'flying', flyAt: 0, crash: 100, players }, 20_000).embeds[0].description;
+  const rows = fly.split('\n').slice(0, 6);
+  ok(rows.every((r) => [...r.matchAll(/<a?:k\w+:\d+>/g)].length === 9) && rows.join('').includes(':kf:') && fly.length < 4000, 'en vol : la courbe et la fusée, dans la limite');
+  const end = crash.gameMessage({ id: 'aaaaaaaa', state: 'done', crash: 3, players, result: { crash: 3, early: false }, closed: true }).embeds[0].description;
+  ok(end.includes(':kb:') && end.includes(':ktr:') && !end.includes(':kf:'), 'crash : explosion et courbe rouge');
+  emojis.set([]);
+}
 
 fs.rmSync(tmp, { recursive: true, force: true });
 if (fail) { console.log(`${fail} échec(s)`); process.exit(1); }

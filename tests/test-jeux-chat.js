@@ -43,12 +43,12 @@ ok(/<t:\d+:R>/.test(f.author.braquage.prochaine_tentative), 'auteur : prochaine 
 ok(f.others.length === 1 && f.others[0].nom === 'Bob' && /<t:\d+:R>/.test(f.others[0].braquage.a_l_abri_jusqu_a) && !f.others[0].roy.quotidien, 'membre mentionné : ses stats, sans les détails privés du jour');
 const richest = eco.balance(A) > eco.balance(B) ? 'Alice' : 'Bob';
 ok(f.top.roy[0].nom === richest && f.top.roy[0].place === 1 && f.top.roy[0].solde === Math.max(eco.balance(A), eco.balance(B)) && !('elo' in f.author) && !Object.keys(f.top).some((k) => k.startsWith('elo')), 'classement des ROY, plus d\'Elo');
-ok(/carte par carte/.test(f.rules.blackjack) && /tire à 16 et sur 17 souple/.test(f.rules.blackjack) && /×993,28/.test(f.rules.pont) && /40 %/.test(f.rules.braquage) && /plus d'Elo/.test(f.rules.duel) && !f.rules.elo && !f.launch.elo && !('saison' in f), 'règles des jeux, sans saisons');
-ok(/\b0 à 10000/.test(f.launch.blackjack.mise) && /pfc \| echecs \| puissance4/.test(f.launch.duel.jeu) && !/donner|retirer/.test(f.launch.roy.sous_commande) && /classement/.test(f.launch.roy.sous_commande) && 'manches' in f.launch['qui-a-dit'], 'options de lancement tirées des commandes');
+ok(/carte par carte/.test(f.rules.blackjack) && /tire à 16 et sur 17 souple/.test(f.rules.blackjack) && /×993,28/.test(f.rules.pont) && /40 %/.test(f.rules.braquage) && /plus d'Elo/.test(f.rules.duels) && !f.rules.elo && !f.launch.elo && !('saison' in f), 'règles des jeux, sans saisons');
+ok(/\b0 à 10000/.test(f.launch.blackjack.mise) && 'membre' in f.launch.pfc && 'membre' in f.launch.echecs && 'membre' in f.launch.puissance4 && !f.launch.duel && !/donner|retirer/.test(f.launch.roy.sous_commande) && /classement/.test(f.launch.roy.sous_commande) && 'manches' in f.launch['qui-a-dit'], 'options de lancement tirées des commandes');
 ok(f.author.casino && f.author.casino.mines.bilan === 200 && f.author.casino.mines.meilleur_multiplicateur === 3 && !f.others[0].casino, 'bilan casino de l\'auteur');
 ok(/gagnée ou perdue/.test(f.rules.jackpot) && 'jackpot' in f.jackpots && j.wantsGames('il est à combien le jackpot ?'), 'jackpots : règle et montants dans le payload');
-ok(/le gagnant empoche/.test(f.launch.duel.mise) && !/ajouter|retirer/.test(f.launch.roy.sous_commande) && /mises rendues/.test(f.rules.duel), 'mise de duel dans les options, aucune commande pour créer ou retirer des ROY');
-ok(JSON.stringify(f).length < 14_300, `champ games compact (${JSON.stringify(f).length} caractères)`);
+ok(/le gagnant empoche/.test(f.launch.pfc.mise) && !/ajouter|retirer/.test(f.launch.roy.sous_commande) && /mises rendues/.test(f.rules.duels), 'mise de duel dans les options, aucune commande pour créer ou retirer des ROY');
+ok(JSON.stringify(f).length < 14_800, `champ games compact (${JSON.stringify(f).length} caractères)`);
 
 // ---- champ game d'act.sh ----
 const stdin = (game, extra = {}) => JSON.stringify({ channel_id: 'c1', message_id: 'm1', reply: 'Allez.', game, ...extra });
@@ -69,10 +69,10 @@ ok(j.triggerRefusal(trig, 'c1', NOW + j.TRIGGER_MS) === 'old' && j.triggerRefusa
 const p = (g, bal = 3000) => j.parseGame(g, bal);
 ok(JSON.stringify(p({ name: 'blackjack', mise: '2k' })) === JSON.stringify({ ok: true, name: 'blackjack', sub: null, values: { mise: 2000 }, users: {} }), 'mise « 2k »');
 ok(p({ name: '/Blackjack', mise: 'max' }).values.mise === 3000 && p({ name: 'pont' }).values.mise === 100, 'mise « max » (solde) et mise par défaut à 100');
-ok(!('mise' in p({ name: 'echecs' }).values) && !('mise' in p({ name: 'pfc', membre: '123456789012345678' }).values) && p({ name: 'duel', membre: '123456789012345678', mise: 300 }).values.mise === 300, 'duel : pas de mise par défaut, seulement si demandée');
+ok(!('mise' in p({ name: 'echecs' }).values) && !('mise' in p({ name: 'pfc', membre: '123456789012345678' }).values) && p({ name: 'pfc', membre: '123456789012345678', mise: 300 }).values.mise === 300, 'duel : pas de mise par défaut, seulement si demandée');
 ok(p({ name: 'mines', mise: -5 }).ok === false && /invalide/.test(p({ name: 'mines', mise: -5 }).text) && p({ name: 'mines', mise: 100, mines: 16 }).ok === false, 'mise ou nombre de mines hors limites refusés');
-ok(p({ name: 'echecs', niveau: 'Difficile' }).name === 'duel' && p({ name: 'echecs', niveau: 'Difficile' }).values.jeu === 'echecs' && p({ name: 'echecs', niveau: 'Difficile' }).values.niveau === 'difficile', 'alias échecs → /duel jeu:echecs, niveau');
-ok(p({ name: 'duel', jeu: 'Puissance 4', membre: '<@222222222222222222>' }).values.jeu === 'puissance4' && p({ name: 'duel', jeu: 'Puissance 4', membre: '<@222222222222222222>' }).users.membre === B, 'jeu « Puissance 4 », membre en mention');
+ok(p({ name: 'Échecs' }).name === 'echecs' && p({ name: 'pierre-feuille-ciseaux', membre: B }).name === 'pfc', 'jeu nommé avec accent ou en toutes lettres');
+ok(p({ name: 'Puissance 4', membre: '<@222222222222222222>' }).name === 'puissance4' && p({ name: 'p4', membre: '<@222222222222222222>' }).users.membre === B, 'jeu « Puissance 4 », membre en mention');
 ok(p({ name: 'crash', mise: 100, auto: 'x2,5' }).values.auto === 2.5 && p({ name: 'crash', mise: 100, auto: 500 }).ok === false, 'encaissement auto « x2,5 », hors limites refusé');
 ok(p({ name: 'braquage' }).ok === false && /membre/.test(p({ name: 'braquage' }).text), 'braquage sans membre refusé');
 ok(!p({ name: 'pay', membre: B, montant: 50 }).ok && /tapes toi-même/.test(p({ name: 'pay', membre: B, montant: 50 }).text) && p({ name: 'roy', sous_commande: 'stats' }).ok && /\(solde\) ; .*\(stats\)/.test(f.launch.roy.membre) && f.author.casino.mines.gagnees === '1/1', '/pay jamais lancé en parlant ; /roy stats et victoires connus');
@@ -85,7 +85,7 @@ ok(p({ name: 'casse' }).values.mise === 300 && p({ name: 'casse', mise: 1000, ro
 ok(!p({ name: 'roy', sous_commande: 'ajouter', montant: 50 }).ok && /Personne n'en crée/.test(f.rules.roy) && /banque du Royaume/i.test(f.rules.roy) && Number.isInteger(f.banque) && f.monnaie === 'ROY' && /monnaie/.test(f.note), 'personne ne crée de ROY ; banque et monnaie dans le payload');
 ok(p({ name: 'jackpot' }).sub === 'jackpot' && p({ name: 'roy', sous_commande: 'jackpot' }).ok, '/roy jackpot lançable en parlant');
 ok(p({ name: 'solde' }).sub === 'solde' && p({ name: 'roy' }).sub === 'solde' && p({ name: 'cum' }).name === 'roy' && p({ name: 'cum' }).sub === 'solde' && !p({ name: 'elo' }).ok, 'solde, /roy par défaut (et l\'ancien /cum) ; plus de /elo');
-ok(p({ name: 'loto' }).ok === false && p(null).ok === false && p({ name: 'duel', jeu: 'tarot' }).ok === false, 'jeu ou choix inconnus refusés');
+ok(p({ name: 'loto' }).ok === false && p(null).ok === false && p({ name: 'tarot' }).ok === false, 'jeu ou choix inconnus refusés');
 
 fs.rmSync(tmp, { recursive: true, force: true });
 if (fail) { console.log(`${fail} échec(s)`); process.exit(1); }

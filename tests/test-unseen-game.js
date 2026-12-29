@@ -36,7 +36,7 @@ function broken(commandName, values = {}) {
   const cases = [
     ['blackjack', { mise: 200 }], ['mines', { mise: 200 }], ['pont', { mise: 200 }], ['crash', { mise: 200 }],
     ['roulette', { mise: 200, pari: 'rouge' }], ['casse', { mise: 500 }], ['poker', { cave: 500 }], ['chaos', { mise: 200 }],
-    ['duel', { jeu: 'pfc', membre: B, mise: 200 }, duel], ['duel', { jeu: 'echecs', membre: B, mise: 200 }, echecs], ['duel', { jeu: 'puissance4', membre: B, mise: 200 }, puissance4],
+    ['pfc', { membre: B, mise: 200 }, duel], ['echecs', { membre: B, mise: 200 }, echecs], ['puissance4', { membre: B, mise: 200 }, puissance4],
   ];
   for (const [name, values, engine = engines[name]] of cases) {
     eco.useLocal({ bank: 1_000_000, players: { [A]: 5000, [B]: 5000 } });

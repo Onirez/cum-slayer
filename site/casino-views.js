@@ -191,7 +191,7 @@ function duelPage({ user, demo, jeu, state, rules, salle }) {
       ${SAY}
       <div class="cs-sheet" data-sheet hidden></div>`;
   return gamePage({ user, demo, jeu, kind: 'duel', attrs: ` data-duel data-rules="${esc(JSON.stringify(rules.duel))}"`, state, panel, salle, back: `Banque : ${fee} % de la mise`,
-    rule: `${rule} ${jeu === 'pfc' ? 'La' : 'Contre un membre, la'} partie rapporte des ROY aux deux, comme avec /duel${short ? ` (sauf une partie de ${short})` : ''}. Le défi s’affiche aussi sur Discord, sauf si tu choisis « Non » : chacun joue alors sur le site. Mise facultative de ${minStake} à ${fr(maxStake)} chacun : le gagnant empoche tout, moins ${fee} % pour la banque, et une nulle rend les mises.` });
+    rule: `${rule} ${jeu === 'pfc' ? 'La' : 'Contre un membre, la'} partie rapporte des ROY aux deux, comme sur Discord${short ? ` (sauf une partie de ${short})` : ''}. Le défi s’affiche aussi sur Discord, sauf si tu choisis « Non » : chacun joue alors sur le site. Mise facultative de ${minStake} à ${fr(maxStake)} chacun : le gagnant empoche tout, moins ${fee} % pour la banque, et une nulle rend les mises.` });
 }
 
 // Casse, roulette, baccarat, poker et Chaos : une seule table, commune à Discord et au site. site/public/<jeu>.js dessine la partie.

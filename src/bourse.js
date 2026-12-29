@@ -333,7 +333,7 @@ function ranking() {
 }
 
 // ---------- messages Discord ----------
-const BUTTON_RE = /^bourse:(buy|short|sell|me|top|refresh|life|half|all|part|orders|shalf|sall|spart|sorders)(?::(\d+))?$/; // le membre d'un portefeuille affiché
+const BUTTON_RE = /^bourse:(buy|short|sell|me|top|refresh|market|news|life|half|all|part|orders|shalf|sall|spart|sorders)(?::(\d+))?$/; // le membre d'un portefeuille affiché
 const MODAL_RE = /^bourse:modal:(buy|sell|cover|close|orders|short|sorders)$/;
 const NO_PING = { parse: [] };
 const signed = (n) => `${n > 0 ? '+' : n < 0 ? '-' : ''}${economy.fmt(Math.abs(Math.round(n)))}`;
@@ -365,34 +365,36 @@ function barometer() {
 const COINS_FMT = (u) => u.toLocaleString('fr-FR', { maximumFractionDigits: 4 });
 
 // Le cours en gros : on lit ce que vaut un coin.
-const priceLine = (price) => `## 1 ${NAME} = ${economy.coin()} ${economy.fmt(Math.round(price))} ${economy.UNIT}`;
+const priceLine = (price) => `## 1 ${NAME} = ${economy.fmt(Math.round(price))} ${economy.UNIT}`;
 
 // Sur le marché (demandé par le créateur le 27 déc. 2026, pour l'alléger) : les dernières nouvelles dans l'ordre, la plus récente en
 // haut, une ligne courte en petit chacune, sans heure (Discord l'encadre et la fait passer à la ligne).
 const RULE = '━'.repeat(16);
 const newsLines = (news) => news.slice(0, NEWS_SHOWN).map((n) => `-# ${dot(n.pct)} **${pct(n.pct)}** · ${n.text}`).join('\n');
-// Le marché : public, avec la courbe des 24 h (ajoutée en image par src/slash_games.js).
+// Le message public en onglets (demandé par le créateur le 29 déc. 2026, trop d'informations d'un bloc) : le cours et sa courbe,
+// les nouvelles, les traders, depuis le début. components : ce qu'on peut faire, sous chaque onglet.
+const TABS = [['market', 'Cours', '💹'], ['news', 'Actus', '📰'], ['top', 'Traders', '👥'], ['life', 'Historique', '📊']];
+const tabs = (tab) => [{ type: 1, components: TABS.map(([key, label, emoji]) => btn(key, label, key === tab ? 1 : 2, emoji)) }];
+const TRADE = () => [btn('buy', 'Long', 3, '🐂'), btn('short', 'Short', 4, '🐻'), btn('sell', 'Fermer', 2, '💰'), btn('me', 'Mon portefeuille', 2, '💼')];
+const view = (tab, embed, extra = []) => ({ content: '', embeds: [embed], tabs: tabs(tab), components: [{ type: 1, components: [...TRADE(), ...extra] }], allowed_mentions: NO_PING });
+// Le cours : avec la courbe des 24 h (ajoutée en image par src/slash_games.js).
 function marketMessage(now = Date.now()) {
   const q = quote(now);
-  return {
-    content: '',
-    embeds: [{
-      color: q.day >= 0 ? 0x3be38b : 0xff6480,
-      title: `📈 ${NAME} · la bourse du Royaume`,
-      description: [
-        priceLine(q.price),
-        `${moveDot(q.hour)} **1 h** ${pct(q.hour)} · ${moveDot(q.day)} **24 h** ${pct(q.day)}`,
-        `⬆️ ${economy.fmt(Math.round(q.high))} · ⬇️ ${economy.fmt(Math.round(q.low))} · marché ${q.mood}`,
-      ].join('\n'),
-      // Un trait au-dessus de chaque bloc : le cours, les traders, les nouvelles se lisent à part.
-      fields: [{ name: RULE, value: `**Baromètre des traders**\n${barometer()}` },
-        ...(q.news.length ? [{ name: RULE, value: `**Dernières nouvelles**\n${newsLines(state().news)}` }] : [])],
-      image: { url: 'attachment://bourse.png' },
-      footer: { text: `Long : tu gagnes s'il monte · short : s'il baisse · 50/50 en moyenne · frais ${FEE * 100} % à l'entrée et à la sortie` },
-    }],
-    components: [{ type: 1, components: [btn('buy', 'Long', 3, '📈'), btn('short', 'Short', 4, '📉'), btn('sell', 'Fermer', 2, '💰'), btn('me', 'Mon portefeuille', 2, '💼'), btn('top', 'Classement', 2, '🏆')] }, { type: 1, components: [btn('life', 'Depuis le début', 2, '📊'), btn('refresh', 'Actualiser', 2, '🔄')] }],
-    allowed_mentions: NO_PING,
-  };
+  return view('market', {
+    color: q.day >= 0 ? 0x3be38b : 0xff6480,
+    title: `📈 ${NAME} · la bourse du Royaume`,
+    description: [
+      priceLine(q.price),
+      `${moveDot(q.hour)} **1 h** ${pct(q.hour)} · ${moveDot(q.day)} **24 h** ${pct(q.day)}`,
+      `⬆️ ${economy.fmt(Math.round(q.high))} ${economy.UNIT} · ⬇️ ${economy.fmt(Math.round(q.low))} ${economy.UNIT}\nMarché ${q.mood}`,
+    ].join('\n'),
+    image: { url: 'attachment://bourse.png' },
+    footer: { text: `Long : gagne si ça monte · Short : si ça baisse · frais ${FEE * 100} % à l'achat et à la vente` },
+  }, [btn('refresh', 'Actualiser', 2, '🔄')]);
+}
+function newsMessage() {
+  const { news } = state();
+  return view('news', { color: 0xfee75c, title: `📰 ${NAME} · dernières nouvelles`, description: news.length ? newsLines(news) : 'Rien pour le moment.' });
 }
 // Alerte : publique, sans ping, avec de quoi réagir.
 function alertMessage(change, now = Date.now()) {
@@ -409,18 +411,16 @@ function alertMessage(change, now = Date.now()) {
         `-# \`/${COMMAND_NAME}\` pour la courbe`,
       ].filter(Boolean).join('\n'),
     }],
-    components: [{ type: 1, components: [btn('buy', 'Long', 3, '📈'), btn('short', 'Short', 4, '📉'), btn('sell', 'Fermer', 2, '💰'), btn('me', 'Mon portefeuille', 2, '💼')] }],
+    components: [{ type: 1, components: TRADE() }],
     allowed_mentions: NO_PING,
   };
 }
-// Depuis le début : à la place du marché, « Retour » le ramène (courbe ajoutée par src/slash_games.js).
+// Depuis le début : l'onglet « Historique » (courbe ajoutée par src/slash_games.js).
 function lifeMessage(now = Date.now()) {
   const l = lifetime(now);
   const day = (t) => `<t:${Math.floor(t / 1000)}:d>`;
   const n = (v) => economy.fmt(Math.round(v));
-  return {
-    content: '',
-    embeds: [{
+  return view('life', {
       color: l.change >= 0 ? 0x3be38b : 0xff6480,
       title: `📊 ${NAME} · depuis le début`,
       description: [
@@ -434,12 +434,9 @@ function lifeMessage(now = Date.now()) {
         `🏦 **Frais à la banque** · ${n(l.fees)}`,
       ].join('\n'),
       image: { url: 'attachment://bourse.png' },
-    }],
-    components: [{ type: 1, components: [BACK] }],
-    allowed_mentions: NO_PING,
-  };
+  });
 }
-// Les vues prennent la place du marché dans le même message ; « Retour » le ramène.
+// Le portefeuille prend la place du marché dans le même message ; « Retour » le ramène.
 const BACK = btn('refresh', 'Retour', 2, '↩️');
 // Portefeuille, à la place du marché (demandé par le créateur le 27 déc. 2026) : ses boutons de vente ne servent qu'à son membre.
 // note : ce qui vient d'être fait (achat, vente, ordres).
@@ -450,16 +447,16 @@ function walletMessage(id, { name = null, note = null } = {}) {
   const orders = (l) => [l.take ? `gain auto à **${n(l.take)}**` : null, l.stop ? `stop à **${n(l.stop)}**` : null].filter(Boolean).join(' · ') || 'aucun';
   const open = p.units || short.units;
   const lines = [
-    ...(open ? [`## ${economy.coin()} ${n(p.value + short.value)} ${economy.UNIT}`, `Cours : ${n(state().price)}`] : [`Aucune position en ${NAME}.`]),
+    ...(open ? [`## ${n(p.value + short.value)} ${economy.UNIT}`, `Cours : ${n(state().price)} ${economy.UNIT}`] : [`Aucune position en ${NAME}.`]),
     ...(p.units ? [
       `📈 **Long** · ${COINS_FMT(p.units)} ${NAME} = ${n(p.value)} ${economy.UNIT}`,
-      `${dot(p.latent)} ${signed(p.latent)} (acheté ${n(p.cost)}, tu toucherais ${n(p.cash)}) · 🤖 ${orders(p)}`,
+      `${dot(p.latent)} ${signed(p.latent)} ${economy.UNIT} (acheté ${n(p.cost)} ${economy.UNIT}, tu toucherais ${n(p.cash)} ${economy.UNIT}) · 🤖 ${orders(p)}`,
     ] : []),
     ...(short.units ? [
       `📉 **Short** · ${COINS_FMT(short.units)} ${NAME} à découvert depuis ${n(short.entry)} = ${n(short.value)} ${economy.UNIT}`,
-      `${dot(short.latent)} ${signed(short.latent)} (misé ${n(short.cost)}, tu toucherais ${n(short.cash)}) · fermé d'office à ${n(short.liquidation)} · 🤖 ${orders(short)}`,
+      `${dot(short.latent)} ${signed(short.latent)} ${economy.UNIT} (misé ${n(short.cost)} ${economy.UNIT}, tu toucherais ${n(short.cash)} ${economy.UNIT}) · fermé d'office à ${n(short.liquidation)} ${economy.UNIT} · 🤖 ${orders(short)}`,
     ] : []),
-    `${dot(p.realized)} **Déjà encaissé** · ${signed(p.realized)}`,
+    `${dot(p.realized)} **Déjà encaissé** · ${signed(p.realized)} ${economy.UNIT}`,
   ];
   // Peu de boutons (demandé par le créateur le 27 déc. 2026) : « Fermer » ouvre la fenêtre où l'on choisit la part de chaque côté.
   const both = p.units && short.units;
@@ -469,7 +466,7 @@ function walletMessage(id, { name = null, note = null } = {}) {
   ];
   const rows = [
     ...(open ? [[btn(`part:${id}`, 'Fermer', 4, '💰'), ...autos]] : []),
-    [btn('buy', 'Long', 3, '📈'), btn('short', 'Short', 4, '📉'), BACK],
+    [btn('buy', 'Long', 3, '🐂'), btn('short', 'Short', 4, '🐻'), BACK],
   ];
   return {
     content: '',
@@ -482,15 +479,11 @@ function walletMessage(id, { name = null, note = null } = {}) {
 function topMessage() {
   const rows = ranking();
   const price = economy.fmt(Math.round(state().price));
-  const long = (r) => (r.units ? `\n-# 📈 ${COINS_FMT(r.units)} ${NAME} au cours de ${price} = ${economy.fmt(r.value)} ${economy.UNIT} (acheté ${economy.fmt(r.cost)})` : '');
-  const short = (s) => (s.units ? `\n-# 📉 ${COINS_FMT(s.units)} ${NAME} à découvert depuis ${economy.fmt(Math.round(s.entry))} = ${economy.fmt(s.value)} ${economy.UNIT} (misé ${economy.fmt(s.cost)})` : '');
+  const long = (r) => (r.units ? `\n-# 📈 ${COINS_FMT(r.units)} ${NAME} au cours de ${price} ${economy.UNIT} = ${economy.fmt(r.value)} ${economy.UNIT} (acheté ${economy.fmt(r.cost)} ${economy.UNIT})` : '');
+  const short = (s) => (s.units ? `\n-# 📉 ${COINS_FMT(s.units)} ${NAME} à découvert depuis ${economy.fmt(Math.round(s.entry))} ${economy.UNIT} = ${economy.fmt(s.value)} ${economy.UNIT} (misé ${economy.fmt(s.cost)} ${economy.UNIT})` : '');
   const line = (r, i) => `${economy.rank(i)} <@${r.id}> · **${signed(r.total)}** ${economy.UNIT}${long(r)}${short(r.short)}`;
-  return {
-    content: '',
-    embeds: [{ color: 0xfee75c, title: '🏆 Les meilleurs traders', description: rows.length ? rows.map(line).join('\n') : 'Personne n\'a encore investi.' }],
-    components: [{ type: 1, components: [BACK] }],
-    allowed_mentions: NO_PING,
-  };
+  const list = rows.length ? rows.map(line).join('\n') : 'Personne n\'a encore investi.';
+  return view('top', { color: 0xfee75c, title: '🏆 Les meilleurs traders', description: `**Baromètre des traders**\n${barometer()}`, fields: [{ name: RULE, value: list }] });
 }
 const input = (id, label, placeholder, required, value) => ({ type: 1, components: [{ type: 4, custom_id: id, label, style: 1, placeholder, required, max_length: 10, ...(value ? { value } : {}) }] });
 const ORDER_INPUTS = [input('take', 'Vendre tout seul à +… % (facultatif)', 'ex. 10', false), input('stop', 'Vendre tout seul à -… % (facultatif)', 'ex. 5', false)];
@@ -525,7 +518,7 @@ const WHY = {
   jail: () => '🚔 En prison, on n\'achète pas. Tu peux encore vendre.',
   amount: () => `Montant entre ${MIN_TRADE} et ${economy.fmt(MAX_TRADE)} ${economy.UNIT}.`,
   order: (r) => (r.short ? 'Ordres du short : gain à 1 à 90 % de baisse, stop à 1 à 75 % de hausse, ou rien.' : 'Ordres : de 1 à 1 000 % de hausse, de 1 à 90 % de baisse, ou rien.'),
-  cap: (r) => `Un membre détient au plus ${economy.fmt(MAX_HELD)} : il te reste ${economy.fmt(r.max)}.`,
+  cap: (r) => `Un membre détient au plus ${economy.fmt(MAX_HELD)} : il te reste ${economy.fmt(r.max)} ${economy.UNIT}.`,
   market: (r) => `La banque ne peut pas couvrir plus : ${r.max ? `${economy.fmt(r.max)} au plus en ce moment.` : 'le marché est complet pour l\'instant.'}`,
   funds: (r) => `Pas assez de ${economy.UNIT} : il te reste ${economy.fmt(r.balance)}.`,
   empty: (r) => (r.short ? 'Tu n\'as pas de short.' : `Tu n'as pas de ${NAME}.`),
@@ -534,8 +527,8 @@ const WHY = {
   bank: () => 'La banque n\'a pas de quoi te racheter pour l\'instant : réessaie plus tard.',
 };
 const whyText = (res) => economy.moneyWhy(res) || (WHY[res.reason] || (() => 'Ordre refusé.'))(res);
-const boughtText = (r) => (r.short ? `📉 Short de **${economy.fmt(r.amount)}** ${economy.UNIT} : ${COINS_FMT(r.units)} ${NAME} à découvert à ${economy.fmt(Math.round(r.price))} (frais ${economy.fmt(r.fee)}).` : `🛒 Acheté pour **${economy.fmt(r.amount)}** ${economy.UNIT} : ${COINS_FMT(r.units)} ${NAME} à ${economy.fmt(Math.round(r.price))} (frais ${economy.fmt(r.fee)}).`);
-const soldText = (r) => `💰 ${r.short ? 'Short fermé' : 'Vendu'} : **${economy.fmt(r.payout)}** ${economy.UNIT} au cours de ${economy.fmt(Math.round(r.price))} (${signed(r.gain)}).`;
+const boughtText = (r) => (r.short ? `📉 Short de **${economy.fmt(r.amount)}** ${economy.UNIT} : ${COINS_FMT(r.units)} ${NAME} à découvert à ${economy.fmt(Math.round(r.price))} ${economy.UNIT} (frais ${economy.fmt(r.fee)} ${economy.UNIT}).` : `🛒 Acheté pour **${economy.fmt(r.amount)}** ${economy.UNIT} : ${COINS_FMT(r.units)} ${NAME} à ${economy.fmt(Math.round(r.price))} (frais ${economy.fmt(r.fee)}).`);
+const soldText = (r) => `💰 ${r.short ? 'Short fermé' : 'Vendu'} : **${economy.fmt(r.payout)}** ${economy.UNIT} au cours de ${economy.fmt(Math.round(r.price))} ${economy.UNIT} (${signed(r.gain)} ${economy.UNIT}).`;
 
 function commandPayload() {
   return { name: COMMAND_NAME, description: `La bourse du Royaume : long ou short sur le ${NAME} avec tes ${economy.UNIT}`, dm_permission: false };
@@ -544,12 +537,12 @@ function commandPayload() {
 module.exports = {
   ALERT, NEWS_SHOWN, onAlert, COMMAND_NAME, NAME, START, FEE, MIN_TRADE, MAX_TRADE, MAX_HELD, SHORT_STOP, TICK_MS, SWING, SWING_MAX, BUTTON_RE, MODAL_RE,
   setLog, resetForTests, setVoiceCount, pulse, heat, move, sweep, heist, casino, buy, sell, setOrders, position, marketValue, quote, newsPage, series, lifetime, ranking,
-  marketMessage, lifeMessage, walletMessage, topMessage, modal, closeKind, closeBoth, sentiment, barometer, EMOJI_KEYS, parsePct, parsePart, whyText, boughtText, soldText, commandPayload,
+  marketMessage, newsMessage, lifeMessage, walletMessage, topMessage, modal, closeKind, closeBoth, sentiment, barometer, EMOJI_KEYS, parsePct, parsePart, whyText, boughtText, soldText, commandPayload,
 };
 
 economy.onCasino(casino);
 economy.balanceExtra((id) => {
   const p = position(id);
   const value = p.value + p.short.value;
-  return value ? `📈 **Bourse** · ${economy.fmt(value)} en ${NAME} (${signed(p.latent + p.short.latent)})` : null;
+  return value ? `📈 **Bourse** · ${economy.fmt(value)} ${economy.UNIT} en ${NAME} (${signed(p.latent + p.short.latent)} ${economy.UNIT})` : null;
 });
