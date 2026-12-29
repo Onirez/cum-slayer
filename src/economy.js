@@ -672,6 +672,23 @@ function refundCrowns(doc, now = Date.now()) {
 }
 // Chaque mention d'un membre dans un message de jeu porte sa couronne (demandé par le créateur le 28 déc. 2026), sauf skip (le bot)
 // et tant que les emojis ne sont pas publiés. Un texte qui dépasserait la limite de Discord reste tel quel.
+// La pièce partout (demandé par le créateur le 29 déc. 2026) : devant chaque montant « 1 250 ROY » qui ne l'a pas, et à la place de 🪙.
+// Seulement quand la pièce est publiée : sinon le message reste tel quel.
+const BARE_AMOUNT = /(?<![\d\u202f\u00a0+\-*])(?<!(?:<:roy\w*:\d+>|🪙) ?)(?:\*\*)?[+-]?\d[\d\u202f\u00a0]*(?:\*\*)? ROY(?![\wÀ-ÿ])/g;
+function coins(m) {
+  const icon = coin();
+  if (!icon.startsWith('<')) return m;
+  const add = (text, max = 4000) => {
+    const out = String(text).replaceAll('🪙', icon).replace(BARE_AMOUNT, (amount) => `${icon} ${amount}`);
+    return out.length <= max ? out : text;
+  };
+  return {
+    ...m,
+    content: m.content && add(m.content, 2000),
+    ...(m.components && { components: v2.mapText(m.components, (t) => add(t)) }),
+    ...(m.embeds && { embeds: m.embeds.map((b) => ({ ...b, ...(b.title && { title: add(b.title, 256) }), ...(b.description && { description: add(b.description, 4096) }), ...(b.fields && { fields: b.fields.map((f) => ({ ...f, value: add(f.value, 1024) })) }), ...(b.footer && { footer: { ...b.footer, text: add(b.footer.text, 2048) } }) })) }),
+  };
+}
 function crowned(m, skip = null) {
   const { players } = load();
   const add = (text, max) => {
@@ -1289,7 +1306,7 @@ function shopMessage(userId, stats = {}) {
   const owned = new Set(p.titles || []);
   const width = fmt(CUSTOM_TITLE.price).length;
   // Prix (ou état) dans une étiquette à largeur fixe, puis l'icône : 👑 porté, ✅ à toi, 🏷️ à acheter.
-  const cell = (key, price, have = owned.has(key)) => `\`${(have ? 'à toi' : fmt(price)).replace(/\s/g, ' ').padStart(width, ' ')}\` ${p.title === key ? '👑' : have ? '✅' : '🏷️'}`;
+  const cell = (key, price, have = owned.has(key)) => `\`${(have ? 'à toi' : fmt(price)).replace(/\s/g, ' ').padStart(width, ' ')}\` ${p.title === key ? '👑' : have ? '✅' : coin()}`;
   const titles = TITLES.map((t) => `${cell(t.key, t.price)} ${t.label}`);
   const custom = owned.has(CUSTOM_TITLE.key);
   const earned = EARNED.map((t) => (owned.has(t.key) ? cell(t.key, 0) : `\`${`${Math.min(t.stat === 'crown' ? crownLevel(p) : stats[t.stat] || 0, t.need)}/${t.need}`.padStart(width, ' ')}\` 🔒`) + ` ${t.label} · ${t.need} ${t.unit}`);
@@ -1302,18 +1319,18 @@ function shopMessage(userId, stats = {}) {
       { name: '👑 Couronnes', value: [
         CROWN_KEYS.map((_, i) => crownIcon(i + 1)).join(' '),
         `Tu portes ${crownIcon(level)} **${crownName(level)}** (niveau ${level} sur ${CROWNS.length})`,
-        next <= CROWNS.length ? `\`${fmt(crownPrice(next)).replace(/\s/g, ' ').padStart(width, ' ')}\` 🏷️ ${crownIcon(next)} ${crownName(next)}` : 'C\'est la dernière : personne ne fait mieux.',
+        next <= CROWNS.length ? `\`${fmt(crownPrice(next)).replace(/\s/g, ' ').padStart(width, ' ')}\` ${coin()} ${crownIcon(next)} ${crownName(next)}` : 'C\'est la dernière : personne ne fait mieux.',
         `-# La marron est offerte à tous, chaque rang coûte plus que le précédent · \`/roy couronne\``,
         ...(kings.length ? kings.map(([id, q], i) => `${MEDALS[i]} <@${id}> ${crownIcon(q.crowns)}`) : ['-# Personne n\'est encore monté.']),
       ].filter(Boolean).join('\n') },
-      { name: '🌧️ Pluie de ROY', value: `\`/roy pluie\` : ${RAIN_AMOUNTS.map(fmt).join(' · ')}\n-# Tu paies, les autres ramassent pendant 10 min. La banque garde 20 %.` },
-      { name: '🏷️ Titres', value: `${titles.join('\n')}\n-# \`/roy titre\` pour acheter ou porter un titre, affiché à côté de ton nom dans /roy solde et /roy classement` },
+      { name: '🌧️ Pluie de ROY', value: `\`/roy pluie\` : ${RAIN_AMOUNTS.map(fmt).join(' · ')} ${coin()}\n-# Tu paies, les autres ramassent pendant 10 min. La banque garde 20 %.` },
+      { name: '🏷️ Titres', value: `${titles.join('\n')}\n-# \`/roy titre\` pour acheter ou porter un titre, affiché à côté de ton nom dans \`/roy solde\` et \`/roy classement\`` },
       { name: '🔒 Titres à débloquer', value: `${earned.join('\n')}\n-# Pas à vendre : ils se gagnent avec \`/casse\` ou avec la couronne` },
       { name: '✏️ Titre personnalisé', value: `${cell(CUSTOM_TITLE.key, CUSTOM_TITLE.price)} ${custom ? `*${p.customTitle}*` : 'Ton propre texte'}\n-# ${CUSTOM_MAX} caractères · unique, personne d'autre ne peut le prendre · texte modifiable gratuitement\n-# \`/roy titre\` choix ${CUSTOM_TITLE.label}, option texte` },
       { name: '🃏 Joker de série', value: `${cell('joker', JOKER_PRICE, Number(p.joker || 0) >= perks(level).jokers)} ${p.joker ? (Number(p.joker) > 1 ? `${Number(p.joker)} prêts à servir` : 'Prêt à servir') : 'Sauve ta série une fois si tu rates un jour'}\n-# ${perks(level).jokers > 1 ? '2 au plus en réserve' : 'Un seul à la fois'} · \`/roy joker\`` },
       { name: '✨ Avantages de ta couronne', value: [perksText(level), next <= CROWNS.length ? `-# Au rang suivant : ${perksText(next)}` : null].filter(Boolean).join('\n') },
     ],
-    footer: { text: '👑 porté · ✅ à toi · 🏷️ à acheter · 🔒 à débloquer' },
+    footer: { text: `👑 porté · ✅ à toi · ${coin()} à acheter · 🔒 à débloquer` },
   });
 }
 // La boutique en onglets sur le même message, avec des boutons pour acheter et un menu pour les titres (demandé par le créateur le
@@ -1323,7 +1340,7 @@ const SHOP_MODAL_RE = /^shop:perso:(\d{15,20})$/;
 const SHOP_TABS = [['couronnes', 'Couronnes', '👑'], ['titres', 'Titres', '🏷️'], ['bonus', 'Bonus', '🃏']]; // noms courts : une ligne sur téléphone
 function titleMenu(userId, stats, p) {
   const owned = new Set(p.titles || []);
-  const option = (t, state) => ({ label: t.label, value: t.key, description: p.title === t.key ? 'Porté' : owned.has(t.key) ? 'À toi : le porter' : state, emoji: { name: p.title === t.key ? '👑' : owned.has(t.key) ? '✅' : state.includes('/') ? '🔒' : '🏷️' } });
+  const option = (t, state) => ({ label: t.label, value: t.key, description: p.title === t.key ? 'Porté' : owned.has(t.key) ? 'À toi : le porter' : state, emoji: p.title === t.key ? { name: '👑' } : owned.has(t.key) ? { name: '✅' } : state.includes('/') ? { name: '🔒' } : appEmojis.button('roy', '🪙') });
   const options = [
     ...TITLES.map((t) => option(t, `${fmt(t.price)} ${UNIT}`)),
     option(CUSTOM_TITLE, `${fmt(CUSTOM_TITLE.price)} ${UNIT} · ton texte`),
@@ -1346,7 +1363,7 @@ function shopPage(userId, stats = {}, tab = 'couronnes') {
     v2.sep(), v2.text(rain),
   ];
   return v2.message(full.color, [
-    v2.text(`### ${full.title}`, full.description.replace(/^Ton solde : (.*)$/m, '## $1')),
+    v2.text(`### ${full.title}`, full.description.replace(/^Ton solde : \*\*(.*)\*\*(.*)$/m, `# ${coin()} $1$2`)),
     v2.row(...SHOP_TABS.map(([k, label, emoji]) => button(k === key ? 1 : 2, label, emoji, `shop:tab:${k}:${userId}`))),
     v2.sep(), ...body,
   ]);
@@ -1556,7 +1573,7 @@ function commandPayload() {
 module.exports = {
   COMMAND_NAME, BUTTON_RE, UNIT, DAILY, CHIP, EMOJI_KEYS, TALK, TALK_EVERY_MS, TALK_DAILY_CAP, fmt, money, coin,
   overview, jail, jailedUntil, JAIL_TEXT, BAIL, bail, bailMessage, EARNED, unlockTitle, noteTeamHeist, MEDALS, plural, CASINO, recordCasino, recentGames, casinoOf, summary, nextDailyAt, nextDaily,
-  coinMise, coinGain, coinPerte, netLine, SHOP_BUTTON_RE, SHOP_RE, SHOP_MODAL_RE, shopPage, titleModal, needsText, TAB_BUTTON_RE, AWAY, INVITE, mayDaily: (id) => mayDaily(id, load().players[id]), invest, divest, grant, onCasino, onBalance, bankView, balanceExtra, history, syncGifts, curveMessage, CURVE_BUTTON_RE, BACK_BUTTON_RE, open, onVoid, useLocal, flush, refresh, fresh, balance, hasAccount, bank, maxWin, charge, hold, refund, settle, settleTable, transfer, reward, noReward, moneyWhy, closedFor,
+  coinMise, coinGain, coinPerte, netLine, SHOP_BUTTON_RE, SHOP_RE, SHOP_MODAL_RE, shopPage, coins, titleModal, needsText, TAB_BUTTON_RE, AWAY, INVITE, mayDaily: (id) => mayDaily(id, load().players[id]), invest, divest, grant, onCasino, onBalance, bankView, balanceExtra, history, syncGifts, curveMessage, CURVE_BUTTON_RE, BACK_BUTTON_RE, open, onVoid, useLocal, flush, refresh, fresh, balance, hasAccount, bank, maxWin, charge, hold, refund, settle, settleTable, transfer, reward, noReward, moneyWhy, closedFor,
   DUEL_FEE, shareOn, winShare, sharePct, maxStake, crownPrice, crownsOf, crowned, shopView, buyCrown, crownMessage, buyAskMessage, BUY_BUTTON_RE, crownQuote, titleQuote, crownName, perks, perksOf, perksText, refundCrowns, CROWNS, CROWN_KEYS, CROWN_UP_KEYS, RAIN_AMOUNTS, splitHold, RICH_BANK, payPot, TITLES, NO_TITLE, CUSTOM_TITLE, CUSTOM_MAX, cleanTitle: cleanTitleText, chooseTitle, STREAK_STEP, STREAK_MAX, JOKER_PRICE, buyJoker, jokerMessage, LOAN, LOAN_DUE, LOAN_LATE, LOAN_MAX_DUE, LOAN_UNDER, borrow, loanMessage, LOAN_BUTTON_RE, loanButtons, loanRow, brokeText, RETURNS, statsMessage, PAY_NAME, payPayload, takeBankReport, shopMessage, titleMessage, casinoBoards, casinoBoardMessage, onBigWin, bigWinMessage, jackpotsNow, jackpotWins, onJackpot, jackpotLine, jackpotWonLine, jackpotNewsMessage, jackpotMessage, siteButtons, siteRow, dailyOffer, claimDaily, ladder, load, parseBet, give, talk, resetTalkForTests,
   balanceMessage, dailyMessage, giveMessage, leaderboardMessage, bankMessage, cappedLine, bankShort, commandPayload,
 };
