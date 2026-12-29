@@ -9,6 +9,7 @@
  *                                             redirect = SITE_BASE_URL + /auth/callback
  *   SESSION_SECRET                            HMAC key for the session cookie
  *   SITE_GUILD_ID                             default 1095123126746099834 (Le Royaume)
+ *   CASINO_GUILDS                             servers whose members may log in for the casino only (src/config.js)
  *   SITE_DEMO=1                               allow the fake demo login (mockup only)
  *
  * The Discord access token is used once (fetch user + guild list) and dropped;
@@ -16,6 +17,7 @@
  */
 
 const crypto = require('crypto');
+const config = require('../src/config');
 
 const COOKIE = 'cs_session';
 const STATE_COOKIE = 'cs_oauth_state';
@@ -40,6 +42,7 @@ function createAuth(env = process.env) {
   const clientSecret = env.DISCORD_CLIENT_SECRET || '';
   const baseUrl = (env.SITE_BASE_URL || '').replace(/\/$/, '');
   const guildId = env.SITE_GUILD_ID || '1095123126746099834';
+  const casinoGuildIds = env.CASINO_GUILDS === undefined ? config.CASINO_GUILDS : String(env.CASINO_GUILDS).split(',').map((s) => s.trim()).filter(Boolean);
   const oauthReady = Boolean(clientId && clientSecret && baseUrl);
   const demo = !oauthReady && /^(1|on|true)$/i.test(String(env.SITE_DEMO || ''));
   // A random per-process key is fine for the demo; production must set SESSION_SECRET.
@@ -109,14 +112,14 @@ function createAuth(env = process.env) {
     if (!meR.ok || !gR.ok) return { ok: false, reason: 'exchange', returnTo };
     const me = await meR.json();
     const guilds = await gR.json();
-    if (!Array.isArray(guilds) || !guilds.some((g) => String(g.id) === guildId)) return { ok: false, reason: 'not_member', returnTo };
+    if (!Array.isArray(guilds) || !guilds.some((g) => String(g.id) === guildId || casinoGuildIds.includes(String(g.id)))) return { ok: false, reason: 'not_member', returnTo };
     return {
       ok: true, returnTo,
       user: { id: String(me.id), name: me.global_name || me.username, avatar: me.avatar ? `https://cdn.discordapp.com/avatars/${me.id}/${me.avatar}.png?size=128` : null },
     };
   }
 
-  return { oauthReady, demo, configured: Boolean(secret) && (oauthReady || demo), issue, current, logout, clearState, loginRedirect, callback, guildId };
+  return { oauthReady, demo, configured: Boolean(secret) && (oauthReady || demo), issue, current, logout, clearState, loginRedirect, callback, guildId, casinoGuildIds };
 }
 
 module.exports = { createAuth, parseCookies };

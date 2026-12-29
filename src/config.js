@@ -83,6 +83,9 @@ const config = {
   siteBaseUrl: () => String(process.env.SITE_BASE_URL || 'https://cum-slayer-bridge.fly.dev').replace(/\/$/, ''),
   siteOn: () => ['1', 'on', 'true'].includes(String(process.env.SITE || 'off').trim().toLowerCase()),
   ALLOWED_GUILDS: envList('ALLOWED_GUILDS', ['1095123126746099834']),
+  // Serveurs ouverts au casino seulement (ROY Community, demandé par le créateur le 29 déc. 2026) : commandes du casino et site
+  // du casino, rien d'autre (ni IA, ni vocal, ni modération, ni pages du Royaume).
+  CASINO_GUILDS: envList('CASINO_GUILDS', ['1587412031756304457']),
   BOT_ALIASES: envList('BOT_ALIASES', ['cûm slayer', 'cum slayer', 'slayer']),
 
   // Documented example channel IDs for the production guild (used by tests).

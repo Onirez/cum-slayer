@@ -811,7 +811,7 @@ onServer.set((id) => {
     const g = client.guilds.cache.get(gid);
     if (!g || !(g.memberCount > 0) || g.members.cache.size < g.memberCount || g.members.cache.has(id)) return true;
   }
-  return false;
+  return config.CASINO_GUILDS.some((gid) => client.guilds.cache.get(gid)?.members.cache.has(id));
 });
 
 // Le saluteur vocal (plus bas) appelle la voix automatique, qui lui demande son état : lecture différée.
@@ -991,6 +991,10 @@ async function refreshDuelEmojis(c) {
 async function registerSlashCommands(c) {
   refreshDuelEmojis(c);
   setInterval(() => refreshDuelEmojis(c), 30 * 60_000).unref();
+  const casinoCommands = [
+    duel.commandPayload(), economy.commandPayload(), economy.payPayload(), bourse.commandPayload(), braquage.commandPayload(), casse.commandPayload(), blackjack.commandPayload(),
+    mines.commandPayload(), cascade.commandPayload(), slots.commandPayload(), pont.commandPayload(), hilo.commandPayload(), baccarat.commandPayload(), crashGame.commandPayload(), rouletteGame.commandPayload(), pokerGame.commandPayload(), chaosGame.commandPayload(), replay.commandPayload(),
+  ];
   try {
     await slash.registerGuildCommands({
       applicationCommands: c.application.commands,
@@ -999,11 +1003,11 @@ async function registerSlashCommands(c) {
         restart.commandPayload(), slash.statsPayload(), slash.fichePayload(),
         rafaleMod.commandPayload(), rafaleMod.massacreCommandPayload(), modelSwitchMod.commandPayload(),
         modelProvenanceMod.commandPayload(), silenceMod.commandPayload(),
-        protegeMod.commandPayload(), mesDonnees.commandPayload(), duel.commandPayload(), economy.commandPayload(), economy.payPayload(), bourse.commandPayload(), braquage.commandPayload(), casse.commandPayload(), blackjack.commandPayload(),
-        mines.commandPayload(), cascade.commandPayload(), slots.commandPayload(), pont.commandPayload(), hilo.commandPayload(), baccarat.commandPayload(), crashGame.commandPayload(), rouletteGame.commandPayload(), pokerGame.commandPayload(), chaosGame.commandPayload(), replay.commandPayload(), reflexe.commandPayload(), quiadit.commandPayload(),
+        protegeMod.commandPayload(), mesDonnees.commandPayload(), ...casinoCommands, reflexe.commandPayload(), quiadit.commandPayload(),
       ],
       log,
     });
+    await slash.registerGuildCommands({ applicationCommands: c.application.commands, guildIds: config.CASINO_GUILDS, commands: casinoCommands, log });
   } catch (err) {
     log(`slash command registration failed: ${err.message}`);
   }
@@ -1622,6 +1626,7 @@ function createSiteSafe() {
     const site = require('../site/server').createSite({
       dataDir: config.DATA_DIR,
       viewerAccess: createDiscordAccess(client, allowedGuilds),
+      guestAccess: createDiscordAccess(client, new Set(config.CASINO_GUILDS)),
       contextFor: createHofContext(client, allowedGuilds),
       isPinnedChannel,
       adminIds: [config.CREATOR_ID, ...config.SITE_ADMIN_IDS],
@@ -1651,9 +1656,9 @@ function createSiteSafe() {
       log,
       health: () => ({ ready: GATEWAY_OFF || client.isReady(), gateway: GATEWAY_OFF ? 'off' : 'on' }),
       version: process.env.SITE_BOT_VERSION || null,
-      memberIds: () => [...new Set([...allowedGuilds].flatMap((gid) => [...(client.guilds.cache.get(gid)?.members?.cache?.keys() || [])]))],
+      memberIds: () => [...new Set([...allowedGuilds, ...config.CASINO_GUILDS].flatMap((gid) => [...(client.guilds.cache.get(gid)?.members?.cache?.keys() || [])]))],
       memberInfo: (id) => {
-        for (const gid of allowedGuilds) {
+        for (const gid of [...allowedGuilds, ...config.CASINO_GUILDS]) {
           const m = client.guilds.cache.get(gid)?.members?.cache?.get(String(id));
           if (m) {
             const top = m.roles?.hoist || (m.roles?.highest && m.roles.highest.id !== gid ? m.roles.highest : null);

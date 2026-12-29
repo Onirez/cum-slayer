@@ -346,6 +346,18 @@ crash.resetForTests();
   member = false;
   res = await post({ jeu: 'pont', action: 'etat' });
   ok(res.status === 302 && /erreur=membership/.test(res.headers.get('location')), 'plus membre du Royaume : refusé');
+  // Serveur du casino seul (ROY Community) : le casino, et rien du Royaume.
+  active = createSite({ dataDir: tmp, casino: true, env: { SITE_DEMO: '1' }, demoMembers: [A, B], viewerAccess: async () => null, guestAccess: async () => () => false });
+  const guest = (await login(A.id)).headers.get('set-cookie').split(';')[0];
+  const as = (p) => fetch(base + p, { headers: { cookie: guest }, redirect: 'manual' });
+  const lobby = await as('/casino');
+  const shown = await lobby.text();
+  ok(lobby.status === 200 && !/href="\/(?:membres|hall-of-fame|classement|guide|moi)?"/.test(shown), 'invité : le casino, sans aucun lien vers le Royaume');
+  for (const p of ['/', '/membres', `/membres/${B.id}`, '/hall-of-fame', '/classement', '/moi', '/guide', '/admin/logs']) {
+    const r = await as(p);
+    ok(r.status === 302 && r.headers.get('location') === '/casino', `invité : ${p} renvoie au casino`);
+  }
+  active = site;
   member = true;
   active = off;
   const cookie2 = (await login(A.id)).headers.get('set-cookie').split(';')[0];
