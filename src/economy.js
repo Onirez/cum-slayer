@@ -846,7 +846,7 @@ const CASINO = { blackjack: '♠️ Blackjack', mines: '💣 Mines', pont: '🌉
 const RECENT_MAX = 40;
 const MULT_GAMES = new Set(['mines', 'pont', 'hilo', 'crash', 'roulette', 'cascade', 'slots']);
 // Dans les messages, l'as de pique des cartes du bot (fond blanc) : le ♠️ de Discord, presque noir, ne se voit pas en thème sombre.
-const gameIcon = (k) => (k === 'blackjack' ? appEmojis.markup('c_a_s', '♠️') : CASINO[k].split(' ')[0]);
+const gameIcon = (k) => appEmojis.markup(`jeu_${k}`, k === 'blackjack' ? appEmojis.markup('c_a_s', '♠️') : CASINO[k].split(' ')[0]);
 const gameName = (k) => CASINO[k].slice(CASINO[k].indexOf(' ') + 1);
 // web : partie jouée sur le site, dont un gros gain est annoncé sur Discord (onBigWin).
 // Renvoie les jackpots que la partie a fait tomber, payés en plus de son gain et comptés avec lui.
@@ -1108,6 +1108,12 @@ const fmt = (n) => Number(n).toLocaleString('fr-FR');
 // « **1 250** ROY » (gras) ou « 1 250 ROY ».
 const money = (n, bold = true) => (bold ? `**${fmt(n)}** ${UNIT}` : `${fmt(n)} ${UNIT}`);
 const MEDALS = ['🥇', '🥈', '🥉'];
+// Emojis des classements et des jeux (assets/board-emojis, demandés par le créateur le 29 déc. 2026) ; repli standard.
+const TOPS = { top_bilan: '📈', top_gain: '💰', top_mult: '✖️', top_perte: '📉' };
+const BOARD_KEYS = [...Object.keys(CASINO).map((k) => `jeu_${k}`), ...Array.from({ length: 10 }, (_, i) => `rang_${i + 1}`), ...Object.keys(TOPS)];
+// La place d'un classement (i à partir de 0).
+const rank = (i, fallback = `\`${String(i + 1).padStart(2, ' ')}.\``) => appEmojis.markup(`rang_${i + 1}`, MEDALS[i] || fallback);
+const topName = (key, label) => `${appEmojis.markup(key, TOPS[key])} ${label}`;
 const GAMES = ['/blackjack', '/mines', '/pont', '/crash'];
 const CHALLENGES = ['/duel', '/braquage', '/casse'];
 const CARDS = ['/poker', '/chaos', '/cascade', '/hilo'];
@@ -1201,18 +1207,18 @@ const BOARD_RE = /^board:(tab|game):(?:(riches|casino|braqueurs):)?(\d{15,20})$/
 const BOARDS = [['riches', 'Riches'], ['casino', 'Casino'], ['braqueurs', 'Braqueurs']];
 const boardTabs = (tab, ownerId) => ({ type: 1, components: BOARDS.map(([key, label]) => ({ type: 2, style: key === tab ? 1 : 2, label, emoji: key === 'riches' ? appEmojis.button('roy', '🪙') : { name: key === 'casino' ? '🎰' : '🔫' }, custom_id: `board:tab:${key}:${ownerId}` })) });
 // face : avatar du premier. Le premier en grand, une ligne par personne ensuite, puis sa place s'il n'est pas dans les dix.
-function leaderboardMessage(doc = load(), viewerId = null, face = null) {
+function leaderboardMessage(doc = load(), viewerId = null) {
   const all = ladder(doc);
   const rows = all.slice(0, TOP);
   const mine = viewerId ? all.findIndex((p) => p.id === viewerId) : -1;
-  const line = (p, i) => (i === 0 ? `### ${MEDALS[0]} <@${p.id}>${titleTag(doc.players[p.id])}\n### ${coin()} ${fmt(p.balance)} ${UNIT}`
-    : i < 3 ? `${MEDALS[i]} <@${p.id}>${titleTag(doc.players[p.id])} · ${money(p.balance)}` : `\`${String(i + 1).padStart(2, ' ')}.\` <@${p.id}> · ${money(p.balance)}`);
+  // Une ligne par personne, la même pour tous ; la pièce après le montant (pas sous la médaille).
+  const line = (p, place, title, you = '') => `${place} <@${p.id}>${title ? titleTag(doc.players[p.id]) : ''}${you} · **${fmt(p.balance)}** ${coin()}`;
   const description = [
-    rows.length ? rows.map(line).join('\n') : known() ? `Personne n'a encore de ${UNIT}.` : moneyWhy({ reason: 'api' }),
-    mine >= TOP ? `\n\`${mine + 1}.\` <@${viewerId}>${titleTag(doc.players[viewerId])} (toi) · ${money(all[mine].balance)}\n-# Encore ${fmt(rows[TOP - 1].balance - all[mine].balance + 1)} ${UNIT} pour le top ${TOP}` : null,
+    rows.length ? rows.map((p, i) => line(p, rank(i), i < 3)).join('\n') : known() ? `Personne n'a encore de ${UNIT}.` : moneyWhy({ reason: 'api' }),
+    mine >= TOP ? `\n${line(all[mine], `\`${mine + 1}.\``, true, ' (toi)')}\n-# Encore ${fmt(rows[TOP - 1].balance - all[mine].balance + 1)} ${UNIT} pour le top ${TOP}` : null,
     known() ? `\n-# ${bankLine(doc)}` : null,
   ].filter(Boolean).join('\n');
-  return { ...msg({ color: 0xfee75c, title: '🏆 Les plus riches', description, ...(face && { thumbnail: { url: face } }) }), ...(viewerId && { tabs: [boardTabs('riches', viewerId)] }), ...(rows.length && { lead: 2 }) };
+  return { ...msg({ color: 0xfee75c, title: `${coin()} Les plus riches`, description }), ...(viewerId && { tabs: [boardTabs('riches', viewerId)] }) };
 }
 const signedMoney = (n) => (n > 0 ? `+${fmt(n)}` : n < 0 ? `-${fmt(-n)}` : '±0');
 // /roy solde sur le bot : la banque, son relevé du jour (membres encore sur le serveur) et les derniers braquages.
@@ -1331,7 +1337,7 @@ function shopMessage(userId, stats = {}) {
         `Tu portes ${crownIcon(level)} **${crownName(level)}** (niveau ${level} sur ${CROWNS.length})`,
         next <= CROWNS.length ? `\`${fmt(crownPrice(next)).replace(/\s/g, ' ').padStart(width, ' ')}\` ${coin()} ${crownIcon(next)} ${crownName(next)}` : 'C\'est la dernière : personne ne fait mieux.',
         `-# La marron est offerte à tous, chaque rang coûte plus que le précédent · \`/roy couronne\``,
-        ...(kings.length ? kings.map(([id, q], i) => `${MEDALS[i]} <@${id}> ${crownIcon(q.crowns)}`) : ['-# Personne n\'est encore monté.']),
+        ...(kings.length ? kings.map(([id, q], i) => `${rank(i)} <@${id}> ${crownIcon(q.crowns)}`) : ['-# Personne n\'est encore monté.']),
       ].filter(Boolean).join('\n') },
       { name: '🌧️ Pluie de ROY', value: `\`/roy pluie\` : ${RAIN_AMOUNTS.map(fmt).join(' · ')} ${coin()}\n-# Tu paies, les autres ramassent pendant 10 min. La banque garde 20 %.` },
       { name: '🏷️ Titres', value: `${titles.join('\n')}\n-# \`/roy titre\` pour acheter ou porter un titre, affiché à côté de ton nom dans \`/roy solde\` et \`/roy classement\`` },
@@ -1494,21 +1500,21 @@ function casinoBoards(game = null) {
 }
 function casinoBoardMessage(game = null, ownerId = null) {
   const { keys, net, best, mult, lost } = casinoBoards(game);
-  const list = (arr, line) => arr.slice(0, 3).map((r, i) => `${MEDALS[i] || `${i + 1}.`} ${line(r)}`).join('\n');
+  const list = (arr, line) => arr.slice(0, 3).map((r, i) => `${rank(i, `${i + 1}.`)} ${line(r)}`).join('\n');
   const tag = (k) => (keys.length > 1 && k ? ` ${gameIcon(k)}` : '');
   const fields = [
-    { name: '📈 Meilleurs bilans', value: list(net, (r) => `<@${r.id}> **${signedMoney(r.net)}**`) },
-    { name: '💰 Plus gros gains (une partie)', value: list(best, (r) => `<@${r.id}> **+${fmt(r.best.v)}**${tag(r.best.k)}`) },
-    { name: '✖️ Meilleurs multiplicateurs', value: list(mult, (r) => `<@${r.id}> **${multText(r.mult.v)}**${tag(r.mult.k)}`) },
-    { name: '📉 Plus grosses pertes', value: list(lost, (r) => `<@${r.id}> **${signedMoney(r.net)}**`) },
+    { name: topName('top_bilan', 'Meilleurs bilans'), value: list(net, (r) => `<@${r.id}> **${signedMoney(r.net)}**`) },
+    { name: topName('top_gain', 'Plus gros gains (une partie)'), value: list(best, (r) => `<@${r.id}> **+${fmt(r.best.v)}**${tag(r.best.k)}`) },
+    { name: topName('top_mult', 'Meilleurs multiplicateurs'), value: list(mult, (r) => `<@${r.id}> **${multText(r.mult.v)}**${tag(r.mult.k)}`) },
+    { name: topName('top_perte', 'Plus grosses pertes'), value: list(lost, (r) => `<@${r.id}> **${signedMoney(r.net)}**`) },
   ].filter((f) => f.value);
-  const menu = ownerId && { type: 1, components: [{ type: 3, custom_id: `board:game:${ownerId}`, placeholder: 'Choisir un jeu', options: [{ label: 'Tous les jeux', value: 'all', default: !game }, ...Object.keys(CASINO).map((k) => ({ label: gameName(k), value: k, default: k === game }))] }] };
+  const menu = ownerId && { type: 1, components: [{ type: 3, custom_id: `board:game:${ownerId}`, placeholder: 'Choisir un jeu', options: [{ label: 'Tous les jeux', value: 'all', default: !game }, ...Object.keys(CASINO).map((k) => ({ label: gameName(k), value: k, default: k === game, emoji: appEmojis.button(`jeu_${k}`, CASINO[k].split(' ')[0]) }))] }] };
   return { ...msg({
     color: 0xfee75c, title: `🎰 Classement casino · ${keys.length > 1 ? 'tous les jeux' : `${gameIcon(keys[0])} ${gameName(keys[0])}`}`,
     description: fields.length ? 'Parties jouées avec une mise (pas les parties à 0).' : 'Personne n\'a encore joué au casino.',
     ...(fields.length ? { fields } : {}),
     footer: { text: 'Bilan casino de /roy solde · membres encore sur le serveur' },
-  }), ...(menu && { tabs: [boardTabs('casino', ownerId), menu] }) };
+  }), ...(menu && { tabs: [boardTabs('casino', ownerId), menu] }), spaced: true };
 }
 
 // /roy stats (demandé par le créateur le 23 déc. 2026) : par jeu de casino, parties gagnées, gains, pertes et part des mises
@@ -1583,7 +1589,7 @@ function commandPayload() {
 
 module.exports = {
   COMMAND_NAME, BUTTON_RE, UNIT, DAILY, CHIP, EMOJI_KEYS, TALK, TALK_EVERY_MS, TALK_DAILY_CAP, fmt, money, coin,
-  overview, jail, jailedUntil, JAIL_TEXT, BAIL, bail, bailMessage, EARNED, unlockTitle, noteTeamHeist, MEDALS, plural, CASINO, recordCasino, recentGames, casinoOf, summary, nextDailyAt, nextDaily,
+  overview, jail, jailedUntil, JAIL_TEXT, BAIL, bail, bailMessage, EARNED, unlockTitle, noteTeamHeist, MEDALS, BOARD_KEYS, rank, plural, CASINO, recordCasino, recentGames, casinoOf, summary, nextDailyAt, nextDaily,
   coinMise, coinGain, coinPerte, netLine, SHOP_BUTTON_RE, SHOP_RE, SHOP_MODAL_RE, shopPage, BOARD_RE, boardTabs, coins, titleModal, needsText, TAB_BUTTON_RE, AWAY, INVITE, mayDaily: (id) => mayDaily(id, load().players[id]), invest, divest, grant, onCasino, onBalance, bankView, balanceExtra, history, syncGifts, curveMessage, CURVE_BUTTON_RE, BACK_BUTTON_RE, open, onVoid, useLocal, flush, refresh, fresh, balance, hasAccount, bank, maxWin, charge, hold, refund, settle, settleTable, transfer, reward, noReward, moneyWhy, closedFor,
   DUEL_FEE, shareOn, winShare, sharePct, maxStake, crownPrice, crownsOf, crowned, shopView, buyCrown, crownMessage, buyAskMessage, BUY_BUTTON_RE, crownQuote, titleQuote, crownName, perks, perksOf, perksText, refundCrowns, CROWNS, CROWN_KEYS, CROWN_UP_KEYS, RAIN_AMOUNTS, splitHold, RICH_BANK, payPot, TITLES, NO_TITLE, CUSTOM_TITLE, CUSTOM_MAX, cleanTitle: cleanTitleText, chooseTitle, STREAK_STEP, STREAK_MAX, JOKER_PRICE, buyJoker, jokerMessage, LOAN, LOAN_DUE, LOAN_LATE, LOAN_MAX_DUE, LOAN_UNDER, borrow, loanMessage, LOAN_BUTTON_RE, loanButtons, loanRow, brokeText, RETURNS, statsMessage, PAY_NAME, payPayload, takeBankReport, shopMessage, titleMessage, casinoBoards, casinoBoardMessage, onBigWin, bigWinMessage, jackpotsNow, jackpotWins, onJackpot, jackpotLine, jackpotWonLine, jackpotNewsMessage, jackpotMessage, siteButtons, siteRow, dailyOffer, claimDaily, ladder, load, parseBet, give, talk, resetTalkForTests,
   balanceMessage, dailyMessage, giveMessage, leaderboardMessage, bankMessage, cappedLine, bankShort, commandPayload,

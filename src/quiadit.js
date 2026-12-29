@@ -140,7 +140,6 @@ function sweep(now = Date.now()) {
 
 // ---------- messages ----------
 const NO_PING = { parse: [] };
-const MEDALS = ['🥇', '🥈', '🥉'];
 const clean = (s) => String(s).replace(/[*_`~|>\\]/g, '');
 const quoteBlock = (text) => text.split('\n').map((l) => `> ${l}`).join('\n');
 const pick = (list, rand = Math.random) => list[Math.floor(rand() * list.length)];
@@ -186,7 +185,7 @@ function resultMessage(g) {
   const r = g.result;
   const rows = r.ranking.slice(0, 10).map((p, i) => {
     const a = r.awards.get(p.id);
-    return `${MEDALS[i] || `${i + 1}.`} <@${p.id}> · **${p.points}** manche${p.points > 1 ? 's' : ''}${a ? (a.roy ? ` · +${a.roy} ${economy.UNIT}` : ` · ${economy.noReward(p.id)}`) : ''}`;
+    return `${economy.rank(i, `${i + 1}.`)} <@${p.id}> · **${p.points}** manche${p.points > 1 ? 's' : ''}${a ? (a.roy ? ` · +${a.roy} ${economy.UNIT}` : ` · ${economy.noReward(p.id)}`) : ''}`;
   });
   const solo = !r.counted && r.ranking.length ? `Partie solo : pas de point ni de ${economy.UNIT} (${MIN_PLAYERS} joueurs minimum).` : null;
   return {

@@ -1734,15 +1734,13 @@ function createGames({ client, log, slashAllowed }) {
     if (economy.needsText(userId, key)) { await interaction.showModal(economy.titleModal(userId)).catch(failed); return; }
     await pickTitle(interaction, key);
   }
-  // Les classements : l'avatar du premier à côté des plus riches ; onglets et menu à celui qui a demandé, les autres en privé.
+  // Les classements : onglets et menu à celui qui a demandé, les autres en privé.
   async function board(interaction, tab, game = null) {
     const userId = interaction.user.id;
     if (tab === 'casino') return economy.casinoBoardMessage(game, userId);
     if (tab === 'braqueurs') return braquage.boardMessage(userId);
     await economy.fresh(null); // tout le monde
-    const first = economy.ladder()[0];
-    const who = first ? await memberOf(interaction, first.id) : null;
-    return economy.leaderboardMessage(undefined, userId, who?.avatar);
+    return economy.leaderboardMessage(undefined, userId);
   }
   async function handleBoardView(interaction, action, tab, ownerId) {
     if (!(await allowed(interaction))) return;

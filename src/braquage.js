@@ -154,7 +154,7 @@ const stats = () => load().stats;
 function boardMessage(ownerId = null) {
   const rows = Object.entries(load().stats).filter(([id]) => onServer.here(id)).map(([id, s]) => ({ id, ...s }))
     .sort((a, b) => b.loot - a.loot || b.wins - a.wins || a.tries - b.tries).slice(0, 10);
-  const line = (r, i) => `${economy.MEDALS[i] || `\`${String(i + 1).padStart(2, ' ')}.\``} <@${r.id}> · ${economy.money(r.loot)} · ${r.wins}/${r.tries} réussis${r.betrayals ? ` · 🗡️ ${economy.plural(r.betrayals, 'trahison')}` : ''}`;
+  const line = (r, i) => `${economy.rank(i)} <@${r.id}> · ${economy.money(r.loot)} · ${r.wins}/${r.tries} réussis${r.betrayals ? ` · 🗡️ ${economy.plural(r.betrayals, 'trahison')}` : ''}`;
   return {
     content: '',
     embeds: [{ color: 0xfee75c, title: '🔫 Les meilleurs braqueurs', description: rows.length ? rows.map(line).join('\n') : 'Aucun braquage depuis l\'ouverture du classement. `/braquage` ou `/casse` pour commencer.', footer: { text: 'Butin total de /braquage et /casse, depuis le 23 décembre 2026' } }],

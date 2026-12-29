@@ -484,7 +484,7 @@ function topMessage() {
   const price = economy.fmt(Math.round(state().price));
   const long = (r) => (r.units ? `\n-# 📈 ${COINS_FMT(r.units)} ${NAME} au cours de ${price} = ${economy.fmt(r.value)} ${economy.UNIT} (acheté ${economy.fmt(r.cost)})` : '');
   const short = (s) => (s.units ? `\n-# 📉 ${COINS_FMT(s.units)} ${NAME} à découvert depuis ${economy.fmt(Math.round(s.entry))} = ${economy.fmt(s.value)} ${economy.UNIT} (misé ${economy.fmt(s.cost)})` : '');
-  const line = (r, i) => `${economy.MEDALS[i] || `\`${String(i + 1).padStart(2, ' ')}.\``} <@${r.id}> · **${signed(r.total)}** ${economy.UNIT}${long(r)}${short(r.short)}`;
+  const line = (r, i) => `${economy.rank(i)} <@${r.id}> · **${signed(r.total)}** ${economy.UNIT}${long(r)}${short(r.short)}`;
   return {
     content: '',
     embeds: [{ color: 0xfee75c, title: '🏆 Les meilleurs traders', description: rows.length ? rows.map(line).join('\n') : 'Personne n\'a encore investi.' }],
