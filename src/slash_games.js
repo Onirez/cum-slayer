@@ -380,9 +380,9 @@ function createGames({ client, log, slashAllowed }) {
   // solde et de bilan, tant que Discord laisse modifier la réponse (15 min). Une modification au plus toutes les 2 s.
   const WATCH_MS = 14 * 60_000;
   const watched = new Map(); // membre -> { interaction, who, until, timer }
-  function watch(id, interaction, who, claimed = null) { // claimed : la ligne du quotidien ou du prêt pris à l'instant, gardée
+  function watch(id, interaction, who, claimed = null, tab = 'solde') { // claimed : la ligne du quotidien ou du prêt pris à l'instant, gardée ; tab : l'onglet affiché
     clearTimeout(watched.get(id)?.timer);
-    watched.set(id, { interaction, who, claimed, until: Date.now() + WATCH_MS, timer: null });
+    watched.set(id, { interaction, who, claimed, tab, until: Date.now() + WATCH_MS, timer: null });
     if (watched.size > 200) watched.delete(watched.keys().next().value);
   }
   const unwatch = (id) => { clearTimeout(watched.get(id)?.timer); watched.delete(id); };
@@ -393,7 +393,7 @@ function createGames({ client, log, slashAllowed }) {
     w.timer = setTimeout(() => {
       w.timer = null;
       if (watched.get(id) !== w) return;
-      balanceOpts(w.interaction.guildId, id, w.who, w.claimed).then((o) => w.interaction.editReply(o)).catch(() => unwatch(id));
+      balanceOpts(w.interaction.guildId, id, w.who, w.claimed, w.tab).then((o) => w.interaction.editReply(o)).catch(() => unwatch(id));
     }, 2000);
     w.timer.unref?.();
   });
@@ -429,7 +429,7 @@ function createGames({ client, log, slashAllowed }) {
     const link = (t) => t.replace(/`\/([a-z-]+)( [a-z-]+)?`/g, (all, name, sub = '') => (ids.has(name) ? `</${name}${sub}:${ids.get(name)}>` : all));
     return { ...message, components: v2.mapText(message.components, link) };
   }
-  const balanceOpts = async (guildId, id, who, claimed = null) => duelOpts(await linked(economy.balanceMessage(id, who, undefined, claimed), guildId));
+  const balanceOpts = async (guildId, id, who, claimed = null, tab = 'solde') => duelOpts(await linked(economy.balanceMessage(id, who, undefined, claimed, tab), guildId));
 
   // « Boutique » sous un solde : la boutique de qui clique, en privé.
   async function handleShopButton(interaction) {
@@ -462,13 +462,17 @@ function createGames({ client, log, slashAllowed }) {
       await interaction.editReply({ ...shown, attachments: [], files: [{ attachment: balanceChart.png(res.points), name: 'courbe.png' }] });
     } catch (err) { failed(err); await sorry('Courbe indisponible pour l\'instant.'); }
   }
-  async function handleBackButton(interaction, ownerId) {
+  // Les onglets sous un solde (et « Retour » depuis la courbe) changent le message ; les autres voient l'onglet en privé.
+  async function handleTabButton(interaction, tab, ownerId) {
     if (!(await allowed(interaction))) return;
-    if (!holds(interaction, ownerId)) { await priv(interaction, 'Ce solde n\'est pas le tien : `/roy solde` pour voir le tien.'); return; }
+    const mine = holds(interaction, ownerId);
     await economy.fresh(ownerId);
     const who = await memberOf(interaction, ownerId);
-    await interaction.update({ ...(await balanceOpts(interaction.guildId, ownerId, who)), attachments: [] }).catch((err) => log(`roy back button failed: ${err.message}`));
-    watch(ownerId, interaction, who);
+    const shown = await balanceOpts(interaction.guildId, ownerId, who, null, tab);
+    const failed = (err) => log(`roy tab button failed: ${err.message}`);
+    if (!mine) { await interaction.reply({ ...shown, components: v2.mapButtons(shown.components, (list) => list.filter((x) => x.style === 5 || /^cum:courbe:/.test(x.custom_id || ''))), flags: shown.flags | 64 }).catch(failed); return; }
+    await interaction.update({ ...shown, attachments: [] }).catch(failed);
+    watch(ownerId, interaction, who, null, tab);
   }
 
   // ---- /bourse (src/bourse.js) : un seul message public, dont les boutons changent la vue ; seuls les refus sont privés ----
@@ -1765,7 +1769,9 @@ function createGames({ client, log, slashAllowed }) {
     const cv = economy.CURVE_BUTTON_RE.exec(id);
     if (cv) { await handleCurveButton(interaction, cv[1]); return true; }
     const bk = economy.BACK_BUTTON_RE.exec(id);
-    if (bk) { await handleBackButton(interaction, bk[1]); return true; }
+    if (bk) { await handleTabButton(interaction, 'solde', bk[1]); return true; }
+    const tb = economy.TAB_BUTTON_RE.exec(id);
+    if (tb) { await handleTabButton(interaction, tb[1], tb[2]); return true; }
     const ln = economy.LOAN_BUTTON_RE.exec(id);
     if (ln) { await handleLoanButton(interaction, ln[1], ln[2]); return true; }
     const p4 = puissance4.BUTTON_RE.exec(id);

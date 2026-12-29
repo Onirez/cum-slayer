@@ -25,7 +25,7 @@ const usermem = require('../src/usermem');
 const duel = require('../src/duel');
 
 // Sous un solde, « Courbe » reste toujours : plus aucun autre bouton.
-const onlyCurve = (m) => buttons(m).every((b) => /^cum:(courbe:|boutique$)/.test(b.custom_id));
+const onlyCurve = (m) => buttons(m).every((b) => /^cum:(courbe:|boutique$|vue:|solde:)/.test(b.custom_id));
 (async () => {
   const client = new EventEmitter();
   client.user = { id: '999' };
@@ -305,7 +305,12 @@ const onlyCurve = (m) => buttons(m).every((b) => /^cum:(courbe:|boutique$)/.test
   client.emit('interactionCreate', sub(A, 'roy', 'solde'));
   await wait();
   assert.ok(/ ROY/.test(txt(last().reply)) && last().reply.flags === 32768, '/roy solde : public');
-  assert.ok(txt(last().reply).includes('</roy jackpot:77>') && txt(last().reply).includes('</roy classement:77>') && txt(last().reply).includes('`/blackjack`'), '/roy solde : commandes connues cliquables, les autres en texte');
+  client.emit('interactionCreate', button(A, `cum:vue:jeux:${A}`));
+  await wait();
+  assert.ok(txt(last().update).includes('</roy jackpot:77>') && txt(last().update).includes('</roy classement:77>') && txt(last().update).includes('`/blackjack`') && !/Quotidien\*\*/.test(txt(last().update)), '/roy solde, onglet Jeux : commandes connues cliquables, les autres en texte');
+  client.emit('interactionCreate', button(A, `cum:solde:${A}`));
+  await wait();
+  assert.ok(/Quotidien\*\*/.test(txt(last().update)) && !txt(last().update).includes('/blackjack'), '/roy solde : retour à l\'onglet Solde');
   client.emit('interactionCreate', sub(A, 'roy', 'solde', { id: '999', bot: true }));
   await wait();
   assert.ok(!last().reply.flags && /Banque du Royaume/.test(last().reply.embeds[0].title), '/roy solde sur le bot : la banque');
@@ -459,7 +464,7 @@ const onlyCurve = (m) => buttons(m).every((b) => /^cum:(courbe:|boutique$)/.test
     [how, m] = await click(A, `cum:courbe:${D1}`);
     assert.ok(how === 'private' && !buttons(m).length, 'courbe du solde d\'un autre : en privé');
     [m] = await click(A, `cum:solde:${D1}`);
-    assert.ok(m.flags === 64, '« Retour » : seulement pour qui a la main');
+    assert.ok(m.flags & 64 && !buttons(m).some((b) => /^cum:(vue|solde|quotidien)/.test(b.custom_id)), 'onglet du solde d\'un autre : en privé, sans toucher au message');
   }
   client.emit('interactionCreate', button(D1, dailyId));
   await wait();

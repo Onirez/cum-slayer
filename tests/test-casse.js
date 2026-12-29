@@ -9,6 +9,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'casse-'));
 process.env.ECONOMY_FILE = path.join(tmp, 'economy.json');
 process.env.BRAQUAGE_FILE = path.join(tmp, 'braquage.json');
 const eco = require('../src/economy');
+const { tabs } = require('./v2-view');
 let cash = eco.useLocal({ bank: 1_000_000 });
 const braquage = require('../src/braquage');
 const casse = require('../src/casse');
@@ -224,7 +225,7 @@ const jailedRob = braquage.rob({ thiefId: A, targetId: C, now: NOW + H });
 eco.jail(A, Date.now() + H);
 const jailed = ['blackjack', 'mines', 'pont'].map((m) => require(`../src/${m}`).start({ userId: A, channelId: 'c1', bet: 100 }).reason);
 ok(jailed.every((r) => r === 'jail') && require('../src/crash').open({ channelId: 'c1', userId: A, bet: 100 }).reason === 'jail' && require('../src/mines').start({ userId: A, channelId: 'c1', bet: 0 }).ok, 'en prison : pas de casino, sauf avec une mise de 0');
-ok(/Prison/.test(JSON.stringify(eco.balanceMessage(A).components)) && eco.summary(A).jail, 'prison affichée dans le solde');
+ok(/Prison/.test(JSON.stringify(tabs(eco, A).components)) && eco.summary(A).jail, 'prison affichée dans le solde');
 
 // Repérage et fuite ratés, aucun vote, alarme.
 const quick = (setup) => { reset(); const x = squad('perceuse', [[A, 'cerveau', 1000], [B, 'bras', 1000]]); setup(x); return x; };
@@ -322,7 +323,7 @@ ok(eco.chooseTitle(A, 'perceur').reason === 'locked' && /`\s+4\/5` 🔒 Perceur 
 g = heist(0.2); fs.writeFileSync(process.env.BRAQUAGE_FILE, keep);
 pickAll(g, ['share', 'betray', 'share']);
 ok(g.result.stolen && g.result.unlocked.map((u) => `${u.id}:${u.label}`).sort().join() === `${A}:Perceur de coffres,${B}:Judas` && /débloque le titre \*\*Judas/.test(T(casse.gameMessage(g))), '5e casse réussi : Perceur de coffres ; 3e trahison : Judas');
-ok(!eco.unlockTitle(A, 'perceur') && eco.chooseTitle(A, 'perceur').action === 'wear' && /Perceur de coffres/.test(JSON.stringify(eco.balanceMessage(A))) && eco.chooseTitle(C, 'perso', 'jùdas').reason === 'taken', 'accordé une fois, portable, et réservé');
+ok(!eco.unlockTitle(A, 'perceur') && eco.chooseTitle(A, 'perceur').action === 'wear' && /Perceur de coffres/.test(JSON.stringify(tabs(eco, A))) && eco.chooseTitle(C, 'perso', 'jùdas').reason === 'taken', 'accordé une fois, portable, et réservé');
 
 // ---- argent : plafonds et redémarrage ----
 reset(4000);

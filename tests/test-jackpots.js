@@ -7,7 +7,7 @@ const path = require('path');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'jackpots-'));
 process.env.ECONOMY_FILE = path.join(tmp, 'economy.json');
-const { txt } = require('./v2-view');
+const { txt, tabs } = require('./v2-view');
 const eco = require('../src/economy');
 const jackpots = require('../src/jackpots');
 const mines = require('../src/mines');
@@ -111,7 +111,7 @@ require('../src/on_server').set((id) => id !== B);
 ok(!eco.jackpotWins().length, 'sans les membres partis');
 require('../src/on_server').set(null);
 put(100_000);
-ok(T(eco.balanceMessage(A)).includes('/roy jackpot` · à **1 000**'), '/roy solde : le montant du moment');
+ok(T(tabs(eco, A)).includes('/roy jackpot` · à **1 000**'), '/roy solde : le montant du moment');
 
 eco.onJackpot(null);
 fs.rmSync(tmp, { recursive: true, force: true });

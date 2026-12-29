@@ -86,6 +86,9 @@ const config = {
   // Serveurs amis (ROY Community, demandé par le créateur le 29 déc. 2026) : avec ALLOWED_GUILDS, « la maison » qui touche
   // les ROY gratuits et voit les noms. Le casino est ouvert à tous les serveurs ; le reste du bot reste au Royaume.
   CASINO_GUILDS: envList('CASINO_GUILDS', ['1587412031756304457']),
+  // Invitation sans fin vers ROY Community, proposée à qui demande son quotidien sans être de la maison (demandé par le créateur
+  // le 29 déc. 2026, pour faire grandir ce serveur).
+  CASINO_INVITE: process.env.CASINO_INVITE || 'https://discord.gg/ZJ4EpWqeTe',
   BOT_ALIASES: envList('BOT_ALIASES', ['cûm slayer', 'cum slayer', 'slayer']),
 
   // Documented example channel IDs for the production guild (used by tests).
