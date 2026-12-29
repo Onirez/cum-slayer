@@ -96,7 +96,7 @@ ok(s.length === 1 && s[0].kind === 'cancelled', 'personne ne joue : annulé');
 
 const ch = duel.challengeMessage(duel.challenge({ channelId: '5', a: C, b: B, now: NOW + 1e9 }).game);
 ok(ch.embeds.length === 1 && ch.embeds[0].description.includes(`<@${B}>`) && ch.content.includes(`<@${B}>`), 'le défi est un embed et mentionne le défié');
-ok(/Premier à \*\*2\*\* manches/.test(ch.embeds[0].description) && ch.embeds[0].description.includes('<t:') && ch.embeds[0].description.includes('\n\n') && ch.components[0].components.length === 2, 'défi : format, enjeu, délai séparés par des lignes vides + boutons Accepter/Refuser');
+ok(/premier à \*\*2\*\* manches/.test(ch.embeds[0].description) && ch.embeds[0].description.startsWith(`## <@${C}>`) && ch.embeds[0].description.includes('<t:') && ch.components[0].components.length === 2, 'défi : face à face, règle, délai + boutons Accepter/Refuser');
 ok(ch.allowed_mentions.users.length === 1 && ch.allowed_mentions.users[0] === B, 'seul le défié est notifié');
 const chId = ch.components[0].components[0].custom_id.split(':')[2];
 duel.accept(chId, B, NOW + 1e9);
@@ -137,7 +137,12 @@ g = start(A, C);
 const ids = [...duel.roundMessage(g).components[0].components.map((x) => x.custom_id), ...duel.challengeMessage(g).components[0].components.map((x) => x.custom_id)];
 ok(ids.length === 5 && ids.every((x) => duel.BUTTON_RE.test(x)), 'identifiants de boutons conformes');
 const cmd = duel.commandPayload();
-ok(cmd.name === 'duel' && cmd.dm_permission === false && cmd.options.map((o) => o.name).join() === 'membre,jeu,niveau,couleur,mise' && cmd.options[4].min_value === 10 && cmd.options[4].description.length <= 100 && cmd.options[1].choices.map((c) => c.value).join() === 'pfc,echecs,puissance4' && cmd.options[2].choices.length === 3, 'commande de salon uniquement (pas de DM)');
+ok(cmd.name === 'pfc' && cmd.dm_permission === false && cmd.options.map((o) => o.name).join() === 'membre,mise' && cmd.options[0].required && cmd.options[1].min_value === 10 && cmd.options[1].description.length <= 100, 'commande de salon uniquement (pas de DM)');
+const solo = require('../src/echecs').commandPayload();
+ok(solo.name === 'echecs' && !solo.options[0].required && require('../src/puissance4').commandPayload().name === 'puissance4', '/echecs et /puissance4 : membre facultatif (vide = IA)');
+const panel = duel.aiPanel('echecs', C, 'difficile', 'b');
+const chosen = panel.components.flatMap((r) => r.components);
+ok(chosen.filter((x) => x.custom_id).every((x) => duel.AI_RE.test(x.custom_id)) && new Set(chosen.map((x) => x.custom_id || x.url)).size === chosen.length && chosen.filter((x) => x.style === 1).map((x) => x.label).join() === 'Difficile,Noirs', 'panneau IA : identifiants uniques, choix marqués');
 
 fs.rmSync(tmp, { recursive: true, force: true });
 if (fail) { console.log(`${fail} échec(s)`); process.exit(1); }

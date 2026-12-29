@@ -117,7 +117,7 @@ ok(m.components.length === 5 && m.components.every((r) => r.components.length <=
 ok(ids.every((id) => mines.BUTTON_RE.test(id)) && m.components[4].components[0].disabled, 'boutons reconnus, encaisser grisé au départ');
 mines.reveal(g.id, U, 12);
 m = mines.gameMessage(g);
-ok(!m.components[4].components[0].disabled && m.components[2].components[2].emoji.name === '💎' && /Encaisser maintenant/.test(m.embeds[0].description), 'case sûre affichée, encaisser possible');
+ok(!m.components[4].components[0].disabled && m.components[2].components[2].emoji.name === '💎' && /À encaisser maintenant/.test(m.embeds[0].description), 'case sûre affichée, encaisser possible');
 g = mines.reveal(g.id, U, 0).game;
 m = mines.gameMessage(g, () => 0);
 const flat = m.components.slice(0, 4).flatMap((r) => r.components);

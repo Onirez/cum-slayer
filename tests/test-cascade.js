@@ -61,6 +61,17 @@ const lines = text.split('```')[1].trim().split('\n');
 ok(lines.length === 13 && lines.every((l) => l.length <= 25 && l.split('●').length === 2) && /×25/.test(m.embeds[0].title) && m.allowed_mentions.parse.length === 0, 'message : un seul passage de la bille par rangée, assez étroit pour un téléphone, sans ping');
 ok(m.components[0].components.every((c) => !c.custom_id || cascade.BUTTON_RE.test(c.custom_id)) && cascade.MODAL_RE.test(cascade.betModal(r.game.id, A).custom_id), 'boutons et fenêtre reconnus');
 
+// En emojis : six lignes de tuiles et la ligne des 13 cases, la bille une fois par rangée, sa couleur suivant la case sous elle.
+const appEmojis = require('../src/app_emojis');
+appEmojis.set(cascade.EMOJI_KEYS.map((name, i) => ({ name, id: String(100 + i) })));
+const names = (t) => t.split('\n').map((l) => [...l.matchAll(/<:(cas_\w\w):/g)].map((e) => e[1].slice(4)));
+const drawnTiles = names(cascade.tiles(way(12), 'moyen'));
+const balls = drawnTiles.slice(0, 6).flatMap((l) => l.flatMap((c) => [...c].filter((k) => 'rov'.includes(k))));
+ok(drawnTiles.length === 7 && balls.length === 12 && balls[0] === 'r' && balls[11] === 'v' && drawnTiles.slice(0, 6).every((l) => l.length <= 12)
+  && drawnTiles[6].length === 13 && drawnTiles[6][12] === 'bv' && drawnTiles[6].filter((c) => c[0] === 'b').length === 1 && cascade.EMOJI_KEYS.every((k) => fs.existsSync(path.join(__dirname, '..', 'assets', 'cascade-emojis', `${k}.png`))), 'emojis : le chemin, la couleur de la bille et sa case');
+ok(!cascade.gameMessage(g).embeds[0].description.includes('```') && cascade.gameMessage(g).embeds[0].description.length < 3600, 'message en emojis, sous la limite de Discord');
+appEmojis.set([]);
+
 // ---------- plusieurs billes ----------
 reset();
 r = start({ balls: 5, path: way(12) });

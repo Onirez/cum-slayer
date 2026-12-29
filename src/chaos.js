@@ -317,7 +317,7 @@ const until = (ms) => `<t:${Math.ceil(ms / 1000)}:R>`;
 const row = (...components) => ({ type: 1, components });
 const btn = (g, style, text, emoji, action, rest = '', disabled = false) => ({ type: 2, style, label: text, ...(emoji ? { emoji: typeof emoji === 'string' ? { name: emoji } : emoji } : {}), custom_id: `cx:${action}:${g.id}${rest}`, disabled });
 const rewardLine = (r) => (!r ? null : r.short ? '-# Partie trop courte : pas de récompense.' : !r.paid ? `-# ${ranked.PAIR_PER_DAY} parties récompensées aujourd'hui entre vous : pas de récompense pour celle-ci.`
-  : `${economy.coin()} ${economy.UNIT} : ${Object.entries(r.rewards).map(([id, n]) => `<@${id}> **+${n}**`).join(' · ')}`);
+  : `**Récompenses**\n${Object.entries(r.rewards).map(([id, n]) => `<@${id}> **+${n}** ${economy.UNIT}`).join('\n')}`);
 const stakeText = (g) => (g.stake ? `Mise **${fmt(g.stake)}** ${economy.UNIT} chacun` : 'Partie pour le fun');
 
 // La carte en grand dans le message, servie par le site (Discord n'affiche pas le SVG).
@@ -329,7 +329,7 @@ function gameMessage(g) {
   const embed = (color, title, lines, components, card = null) => ({ content: '', embeds: [{ color, title, description: lines.filter((l) => l !== null).join('\n'), footer, ...(card && picture(card) ? { thumbnail: picture(card) } : {}) }], components, allowed_mentions: NO_PING });
   const said = g.lastAction ? `-# ${g.lastAction}` : null;
   if (g.state === 'wait') {
-    return embed(0x8b5cf6, '🃏 Chaos · la table est ouverte', [
+    return embed(0x8b5cf6, '🃏 Chaos', [
       `${COLORS}  ${stakeText(g)}`, 'Videz votre main avant les autres.', '',
       ...g.seats.map((p) => `🪑 <@${p.id}>${p.web ? ' 🌐' : ''}`),
       ...Array.from({ length: SEATS - g.seats.length }, () => '▫️ *place libre*'), '',
@@ -342,7 +342,7 @@ function gameMessage(g) {
     const how = { empty: 'a vidé sa main', alone: 'reste seul à la table', turns: 'a le moins de cartes au bout de 200 tours' }[r.why];
     return embed(0xfee75c, r.winner ? '🏆 Chaos · partie finie' : '🤝 Chaos · égalité', [
       r.winner ? `## 🏆 <@${r.winner}>` : null,
-      r.winner ? `${how}${r.pot ? ` et empoche **${fmt(r.pot)}** ${economy.UNIT} (${fmt(r.fee)} pour la banque)` : ''}.` : `Égalité au bout de 200 tours${g.stake ? ' : mises rendues' : ''}.`, '',
+      r.winner ? `${how}${r.pot ? ` et empoche **${fmt(r.pot)}** ${economy.UNIT} (${fmt(r.fee)} ${economy.UNIT} pour la banque)` : ''}.` : `Égalité au bout de 200 tours${g.stake ? ' : mises rendues' : ''}.`, '',
       ...r.left.filter((x) => x.id !== r.winner).map((x) => `<@${x.id}> · ${economy.plural(x.cards, 'carte')}`),
       '', rewardLine(r.reward),
       '', said, r.no ? `-# Revoir : \`/replay ${r.no}\`` : null, '-# `/chaos` pour rejouer',

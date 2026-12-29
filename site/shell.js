@@ -146,7 +146,7 @@ function layout({ title, active = '', jeu = null, user = null, demo = false, bod
   ];
   const foot = `<footer class="foot">
   <div class="foot-cols">${cols.map(([name, links]) => `<div><h2>${name}</h2><ul>${links.map(([href, label]) => `<li><a href="${href}">${label}</a></li>`).join('')}</ul></div>`).join('')}
-    <div><h2>Sur Discord</h2><ul>${[...(casino ? ['/roy solde', '/roy boutique', '/braquage', '/casse', '/duel'] : []), ...(guest ? [] : ['/stats'])].map((c) => `<li><code>${c}</code></li>`).join('')}</ul></div></div>
+    <div><h2>Sur Discord</h2><ul>${[...(casino ? ['/roy solde', '/roy boutique', '/braquage', '/casse', '/pfc', '/echecs', '/puissance4'] : []), ...(guest ? [] : ['/stats'])].map((c) => `<li><code>${c}</code></li>`).join('')}</ul></div></div>
   <div class="foot-end">${logo(guest ? '/casino' : '/')}<p>${casino ? `${COINS} Ici, on ne gagne que le droit de la ramener.` : 'Le site du Royaume.'}</p></div>
 </footer>`;
   return `${head(title)}

@@ -1,11 +1,12 @@
 'use strict';
-// Socle des jeux en mémoire (/duel, blackjack, échecs, puissance 4) : identifiants de partie et table des parties.
+// Socle des jeux en mémoire (/pfc, blackjack, échecs, puissance 4) : identifiants de partie et table des parties.
 // Pour les jeux à deux avec défi (échecs, puissance 4) : défi accepter / refuser, délais et messages de défi.
 // Chaque jeu garde ses règles et son affichage. Mise en ROY facultative entre les deux joueurs (src/duel_stakes.js) : le jeu
 // règle la mise dans son finish (stakes.settle).
 const crypto = require('crypto');
 const stakes = require('./duel_stakes');
 const economy = require('./economy');
+const appEmojis = require('./app_emojis');
 
 const newId = () => crypto.randomBytes(4).toString('hex'); // au hasard : l'identifiant d'une autre partie ne se devine pas
 const WEB = 'web'; // « salon » d'une partie jouée sur le site (site/casino.js), sans message sur Discord
@@ -71,20 +72,26 @@ function duelFlow(o) {
   return { challenge, accept, refuse, sweep };
 }
 
-// ---------- messages de défi (échecs, puissance 4) ----------
+// ---------- messages de défi (pierre-feuille-ciseaux, échecs, puissance 4) ----------
 const mention = (id) => `<@${id}>`;
 const NO_PING = { parse: [] };
 const ASK_COLOR = 0x5865f2;
 const GREY = 0x4f545c;
 
-// Défi : seul le défié est notifié. prefix = préfixe des custom_id (« ch », « p4 »), text = la règle en une ligne, site = sa page.
-function challengeMessage(g, { prefix, title, game, text, site }) {
+// Défi : les deux joueurs face à face, seul le défié est notifié. prefix = préfixe des custom_id (« duel », « ch », « p4 »),
+// text = la règle en une ligne, site = sa page.
+function challengeMessage(g, { prefix, title, text, site }) {
   return {
     content: mention(g.b),
     embeds: [{
       color: ASK_COLOR,
       title,
-      description: `${mention(g.a)} défie ${mention(g.b)} ${game}.\n${text}${g.stake ? `\n${stakes.line(g)}` : ''}\n\n${mention(g.b)}, tu acceptes ? Réponse <t:${Math.floor(g.deadline / 1000)}:R>`,
+      description: [
+        `## ${mention(g.a)} ${appEmojis.markup('duel_vs', '🆚')} ${mention(g.b)}`,
+        text,
+        g.stake ? stakes.line(g) : null,
+        `-# Au défié d'accepter · réponse <t:${Math.floor(g.deadline / 1000)}:R>`,
+      ].filter(Boolean).join('\n'),
     }],
     components: [{ type: 1, components: [
       { type: 2, style: 3, label: 'Accepter', emoji: { name: '✅' }, custom_id: `${prefix}:acc:${g.id}` },

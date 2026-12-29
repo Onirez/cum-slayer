@@ -147,7 +147,7 @@ const onlyCurve = (m) => buttons(m).every((b) => /^cum:(courbe:|boutique$|vue:|s
   client.emit('interactionCreate', { ...cmd(A, 'roulette', { mise: 100, pari: 'rouge' }, 'c4'), fetchReply: async () => r1 });
   await wait();
   const rg = roulette.current();
-  assert.ok(/faites vos jeux/.test(last().reply.embeds[0].title) && rg.message === r1, 'roulette : tour ouvert');
+  assert.ok(/Roulette/.test(last().reply.embeds[0].title) && rg.message === r1, 'roulette : tour ouvert');
   client.emit('interactionCreate', button(B, `ro:bet:${rg.id}:num`, r1));
   await wait();
   assert.equal(last().modal.custom_id, `ro:mod:${rg.id}:num`, 'roulette : fenêtre du numéro');
@@ -291,10 +291,11 @@ const onlyCurve = (m) => buttons(m).every((b) => /^cum:(courbe:|boutique$|vue:|s
   duel.accept(dg.id, B);
   for (let i = 0; i < 2; i++) { duel.move(dg.id, A, 'p'); duel.move(dg.id, B, 'c'); }
   const m4 = msgObj('m4');
-  client.emit('interactionCreate', { ...button(B, `duel:again:${dg.id}`), followUp: async (r) => { out.push({ followUp: classic(r) }); return m4; } });
+  const won = { ...m4, components: [{ type: 17, components: [{ type: 10, content: 'Résultat' }, { type: 1, components: [{ type: 2, style: 1, custom_id: `duel:again:${dg.id}` }] }] }] };
+  client.emit('interactionCreate', { ...button(B, `duel:again:${dg.id}`, won), followUp: async (r) => { out.push({ followUp: classic(r) }); return m4; } });
   await wait();
   const rematch = last().followUp;
-  assert.ok(out[out.length - 2].update.components.length === 0 && rematch.content.includes(`<@${A}>`) && rematch.allowedMentions.users.join() === A && duel.busy(A), 'duel : Rejouer relance un défi');
+  assert.ok(JSON.stringify(out[out.length - 2].update.components) === JSON.stringify([{ type: 17, components: [{ type: 10, content: 'Résultat' }] }]) && rematch.content.includes(`<@${A}>`) && rematch.allowedMentions.users.join() === A && duel.busy(A), 'duel : Rejouer relance un défi');
   client.emit('interactionCreate', button(A, `duel:again:${dg.id}`));
   await wait();
   assert.ok(last().reply.flags === 64, 'duel : Rejouer une seule fois');
@@ -324,7 +325,7 @@ const onlyCurve = (m) => buttons(m).every((b) => /^cum:(courbe:|boutique$|vue:|s
   await wait();
   const casse = require('../src/casse');
   const opened = casse.current();
-  assert.ok(opened && opened.hostId === B && opened.players.get(B).stake === casse.MIN_STAKE && !last().reply.flags && /Casse de la banque/.test(last().reply.embeds[0].title) && last().reply.allowedMentions.parse.length === 0, '/braquage sur le bot : ouvre un casse en équipe, public, sans ping');
+  assert.ok(opened && opened.hostId === B && opened.players.get(B).stake === casse.MIN_STAKE && !last().reply.flags && /Casse · l/.test(last().reply.embeds[0].title) && last().reply.allowedMentions.parse.length === 0, '/braquage sur le bot : ouvre un casse en équipe, public, sans ping');
   client.emit('interactionCreate', button(B, `cs:quit:${opened.id}`));
   await wait();
   assert.ok(/annulé/.test(last().update.embeds[0].title) && !casse.current(), '/casse : le chef quitte, casse annulé');
@@ -391,7 +392,7 @@ const onlyCurve = (m) => buttons(m).every((b) => /^cum:(courbe:|boutique$|vue:|s
   assert.ok(/Classement casino/.test(last().reply.embeds[0].title) && !last().reply.flags, '/roy casino : public');
   client.emit('interactionCreate', pick(A, 'stats', null));
   await wait();
-  assert.ok(/Stats du casino · tout le serveur/.test(last().reply.embeds[0].title) && !last().reply.flags && last().reply.embeds[0].fields.some((x) => /Mines/.test(x.name)), '/roy stats : public, tout le serveur');
+  assert.ok(/Stats du casino · tout le serveur/.test(last().reply.embeds[0].title) && !last().reply.flags && last().reply.embeds[0].fields.some((x) => /Tous les jeux/.test(x.name)), '/roy stats : public, tout le serveur');
   // /roy joker
   cash.credit(A, 2000);
   const [ja, jb] = [eco.balance(A), eco.bank()];
@@ -430,7 +431,7 @@ const onlyCurve = (m) => buttons(m).every((b) => /^cum:(courbe:|boutique$|vue:|s
     const ended = () => shown.at(-1)?.components?.[0]?.components[0]?.custom_id?.startsWith('sl:again:');
     client.emit('interactionCreate', slot(cmd(S, 'slots', { mise: 10, machine: 'tresor' })));
     for (let i = 0; i < 300 && !ended(); i++) await wait();
-    assert.ok(/tournent/.test(shown[0].embeds[0].description) && !shown[0].components.length && ended(), '/slots : rouleaux puis résultat');
+    assert.ok(/tournent/.test(JSON.stringify(shown[0].embeds[0])) && !shown[0].components.length && ended(), '/slots : rouleaux puis résultat');
     const againSlot = shown.at(-1).components[0].components[0].custom_id;
     shown.length = 0;
     client.emit('interactionCreate', slot(button(B, againSlot)));
@@ -448,7 +449,7 @@ const onlyCurve = (m) => buttons(m).every((b) => /^cum:(courbe:|boutique$|vue:|s
   assert.ok(!last().reply.flags && last().reply.embeds[0].description.startsWith(`<@${D2}>`) && last().reply.allowedMentions.parse.length === 0 && eco.balance(D2) === 1500 && eco.balance(D1) === 1000, 'quotidien : le bouton sert à qui clique');
   client.emit('interactionCreate', button(D1, dailyId));
   await wait();
-  assert.ok(onlyCurve(last().update) && /\+500 de quotidien/.test(txt(last().update)) && eco.balance(D1) === 1500, 'quotidien : son propre solde se met à jour, sans bouton');
+  assert.ok(onlyCurve(last().update) && /\+500 ROY de quotidien/.test(txt(last().update)) && eco.balance(D1) === 1500, 'quotidien : son propre solde se met à jour, sans bouton');
   {
     const got = [];
     const click = async (who, id) => {
@@ -626,7 +627,7 @@ const onlyCurve = (m) => buttons(m).every((b) => /^cum:(courbe:|boutique$|vue:|s
   assert.ok(!last().reply.flags && /Prêt de la banque/.test(last().reply.embeds[0].title) && eco.balance(L[0]) === 350, 'refus de mise : prêt accordé au clic');
   client.emit('interactionCreate', button(L[1], `cum:pret:solde:${L[1]}`));
   await wait();
-  assert.ok(/\+300 prêtés par la banque/.test(txt(last().update)) && onlyCurve(last().update) && eco.balance(L[1]) === 350, 'solde : prêt accordé, message mis à jour');
+  assert.ok(/\+300 ROY prêtés par la banque/.test(txt(last().update)) && onlyCurve(last().update) && eco.balance(L[1]) === 350, 'solde : prêt accordé, message mis à jour');
   client.emit('interactionCreate', cmd(L[2], 'pont', { mise: 50 }));
   await wait();
   const lg = pont.get(last().reply.components[0].components[0].custom_id.split(':')[2]);
@@ -651,11 +652,11 @@ const onlyCurve = (m) => buttons(m).every((b) => /^cum:(courbe:|boutique$|vue:|s
   assert.ok(last().reply.flags === 64 && /déjà un prêt/.test(last().reply.content) && eco.balance(D1) === 300, '/roy pret : un seul à la fois, refus privé');
 
 
-  // /duel avec mise : contre l'IA, refusée.
-  const duelAI = { ...cmd(A, 'duel'), options: { getUser: () => null, getMember: () => null, getInteger: (n) => (n === 'mise' ? 100 : null), getString: (n) => (n === 'jeu' ? 'echecs' : null) } };
+  // /echecs avec mise : contre l'IA, refusée.
+  const duelAI = { ...cmd(A, 'echecs'), options: { getUser: () => null, getMember: () => null, getInteger: (n) => (n === 'mise' ? 100 : null), getString: () => null } };
   client.emit('interactionCreate', duelAI);
   await wait();
-  assert.ok(last().reply.flags === 64 && /entre deux membres/.test(last().reply.content), '/duel : pas de mise contre l\'IA');
+  assert.ok(last().reply.flags === 64 && /entre deux membres/.test(last().reply.content), '/echecs : pas de mise contre l\'IA');
 
   // Serveur non autorisé
   client.emit('interactionCreate', { ...cmd(A, 'mines', { mise: 100 }), guildId: null });

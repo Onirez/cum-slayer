@@ -59,7 +59,7 @@ function table(gameKey, players, paid, winnerId, { now = Date.now() } = {}) {
 function rewardText(r, wId, lId, { name = (id) => `<@${id}>`, shortReason = 'Partie trop courte' } = {}) {
   if (r.short) return `_${shortReason} : pas de récompense._`;
   if (!r.paid) return `_Ce duo a déjà fait ${PAIR_PER_DAY} parties récompensées aujourd'hui : pas de récompense pour celle-ci._`;
-  return `${economy.coin()} ${economy.UNIT} : ${name(wId)} **+${r.rewards.w.amount}** · ${name(lId)} **+${r.rewards.l.amount}**`;
+  return `**Récompenses**\n${name(wId)} **+${r.rewards.w.amount}** ${economy.UNIT}\n${name(lId)} **+${r.rewards.l.amount}** ${economy.UNIT}`;
 }
 
 module.exports = { BASE, DAILY_CAP, PAIR_PER_DAY, record, table, rewardText };

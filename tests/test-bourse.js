@@ -108,11 +108,11 @@ const fresh = (rand) => { fs.rmSync(path.join(tmp, 'bourse.json'), { force: true
   for (let i = 0; i < 2; i++) bourse.move(0.012, '🔫 Un braqueur se fait prendre', NOW + i);
   for (let i = 0; i < 4; i++) bourse.move(-0.03 - i / 100, `Nouvelle ${i}`, NOW + 10 + i);
   bourse.move(0.012, '🔫 Un braqueur se fait prendre', NOW + 20); bourse.move(0.012, '🔫 Un braqueur se fait prendre', NOW + 21);
-  const newsText = () => bourse.marketMessage(NOW + 99).embeds[0].fields[1].value;
+  const newsText = () => bourse.newsMessage().embeds[0].description;
   const lines = newsText().split('\n');
-  ok(lines.length === 9 && lines[1].includes('braqueur') && lines[2].includes('braqueur') && lines[3].includes('Nouvelle 3') && lines[6].includes('Nouvelle 0') && !newsText().includes('×') && !newsText().includes('<t:'), 'nouvelles : dans l\'ordre, une ligne chacune, sans regroupement');
+  ok(lines.length === 8 && lines[0].includes('braqueur') && lines[1].includes('braqueur') && lines[2].includes('Nouvelle 3') && lines[5].includes('Nouvelle 0') && !newsText().includes('×') && !newsText().includes('<t:'), 'nouvelles : dans l\'ordre, une ligne chacune, sans regroupement');
   for (let i = 0; i < 20; i++) bourse.move(i % 2 ? 0.01 : -0.01, `Suite ${i}`, NOW + 40 + i);
-  ok(newsText().split('\n').length === 1 + bourse.NEWS_SHOWN && newsText().includes('Suite 19') && !newsText().includes('Suite 11'), 'huit nouvelles au plus : les nouvelles chassent les anciennes');
+  ok(newsText().split('\n').length === bourse.NEWS_SHOWN && newsText().includes('Suite 19') && !newsText().includes('Suite 11'), 'huit nouvelles au plus : les nouvelles chassent les anciennes');
   const first = bourse.newsPage(1); const lastPage = bourse.newsPage(99);
   ok(first.pages === 4 && first.total === 28 && first.rows.length === 8 && first.rows[0].text === 'Suite 19' && lastPage.page === 4 && lastPage.rows.length === 4 && bourse.newsPage('x').page === 1, 'historique des nouvelles en pages');
   const asked = await createBourse({ face: () => ({}) }).act({ id: A }, { action: 'nouvelles', page: 2 });
@@ -120,7 +120,7 @@ const fresh = (rand) => { fs.rmSync(path.join(tmp, 'bourse.json'), { force: true
 
   // ---------- baromètre ----------
   fresh();
-  const baro = () => bourse.marketMessage(NOW).embeds[0].fields[0];
+  const baro = () => ({ value: bourse.topMessage().embeds[0].description });
   ok(bourse.sentiment().part === null && baro().value.includes('Baromètre') && baro().value.includes('Personne') && baro().value.split('⬛').length === 11, 'baromètre vide');
   bourse.buy(A, 3000, {}, NOW);
   ok(bourse.sentiment().part === 100 && baro().value.split('🟩').length === 11, 'que des longs');
@@ -198,7 +198,7 @@ const fresh = (rand) => { fs.rmSync(path.join(tmp, 'bourse.json'), { force: true
   ok(all[0].balance === 1000 && all[0].t < NOW + 10 * D && bourse.series('30j', NOW + 40 * D).every((p) => p.t >= NOW + 10 * D) && all.every((p, i) => !i || p.t >= all[i - 1].t), 'courbe complète, dans l\'ordre, au-delà des 30 jours');
   bourse.resetForTests();
   ok(bourse.lifetime(NOW + 40 * D).high === 1500, 'gardé au redémarrage');
-  ok(bourse.lifeMessage(NOW + 40 * D).components[0].components[0].custom_id === 'bourse:refresh' && createBourse({ face: () => ({}) }).state({ id: A }).market.series.tout.length >= 2, 'vue Discord et site');
+  ok(bourse.lifeMessage(NOW + 40 * D).tabs[0].components.find((c) => c.style === 1).custom_id === 'bourse:life' && createBourse({ face: () => ({}) }).state({ id: A }).market.series.tout.length >= 2, 'vue Discord et site');
 
   // ---------- alerte ----------
   fresh();
@@ -215,7 +215,8 @@ const fresh = (rand) => { fs.rmSync(path.join(tmp, 'bourse.json'), { force: true
 
   // ---------- messages et site ----------
   fresh();
-  ok(bourse.marketMessage(NOW).components[0].components.length === 5 && bourse.walletMessage(A).components[0].components.map((c) => c.custom_id).join() === 'bourse:buy,bourse:short,bourse:refresh' && bourse.topMessage().components.length === 1, 'messages Discord');
+  ok(bourse.marketMessage(NOW).components[0].components.length === 5 && bourse.walletMessage(A).components[0].components.map((c) => c.custom_id).join() === 'bourse:buy,bourse:short,bourse:refresh' && bourse.topMessage().components.length === 1
+    && [bourse.marketMessage(NOW), bourse.newsMessage(), bourse.topMessage(), bourse.lifeMessage(NOW)].every((m) => m.tabs[0].components.map((c) => c.custom_id).join() === 'bourse:market,bourse:news,bourse:top,bourse:life' && [...m.tabs, ...m.components].flatMap((r) => r.components).every((c) => bourse.BUTTON_RE.test(c.custom_id))), 'messages Discord, en onglets');
   bourse.buy(A, 100, {}, NOW);
   const w = bourse.walletMessage(A, { name: 'Bob', note: 'fait' });
   ok(w.embeds[0].title.includes('Bob') && w.embeds[0].description.startsWith('fait') && w.components[0].components.every((c) => bourse.BUTTON_RE.test(c.custom_id)) && w.components[0].components.map((c) => c.custom_id).join() === `bourse:part:${A},bourse:orders:${A}`, 'portefeuille : au nom de son membre, ventes réservées à lui');
@@ -229,7 +230,7 @@ const fresh = (rand) => { fs.rmSync(path.join(tmp, 'bourse.json'), { force: true
   const shorted = await room.act(user, { action: 'acheter', sens: 'short', mise: '100' });
   const both = bourse.walletMessage(A);
   ok(shorted.ok && shorted.note.includes('Short') && room.state(user).position.short.units > 0 && both.components.flatMap((r) => r.components).every((c) => bourse.BUTTON_RE.test(c.custom_id))
-    && bourse.topMessage().embeds[0].description.includes('découvert'), 'site et Discord : short affiché');
+    && bourse.topMessage().embeds[0].fields[0].value.includes('découvert'), 'site et Discord : short affiché');
   const whole = room.state(user).position.short.units;
   ok((await room.act(user, { action: 'vendre', sens: 'short', part: 0.3 })).ok && near(room.state(user).position.short.units, whole * 0.7, 1e-12), 'site : short fermé en partie');
   ok((await room.act(user, { action: 'vendre', sens: 'short', part: 2 })).reason === 'part' && (await room.act(user, { action: 'vendre', sens: 'short', part: 1 })).ok, 'site : part hors limites refusée, short fermé');

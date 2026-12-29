@@ -140,8 +140,10 @@ const PHRASES = {
   refund: ['Tu n\'as rien choisi, je te rends ta mise.'],
   timeout: ['Tu t\'es figé, j\'ai encaissé pour toi.'],
 };
-// La suite des cartes, les dernières seulement : elle doit tenir sur un téléphone.
-const trail = (g) => `${g.cards.length > 8 ? '… ' : ''}${g.cards.slice(-8).map(icon).join(' ')}`;
+// Une seule suite de cartes en grand, les 12 dernières (demandé par le créateur le 29 déc. 2026, la carte en cours était en double) :
+// la nouvelle s'ajoute à droite, et pendant la partie le dos qui la suit montre sur laquelle on mise.
+const SHOWN = 12;
+const trail = (g) => `# ${g.cards.length > SHOWN ? '… ' : ''}${[...g.cards.slice(-SHOWN).map(icon), ...(g.state === 'done' ? [] : [appEmojis.markup('c_back', '`?`')])].join(' ')}`;
 
 function gameMessage(g, rand = Math.random) {
   if (g.state === 'done') return resultMessage(g, rand);
@@ -154,14 +156,13 @@ function gameMessage(g, rand = Math.random) {
       color: COLOR.playing,
       title: '🔼 Plus haut ou plus bas',
       description: [
-        `Partie de <@${g.userId}> · mise ${economy.coin()} ${economy.money(g.bet)}`,
-        `# ${icon(c)}`,
-        steps ? trail(g) : null,
-        steps ? `## 💰 Encaisser maintenant : **${fmt(now)}** (${x(multiplier(g))})` : '💰 La carte suivante : plus haute, ou plus basse ?',
+        `Partie de <@${g.userId}>\nMise ${economy.money(g.bet)}`,
+        trail(g),
+        steps ? `💰 **${x(multiplier(g))}** en cours` : '💰 La carte suivante : plus haute, ou plus basse ?',
         `🔼 ${choice(c, 'up')} : **${x(multiplier(g, 'up'))}** · ${wins(c, 'up')} cartes sur 13\n🔽 ${choice(c, 'down')} : **${x(multiplier(g, 'down'))}** · ${wins(c, 'down')} cartes sur 13`,
         `⏱️ Fin du tour <t:${Math.floor(g.deadline / 1000)}:R>`,
         economy.jackpotLine(g.bet),
-      ].filter(Boolean).join('\n\n'),
+      ].filter(Boolean).join('\n'),
       footer: { text: `L'as est la plus basse · gain plafonné à ${fmt(g.cap)} ${economy.UNIT}` },
     }],
     components: [{ type: 1, components: [
@@ -187,12 +188,11 @@ function resultMessage(g, rand = Math.random) {
         economy.jackpotWonLine(r.jackpots),
         economy.netLine(r.net),
         `Partie de <@${g.userId}> · ${n} bonne${n > 1 ? 's' : ''} réponse${n > 1 ? 's' : ''}${r.outcome === 'lose' || r.outcome === 'refund' ? '' : ` (${x(r.mult)})`}`,
-        `# ${icon(current(g))}`,
-        g.cards.length > 1 ? trail(g) : null,
+        trail(g),
         `*${phrase(g, rand)}*`,
-        `${economy.coin()} Mise **${fmt(g.bet)}** → **${signed(r.net)}** · Solde ${economy.money(r.balance)}${broke ? `\n${broke}` : ''}${r.due ? `\n${economy.cappedLine(r.due, r.payout)}` : ''}`,
+        `Mise **${fmt(g.bet)}** ${economy.UNIT} → **${signed(r.net)}** ${economy.UNIT}\nSolde ${economy.money(r.balance)}${broke ? `\n${broke}` : ''}${r.due ? `\n${economy.cappedLine(r.due, r.payout)}` : ''}`,
         economy.jackpotLine(g.bet),
-      ].filter(Boolean).join('\n\n'),
+      ].filter(Boolean).join('\n'),
     }],
     components: [{ type: 1, components: [
       { type: 2, style: 3, label: `Rejouer (${fmt(g.bet)})`, emoji: { name: '🔁' }, custom_id: `hl:again:${g.id}`, disabled: r.balance < g.bet },

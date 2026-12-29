@@ -61,20 +61,20 @@ function view(id, now = Date.now()) {
 function line(id, now = Date.now()) {
   if (economy.closedFor(id) || !onServer.home(id)) return null;
   const v = view(id, now);
-  return `🪂 **Airdrop** · ${economy.fmt(v.pot)} · ${v.missing ? `mise encore ${economy.fmt(v.missing)}` : v.open ? 'en cours, fonce !' : '✅ tu y as droit'}`;
+  return `🪂 **Airdrop** · ${economy.fmt(v.pot)} ${economy.UNIT} · ${v.missing ? `mise encore ${economy.fmt(v.missing)} ${economy.UNIT}` : v.open ? 'en cours, fonce !' : '✅ tu y as droit'}`;
 }
 economy.balanceExtra(line);
 
 const embed = (color, description) => ({ color, title: '🪂 Airdrop du Royaume', description, footer: { text: 'La banque partage 10 % de ce que le casino lui a fait gagner.' } });
 const list = (ids) => ids.map((id) => `<@${id}>`).join(' ');
 function openMessage(o) {
-  const { fmt, coin, UNIT } = economy;
+  const { fmt, UNIT } = economy;
   return {
     content: '',
     embeds: [embed(0xd9467a, [
-      `## ${coin()} ${fmt(o.pot)} ${UNIT} à partager`,
+      `## ${fmt(o.pot)} ${UNIT} à partager`,
       `Clique sur **Attraper** avant <t:${Math.floor(o.until / 1000)}:R>.`,
-      `Parts égales, **${fmt(MAX_EACH)}** au plus chacun. Pour ceux qui ont misé **${fmt(MIN_BET)} ${UNIT}** ou plus au casino ces 3 derniers jours.`,
+      `Parts égales, **${fmt(MAX_EACH)}** ${UNIT} au plus chacun. Pour ceux qui ont misé **${fmt(MIN_BET)} ${UNIT}** ou plus au casino ces 3 derniers jours.`,
       o.joiners.length ? `\n**${o.joiners.length}** sur le coup : ${list(o.joiners)}` : null,
     ].filter(Boolean).join('\n'))],
     components: [{ type: 1, components: [{ type: 2, style: 3, label: 'Attraper', emoji: { name: '🪂' }, custom_id: `airdrop:grab:${o.id}` }] }],
@@ -84,7 +84,7 @@ function openMessage(o) {
 function closedMessage(o, share) {
   const { fmt, UNIT } = economy;
   const text = share
-    ? `**+${fmt(share)} ${UNIT}** chacun (cagnotte de ${fmt(o.pot)}).\n${list(o.joiners)}`
+    ? `**+${fmt(share)} ${UNIT}** chacun (cagnotte de ${fmt(o.pot)} ${UNIT}).\n${list(o.joiners)}`
     : `Personne n'a attrapé les ${fmt(o.pot)} ${UNIT} : ils restent à la banque.`;
   return { content: '', embeds: [embed(0x4f545c, `${text}\n\nProchain largage : surprise.`)], components: [], allowed_mentions: { parse: [] } };
 }
@@ -138,7 +138,7 @@ function grab(dropId, userId, now = Date.now()) {
   const closed = economy.closedFor(userId);
   if (closed) return { ok: false, text: closed };
   const missing = MIN_BET - wagered(userId, now, true);
-  if (missing > 0) return { ok: false, text: `Il faut avoir misé ${economy.fmt(MIN_BET)} ${economy.UNIT} au casino ces 3 derniers jours : il t'en manque ${economy.fmt(missing)}. Joue, et attrape le prochain.` };
+  if (missing > 0) return { ok: false, text: `Il faut avoir misé ${economy.fmt(MIN_BET)} ${economy.UNIT} au casino ces 3 derniers jours : il t'en manque ${economy.fmt(missing)} ${economy.UNIT}. Joue, et attrape le prochain.` };
   o.joiners.push(userId); save(s);
   return { ok: true, message: openMessage(o) };
 }

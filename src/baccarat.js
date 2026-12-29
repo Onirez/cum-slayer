@@ -179,7 +179,7 @@ const SUIT_KEY = { '♠': 's', '♥': 'h', '♦': 'd', '♣': 'c' };
 const icon = (c) => appEmojis.markup(`c_${c.r.toLowerCase()}_${SUIT_KEY[c.s]}`, `\`${c.r}${c.s}\``);
 const spotText = (key) => `${SPOTS[key].icon} ${SPOTS[key].name}`;
 const betsText = (p, winner = null) => [...p.bets].map(([key, amount]) => {
-  const text = `${amount ? `${fmt(amount)} sur ` : ''}${spotText(key)}`;
+  const text = `${amount ? `${fmt(amount)} ${economy.UNIT} sur ` : ''}${spotText(key)}`;
   return key === winner ? `**${text}**` : text;
 }).join(' · ');
 const siteTag = (p) => (p.web ? ' 🌐' : '');
@@ -187,7 +187,7 @@ const listed = (lines) => (lines.length > 12 ? [...lines.slice(0, 12), `… et $
 const pastText = () => (past.length ? `Derniers : ${past.slice(0, 10).map((w) => SPOTS[w].icon).join(' ')}` : null);
 const side = (g, key) => {
   const cards = hand(g, key);
-  return `**${spotText(key)}**${cards.length ? ` · ${total(cards)}` : ''}\n${cards.length ? cards.map(icon).join(' ') : appEmojis.markup('c_back', '`?`')}`;
+  return `**${spotText(key)}**${cards.length ? ` · ${total(cards)}` : ''}\n# ${cards.length ? cards.map(icon).join(' ') : appEmojis.markup('c_back', '`?`')}`;
 };
 const PHRASES = {
   joueur: ['Le joueur passe devant. Pas toi, l\'autre.', 'Joueur gagnant. La banque tousse.'],
@@ -210,20 +210,20 @@ function board(g) {
 }
 const FOOTER = `Joueur ×2 · banque ×1,95 · égalité ×9 · ${MIN_BET} à ${fmt(MAX_BET)} ${economy.UNIT}`;
 function gameMessage(g, now = Date.now(), rand = Math.random) {
-  const embed = (color, title, lines) => ({ content: '', embeds: [{ color, title, description: lines.filter(Boolean).join('\n\n'), footer: { text: FOOTER } }], components: board(g), allowed_mentions: NO_PING });
+  const embed = (color, title, lines) => ({ content: '', embeds: [{ color, title, description: lines.filter(Boolean).join('\n'), footer: { text: FOOTER } }], components: board(g), allowed_mentions: NO_PING });
   if (g.state === 'bets') {
-    return embed(0x1f7a4d, '🎴 Baccarat · faites vos jeux', [
+    return embed(0x1f7a4d, '🎴 Baccarat', [
       `La donne part <t:${Math.ceil(g.deadline / 1000)}:R>, ou dès que tous les joueurs ont cliqué « Distribuer ».`,
-      listed(players(g).map((p) => `${p.ready ? '✅' : '🪙'} <@${p.id}>${siteTag(p)} · ${betsText(p)}`)),
+      listed(players(g).map((p) => `${p.ready ? '✅' : '👤'} <@${p.id}>${siteTag(p)} · ${betsText(p)}`)),
       pastText(),
     ]);
   }
   if (g.state === 'deal') {
-    return embed(0xfee75c, '🎴 Les cartes sortent…', [side(g, 'joueur'), side(g, 'banque'), listed(players(g).map((p) => `🪙 <@${p.id}>${siteTag(p)} · ${betsText(p)}`))]);
+    return embed(0xfee75c, '🎴 Les cartes sortent…', [side(g, 'joueur'), side(g, 'banque'), listed(players(g).map((p) => `👤 <@${p.id}>${siteTag(p)} · ${betsText(p)}`))]);
   }
   if (g.result.cancelled) return embed(0x4f545c, '🎴 Baccarat · table vide', [`<@${g.result.by}> a repris ses mises. Mise sur un camp pour relancer.`, pastText()]);
   const w = g.result.winner;
-  const rows = players(g).map((p) => `${p.payout > p.stake ? '🏆' : p.stake && p.payout === p.stake ? '🤝' : p.stake ? '💀' : '🎈'} <@${p.id}>${siteTag(p)} **${p.stake ? signed(p.payout - p.stake) : 'pour le fun'}** · ${betsText(p, w)}`);
+  const rows = players(g).map((p) => `${p.payout > p.stake ? '🏆' : p.stake && p.payout === p.stake ? '🤝' : p.stake ? '💀' : '🎈'} <@${p.id}>${siteTag(p)} **${p.stake ? `${signed(p.payout - p.stake)} ${economy.UNIT}` : 'pour le fun'}**\n-# ${betsText(p, w)}`);
   const capped = players(g).filter((p) => p.due);
   return embed({ joueur: 0x3b82f6, banque: 0xed4245, egalite: 0x57f287 }[w], `🎴 ${w === 'egalite' ? 'Égalité' : `${SPOTS[w].name} gagne`} · ${total(hand(g, 'joueur'))} à ${total(hand(g, 'banque'))}`, [
     side(g, 'joueur'), side(g, 'banque'), listed(rows), `*${phrase(g, rand)}*`,

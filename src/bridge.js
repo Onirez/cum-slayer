@@ -50,6 +50,8 @@ const voiceContext = require('./voice_context');
 const protegeMod = require('./protege');
 const mesDonnees = require('./mesdonnees');
 const duel = require('./duel');
+const puissance4 = require('./puissance4');
+const echecs = require('./echecs');
 const economy = require('./economy');
 const v2 = require('./v2');
 const bourse = require('./bourse');
@@ -996,7 +998,7 @@ async function registerSlashCommands(c) {
   refreshDuelEmojis(c);
   setInterval(() => refreshDuelEmojis(c), 30 * 60_000).unref();
   const casinoCommands = [
-    duel.commandPayload(), economy.commandPayload(), economy.payPayload(), bourse.commandPayload(), braquage.commandPayload(), casse.commandPayload(), blackjack.commandPayload(),
+    duel.commandPayload(), echecs.commandPayload(), puissance4.commandPayload(), economy.commandPayload(), economy.payPayload(), bourse.commandPayload(), braquage.commandPayload(), casse.commandPayload(), blackjack.commandPayload(),
     mines.commandPayload(), cascade.commandPayload(), slots.commandPayload(), pont.commandPayload(), hilo.commandPayload(), baccarat.commandPayload(), crashGame.commandPayload(), rouletteGame.commandPayload(), pokerGame.commandPayload(), chaosGame.commandPayload(), replay.commandPayload(),
   ];
   try {

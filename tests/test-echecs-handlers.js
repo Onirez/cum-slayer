@@ -30,11 +30,20 @@ const echecs = require('../src/echecs');
   const out = [];
   const base = (user) => ({ user: { id: user }, guildId: '1', channelId: 'c1', message, reply: async (r) => { out.push({ reply: classic(r) }); }, update: async (r) => { out.push({ update: classic(r) }); } });
 
-  const cmd = { ...base('42'), isChatInputCommand: () => true, isButton: () => false, commandName: 'duel', fetchReply: async () => message,
-    options: { getUser: () => null, getInteger: () => null, getString: (n) => (n === 'jeu' ? 'echecs' : n === 'niveau' ? 'facile' : n === 'couleur' ? 'w' : null) } };
+  const cmd = { ...base('42'), isChatInputCommand: () => true, isButton: () => false, commandName: 'echecs', fetchReply: async () => message,
+    options: { getUser: () => null, getInteger: () => null, getString: () => null } };
   client.emit('interactionCreate', cmd);
   await wait();
-  assert.equal(out.length, 1, 'partie lancée');
+  const press = (user, id) => ({ ...base(user), isChatInputCommand: () => false, isButton: () => true, isStringSelectMenu: () => false, isModalSubmit: () => false, customId: id });
+  assert.ok(out.length === 1 && out[0].reply.embeds[0].title.includes('IA'), '/echecs sans membre : le panneau contre l\'IA');
+  client.emit('interactionCreate', press('77', 'ia:echecs:42:go:facile:w'));
+  await wait();
+  assert.ok(out[1].reply.flags === 64 && /pas à toi/.test(out[1].reply.content), 'panneau : réservé à qui l\'a ouvert');
+  client.emit('interactionCreate', press('42', 'ia:echecs:42:l:facile:w'));
+  await wait();
+  client.emit('interactionCreate', press('42', 'ia:echecs:42:go:facile:w'));
+  await wait();
+  out.splice(0, out.length, { reply: out[out.length - 1].update });
   assert.ok(out[0].reply.embeds[0].description.includes('IA Facile'), 'affiche le niveau de l\'IA');
   const g = [...[echecs.get(out[0].reply.components[0].components[0].custom_id.split(':')[2])]][0];
   assert.ok(g && g.state === 'playing');
@@ -76,21 +85,23 @@ const echecs = require('../src/echecs');
   client.emit('interactionCreate', button('42', `ch:res:${g.id}`));
   await wait();
   assert.ok(/terminée/.test(out[out.length - 1].reply.content), 'bouton d\'une partie finie : réponse privée');
-  const pfc = (user) => ({ ...base('42'), isChatInputCommand: () => true, isButton: () => false, commandName: 'duel', fetchReply: async () => message, options: { getUser: () => user, getInteger: () => null, getString: () => null, getMember: () => null } });
+  const pfc = (user) => ({ ...base('42'), isChatInputCommand: () => true, isButton: () => false, commandName: 'pfc', fetchReply: async () => message, options: { getUser: () => user, getInteger: () => null, getString: () => null, getMember: () => null } });
   client.emit('interactionCreate', pfc(null));
   await wait();
-  assert.ok(out[out.length - 1].reply.flags === 64 && /Choisis un membre/.test(out[out.length - 1].reply.content), '/duel sans membre ni jeu : refus clair');
+  assert.ok(out[out.length - 1].reply.flags === 64 && /Choisis un membre/.test(out[out.length - 1].reply.content), '/pfc sans membre : refus clair');
   client.emit('interactionCreate', pfc({ id: '4343', bot: false, username: 'x' }));
   await wait();
-  assert.ok(out[out.length - 1].reply.embeds[0].title.includes('Duel') || JSON.stringify(out[out.length - 1].reply).includes('<@4343>'), '/duel pierre-feuille-ciseaux par défaut : défi envoyé');
-  assert.ok(require('../src/slash').RETIRED_COMMANDS.includes('echecs'), 'ancienne commande /echecs désenregistrée');
+  assert.ok(JSON.stringify(out[out.length - 1].reply).includes('<@4343>'), '/pfc : défi envoyé');
+  assert.ok(require('../src/slash').RETIRED_COMMANDS.includes('duel') && !require('../src/slash').RETIRED_COMMANDS.includes('echecs'), '/duel désenregistrée, /echecs de retour');
   // ---- puissance 4 ----
-  const p4cmd = { ...base('50'), isChatInputCommand: () => true, isButton: () => false, commandName: 'duel', fetchReply: async () => message,
-    options: { getUser: () => null, getInteger: () => null, getString: (n) => (n === 'jeu' ? 'puissance4' : n === 'niveau' ? 'facile' : null) } };
+  const p4cmd = { ...base('50'), isChatInputCommand: () => true, isButton: () => false, commandName: 'puissance4', fetchReply: async () => message,
+    options: { getUser: () => null, getInteger: () => null, getString: () => null } };
   client.emit('interactionCreate', p4cmd);
   await wait();
-  const p4reply = out[out.length - 1].reply;
-  assert.ok(p4reply.embeds[0].title.includes('Puissance 4') && p4reply.components.length === 2, '/duel jeu:Puissance 4 contre l\'IA : partie lancée avec les boutons');
+  client.emit('interactionCreate', press('50', 'ia:puissance4:50:go:facile:w'));
+  await wait();
+  const p4reply = out[out.length - 1].update;
+  assert.ok(p4reply.embeds[0].title.includes('Puissance 4') && p4reply.components.length === 2, '/puissance4 contre l\'IA : partie lancée depuis le panneau');
   const p4id = p4reply.components[0].components[0].custom_id.split(':')[2];
   const p4btn = (user, id) => ({ ...base(user), isChatInputCommand: () => false, isButton: () => true, isStringSelectMenu: () => false, isModalSubmit: () => false, customId: id });
   client.emit('interactionCreate', p4btn('50', `p4:col:${p4id}:3`));

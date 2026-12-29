@@ -224,7 +224,6 @@ const cardKey = (c) => `c_${c.r.toLowerCase()}_${SUIT_KEY[c.s]}`;
 const EMOJI_KEYS = ['c_back', ...SUITS.flatMap((s) => RANKS.map((r) => cardKey({ r, s })))];
 const cardIcon = (c) => appEmojis.markup(cardKey(c), `\`${c.r}${c.s}\``);
 const backIcon = () => appEmojis.markup('c_back', '`?`');
-const chip = economy.coin;
 
 // ---------- messages ----------
 const COLOR = { table: 0x1f7a4d, win: 0x57f287, blackjack: 0xfee75c, push: 0x4f545c, lose: 0xed4245 };
@@ -254,7 +253,7 @@ function playerLines(g, done) {
   return g.hands.map((h, i) => {
     const label = multi ? `Main ${i + 1}` : 'Toi';
     const mark = !done && multi && i === g.active ? '▶ ' : '';
-    const tail = done ? ` · ${HAND_END[g.result.hands[i].outcome]} **${signed(g.result.hands[i].net)}**` : (multi ? ` · mise ${fmt(h.bet)}` : '');
+    const tail = done ? ` · ${HAND_END[g.result.hands[i].outcome]} **${signed(g.result.hands[i].net)}** ${economy.UNIT}` : (multi ? ` · mise ${fmt(h.bet)} ${economy.UNIT}` : '');
     return `${mark}**${label}** · ${score(h.cards)}${tail}\n## ${h.cards.map(cardIcon).join(' ')}`;
   }).join('\n');
 }
@@ -291,9 +290,9 @@ function replayButtons(g) {
 // Le montant du jackpot sous la partie, pour une mise qui le joue.
 function jackpotText(bet) {
   const [j] = bet > 0 ? economy.jackpotsNow() : [];
-  return j ? `🎰 Jackpot ${fmt(j.amount)} ${chip()}` : null;
+  return j ? `🎰 Jackpot ${fmt(j.amount)} ${economy.UNIT}` : null;
 }
-const moneyText = (g, bal, extra = '') => `${economy.coinMise()} Mise **${fmt(totalBet(g))}**${extra} · ${chip()} Solde **${fmt(bal)}**`;
+const moneyText = (g, bal, extra = '') => `Mise **${fmt(totalBet(g))}** ${economy.UNIT} ${economy.coinMise()}${extra}\nSolde **${fmt(bal)}** ${economy.UNIT}`;
 
 // En Components V2 (demandé par le créateur le 29 déc. 2026).
 function gameMessage(g, rand = Math.random) {
@@ -319,9 +318,9 @@ const phrase = (g, rand = Math.random) => pick(g.result.timeout && g.result.outc
 function resultMessage(g, rand = Math.random) {
   const r = g.result;
   const doubled = g.hands.some((h) => h.doubled);
-  const icon = r.net > 0 ? economy.coinGain() : r.net < 0 ? economy.coinPerte() : chip();
+  const icon = r.net > 0 ? economy.coinGain() : r.net < 0 ? economy.coinPerte() : economy.coin();
   return v2.message(COLOR[r.outcome === 'bust' ? 'lose' : r.outcome], [
-    v2.text(economy.jackpotWonLine(r.jackpots), `## ${TITLE[r.outcome]} · <@${g.userId}>`, `# ${icon} ${signed(r.net)}`, `-# *${phrase(g, rand)}*`),
+    v2.text(economy.jackpotWonLine(r.jackpots), `## ${TITLE[r.outcome]} · <@${g.userId}>`, `# ${signed(r.net)} ${economy.UNIT} ${icon}`, `-# *${phrase(g, rand)}*`),
     v2.sep(),
     v2.text(dealerLine(g, false)),
     v2.text(playerLines(g, true)),

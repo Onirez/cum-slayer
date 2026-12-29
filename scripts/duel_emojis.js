@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-// Publie les emojis d'application du /duel, du /blackjack, des /echecs, du puissance 4, du /pont, de la /roulette, du /chaos, de la /bourse, des classements et de la pièce des ROY (assets/duel-emojis, assets/board-emojis,
+// Publie les emojis d'application du /duel, du /blackjack, des /echecs, du puissance 4, du /pont, de la /roulette, du /chaos, de la /bourse, des classements et de la pièce des ROY (assets/duel-emojis, assets/board-emojis, assets/cascade-emojis,
 // assets/cards, assets/chess-emojis, assets/p4-emojis, assets/pont-emojis, assets/roulette-emojis, assets/chaos-emojis, assets/bourse-emojis) sur l'application Discord du bot.
 // À lancer à la main, une fois (sur la box : flyctl ssh console -C "node scripts/duel_emojis.js"). Les emojis déjà publiés
 // sont laissés tels quels ; --force supprime puis recrée ceux qui existent (changement de design). Des noms en argument
@@ -12,6 +12,7 @@ const config = require('../src/config');
 const duel = require('../src/duel');
 const blackjack = require('../src/blackjack');
 const economy = require('../src/economy');
+const cascade = require('../src/cascade');
 const echecs = require('../src/echecs');
 const puissance4 = require('../src/puissance4');
 const pont = require('../src/pont');
@@ -20,10 +21,12 @@ const chaos = require('../src/chaos');
 const bourse = require('../src/bourse');
 const pluie = require('../src/pluie');
 const slots = require('../src/slots');
+const crash = require('../src/crash');
+const mines = require('../src/mines');
 
 // Emojis du /duel (assets/duel-emojis), cartes du /blackjack, pièce des ROY (assets/cards).
 const ASSETS = path.join(__dirname, '..', 'assets');
-const SETS = [['duel-emojis', duel.EMOJI_KEYS], ['cards', blackjack.EMOJI_KEYS], ['cards', economy.EMOJI_KEYS], ['chess-emojis', echecs.EMOJI_KEYS], ['p4-emojis', puissance4.EMOJI_KEYS], ['pont-emojis', pont.EMOJI_KEYS], ['roulette-emojis', roulette.EMOJI_KEYS], ['chaos-emojis', chaos.EMOJI_KEYS], ['bourse-emojis', bourse.EMOJI_KEYS], ['crown-emojis', economy.CROWN_KEYS], ['crown-emojis', economy.CROWN_UP_KEYS], ['pluie-emojis', pluie.EMOJI_KEYS], ['slot-emojis', slots.EMOJI_KEYS], ['board-emojis', economy.BOARD_KEYS]];
+const SETS = [['duel-emojis', duel.EMOJI_KEYS], ['cards', blackjack.EMOJI_KEYS], ['cards', economy.EMOJI_KEYS], ['chess-emojis', echecs.EMOJI_KEYS], ['p4-emojis', puissance4.EMOJI_KEYS], ['pont-emojis', pont.EMOJI_KEYS], ['roulette-emojis', roulette.EMOJI_KEYS], ['chaos-emojis', chaos.EMOJI_KEYS], ['bourse-emojis', bourse.EMOJI_KEYS], ['crown-emojis', economy.CROWN_KEYS], ['crown-emojis', economy.CROWN_UP_KEYS], ['pluie-emojis', pluie.EMOJI_KEYS], ['slot-emojis', slots.EMOJI_KEYS], ['board-emojis', economy.BOARD_KEYS], ['cascade-emojis', cascade.EMOJI_KEYS], ['mines-emojis', mines.EMOJI_KEYS], ['crash-emojis', crash.EMOJI_KEYS]];
 const API = 'https://discord.com/api/v10';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

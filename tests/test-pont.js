@@ -110,7 +110,7 @@ ok(ids.join() === `pt:L:${g.id},pt:R:${g.id},pt:cash:${g.id}` && ids.every((id) 
 ok(/🧍 Départ/.test(T(m)) && (T(m).match(/⬜/g) || []).length === 20 && /`01` ⬜⬜ ×1,94 ◀️/.test(m.embeds[0].description), 'pont affiché : 10 rangées inconnues, joueur au départ');
 pont.step(g.id, U, 'L');
 m = pont.gameMessage(g);
-ok(/`01` 🧍⬜/.test(m.embeds[0].description) && /`02` ⬜⬜ ×3,88 ◀️/.test(m.embeds[0].description) && !m.components[0].components[2].disabled && /Encaisser maintenant/.test(T(m)), 'joueur sur la 1re rangée, encaisser possible');
+ok(/`01` 🧍⬜/.test(m.embeds[0].description) && /`02` ⬜⬜ ×3,88 ◀️/.test(m.embeds[0].description) && !m.components[0].components[2].disabled && /À encaisser maintenant/.test(T(m)), 'joueur sur la 1re rangée, encaisser possible');
 g = pont.step(g.id, U, 'R').game;
 m = pont.gameMessage(g, () => 0);
 const d = m.embeds[0].description;

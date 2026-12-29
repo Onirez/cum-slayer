@@ -33,8 +33,8 @@ for (const machine of Object.keys(math.MACHINES)) {
     if (i % 100 === 0 || round.mult > 100) {
       const g = { id: 'a1b2c3d4', userId: '111111111111111111', bet: 100, machine, result: { ...round, net: 0, balance: 1000, jackpots: [], due: null, outcome: 'push' } };
       for (const m of [slots.gameMessage(g), slots.spinning(g), ...slots.frames(g).map((s) => slots.frameMessage(g, s))]) {
-        longest = Math.max(longest, m.embeds[0].description.length);
-        assert.ok(m.content.length <= 2000, `${machine} : grille de ${m.content.length} caractères`);
+        longest = Math.max(longest, m.embeds[0].title.length + m.embeds[0].footer.text.length + m.embeds[0].fields.reduce((t, f) => t + f.value.length, 0));
+        assert.ok(m.content === '' && /^# /.test(m.embeds[0].fields[0].value), `${machine} : la machine en grand dans le bloc`);
       }
     }
   }
@@ -67,7 +67,7 @@ assert.ok(max > 0 && max < 100, 'banque basse : petite mise');
 assert.deepEqual(slots.start({ userId: B, channelId: 'c', bet: max + 1 }), { ok: false, reason: 'bank', max });
 const big = slots.start({ userId: B, channelId: 'c', bet: max, round: flat(500) });
 assert.ok(big.ok && big.game.result.due === max * 500 && big.game.result.payout < max * 500, 'gain plafonné et affiché');
-assert.ok(/🏦/.test(slots.gameMessage(big.game).embeds[0].description));
+assert.ok(/🏦/.test(slots.gameMessage(big.game).embeds[0].fields[1].value));
 
 console.log('test-slots ok');
 process.exit(0);

@@ -52,12 +52,12 @@ win(); mines.reveal(g.id, A, [...g.board][0]); jackpots.setDraw(never);
 ok(g.result.outcome === 'boom' && g.result.net === -100 && g.result.jackpots[0].amount === 1000, 'une partie perdue peut le faire tomber, mise comprise dans le montant');
 ok(eco.balance(A) === 5900 && g.result.balance === 5900 && total() === 110_000 && eco.load().jackpot === 0 && eco.jackpotsNow()[0].amount === 0, 'payé, rien de créé, il repart de 0');
 let m = mines.resultMessage(g);
-ok(T(m).includes('## 🎰 Jackpot : +1 000 ROY') && /BOUM/.test(m.embeds[0].title) && /^# .* -100$/m.test(m.embeds[0].description) && T(m).includes('avec le jackpot **+900**') && m.allowed_mentions.parse.length === 0, 'fin de partie : jackpot en grand, sans ping');
+ok(T(m).includes('## 🎰 Jackpot : +1 000 ROY') && /BOUM/.test(m.embeds[0].title) && /^# -100 /m.test(m.embeds[0].description) && T(m).includes('Avec le jackpot **+900** ROY') && m.allowed_mentions.parse.length === 0, 'fin de partie : jackpot en grand, sans ping');
 const st = eco.casinoOf(A).mines;
 ok(st.games === 1 && st.net === 900 && st.best === 900 && st.wins === 1 && eco.recentGames()[0].payout === 1000 && eco.recentGames()[0].jackpot === true, 'compté dans le bilan et les dernières parties');
 ok(news.length === 1 && news[0].id === A && news[0].game === 'mines' && news[0].won[0].amount === 1000, 'annoncé');
 m = eco.jackpotNewsMessage(news[0]);
-ok(m.embeds[0].title === '🎰 Jackpot' && T(m).includes(`<@${A}> fait tomber le **jackpot** aux mines, avec une mise de 100 !`) && T(m).includes('+1 000') && T(m).includes('repart de 0') && !m.content && m.allowed_mentions.parse.length === 0, 'annonce : qui, où, combien, sans ping');
+ok(m.embeds[0].title === '🎰 Jackpot' && T(m).includes(`<@${A}> fait tomber le **jackpot** aux mines, avec une mise de 100 ROY !`) && T(m).includes('+1 000') && T(m).includes('repart de 0') && !m.content && m.allowed_mentions.parse.length === 0, 'annonce : qui, où, combien, sans ping');
 
 // Partie à 0, mise rendue, autres jeux : rien ne monte, rien ne tombe.
 start(); put(99_900); win();
@@ -104,14 +104,14 @@ jackpots.setDraw(never); start(); put(550_000);
 eco.open();
 ok(eco.load().jackpot === 550_000, 'redémarrage : le montant reste');
 m = eco.jackpotMessage();
-ok(T(m).includes('5 500 ROY') && /gagnée ou perdue/.test(T(m)) && T(m).includes('1 sur 50 000 pour 100 ROY') && T(m).includes('Personne pour l\'instant') && T(m).includes('1 % de chaque mise') && m.allowed_mentions.parse.length === 0, '/roy jackpot : montant, règle et chances');
+ok(T(m).includes('5 500 ROY') && /gagnée ou perdue/.test(T(m)) && T(m).includes('1 sur 50 000 pour 100 ROY') && T(eco.jackpotMessage('wins')).includes('Personne pour l\'instant') && !T(m).includes('Derniers gagnants') && eco.jackpotMessage('pot', A).tabs[0].components.every((b) => eco.JACKPOT_RE.test(b.custom_id)) && T(m).includes('1 % de chaque mise') && m.allowed_mentions.parse.length === 0, '/roy jackpot : montant, règle et chances');
 win(); put(99_900); eco.recordCasino(B, 'hilo', 100, 0); jackpots.setDraw(never);
-ok(new RegExp(`<@${B}> \\*\\*\\+1 000\\*\\* · <t:\\d+:R>`).test(T(eco.jackpotMessage())) && eco.jackpotWins()[0].amount === 1000, 'derniers gagnants');
+ok(new RegExp(`<@${B}> \\*\\*\\+1 000\\*\\* ROY · <t:\\d+:R>`).test(T(eco.jackpotMessage('wins'))) && eco.jackpotWins()[0].amount === 1000, 'derniers gagnants');
 require('../src/on_server').set((id) => id !== B);
 ok(!eco.jackpotWins().length, 'sans les membres partis');
 require('../src/on_server').set(null);
 put(100_000);
-ok(T(tabs(eco, A)).includes('/roy jackpot` · à **1 000**'), '/roy solde : le montant du moment');
+ok(T(tabs(eco, A)).includes('/roy jackpot`\nÀ gagner : **1 000**'), '/roy solde : le montant du moment');
 
 eco.onJackpot(null);
 fs.rmSync(tmp, { recursive: true, force: true });

@@ -86,7 +86,7 @@ function gameMessage(g) {
   const done = g.state === 'done';
   const rain = done ? '' : animated();
   const text = !done
-    ? [rain ? null : sky, `## <@${g.hostId}> fait pleuvoir ${fmt(g.amount)} ${UNIT}`, `Clique sur **Ramasser** avant <t:${Math.floor(g.until / 1000)}:R>.`, `**${fmt(potOf(g))}** à partager à parts égales, la banque garde ${BANK_CUT * 100} %.`, g.joiners.length ? `\n**${g.joiners.length}** sous la pluie : ${list(g.joiners)}` : null]
+    ? [rain ? null : sky, `## <@${g.hostId}> fait pleuvoir ${fmt(g.amount)} ${UNIT}`, `Clique sur **Ramasser** avant <t:${Math.floor(g.until / 1000)}:R>.`, `**${fmt(potOf(g))}** ${UNIT} à partager à parts égales, la banque garde ${BANK_CUT * 100} %.`, g.joiners.length ? `\n**${g.joiners.length}** sous la pluie : ${list(g.joiners)}` : null]
     : g.result.share
       ? [sky, `## +${fmt(g.result.share)} ${UNIT} chacun`, `La pluie de <@${g.hostId}> (${fmt(g.amount)} ${UNIT}) est ramassée par ${list(g.joiners)}.`]
       : [`Personne n'a ramassé la pluie de <@${g.hostId}> : ses ${fmt(g.amount)} ${UNIT} sont rendus.`];

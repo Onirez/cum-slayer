@@ -7,6 +7,7 @@
 const crypto = require('crypto');
 const { WEB, newId } = require('./game_table');
 const economy = require('./economy');
+const appEmojis = require('./app_emojis');
 
 const COMMAND_NAME = 'cascade';
 const BUTTON_RE = /^cd:(again|other):([a-f0-9]{8})$/;
@@ -94,7 +95,32 @@ const PHRASES = {
 };
 const phrase = (g, rand = Math.random) => pick(PHRASES[g.result.outcome], rand);
 
-// Le triangle avec le chemin de la bille, assez étroit pour un téléphone.
+// En emojis d'application (demandé par le créateur le 29 déc. 2026, le dessin en texte passait à la ligne sur téléphone) : une
+// tuile couvre deux rangées (haut-gauche : la paire, bas-droite : l'impaire), et la bille prend la couleur de ce que paierait la
+// case sous elle : rouge (perd), or (gagne), violet (×4 et plus). Dernière ligne : les 13 cases.
+const EMOJI_KEYS = [...[...'0prov'].flatMap((a) => [...'0prov'].map((b) => `cas_${a}${b}`)), ...[...'rov'].flatMap((k) => [`cas_s${k}`, `cas_b${k}`])];
+const shade = (mult) => (mult < 1 ? 'r' : mult < 4 ? 'o' : 'v');
+const emo = (key) => appEmojis.markup(key, '');
+const painted = () => EMOJI_KEYS.every(emo);
+const cups = (risk, hit) => slots(risk).map((m, k) => emo(`cas_${hit.includes(k) ? 'b' : 's'}${shade(m)}`)).join('');
+function tiles(path, risk) {
+  const grid = Array.from({ length: ROWS }, () => new Map()); // demi-colonne → clou ou bille, par rangée
+  let at = 0;
+  for (let row = 0; row < ROWS; row++) {
+    for (let j = 0; j <= row; j++) {
+      const col = ROWS - row + 2 * j;
+      grid[row].set(col, j === at ? shade(multiplier(risk, ROWS / 2 - Math.floor(Math.abs(col - ROWS) / 2))) : 'p');
+    }
+    at += path[row];
+  }
+  const lines = Array.from({ length: ROWS / 2 }, (_, i) => {
+    const cells = Array.from({ length: ROWS }, (_v, c) => `${grid[2 * i].get(2 * c) || '0'}${grid[2 * i + 1].get(2 * c + 1) || '0'}`);
+    while (cells.at(-1) === '00') cells.pop();
+    return cells.map((c) => emo(`cas_${c}`)).join('');
+  });
+  return [...lines, cups(risk, [at])].join('\n');
+}
+// Le triangle en texte, tant que les emojis ne sont pas publiés.
 function board(path) {
   let at = 0;
   return Array.from({ length: ROWS + 1 }, (_, row) => {
@@ -108,6 +134,8 @@ function gameMessage(g, rand = Math.random) {
   const broke = economy.brokeText(g.userId);
   const many = g.balls > 1;
   const total = g.bet * g.balls;
+  // Plusieurs billes : les cases touchées, puis les multiplicateurs dans l'ordre, les gagnants en gras.
+  const drops = () => [painted() ? cups(g.risk, r.drops.map((d) => d.slot)) : null, r.drops.map((d) => (d.mult > 1 ? `**${x(d.mult)}**` : x(d.mult))).join(' · ')].filter(Boolean).join('\n');
   return {
     content: '',
     embeds: [{
@@ -116,13 +144,13 @@ function gameMessage(g, rand = Math.random) {
       description: [
         economy.jackpotWonLine(r.jackpots),
         economy.netLine(r.net),
-        `Partie de <@${g.userId}> · risque ${RISKS[g.risk].label.toLowerCase()}${many ? '' : ` · case ${r.slot + 1} sur ${ROWS + 1}`}`,
-        // Plusieurs billes : leurs cases dans l'ordre, les gagnantes en gras.
-        many ? r.drops.map((d) => (d.mult > 1 ? `**${x(d.mult)}**` : x(d.mult))).join(' · ') : `\`\`\`\n${board(r.path)}\n\`\`\``,
-        `*${phrase(g, rand)}*`,
-        `${economy.coin()} Mise **${many ? `${g.balls} × ` : ''}${fmt(g.bet)}** → **${signed(r.net)}** · Solde ${economy.money(r.balance)}${broke ? `\n${broke}` : ''}${r.due ? `\n${economy.cappedLine(r.due, r.payout)}` : ''}`,
+        `<@${g.userId}> · risque ${RISKS[g.risk].label.toLowerCase()} · *${phrase(g, rand)}*`,
+        many ? drops() : painted() ? tiles(r.path, g.risk) : `\`\`\`\n${board(r.path)}\n\`\`\``,
+        `Mise **${many ? `${g.balls} × ` : ''}${fmt(g.bet)}** ${economy.UNIT}\nSolde ${economy.money(r.balance)}`,
+        broke || null,
+        r.due ? economy.cappedLine(r.due, r.payout) : null,
         economy.jackpotLine(total),
-      ].filter(Boolean).join('\n\n'),
+      ].filter(Boolean).join('\n'),
       footer: { text: `Cases, du bord au centre : ${[...RISKS[g.risk].table].reverse().map(x).join(' · ')}` },
     }],
     components: [{ type: 1, components: [
@@ -166,5 +194,5 @@ function commandPayload() {
 module.exports = {
   COMMAND_NAME, BUTTON_RE, MODAL_RE, ROWS, RISKS, DEFAULT_RISK, MIN_BET, MAX_BET, MAX_BALLS, COOLDOWN_MS,
   multiplier, slots, top, pays, maxBet, start, replay, get, parseBet, parseRisk, sweep, resetForTests,
-  phrase, board, gameMessage, betModal, commandPayload,
+  phrase, board, tiles, EMOJI_KEYS, gameMessage, betModal, commandPayload,
 };

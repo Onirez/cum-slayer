@@ -124,7 +124,7 @@ function quit(id, userId, now = Date.now()) {
 function stand(g, p) {
   economy.refund(holdKey(g, p.id)); // la mise bloquée est son tapis (settleTable)
   g.seats[p.seat] = null;
-  note(g, `<@${p.id}> se lève${p.stack ? ` avec ${economy.fmt(p.stack)}` : ''}.`);
+  note(g, `<@${p.id}> se lève${p.stack ? ` avec ${economy.fmt(p.stack)} ${economy.UNIT}` : ''}.`);
   g.log.push(`quit user=${p.id} stack=${p.stack}`);
 }
 // Entre deux mains : assez de joueurs pour continuer, ou on attend, ou la table ferme.
@@ -211,10 +211,10 @@ function act(id, userId, action, to = null, now = Date.now()) {
     if (step >= g.step) { g.step = step; for (const q of live(g)) if (q !== p) q.acted = false; } // un tapis trop petit ne rouvre pas les relances
     const opened = g.toMatch === 0;
     pay(p, to - p.bet); g.toMatch = to;
-    note(g, `<@${p.id}> ${p.stack ? `${opened ? 'mise' : 'relance à'} ${economy.fmt(to)}` : `fait tapis à ${economy.fmt(to)}`}.`);
+    note(g, `<@${p.id}> ${p.stack ? `${opened ? 'mise' : 'relance à'} ${economy.fmt(to)} ${economy.UNIT}` : `fait tapis à ${economy.fmt(to)} ${economy.UNIT}`}.`);
   } else if (action === 'call') {
     pay(p, o.call);
-    note(g, `<@${p.id}> ${!o.call ? 'dit parole' : p.stack ? `suit ${economy.fmt(o.call)}` : `suit à tapis, ${economy.fmt(o.call)}`}.`);
+    note(g, `<@${p.id}> ${!o.call ? 'dit parole' : p.stack ? `suit ${economy.fmt(o.call)} ${economy.UNIT}` : `suit à tapis, ${economy.fmt(o.call)} ${economy.UNIT}`}.`);
   } else if (action === 'fold') fold(g, p); else return { ok: false, reason: 'cant' };
   p.acted = true; p.missed = 0;
   proceed(g, now);
@@ -304,7 +304,7 @@ function seatLine(g, p) {
   const role = playing(g) && p.cards ? [p.seat === g.button ? '🔘' : null, p.seat === g.smallSeat ? 'PB' : null, p.seat === g.bigSeat ? 'GB' : null].filter(Boolean).join(' ') : '';
   const what = !playing(g) || !p.cards ? (p.stack ? null : 'à sec') : p.folded ? 'couché' : !p.stack ? '**tapis**' : null;
   const shown = g.state === 'run' && p.cards && !p.folded ? cardsText(p.cards) : null;
-  return `${turn ? '▶️' : p.folded ? '▫️' : '🪙'} <@${p.id}>${siteTag(p)} · **${fmt(p.stack)}**${role ? ` · ${role}` : ''}${p.bet ? ` · mise ${fmt(p.bet)}` : ''}${what ? ` · ${what}` : ''}${p.leaving ? ' · s\'en va' : ''}${shown ? ` · ${shown}` : ''}`;
+  return `${turn ? '▶️' : p.folded ? '▫️' : '👤'} <@${p.id}>${siteTag(p)} · **${fmt(p.stack)}** ${economy.UNIT}${role ? ` · ${role}` : ''}${p.bet ? ` · mise ${fmt(p.bet)} ${economy.UNIT}` : ''}${what ? ` · ${what}` : ''}${p.leaving ? ' · s\'en va' : ''}${shown ? ` · ${shown}` : ''}`;
 }
 function tableButtons(g) {
   const p = g.state === 'play' ? g.seats[g.turn] : null;
@@ -316,7 +316,7 @@ function tableButtons(g) {
   ];
 }
 function gameMessage(g) {
-  const footer = { text: `Cave ${fmt(g.cave)} · blindes ${fmt(g.small)}/${fmt(g.big)}${g.hands ? ` · main ${g.hands}` : ''} · ${Math.round(FEE * 100)} % du pot pour la banque dès le flop` };
+  const footer = { text: `Cave ${fmt(g.cave)} ${economy.UNIT} · blindes ${fmt(g.small)}/${fmt(g.big)} ${economy.UNIT}${g.hands ? ` · main ${g.hands}` : ''} · ${Math.round(FEE * 100)} % du pot pour la banque dès le flop` };
   const embed = (color, title, lines, components) => ({ content: '', embeds: [{ color, title, description: lines.filter((l) => l !== null && l !== undefined).join('\n'), footer }], components, allowed_mentions: NO_PING });
   if (g.state === 'done') return embed(0x4f545c, '🃏 Poker · table fermée', [g.hands ? `${economy.plural(g.hands, 'main')} jouée${g.hands > 1 ? 's' : ''}. Chacun est reparti avec son tapis.` : 'Personne n\'a rejoint la table.', '-# `/poker` pour en rouvrir une'], economy.siteRow(COMMAND_NAME));
   const seats = seated(g).map((p) => seatLine(g, p));
@@ -324,18 +324,18 @@ function gameMessage(g) {
   if (playing(g)) {
     const p = g.state === 'play' ? g.seats[g.turn] : null;
     const o = p && options(g, p);
-    return embed(0x1f7a4d, `🃏 Poker · pot ${fmt(potOf(g))}`, [
+    return embed(0x1f7a4d, `🃏 Poker · pot ${fmt(potOf(g))} ${economy.UNIT}`, [
       boardText(g.board), ...seats, '', said,
-      p ? `<@${p.id}>, à toi : ${o.call ? `${fmt(o.call)} pour suivre` : 'parole ou mise'} · fin du tour ${until(g.deadline)}` : 'Tout le monde est à tapis, les cartes tombent…',
+      p ? `<@${p.id}>, à toi : ${o.call ? `${fmt(o.call)} ${economy.UNIT} pour suivre` : 'parole ou mise'} · fin du tour ${until(g.deadline)}` : 'Tout le monde est à tapis, les cartes tombent…',
     ], tableButtons(g));
   }
   const next = g.state === 'pause' ? `Prochaine main ${until(g.deadline)}, on peut encore s'asseoir.` : `Il manque un joueur : assieds-toi avec ${economy.money(g.cave, false)}. Fermeture ${until(g.deadline)}.`;
   if (!g.last) return embed(0x5865f2, '🃏 Poker · la table', ['Texas Hold\'em sans limite, de 2 à 6 joueurs. On repart quand on veut, avec son tapis.', '', ...seats, '', said, next], tableButtons(g));
   const r = g.last;
   const winners = r.rows.filter((x) => x.won);
-  return embed(0xfee75c, `🏆 Poker · pot de ${fmt(r.pot)}`, [
+  return embed(0xfee75c, `🏆 Poker · pot de ${fmt(r.pot)} ${economy.UNIT}`, [
     r.board.length ? boardText(r.board) : null,
-    ...r.rows.filter((x) => x.won || x.cards).map((x) => `${x.won ? '🏆' : '💀'} <@${x.id}> **${signed(x.net)}**${x.cards ? ` · ${cardsText(x.cards)} · ${x.name}` : ' · tout le monde s\'est couché'}`),
+    ...r.rows.filter((x) => x.won || x.cards).map((x) => `${x.won ? '🏆' : '💀'} <@${x.id}> **${signed(x.net)}** ${economy.UNIT}${x.cards ? ` · ${cardsText(x.cards)} · ${x.name}` : ' · tout le monde s\'est couché'}`),
     winners.length > 1 ? '-# Pot partagé.' : null, '',
     ...seats, '', said, next,
   ], tableButtons(g));
