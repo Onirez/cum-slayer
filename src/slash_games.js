@@ -105,7 +105,7 @@ function createGames({ client, log, slashAllowed }) {
   // ---- /duel : pierre-feuille-ciseaux (src/duel.js) ----
   // Les messages de duel.js sont au format API ; discord.js veut `allowedMentions`.
   const duelOpts = (message) => {
-    const m = v2.fromEmbed(economy.crowned(message, client.user?.id));
+    const m = v2.fromEmbed(economy.coins(economy.crowned(message, client.user?.id)));
     // Components V2 : ni content ni embeds, et null / [] pour les retirer d'un message qui en avait.
     if (m.flags & v2.FLAG) return { content: null, embeds: [], components: m.components, flags: m.flags, allowedMentions: m.allowed_mentions };
     return { content: m.content ?? '', embeds: m.embeds || [], components: m.components, allowedMentions: m.allowed_mentions };
@@ -271,7 +271,7 @@ function createGames({ client, log, slashAllowed }) {
     } else if (sub === 'braqueurs') {
       m = braquage.boardMessage();
     } else if (sub === 'boutique') {
-      m = shopOf(interaction.user.id);
+      m = await linked(shopOf(interaction.user.id), interaction.guildId);
     } else if (sub === 'titre') {
       await pickTitle(interaction, interaction.options.getString('choix'), interaction.options.getString('texte'));
       return;
@@ -413,7 +413,7 @@ function createGames({ client, log, slashAllowed }) {
   async function handleShopButton(interaction) {
     if (!(await allowed(interaction))) return;
     await economy.fresh(interaction.user.id);
-    const shop = duelOpts(shopOf(interaction.user.id));
+    const shop = duelOpts(await linked(shopOf(interaction.user.id), interaction.guildId));
     await interaction.reply({ ...shop, flags: shop.flags | 64 }).catch((err) => log(`roy shop button failed: ${err.message}`));
   }
 
@@ -876,7 +876,7 @@ function createGames({ client, log, slashAllowed }) {
     await interaction.reply({ content: 'Serveur non autorisé.', flags: 64 }).catch(() => {});
     return false;
   };
-  const priv = (interaction, content, components = []) => interaction.reply({ content, components, flags: 64 }).catch(() => {});
+  const priv = (interaction, content, components = []) => interaction.reply({ ...economy.coins({ content }), components, flags: 64 }).catch(() => {});
   // Partie refusée : la caisse d'abord (pas assez de ROY : avec le bouton « Emprunter » si la banque peut prêter), sinon la raison du jeu.
   const refuseGame = (interaction, res, why) => (res.reason === 'funds'
     ? priv(interaction, fundsText(res.need, res.balance), economy.loanRow(interaction.user.id))
@@ -1682,7 +1682,7 @@ function createGames({ client, log, slashAllowed }) {
     for (const [id, b] of buys) if (Date.now() > b.until) buys.delete(id);
     const id = newId();
     buys.set(id, { label, run, refusal, message, until: Date.now() + BUY_MS });
-    await interaction.reply({ ...economy.buyAskMessage(interaction.user.id, id, what, price), flags: 64 }).catch((err) => log(`buy ask failed: ${err.message}`));
+    await interaction.reply({ ...economy.coins(economy.buyAskMessage(interaction.user.id, id, what, price)), flags: 64 }).catch((err) => log(`buy ask failed: ${err.message}`));
   }
   // Achats de la boutique, par commande ou par ses boutons : à confirmer, l'argent va à la banque ; refus en privé.
   const shopOf = (id, tab) => economy.shopPage(id, braquage.stats()[id], tab);
@@ -1723,11 +1723,11 @@ function createGames({ client, log, slashAllowed }) {
     await economy.fresh(userId);
     const failed = (err) => log(`roy shop view failed: ${err.message}`);
     if (userId !== ownerId) {
-      const shop = duelOpts(shopOf(userId, tab || undefined));
+      const shop = duelOpts(await linked(shopOf(userId, tab || undefined), interaction.guildId));
       await interaction.reply({ ...shop, flags: shop.flags | 64 }).catch(failed);
       return;
     }
-    if (action === 'tab') { await interaction.update(duelOpts(shopOf(userId, tab))).catch(failed); return; }
+    if (action === 'tab') { await interaction.update(duelOpts(await linked(shopOf(userId, tab), interaction.guildId))).catch(failed); return; }
     if (action === 'crown') { await askCrown(interaction); return; }
     if (action === 'joker') { await askJoker(interaction); return; }
     const key = interaction.values[0];

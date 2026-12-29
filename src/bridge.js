@@ -1285,7 +1285,7 @@ async function airdropTick() {
     if (!drop.messageId) return;
     const channel = await client.channels.fetch(drop.channelId);
     const sent = await channel.messages.fetch(drop.messageId);
-    const closed = v2.fromEmbed({ embeds: message.embeds, components: [] });
+    const closed = v2.fromEmbed(economy.coins({ embeds: message.embeds, components: [] }));
     await sent.edit({ content: null, embeds: [], components: closed.components, flags: closed.flags, allowedMentions: { parse: [] } });
   } finally {
     airdropBusy = false;
@@ -1299,7 +1299,7 @@ async function postCasino(m, last = null) {
   // Message spontané : salons AGENTS uniquement.
   const channelId = channelInAgents(guild, config.CASINO_CHANNEL_ID) ? config.CASINO_CHANNEL_ID : config.FALLBACK_CHANNEL_ID;
   const channel = await client.channels.fetch(channelId);
-  const shown = v2.fromEmbed(economy.crowned(m, client.user?.id));
+  const shown = v2.fromEmbed(economy.coins(economy.crowned(m, client.user?.id)));
   const body = shown.flags & v2.FLAG
     ? { content: null, embeds: [], components: shown.components, flags: shown.flags, allowedMentions: m.allowed_mentions || { parse: [] } }
     : { content: shown.content || '', embeds: shown.embeds, components: m.components, allowedMentions: m.allowed_mentions || { parse: [] } };

@@ -266,7 +266,7 @@ cash.setBank(0);
 ok(eco.chooseTitle(TT, 'baron').reason === 'funds' && eco.balance(TT) === 1000, 'titre trop cher : refusé, rien de débité');
 const bought = eco.chooseTitle(TT, 'fauche');
 ok(bought.ok && bought.action === 'buy' && eco.balance(TT) === 500 && eco.bank() === 500, 'titre acheté : l\'argent va à la banque');
-ok(T(tabs(eco, TT)).includes('Fauché professionnel') && T(eco.leaderboardMessage(undefined, TT)).includes('Fauché professionnel') && eco.shopMessage(TT).embeds[0].fields[2].value.includes('` à toi` 👑 Fauché professionnel') && eco.shopMessage(TT).embeds[0].fields[2].value.includes('`25 000` 🏷️ Légende du Royaume'), 'titre affiché dans le solde, le classement et la boutique');
+ok(T(tabs(eco, TT)).includes('Fauché professionnel') && T(eco.leaderboardMessage(undefined, TT)).includes('Fauché professionnel') && eco.shopMessage(TT).embeds[0].fields[2].value.includes('` à toi` 👑 Fauché professionnel') && eco.shopMessage(TT).embeds[0].fields[2].value.includes('`25 000` 🪙 Légende du Royaume'), 'titre affiché dans le solde, le classement et la boutique');
 ok(eco.chooseTitle(TT, eco.NO_TITLE).action === 'none' && !T(tabs(eco, TT)).includes('Fauché') && eco.chooseTitle(TT, 'fauche').action === 'wear' && eco.balance(TT) === 500, 'on retire son titre, on le remet sans le repayer');
 ok(eco.chooseTitle(TT, 'nimporte').reason === 'unknown' && eco.commandPayload().options.find((o) => o.name === 'titre').options[0].choices.length === eco.TITLES.length + eco.EARNED.length + 2, 'titre inconnu refusé ; tous les titres dans la commande, avec le titre personnalisé');
 
@@ -386,6 +386,17 @@ eco.onBigWin(null);
 require('../src/app_emojis').set([{ id: '123456789012345679', name: 'c_a_s' }]);
 ok(T(tabs(eco, CS)).includes('<:c_a_s:123456789012345679> Blackjack') && eco.casinoBoardMessage('blackjack').embeds[0].title.endsWith('<:c_a_s:123456789012345679> Blackjack') && JSON.stringify(eco.commandPayload()).includes('♠️ Blackjack'), 'blackjack : as de pique du bot dans les messages');
 require('../src/app_emojis').set([]);
+
+// La pièce ROY devant chaque montant, une fois publiée.
+{
+  const emojis = require('../src/app_emojis');
+  const say = (content) => eco.coins({ content }).content;
+  ok(say('12\u202f977 ROY') === '12\u202f977 ROY', 'pièce pas publiée : rien ne change');
+  emojis.set([{ name: 'roy', id: '123456789012345678' }]);
+  const c = '<:roy:123456789012345678>';
+  ok(say('# 12\u202f977 ROY') === `# ${c} 12\u202f977 ROY` && say('perd **+1\u202f000** ROY') === `perd ${c} **+1\u202f000** ROY` && say(`# ${c} 500 ROY`) === `# ${c} 500 ROY` && say('🪙 Mise **100** → 200 ROY') === `${c} Mise **100** → ${c} 200 ROY` && say('les ROY') === 'les ROY', 'la pièce devant chaque montant, jamais en double');
+  emojis.set([]);
+}
 
 // Casino ouvert à tous : hors de la maison, aucun ROY gratuit (quotidien, prêt, récompense, joker), mais on joue et on paie.
 {
