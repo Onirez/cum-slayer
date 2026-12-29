@@ -85,7 +85,7 @@ ok(braquage.status(braquage.BANK, LATER).shielded_until === LATER + 2 * H && bra
 for (let i = 0; i < 9; i++) braquage.teamEnd([], true, LATER);
 ok(braquage.alarm(LATER) === braquage.ALARM_MAX, 'alarme plafonnée');
 const bd = braquage.boardMessage().embeds[0].description;
-ok(bd.startsWith(`🥇 <@${T1}> · **${eco.fmt(9000)}**`) && /1 réussi sur 1 · 🗡️ 1 trahison/.test(bd) && bd.includes(`<@${A}>`) && braquage.boardMessage().allowed_mentions.parse.length === 0, 'classement des braqueurs : membres et casses, sans ping');
+ok(bd.startsWith(`🥇 <@${T1}> · **${eco.fmt(9000)}**`) && /1\/1 réussis · 🗡️ 1 trahison/.test(bd) && bd.includes(`<@${A}>`) && braquage.boardMessage().allowed_mentions.parse.length === 0, 'classement des braqueurs : membres et casses, sans ping');
 ok(braquage.commandPayload().description.length <= 100, 'description de la commande sous 100 caractères');
 
 fs.rmSync(tmp, { recursive: true, force: true });
