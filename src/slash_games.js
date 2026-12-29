@@ -7,6 +7,7 @@ const { ChannelType, PermissionFlagsBits } = require('discord.js');
 const slash = require('./slash');
 const duel = require('./duel');
 const economy = require('./economy');
+const v2 = require('./v2');
 const blackjack = require('./blackjack');
 const echecs = require('./echecs');
 const puissance4 = require('./puissance4');
@@ -104,6 +105,8 @@ function createGames({ client, log, slashAllowed }) {
   // Les messages de duel.js sont au format API ; discord.js veut `allowedMentions`.
   const duelOpts = (message) => {
     const m = economy.crowned(message, client.user?.id);
+    // Components V2 : ni content ni embeds, et null / [] pour les retirer d'un message qui en avait.
+    if (m.flags & v2.FLAG) return { content: null, embeds: [], components: m.components, flags: m.flags, allowedMentions: m.allowed_mentions };
     return { content: m.content ?? '', embeds: m.embeds || [], components: m.components, allowedMentions: m.allowed_mentions };
   };
 
@@ -340,7 +343,7 @@ function createGames({ client, log, slashAllowed }) {
       const member = interaction.options.getMember?.('membre') || (target.id === interaction.user.id ? interaction.member : null);
       await economy.fresh(target.bot ? null : target.id);
       m = target.bot ? economy.bankMessage(undefined, [`${casse.openText()}\n${braquage.alarmText(braquage.alarm())}`]) : economy.balanceMessage(target.id, whoOf(target, member));
-      if (!target.bot) watch(target.id, interaction, whoOf(target, member));
+      if (!target.bot) { watch(target.id, interaction, whoOf(target, member)); m = await linked(m, interaction.guildId); }
     }
     await interaction.reply(duelOpts(m)).catch((err) => log(`slash /roy ${sub} reply failed: ${err.message}`));
   }
@@ -388,7 +391,7 @@ function createGames({ client, log, slashAllowed }) {
     w.timer = setTimeout(() => {
       w.timer = null;
       if (watched.get(id) !== w) return;
-      w.interaction.editReply(duelOpts(economy.balanceMessage(id, w.who, undefined, w.claimed))).catch(() => unwatch(id));
+      balanceOpts(w.interaction.guildId, id, w.who, w.claimed).then((o) => w.interaction.editReply(o)).catch(() => unwatch(id));
     }, 2000);
     w.timer.unref?.();
   });
@@ -404,11 +407,33 @@ function createGames({ client, log, slashAllowed }) {
     if (res.ok) log(`roy daily button user=${userId} amount=${res.amount}`);
     const failed = (err) => log(`roy daily button failed: ${err.message}`);
     if (ownerId === userId) {
-      await interaction.update(duelOpts(economy.balanceMessage(userId, whoOf(interaction.user, interaction.member), undefined, res.ok ? res : null))).catch(failed);
+      await interaction.update(await balanceOpts(interaction.guildId, userId, whoOf(interaction.user, interaction.member), res.ok ? res : null)).catch(failed);
       watch(userId, interaction, whoOf(interaction.user, interaction.member), res.ok ? res : null);
     }
     else if (res.ok) await interaction.reply(duelOpts(economy.dailyMessage(res, undefined, userId))).catch(failed);
     else await priv(interaction, `Tu as déjà pris ton quotidien : prochain ${economy.nextDaily()}.`);
+  }
+
+  // Dans un message V2, les commandes entre accents graves deviennent cliquables (les identifiants changent d'un serveur à l'autre).
+  const commandIds = new Map(); // serveur -> Map(nom -> identifiant)
+  async function linked(message, guildId) {
+    if (!guildId || !(message.flags & v2.FLAG)) return message;
+    if (!commandIds.has(guildId)) {
+      const list = await client.application?.commands.fetch({ guildId }).catch((err) => { log(`command ids failed: ${err.message}`); return null; });
+      if (list?.size) commandIds.set(guildId, new Map([...list.values()].map((c) => [c.name, c.id])));
+    }
+    const ids = commandIds.get(guildId);
+    if (!ids) return message;
+    const link = (t) => t.replace(/`\/([a-z-]+)( [a-z-]+)?`/g, (all, name, sub = '') => (ids.has(name) ? `</${name}${sub}:${ids.get(name)}>` : all));
+    return { ...message, components: v2.mapText(message.components, link) };
+  }
+  const balanceOpts = async (guildId, id, who, claimed = null) => duelOpts(await linked(economy.balanceMessage(id, who, undefined, claimed), guildId));
+
+  // « Boutique » sous un solde : la boutique de qui clique, en privé.
+  async function handleShopButton(interaction) {
+    if (!(await allowed(interaction))) return;
+    await economy.fresh(interaction.user.id);
+    await interaction.reply({ ...duelOpts(economy.shopMessage(interaction.user.id)), flags: 64 }).catch((err) => log(`roy shop button failed: ${err.message}`));
   }
 
   // « Courbe » sous un solde : le message laisse place aux 30 derniers jours de ce membre, « Retour » le ramène. Seuls ce membre et la
@@ -430,7 +455,9 @@ function createGames({ client, log, slashAllowed }) {
       const res = await economy.history(ownerId);
       if (!res.ok) { await sorry(economy.moneyWhy(res) || 'Pas encore d\'historique pour ce membre.'); return; }
       const m = economy.curveMessage(ownerId, res, await memberOf(interaction, ownerId));
-      await interaction.editReply({ embeds: m.embeds, components: mine ? m.components : [], attachments: [], files: [{ attachment: balanceChart.png(res.points), name: 'courbe.png' }] });
+      // En privé, sans « Retour ».
+      const shown = duelOpts(mine ? m : { ...m, components: v2.mapButtons(m.components, () => []) });
+      await interaction.editReply({ ...shown, attachments: [], files: [{ attachment: balanceChart.png(res.points), name: 'courbe.png' }] });
     } catch (err) { failed(err); await sorry('Courbe indisponible pour l\'instant.'); }
   }
   async function handleBackButton(interaction, ownerId) {
@@ -438,7 +465,7 @@ function createGames({ client, log, slashAllowed }) {
     if (!holds(interaction, ownerId)) { await priv(interaction, 'Ce solde n\'est pas le tien : `/roy solde` pour voir le tien.'); return; }
     await economy.fresh(ownerId);
     const who = await memberOf(interaction, ownerId);
-    await interaction.update({ ...duelOpts(economy.balanceMessage(ownerId, who)), attachments: [] }).catch((err) => log(`roy back button failed: ${err.message}`));
+    await interaction.update({ ...(await balanceOpts(interaction.guildId, ownerId, who)), attachments: [] }).catch((err) => log(`roy back button failed: ${err.message}`));
     watch(ownerId, interaction, who);
   }
 
@@ -499,10 +526,9 @@ function createGames({ client, log, slashAllowed }) {
     const failed = (err) => log(`roy loan button failed: ${err.message}`);
     const done = duelOpts(economy.loanMessage(userId, res));
     if (ownerId !== userId) { await interaction.reply(done).catch(failed); return; }
-    if (where === 'solde') { await interaction.update(duelOpts(economy.balanceMessage(userId, whoOf(interaction.user, interaction.member), undefined, { loan: true }))).catch(failed); watch(userId, interaction, whoOf(interaction.user, interaction.member), { loan: true }); return; }
-    const rows = interaction.message.components.map((r) => (r.toJSON ? r.toJSON() : r)).map((r) => ({
-      ...r, components: r.components.filter((b) => b.custom_id !== interaction.customId).map((b) => (/^\w+:again:/.test(b.custom_id || '') ? { ...b, disabled: false } : b)),
-    }));
+    if (where === 'solde') { await interaction.update(await balanceOpts(interaction.guildId, userId, whoOf(interaction.user, interaction.member), { loan: true })).catch(failed); watch(userId, interaction, whoOf(interaction.user, interaction.member), { loan: true }); return; }
+    const rows = v2.mapButtons(interaction.message.components.map((r) => (r.toJSON ? r.toJSON() : r)),
+      (buttons) => buttons.filter((b) => b.custom_id !== interaction.customId).map((b) => (/^\w+:again:/.test(b.custom_id || '') ? { ...b, disabled: false } : b)));
     await interaction.update({ components: rows }).catch(failed);
     await interaction.followUp(done).catch(failed);
   }
@@ -1733,6 +1759,7 @@ function createGames({ client, log, slashAllowed }) {
     if (by) { await handleBuyButton(interaction, by[1], by[2], by[3]); return true; }
     const dy = economy.BUTTON_RE.exec(id);
     if (dy) { await handleDailyButton(interaction, dy[1]); return true; }
+    if (economy.SHOP_BUTTON_RE.test(id)) { await handleShopButton(interaction); return true; }
     const cv = economy.CURVE_BUTTON_RE.exec(id);
     if (cv) { await handleCurveButton(interaction, cv[1]); return true; }
     const bk = economy.BACK_BUTTON_RE.exec(id);
@@ -1785,7 +1812,7 @@ function createGames({ client, log, slashAllowed }) {
     let sent = null;
     const send = async (opts) => {
       const o = typeof opts === 'string' ? { content: opts } : { ...opts };
-      delete o.flags;
+      o.flags = o.flags & v2.FLAG || undefined; // « privé » n'existe pas pour un message ordinaire
       o.allowedMentions = { ...(o.allowedMentions || { parse: [] }), repliedUser: false };
       sent = await channel.send({ ...o, reply: { messageReference: messageId, failIfNotExists: false } });
       return sent;

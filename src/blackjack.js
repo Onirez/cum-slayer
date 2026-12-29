@@ -13,6 +13,7 @@ const crypto = require('crypto');
 const { WEB, newId, createTable } = require('./game_table');
 const economy = require('./economy');
 const appEmojis = require('./app_emojis');
+const v2 = require('./v2');
 
 const COMMAND_NAME = 'blackjack';
 const BUTTON_RE = /^bj:(hit|std|dbl|spl|again|other):([a-f0-9]{8})$/;
@@ -235,18 +236,18 @@ const PHRASES = {
   blackjack: ['Blackjack ! La chance de cocu.', 'Vingt-et-un d\'entrée, ça s\'appelle du vol.'],
   push: ['Égalité. Ni gagnant, ni perdant, ni intérêt.', 'Personne ne gagne, tu récupères ta mise.'],
   lose: ['Le croupier te ramasse. Prévisible.', 'Perdu. La maison remercie ton généreux don.', 'Tu joues comme tu penses : mal.'],
-  bust: ['Sauté ! Tu as voulu trop en prendre, comme toujours.', 'Plus de 21 : même ton cerveau a fait bust.'],
+  bust: ['Perdu ! Tu as voulu trop en prendre, comme toujours.', 'Plus de 21 : même ton cerveau a fait bust.'],
   timeout: ['Tu as laissé filer le temps, le croupier a joué à ta place.'],
 };
-const TITLE = { win: '🏆 Gagné', blackjack: '🃏 BLACKJACK', push: '🤝 Égalité', lose: '💀 Perdu', bust: '💥 Sauté' };
+const TITLE = { win: '🏆 Gagné', blackjack: '🃏 BLACKJACK', push: '🤝 Égalité', lose: '💀 Perdu', bust: '💀 Perdu' };
 const HAND_END = { win: '🏆', blackjack: '🃏', push: '🤝', lose: '💀', bust: '💥' };
 const signed = (n) => (n > 0 ? `+${fmt(n)}` : n < 0 ? `-${fmt(-n)}` : '±0');
 const score = (hand) => `${total(hand)}${isSoft(hand) ? ' *(souple)*' : ''}`;
 
 function dealerLine(g, hidden) {
   return hidden
-    ? `**Croupier** · ${total(g.dealer.slice(0, 1))}\n${cardIcon(g.dealer[0])} ${backIcon()}`
-    : `**Croupier** · ${score(g.dealer)}\n${g.dealer.map(cardIcon).join(' ')}`;
+    ? `**Croupier** · ${total(g.dealer.slice(0, 1))}\n## ${cardIcon(g.dealer[0])} ${backIcon()}`
+    : `**Croupier** · ${score(g.dealer)}\n## ${g.dealer.map(cardIcon).join(' ')}`;
 }
 function playerLines(g, done) {
   const multi = g.hands.length > 1;
@@ -254,8 +255,8 @@ function playerLines(g, done) {
     const label = multi ? `Main ${i + 1}` : 'Toi';
     const mark = !done && multi && i === g.active ? '▶ ' : '';
     const tail = done ? ` · ${HAND_END[g.result.hands[i].outcome]} **${signed(g.result.hands[i].net)}**` : (multi ? ` · mise ${fmt(h.bet)}` : '');
-    return `${mark}**${label}** · ${score(h.cards)}${tail}\n${h.cards.map(cardIcon).join(' ')}`;
-  }).join('\n\n');
+    return `${mark}**${label}** · ${score(h.cards)}${tail}\n## ${h.cards.map(cardIcon).join(' ')}`;
+  }).join('\n');
 }
 
 function buttons(g, bal) {
@@ -287,32 +288,30 @@ function replayButtons(g) {
   ] }];
 }
 
+// Le montant du jackpot sous la partie, pour une mise qui le joue.
+function jackpotText(bet) {
+  const [j] = bet > 0 ? economy.jackpotsNow() : [];
+  return j ? `🎰 Jackpot ${fmt(j.amount)} ${chip()}` : null;
+}
+const moneyText = (g, bal, extra = '') => `${economy.coinMise()} Mise **${fmt(totalBet(g))}**${extra} · ${chip()} Solde **${fmt(bal)}**`;
+
+// En Components V2 (demandé par le créateur le 29 déc. 2026).
 function gameMessage(g, rand = Math.random) {
   if (g.state === 'done') return resultMessage(g, rand);
-  const multi = g.hands.length > 1;
   const bal = economy.balance(g.userId);
   const dealing = g.state === 'dealer';
-  const turn = dealing
-    ? (g.revealed ? `🎴 Le croupier a **${total(g.dealer)}**, il tire…` : '🎴 Le croupier retourne sa carte…')
-    : `${multi ? `Joue la main ${g.active + 1}.` : 'Tire, reste, double ou sépare.'} ⏱️ Fin du tour <t:${Math.floor(g.deadline / 1000)}:R>`;
-  return {
-    content: '',
-    embeds: [{
-      color: COLOR.table,
-      title: '🃏 Blackjack',
-      description: [
-        `Partie de <@${g.userId}>`,
-        dealerLine(g, !(dealing && g.revealed)),
-        playerLines(g, false),
-        `${chip()} Mise **${fmt(totalBet(g))}** · Solde **${fmt(bal)}**`,
-        turn,
-        economy.jackpotLine(totalBet(g)),
-      ].filter(Boolean).join('\n\n'),
-      footer: { text: `${DECKS} paquets remélangés à chaque partie · blackjack payé 3:2 · le croupier tire à 16 et sur 17 souple` },
-    }],
-    components: buttons(g, bal),
-    allowed_mentions: NO_PING,
-  };
+  return v2.message(COLOR.table, [
+    v2.section({ type: 2, style: 2, label: `Mise ${fmt(totalBet(g))}`, custom_id: `bj:pot:${g.id}`, disabled: true }, '## 🃏 Blackjack', `Partie de <@${g.userId}>`),
+    v2.sep(),
+    v2.text(dealerLine(g, !(dealing && g.revealed))),
+    v2.sep(),
+    v2.text(playerLines(g, false)),
+    v2.sep(),
+    dealing ? v2.text(g.revealed ? `🎴 Le croupier a **${total(g.dealer)}**, il tire…` : '🎴 Le croupier retourne sa carte…') : null,
+    ...buttons(g, bal),
+    v2.sep(),
+    v2.text(moneyText(g, bal), `-# ${[dealing ? null : `⏱️ <t:${Math.floor(g.deadline / 1000)}:R>`, jackpotText(totalBet(g)), 'payé 3:2'].filter(Boolean).join(' · ')}`),
+  ]);
 }
 
 // Phrase de fin de partie, la même ici et sur le site.
@@ -320,26 +319,18 @@ const phrase = (g, rand = Math.random) => pick(g.result.timeout && g.result.outc
 function resultMessage(g, rand = Math.random) {
   const r = g.result;
   const doubled = g.hands.some((h) => h.doubled);
-  return {
-    content: '',
-    embeds: [{
-      color: COLOR[r.outcome === 'bust' ? 'lose' : r.outcome],
-      title: `${TITLE[r.outcome]} · ${signed(r.net)}`,
-      description: [
-        economy.jackpotWonLine(r.jackpots),
-        `Partie de <@${g.userId}>`,
-        dealerLine(g, false),
-        playerLines(g, true),
-        `*${phrase(g, rand)}*`,
-        `${chip()} Mise **${fmt(totalBet(g))}**${doubled ? ' (doublée)' : ''} → **${signed(r.net)}** · Solde **${fmt(r.balance)}**`,
-        economy.brokeText(g.userId),
-        r.due ? economy.cappedLine(r.due, r.payout) : null,
-        economy.jackpotLine(totalBet(g)),
-      ].filter(Boolean).join('\n\n'),
-    }],
-    components: replayButtons(g),
-    allowed_mentions: NO_PING,
-  };
+  const icon = r.net > 0 ? economy.coinGain() : r.net < 0 ? economy.coinPerte() : chip();
+  return v2.message(COLOR[r.outcome === 'bust' ? 'lose' : r.outcome], [
+    v2.text(economy.jackpotWonLine(r.jackpots), `## ${TITLE[r.outcome]} · <@${g.userId}>`, `# ${icon} ${signed(r.net)}`, `-# *${phrase(g, rand)}*`),
+    v2.sep(),
+    v2.text(dealerLine(g, false)),
+    v2.text(playerLines(g, true)),
+    v2.sep(),
+    ...replayButtons(g),
+    v2.sep(),
+    v2.text(economy.brokeText(g.userId), r.due ? economy.cappedLine(r.due, r.payout) : null),
+    v2.text(moneyText(g, r.balance, doubled ? ' (doublée)' : ''), `-# ${[jackpotText(totalBet(g)), 'payé 3:2'].filter(Boolean).join(' · ')}`),
+  ]);
 }
 
 // Fenêtre de saisie de « Autre mise » (custom_id bj:mod:<id>), pré-remplie avec la dernière mise.

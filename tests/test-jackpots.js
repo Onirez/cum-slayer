@@ -7,6 +7,7 @@ const path = require('path');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'jackpots-'));
 process.env.ECONOMY_FILE = path.join(tmp, 'economy.json');
+const { txt } = require('./v2-view');
 const eco = require('../src/economy');
 const jackpots = require('../src/jackpots');
 const mines = require('../src/mines');
@@ -15,7 +16,7 @@ const { WEB } = require('../src/game_table');
 
 let fail = 0;
 const ok = (c, m) => { if (c) console.log(`PASS ${m}`); else { fail++; console.log(`FAIL ${m}`); } };
-const T = (m) => `${m.content}\n${JSON.stringify(m.embeds)}`.replace(/[\u202f\u00a0]/g, ' ');
+const T = (m) => `${m.content}\n${m.flags ? txt(m) : JSON.stringify(m.embeds)}`.replace(/[\u202f\u00a0]/g, ' ');
 // ---- règle ----
 const never = () => Infinity;
 let cash = eco.useLocal({ bank: 1_000_000, luck: never });

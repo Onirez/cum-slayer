@@ -8,6 +8,7 @@ const path = require('path');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bourse-'));
 process.env.ECONOMY_FILE = path.join(tmp, 'economy.json');
 process.env.BRAQUAGE_FILE = path.join(tmp, 'braquage.json');
+const { txt } = require('./v2-view');
 const eco = require('../src/economy');
 eco.useLocal({ bank: 1_000_000, start: 50_000 });
 const bourse = require('../src/bourse');
@@ -248,9 +249,9 @@ const fresh = (rand) => { fs.rmSync(path.join(tmp, 'bourse.json'), { force: true
   const modals = ['buy', 'short', 'sell', 'cover', 'close', 'orders', 'sorders'].map(bourse.modal);
   ok(modals.every((m) => bourse.MODAL_RE.test(m.custom_id) && m.title.length <= 45 && m.components.every((r) => r.components[0].label.length <= 45)), 'fenêtres dans les limites de Discord');
   bourse.sell(A, 1, NOW, null, true);
-  ok(eco.balanceMessage(A).embeds[0].description.includes('Bourse') === false, 'rien sous /roy solde sans position');
+  ok(txt(eco.balanceMessage(A)).includes('Bourse') === false, 'rien sous /roy solde sans position');
   bourse.buy(A, 100, {}, NOW);
-  ok(eco.balanceMessage(A).embeds[0].description.includes('Bourse'), 'position affichée sous /roy solde');
+  ok(txt(eco.balanceMessage(A)).includes('Bourse'), 'position affichée sous /roy solde');
 
   const long = Array.from({ length: 1440 }, (_, i) => ({ t: i * 60_000, balance: i === 704 ? 2000 : i === 911 ? 10 : 1000 + (i % 7) }));
   const lean = thin(long);

@@ -224,7 +224,7 @@ const jailedRob = braquage.rob({ thiefId: A, targetId: C, now: NOW + H });
 eco.jail(A, Date.now() + H);
 const jailed = ['blackjack', 'mines', 'pont'].map((m) => require(`../src/${m}`).start({ userId: A, channelId: 'c1', bet: 100 }).reason);
 ok(jailed.every((r) => r === 'jail') && require('../src/crash').open({ channelId: 'c1', userId: A, bet: 100 }).reason === 'jail' && require('../src/mines').start({ userId: A, channelId: 'c1', bet: 0 }).ok, 'en prison : pas de casino, sauf avec une mise de 0');
-ok(/Prison/.test(JSON.stringify(eco.balanceMessage(A).embeds)) && eco.summary(A).jail, 'prison affichée dans le solde');
+ok(/Prison/.test(JSON.stringify(eco.balanceMessage(A).components)) && eco.summary(A).jail, 'prison affichée dans le solde');
 
 // Repérage et fuite ratés, aucun vote, alarme.
 const quick = (setup) => { reset(); const x = squad('perceuse', [[A, 'cerveau', 1000], [B, 'bras', 1000]]); setup(x); return x; };
