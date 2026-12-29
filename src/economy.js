@@ -1205,14 +1205,14 @@ function leaderboardMessage(doc = load(), viewerId = null, face = null) {
   const all = ladder(doc);
   const rows = all.slice(0, TOP);
   const mine = viewerId ? all.findIndex((p) => p.id === viewerId) : -1;
-  const line = (p, i) => (i === 0 ? `${MEDALS[0]} <@${p.id}>${titleTag(doc.players[p.id])}\n## ${coin()} ${fmt(p.balance)} ${UNIT}`
+  const line = (p, i) => (i === 0 ? `### ${MEDALS[0]} <@${p.id}>${titleTag(doc.players[p.id])}\n### ${coin()} ${fmt(p.balance)} ${UNIT}`
     : i < 3 ? `${MEDALS[i]} <@${p.id}>${titleTag(doc.players[p.id])} · ${money(p.balance)}` : `\`${String(i + 1).padStart(2, ' ')}.\` <@${p.id}> · ${money(p.balance)}`);
   const description = [
     rows.length ? rows.map(line).join('\n') : known() ? `Personne n'a encore de ${UNIT}.` : moneyWhy({ reason: 'api' }),
     mine >= TOP ? `\n\`${mine + 1}.\` <@${viewerId}>${titleTag(doc.players[viewerId])} (toi) · ${money(all[mine].balance)}\n-# Encore ${fmt(rows[TOP - 1].balance - all[mine].balance + 1)} ${UNIT} pour le top ${TOP}` : null,
     known() ? `\n-# ${bankLine(doc)}` : null,
   ].filter(Boolean).join('\n');
-  return { ...msg({ color: 0xfee75c, title: '🏆 Les plus riches', description, ...(face && { thumbnail: { url: face } }) }), ...(viewerId && { tabs: [boardTabs('riches', viewerId)] }) };
+  return { ...msg({ color: 0xfee75c, title: '🏆 Les plus riches', description, ...(face && { thumbnail: { url: face } }) }), ...(viewerId && { tabs: [boardTabs('riches', viewerId)] }), ...(rows.length && { lead: 2 }) };
 }
 const signedMoney = (n) => (n > 0 ? `+${fmt(n)}` : n < 0 ? `-${fmt(-n)}` : '±0');
 // /roy solde sur le bot : la banque, son relevé du jour (membres encore sur le serveur) et les derniers braquages.
