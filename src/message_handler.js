@@ -13,6 +13,8 @@ const rafaleMod = require('./rafale');
 const webhookPayload = require('./webhook_payload');
 const protegeMod = require('./protege');
 const ignoredChannels = require('./ignored_channels');
+const onServer = require('./on_server');
+const config = require('./config');
 
 function createMessageHandler(deps) {
   const {
@@ -109,6 +111,9 @@ function createMessageHandler(deps) {
             return;
           }
         }
+        // Casino ouvert à tous les serveurs (29 déc. 2026) : l'IA, elle, reste à la maison, DM compris.
+        const open = client.guilds?.cache?.some((g) => !allowedGuilds.has(g.id) && !config.CASINO_GUILDS.includes(g.id));
+        if (open && !onServer.home(message.author.id)) { log(`skip outsider dm from=${message.author.id}`); return; }
         // Anyone who DMs the bot has initiated contact. Record that before
         // the webhook so the reply in this same DM is allowed. Never open a
         // DM that the user did not start.

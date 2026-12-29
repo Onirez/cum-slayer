@@ -389,14 +389,14 @@ async function checkDiscordAccess() {
   assert.strictEqual(res.headers.get('location'), '/membres/100000000000000002');
   srv.close();
 
-  // 3) OAuth callback with mocked Discord: member vs non-member
+  // 3) OAuth callback with mocked Discord: anyone signs in, the pages decide what they see
   const env = { DISCORD_CLIENT_ID: 'x', DISCORD_CLIENT_SECRET: 'y', SITE_BASE_URL: 'https://example.test', SESSION_SECRET: 'z'.repeat(32) };
   const auth = createAuth(env);
   assert.ok(auth.oauthReady && !auth.demo);
   const mk = (guilds) => async (url) => ({ ok: true, json: async () => (url.endsWith('/token') ? { access_token: 't' } : url.endsWith('/guilds') ? guilds : { id: '100000000000000009', username: 'test' }) });
   const req = { headers: { cookie: `cs_oauth_state=abc.${Buffer.from(destination).toString('base64url')}` } };
   const u = new URL('https://example.test/auth/callback?code=c&state=abc');
-  assert.deepStrictEqual((await auth.callback(req, u, mk([{ id: '1' }]))).reason, 'not_member');
+  assert.ok((await auth.callback(req, u, mk([{ id: '1' }]))).ok, 'casino ouvert à tous : tout compte Discord se connecte, les pages filtrent ensuite');
   const oauth = await auth.callback(req, u, mk([{ id: '1095123126746099834' }]));
   assert.ok(oauth.ok);
   assert.strictEqual(oauth.returnTo, destination);

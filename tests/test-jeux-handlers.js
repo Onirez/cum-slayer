@@ -467,7 +467,7 @@ const onlyCurve = (m) => buttons(m).every((b) => /^cum:(courbe:|boutique$)/.test
   client.emit('interactionCreate', button(D1, 'cum:quotidien'));
   await wait();
   assert.ok(last().reply.flags === 64 && /déjà pris/.test(last().reply.content) && eco.balance(D1) === 1500, 'quotidien : déjà pris, refus privé');
-  client.emit('interactionCreate', { ...button(D2, 'cum:quotidien'), guildId: '2' });
+  client.emit('interactionCreate', { ...button(D2, 'cum:quotidien'), guildId: null }); // en message privé : les jeux se jouent sur un serveur
   await wait();
   assert.ok(/non autorisé/.test(last().reply.content), 'quotidien : serveur non autorisé refusé');
 
@@ -653,7 +653,7 @@ const onlyCurve = (m) => buttons(m).every((b) => /^cum:(courbe:|boutique$)/.test
   assert.ok(last().reply.flags === 64 && /entre deux membres/.test(last().reply.content), '/duel : pas de mise contre l\'IA');
 
   // Serveur non autorisé
-  client.emit('interactionCreate', { ...cmd(A, 'mines', { mise: 100 }), guildId: '2' });
+  client.emit('interactionCreate', { ...cmd(A, 'mines', { mise: 100 }), guildId: null });
   await wait();
   assert.ok(/non autorisé/.test(last().reply.content), 'serveur non autorisé refusé');
   assert.ok(logs.some((l) => l.startsWith('slash /mines user=')) && logs.some((l) => l.startsWith('slash /crash user=')) && logs.some((l) => l.startsWith('slash /pont user=')), logs.join('\n'));

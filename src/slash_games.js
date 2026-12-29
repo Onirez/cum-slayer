@@ -8,6 +8,7 @@ const slash = require('./slash');
 const duel = require('./duel');
 const economy = require('./economy');
 const v2 = require('./v2');
+const onServer = require('./on_server');
 const blackjack = require('./blackjack');
 const echecs = require('./echecs');
 const puissance4 = require('./puissance4');
@@ -248,6 +249,7 @@ function createGames({ client, log, slashAllowed }) {
     }
     const sub = interaction.options.getSubcommand();
     let m;
+    if (['classement', 'casino', 'braqueurs', 'stats'].includes(sub) && !onServer.home(interaction.user.id)) { await priv(interaction, 'Les classements et les stats sont réservés aux membres du Royaume et de ROY Community.'); return; }
     if (sub === 'donner') { await handleGiveCommand(interaction); return; }
     if (sub === 'banque') { await handleBankCommand(interaction); return; }
     if (sub === 'quotidien') {

@@ -384,6 +384,21 @@ require('../src/app_emojis').set([{ id: '123456789012345679', name: 'c_a_s' }]);
 ok(T(eco.balanceMessage(CS)).includes('<:c_a_s:123456789012345679> Blackjack') && eco.casinoBoardMessage('blackjack').embeds[0].title.endsWith('<:c_a_s:123456789012345679> Blackjack') && JSON.stringify(eco.commandPayload()).includes('♠️ Blackjack'), 'blackjack : as de pique du bot dans les messages');
 require('../src/app_emojis').set([]);
 
+// Casino ouvert à tous : hors de la maison, aucun ROY gratuit (quotidien, prêt, récompense, joker), mais on joue et on paie.
+{
+  const onServer = require('../src/on_server');
+  const OUT = '272727272727272727';
+  onServer.setHome((id) => id !== OUT);
+  cash.credit(OUT, 50 - eco.balance(OUT));
+  const bank = eco.bank();
+  ok(eco.claimDaily(OUT).reason === 'away' && eco.borrow(OUT).reason === 'away' && eco.reward(OUT, 100, 'Victoire') === 0 && eco.buyJoker(OUT).reason === 'away' && eco.dailyOffer(OUT) === null && eco.balance(OUT) === 50 && eco.bank() === bank, 'inconnu : ni quotidien, ni prêt, ni récompense, ni joker ; la banque ne bouge pas');
+  const view = eco.balanceMessage(OUT);
+  ok(txt(view).includes('réservés aux membres du Royaume') && !/Quotidien\*\*|En parlant|\*\*Prêt\*\*/.test(txt(view)) && !buttons(view).some((b) => /^cum:(quotidien|pret)/.test(b.custom_id || '')), 'inconnu : le solde le dit, sans bouton de quotidien ni de prêt');
+  ok(eco.brokeText(OUT) === '💸 À sec ? Rejoue avec une mise de 0.' && eco.shopMessage(OUT).embeds[0].description.includes('réservés'), 'inconnu : ni quotidien ni prêt proposés, la boutique prévient');
+  ok(eco.hold(OUT, 'x', 50, 'mines').ok && eco.balance(OUT) === 0, 'inconnu : il mise ses ROY');
+  onServer.setHome(null);
+}
+
 fs.rmSync(tmp, { recursive: true, force: true });
 if (fail) { console.log(`${fail} échec(s)`); process.exit(1); }
 console.log('economy: ok');
