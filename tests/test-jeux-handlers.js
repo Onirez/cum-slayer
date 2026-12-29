@@ -716,6 +716,19 @@ const onlyCurve = (m) => buttons(m).every((b) => /^cum:(courbe:|boutique$|vue:|s
     assert.ok(other.flags & 64 && menu(other).custom_id === `shop:title:${Q2}`, 'boutique d\'un autre : la sienne, en privé');
   }
 
+  // Classements : onglets et menu des jeux sur le même message ; un autre les voit en privé.
+  {
+    const V = '262626262626262626';
+    const got = [];
+    const press = async (who, id, extra = {}) => { got.length = 0; client.emit('interactionCreate', { ...button(who, id), reply: async (r) => { got.push(classic(r)); }, update: async (r) => { got.push(classic(r)); }, ...extra }); await wait(); return got[0]; };
+    const casino = await press(V, `board:tab:casino:${V}`);
+    assert.ok(/Classement casino/.test(casino.embeds[0].title) && rows(casino)[0].components.length === 3 && rows(casino)[1].components[0].options.length > 5 && !(casino.flags & 64), 'classements : onglet Casino et son menu');
+    const pont = await press(V, `board:game:${V}`, { isButton: () => false, isStringSelectMenu: () => true, values: ['pont'] });
+    assert.ok(/Pont de verre/.test(pont.embeds[0].title), 'classements : un seul jeu au menu');
+    assert.ok(/braqueurs/.test((await press(V, `board:tab:braqueurs:${V}`)).embeds[0].title) && /plus riches/.test((await press(V, `board:tab:riches:${V}`)).embeds[0].title), 'classements : braqueurs et riches');
+    assert.ok((await press(B, `board:tab:casino:${V}`)).flags & 64, 'classements d\'un autre : en privé');
+  }
+
   // API des ROY lente : accusé de réception avant les 3 s de Discord, puis la suite comme d'habitude.
   const charge = eco.charge;
   eco.charge = async (...args) => { await wait(1500); return charge(...args); };

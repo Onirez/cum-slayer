@@ -300,7 +300,7 @@ g = heist(0.26); pickAll(g, ['share', 'betray', 'share']);
 ok(g.result.stolen === false && eco.balance(B) === 4000 && eco.balance(A) === 5000 + Math.floor((g.kept + 1000) / 3) && eco.balance(C) === 5000 + Math.floor(((g.kept + 1000) * 2) / 3) && eco.jailedUntil(B, NOW) === NOW + 4 * H && !eco.jailedUntil(A, NOW), 'trahison ratée : mise et part aux autres, 4 h de prison');
 ok(casse.play(g.id, A, 'betray', null, NOW).reason === 'gone' && !/Mises rendues/.test(T(casse.gameMessage(g))), 'le message ne dit pas que toutes les mises sont rendues');
 const board = JSON.stringify(braquage.boardMessage().embeds);
-ok(board.indexOf(C) < board.indexOf(A) && /1 réussi sur 1/.test(board) && /0 réussi sur 1/.test(board), 'classement des braqueurs : au butin');
+ok(board.indexOf(C) < board.indexOf(A) && /1\/1 réussis/.test(board) && /0\/1 réussis/.test(board), 'classement des braqueurs : au butin');
 g = heist(0); pickAll(g, ['watch', 'betray', 'share']);
 const share3 = (n) => ((g.kept + 1000) * n) / 3;
 ok(!g.result.stolen && eco.balance(A) === 5000 + Math.floor(share3(1) * 0.9) && eco.balance(C) === 5000 + Math.floor(share3(2)) && eco.jailedUntil(B, NOW) && /quelqu'un surveillait/.test(T(casse.gameMessage(g))), 'surveillé : le traître est pris à coup sûr, surveiller coûte 10 %');

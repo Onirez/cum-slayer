@@ -259,9 +259,9 @@ function createGames({ client, log, slashAllowed }) {
       m = economy.dailyMessage(res);
     } else if (sub === 'classement') {
       await economy.fresh(null); // tout le monde
-      m = economy.leaderboardMessage(undefined, interaction.user.id);
+      m = await board(interaction, 'riches');
     } else if (sub === 'casino') {
-      m = economy.casinoBoardMessage(interaction.options.getString('jeu'));
+      m = await board(interaction, 'casino', interaction.options.getString('jeu'));
     } else if (sub === 'stats') {
       const target = interaction.options.getUser('membre');
       m = economy.statsMessage(target?.id, target ? whoOf(target, interaction.options.getMember('membre')) : null);
@@ -269,7 +269,7 @@ function createGames({ client, log, slashAllowed }) {
       await economy.fresh(null); // les montants dépendent aussi de la banque
       m = economy.jackpotMessage();
     } else if (sub === 'braqueurs') {
-      m = braquage.boardMessage();
+      m = await board(interaction, 'braqueurs');
     } else if (sub === 'boutique') {
       m = await linked(shopOf(interaction.user.id), interaction.guildId);
     } else if (sub === 'titre') {
@@ -1734,6 +1734,25 @@ function createGames({ client, log, slashAllowed }) {
     if (economy.needsText(userId, key)) { await interaction.showModal(economy.titleModal(userId)).catch(failed); return; }
     await pickTitle(interaction, key);
   }
+  // Les classements : l'avatar du premier à côté des plus riches ; onglets et menu à celui qui a demandé, les autres en privé.
+  async function board(interaction, tab, game = null) {
+    const userId = interaction.user.id;
+    if (tab === 'casino') return economy.casinoBoardMessage(game, userId);
+    if (tab === 'braqueurs') return braquage.boardMessage(userId);
+    await economy.fresh(null); // tout le monde
+    const first = economy.ladder()[0];
+    const who = first ? await memberOf(interaction, first.id) : null;
+    return economy.leaderboardMessage(undefined, userId, who?.avatar);
+  }
+  async function handleBoardView(interaction, action, tab, ownerId) {
+    if (!(await allowed(interaction))) return;
+    if (!onServer.home(interaction.user.id)) { await priv(interaction, 'Les classements sont réservés aux membres du Royaume et de ROY Community.'); return; }
+    const picked = action === 'game' ? interaction.values[0] : null;
+    const shown = duelOpts(await board(interaction, action === 'game' ? 'casino' : tab, picked === 'all' ? null : picked));
+    const failed = (err) => log(`roy board view failed: ${err.message}`);
+    if (interaction.user.id !== ownerId) await interaction.reply({ ...shown, flags: shown.flags | 64 }).catch(failed);
+    else await interaction.update(shown).catch(failed);
+  }
   async function handleBuyButton(interaction, verb, id, ownerId) {
     if (interaction.user.id !== ownerId) return;
     const close = (content) => interaction.update({ content, components: [] }).catch((err) => log(`buy button failed: ${err.message}`));
@@ -1786,6 +1805,8 @@ function createGames({ client, log, slashAllowed }) {
     }
     const sh = economy.SHOP_RE.exec(id); // boutons et menu des titres
     if (sh && (interaction.isButton() || interaction.isStringSelectMenu?.())) { await handleShopView(interaction, sh[1], sh[2], sh[3]); return true; }
+    const bd = economy.BOARD_RE.exec(id); // onglets et menu des classements
+    if (bd && (interaction.isButton() || interaction.isStringSelectMenu?.())) { await handleBoardView(interaction, bd[1], bd[2], bd[3]); return true; }
     if (!interaction.isButton()) return false;
     const bb = bourse.BUTTON_RE.exec(id);
     if (bb) { await handleBourseButton(interaction, bb[1], bb[2]); return true; }
