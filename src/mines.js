@@ -173,7 +173,7 @@ function gameMessage(g, rand = Math.random) {
       description: [
         `Partie de <@${g.userId}> · ${g.mines} mine${g.mines > 1 ? 's' : ''} cachée${g.mines > 1 ? 's' : ''} dans ${CELLS} cases`,
         `💎 ${picks} case${picks > 1 ? 's' : ''} sûre${picks > 1 ? 's' : ''} · mise ${economy.coin()} ${economy.money(g.bet)}`,
-        picks ? `💰 Encaisser maintenant : **${fmt(now)}** (${x(multiplier(g.mines, picks))})` : '💰 Choisis une première case.',
+        picks ? `## 💰 Encaisser maintenant : **${fmt(now)}** (${x(multiplier(g.mines, picks))})` : '💰 Choisis une première case.',
         `➡️ Case suivante : **${fmt(next)}** (${x(shownMult(g, multiplier(g.mines, picks + 1)))}) · risque ${(Math.floor((g.mines * 1000) / (CELLS - picks)) / 10).toLocaleString('fr-FR')} %`,
         `⏱️ Fin du tour <t:${Math.floor(g.deadline / 1000)}:R>`,
         economy.jackpotLine(g.bet),
@@ -196,9 +196,10 @@ function resultMessage(g, rand = Math.random) {
     content: '',
     embeds: [{
       color: r.jackpots.length ? COLOR.clear : COLOR[r.outcome],
-      title: `${TITLE[r.outcome]} · ${signed(r.net)}`,
+      title: TITLE[r.outcome],
       description: [
         economy.jackpotWonLine(r.jackpots),
+        economy.netLine(r.net),
         `Partie de <@${g.userId}> · ${g.mines} mine${g.mines > 1 ? 's' : ''} · 💎 ${g.picks.length} case${g.picks.length > 1 ? 's' : ''} sûre${g.picks.length > 1 ? 's' : ''}${r.outcome === 'boom' || r.outcome === 'refund' ? '' : ` (${x(r.mult)})`}`,
         `*${phrase(g, rand)}*`,
         `${economy.coin()} Mise **${fmt(g.bet)}** → **${signed(r.net)}**${r.jackpots.length ? ` · avec le jackpot **${signed(r.net + r.jackpots.reduce((t, j) => t + j.amount, 0))}**` : ''} · Solde ${economy.money(r.balance)}${broke ? `\n${broke}` : ''}${r.due ? `\n${economy.cappedLine(r.due, r.payout)}` : ''}`,

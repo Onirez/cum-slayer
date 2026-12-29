@@ -105,7 +105,7 @@ function createGames({ client, log, slashAllowed }) {
   // ---- /duel : pierre-feuille-ciseaux (src/duel.js) ----
   // Les messages de duel.js sont au format API ; discord.js veut `allowedMentions`.
   const duelOpts = (message) => {
-    const m = economy.crowned(message, client.user?.id);
+    const m = v2.fromEmbed(economy.crowned(message, client.user?.id));
     // Components V2 : ni content ni embeds, et null / [] pour les retirer d'un message qui en avait.
     if (m.flags & v2.FLAG) return { content: null, embeds: [], components: m.components, flags: m.flags, allowedMentions: m.allowed_mentions };
     return { content: m.content ?? '', embeds: m.embeds || [], components: m.components, allowedMentions: m.allowed_mentions };
@@ -271,28 +271,12 @@ function createGames({ client, log, slashAllowed }) {
     } else if (sub === 'braqueurs') {
       m = braquage.boardMessage();
     } else if (sub === 'boutique') {
-      m = economy.shopMessage(interaction.user.id, braquage.stats()[interaction.user.id]);
+      m = shopOf(interaction.user.id);
     } else if (sub === 'titre') {
-      // Acheter un titre : à confirmer. Porter ou retirer le sien ne prélève rien ; refus en privé.
-      const [key, text] = [interaction.options.getString('choix'), interaction.options.getString('texte')];
-      const run = () => economy.chooseTitle(interaction.user.id, key, text);
-      const bought = (res) => {
-        if (res.action === 'buy') log(`slash /roy titre user=${interaction.user.id} buy=${res.title.key} price=${res.title.price}`);
-        return economy.titleMessage(interaction.user.id, res);
-      };
-      const quote = economy.titleQuote(interaction.user.id, key, text);
-      if (quote) { await askBuy(interaction, quote, 'Titre de la boutique', run, titleRefusal, bought); return; }
-      const res = await paying(interaction, 'Titre de la boutique', run);
-      if (!res.ok) { await priv(interaction, titleRefusal(res)); return; }
-      m = bought(res);
+      await pickTitle(interaction, interaction.options.getString('choix'), interaction.options.getString('texte'));
+      return;
     } else if (sub === 'joker') {
-      // Joker de série : à confirmer, l'argent va à la banque ; refus en privé.
-      const refusal = (res) => economy.moneyWhy(res) || (res.reason === 'owned' ? 'Tu as déjà un joker de série : il sert la prochaine fois que tu rates un jour.' : `Le joker coûte ${economy.money(economy.JOKER_PRICE, false)} : tu n'as que ${economy.money(res.balance, false)}.`);
-      if (economy.shopView(interaction.user.id).joker.owned) { await priv(interaction, refusal({ reason: 'owned' })); return; }
-      await askBuy(interaction, { what: 'Acheter un joker de série', price: economy.JOKER_PRICE }, 'Joker de série', () => economy.buyJoker(interaction.user.id), refusal, (res) => {
-        log(`slash /roy joker user=${interaction.user.id} price=${economy.JOKER_PRICE}`);
-        return economy.jokerMessage(interaction.user.id, res);
-      });
+      await askJoker(interaction);
       return;
     } else if (sub === 'pluie') {
       // Pluie de ROY : la somme est prélevée, le message ramasse les inscrits pendant 10 min ; refus en privé.
@@ -305,13 +289,7 @@ function createGames({ client, log, slashAllowed }) {
       await replyGame(interaction, res.game, pluie.gameMessage, 'pluie');
       return;
     } else if (sub === 'couronne') {
-      // Couronne : à confirmer. Le rang visé est retenu : deux demandes confirmées n'en achètent pas deux.
-      const userId = interaction.user.id;
-      const quote = economy.crownQuote(userId);
-      if (!quote) { await priv(interaction, 'Tu portes déjà la dernière couronne.'); return; }
-      await askBuy(interaction, quote, 'Couronne', () => (economy.crownsOf(userId) + 1 === quote.level ? economy.buyCrown(userId) : { ok: false, reason: 'stale' }),
-        (res) => economy.moneyWhy(res) || (res.reason === 'funds' ? `La couronne niveau ${res.level} coûte ${economy.money(res.need, false)} : tu n'as que ${economy.money(res.balance, false)}.` : 'Déjà fait : relance `/roy couronne` pour le rang suivant.'),
-        (res) => { log(`slash /roy couronne user=${userId} level=${res.level} price=${res.price}`); return economy.crownMessage(userId, res); });
+      await askCrown(interaction);
       return;
     } else if (sub === 'caution') {
       // Caution : sortir un autre membre de prison, l'argent va à la banque ; refus en privé.
@@ -435,7 +413,8 @@ function createGames({ client, log, slashAllowed }) {
   async function handleShopButton(interaction) {
     if (!(await allowed(interaction))) return;
     await economy.fresh(interaction.user.id);
-    await interaction.reply({ ...duelOpts(economy.shopMessage(interaction.user.id)), flags: 64 }).catch((err) => log(`roy shop button failed: ${err.message}`));
+    const shop = duelOpts(shopOf(interaction.user.id));
+    await interaction.reply({ ...shop, flags: shop.flags | 64 }).catch((err) => log(`roy shop button failed: ${err.message}`));
   }
 
   // « Courbe » sous un solde : le message laisse place aux 30 derniers jours de ce membre, « Retour » le ramène. Seuls ce membre et la
@@ -1705,6 +1684,56 @@ function createGames({ client, log, slashAllowed }) {
     buys.set(id, { label, run, refusal, message, until: Date.now() + BUY_MS });
     await interaction.reply({ ...economy.buyAskMessage(interaction.user.id, id, what, price), flags: 64 }).catch((err) => log(`buy ask failed: ${err.message}`));
   }
+  // Achats de la boutique, par commande ou par ses boutons : à confirmer, l'argent va à la banque ; refus en privé.
+  const shopOf = (id, tab) => economy.shopPage(id, braquage.stats()[id], tab);
+  async function pickTitle(interaction, key, text = null) {
+    // Acheter un titre : à confirmer. Porter ou retirer le sien ne prélève rien.
+    const run = () => economy.chooseTitle(interaction.user.id, key, text);
+    const bought = (res) => {
+      if (res.action === 'buy') log(`slash /roy titre user=${interaction.user.id} buy=${res.title.key} price=${res.title.price}`);
+      return economy.titleMessage(interaction.user.id, res);
+    };
+    const quote = economy.titleQuote(interaction.user.id, key, text);
+    if (quote) { await askBuy(interaction, quote, 'Titre de la boutique', run, titleRefusal, bought); return; }
+    const res = await paying(interaction, 'Titre de la boutique', run);
+    if (!res.ok) { await priv(interaction, titleRefusal(res)); return; }
+    await interaction.reply(duelOpts(bought(res))).catch((err) => log(`slash /roy titre reply failed: ${err.message}`));
+  }
+  async function askJoker(interaction) {
+    const refusal = (res) => economy.moneyWhy(res) || (res.reason === 'owned' ? 'Tu as déjà un joker de série : il sert la prochaine fois que tu rates un jour.' : `Le joker coûte ${economy.money(economy.JOKER_PRICE, false)} : tu n'as que ${economy.money(res.balance, false)}.`);
+    if (economy.shopView(interaction.user.id).joker.owned) { await priv(interaction, refusal({ reason: 'owned' })); return; }
+    await askBuy(interaction, { what: 'Acheter un joker de série', price: economy.JOKER_PRICE }, 'Joker de série', () => economy.buyJoker(interaction.user.id), refusal, (res) => {
+      log(`slash /roy joker user=${interaction.user.id} price=${economy.JOKER_PRICE}`);
+      return economy.jokerMessage(interaction.user.id, res);
+    });
+  }
+  async function askCrown(interaction) {
+    // Le rang visé est retenu : deux demandes confirmées n'en achètent pas deux.
+    const userId = interaction.user.id;
+    const quote = economy.crownQuote(userId);
+    if (!quote) { await priv(interaction, 'Tu portes déjà la dernière couronne.'); return; }
+    await askBuy(interaction, quote, 'Couronne', () => (economy.crownsOf(userId) + 1 === quote.level ? economy.buyCrown(userId) : { ok: false, reason: 'stale' }),
+      (res) => economy.moneyWhy(res) || (res.reason === 'funds' ? `La couronne niveau ${res.level} coûte ${economy.money(res.need, false)} : tu n'as que ${economy.money(res.balance, false)}.` : 'Déjà fait : relance `/roy couronne` pour le rang suivant.'),
+      (res) => { log(`slash /roy couronne user=${userId} level=${res.level} price=${res.price}`); return economy.crownMessage(userId, res); });
+  }
+  // Onglets et boutons de la boutique : sur la sienne ; sur celle d'un autre, la sienne s'ouvre en privé.
+  async function handleShopView(interaction, action, tab, ownerId) {
+    if (!(await allowed(interaction))) return;
+    const userId = interaction.user.id;
+    await economy.fresh(userId);
+    const failed = (err) => log(`roy shop view failed: ${err.message}`);
+    if (userId !== ownerId) {
+      const shop = duelOpts(shopOf(userId, tab || undefined));
+      await interaction.reply({ ...shop, flags: shop.flags | 64 }).catch(failed);
+      return;
+    }
+    if (action === 'tab') { await interaction.update(duelOpts(shopOf(userId, tab))).catch(failed); return; }
+    if (action === 'crown') { await askCrown(interaction); return; }
+    if (action === 'joker') { await askJoker(interaction); return; }
+    const key = interaction.values[0];
+    if (economy.needsText(userId, key)) { await interaction.showModal(economy.titleModal(userId)).catch(failed); return; }
+    await pickTitle(interaction, key);
+  }
   async function handleBuyButton(interaction, verb, id, ownerId) {
     if (interaction.user.id !== ownerId) return;
     const close = (content) => interaction.update({ content, components: [] }).catch((err) => log(`buy button failed: ${err.message}`));
@@ -1721,6 +1750,7 @@ function createGames({ client, log, slashAllowed }) {
   async function component(interaction) {
     const id = interaction.customId || '';
     if (interaction.isModalSubmit && interaction.isModalSubmit()) {
+      if (economy.SHOP_MODAL_RE.test(id)) { if (await allowed(interaction)) await pickTitle(interaction, 'perso', interaction.fields.getTextInputValue('texte')); return true; }
       const bo = bourse.MODAL_RE.exec(id);
       if (bo) { await handleBourseModal(interaction, bo[1]); return true; }
       const bm = blackjack.MODAL_RE.exec(id);
@@ -1754,6 +1784,8 @@ function createGames({ client, log, slashAllowed }) {
       await handleEchecsButton(interaction, ec[1], ec[2]);
       return true;
     }
+    const sh = economy.SHOP_RE.exec(id); // boutons et menu des titres
+    if (sh && (interaction.isButton() || interaction.isStringSelectMenu?.())) { await handleShopView(interaction, sh[1], sh[2], sh[3]); return true; }
     if (!interaction.isButton()) return false;
     const bb = bourse.BUTTON_RE.exec(id);
     if (bb) { await handleBourseButton(interaction, bb[1], bb[2]); return true; }

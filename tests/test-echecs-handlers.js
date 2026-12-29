@@ -1,4 +1,5 @@
 'use strict';
+const { classic } = require('./v2-view');
 // /echecs de bout en bout avec un faux client : lancement contre l'IA, menu de la pièce, menu de la case, réponse de l'IA,
 // saisie d'un coup par fenêtre, refus d'un tiers, abandon.
 const assert = require('node:assert/strict');
@@ -25,9 +26,9 @@ const echecs = require('../src/echecs');
   // Attend une condition (la réponse de l'IA arrive en quelques dizaines de ms) au lieu d'une pause fixe.
   const until = async (cond, ms = 5000) => { const end = Date.now() + ms; while (!cond() && Date.now() < end) await wait(20); };
   const edits = [];
-  const message = { edit: async (o) => { edits.push(o); } };
+  const message = { edit: async (o) => { edits.push(classic(o)); } };
   const out = [];
-  const base = (user) => ({ user: { id: user }, guildId: '1', channelId: 'c1', message, reply: async (r) => { out.push({ reply: r }); }, update: async (r) => { out.push({ update: r }); } });
+  const base = (user) => ({ user: { id: user }, guildId: '1', channelId: 'c1', message, reply: async (r) => { out.push({ reply: classic(r) }); }, update: async (r) => { out.push({ update: classic(r) }); } });
 
   const cmd = { ...base('42'), isChatInputCommand: () => true, isButton: () => false, commandName: 'duel', fetchReply: async () => message,
     options: { getUser: () => null, getInteger: () => null, getString: (n) => (n === 'jeu' ? 'echecs' : n === 'niveau' ? 'facile' : n === 'couleur' ? 'w' : null) } };

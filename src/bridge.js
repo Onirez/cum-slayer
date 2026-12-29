@@ -51,6 +51,7 @@ const protegeMod = require('./protege');
 const mesDonnees = require('./mesdonnees');
 const duel = require('./duel');
 const economy = require('./economy');
+const v2 = require('./v2');
 const bourse = require('./bourse');
 const airdrop = require('./airdrop');
 const replay = require('./replay');
@@ -1284,7 +1285,8 @@ async function airdropTick() {
     if (!drop.messageId) return;
     const channel = await client.channels.fetch(drop.channelId);
     const sent = await channel.messages.fetch(drop.messageId);
-    await sent.edit({ content: '', embeds: message.embeds, components: [], allowedMentions: { parse: [] } });
+    const closed = v2.fromEmbed({ embeds: message.embeds, components: [] });
+    await sent.edit({ content: null, embeds: [], components: closed.components, flags: closed.flags, allowedMentions: { parse: [] } });
   } finally {
     airdropBusy = false;
   }
@@ -1297,8 +1299,10 @@ async function postCasino(m, last = null) {
   // Message spontané : salons AGENTS uniquement.
   const channelId = channelInAgents(guild, config.CASINO_CHANNEL_ID) ? config.CASINO_CHANNEL_ID : config.FALLBACK_CHANNEL_ID;
   const channel = await client.channels.fetch(channelId);
-  const shown = economy.crowned(m, client.user?.id);
-  const body = { content: shown.content || '', embeds: shown.embeds, components: m.components, allowedMentions: m.allowed_mentions || { parse: [] } };
+  const shown = v2.fromEmbed(economy.crowned(m, client.user?.id));
+  const body = shown.flags & v2.FLAG
+    ? { content: null, embeds: [], components: shown.components, flags: shown.flags, allowedMentions: m.allowed_mentions || { parse: [] } }
+    : { content: shown.content || '', embeds: shown.embeds, components: m.components, allowedMentions: m.allowed_mentions || { parse: [] } };
   // last : message à reprendre s'il est encore le dernier du salon (manches de crash lancées sur le site).
   if (last && channel.lastMessageId === last.id) return last.edit(body).catch(() => channel.send(body));
   return channel.send(body);

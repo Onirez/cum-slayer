@@ -1,4 +1,5 @@
 'use strict';
+const { classic } = require('./v2-view');
 // Casse du site : la même équipe que /casse, rien de secret envoyé à la page. Et jeux à plusieurs lancés sur le site (casse, crash) :
 // publiés dans le salon du casino, avec un message qui suit la partie.
 const fs = require('fs');
@@ -31,7 +32,7 @@ const send = async (body, last) => {
   if (slow) await wait(3);
   if (last && last === sent.at(-1) && !chatter) return last.edit(body);
   chatter = false;
-  const m = { id: String(sent.length + 1), channelId: CASINO, body, edits: [], deleted: false, edit: async (x) => { m.edits.push(x); return m; }, delete: async () => { m.deleted = true; } };
+  const m = { id: String(sent.length + 1), channelId: CASINO, body, edits: [], deleted: false, edit: async (x) => { m.edits.push(classic(x)); return m; }, delete: async () => { m.deleted = true; } };
   sent.push(m);
   return m;
 };

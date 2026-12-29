@@ -157,7 +157,7 @@ function gameMessage(g, rand = Math.random) {
         `Partie de <@${g.userId}> · mise ${economy.coin()} ${economy.money(g.bet)}`,
         `# ${icon(c)}`,
         steps ? trail(g) : null,
-        steps ? `💰 Encaisser maintenant : **${fmt(now)}** (${x(multiplier(g))})` : '💰 La carte suivante : plus haute, ou plus basse ?',
+        steps ? `## 💰 Encaisser maintenant : **${fmt(now)}** (${x(multiplier(g))})` : '💰 La carte suivante : plus haute, ou plus basse ?',
         `🔼 ${choice(c, 'up')} : **${x(multiplier(g, 'up'))}** · ${wins(c, 'up')} cartes sur 13\n🔽 ${choice(c, 'down')} : **${x(multiplier(g, 'down'))}** · ${wins(c, 'down')} cartes sur 13`,
         `⏱️ Fin du tour <t:${Math.floor(g.deadline / 1000)}:R>`,
         economy.jackpotLine(g.bet),
@@ -182,9 +182,10 @@ function resultMessage(g, rand = Math.random) {
     content: '',
     embeds: [{
       color: COLOR[r.outcome],
-      title: `${TITLE[r.outcome]} · ${signed(r.net)}`,
+      title: TITLE[r.outcome],
       description: [
         economy.jackpotWonLine(r.jackpots),
+        economy.netLine(r.net),
         `Partie de <@${g.userId}> · ${n} bonne${n > 1 ? 's' : ''} réponse${n > 1 ? 's' : ''}${r.outcome === 'lose' || r.outcome === 'refund' ? '' : ` (${x(r.mult)})`}`,
         `# ${icon(current(g))}`,
         g.cards.length > 1 ? trail(g) : null,

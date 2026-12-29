@@ -112,9 +112,10 @@ function gameMessage(g, rand = Math.random) {
     content: '',
     embeds: [{
       color: r.outcome === 'win' ? 0x57f287 : r.outcome === 'push' ? 0x4f545c : 0xed4245,
-      title: `🔻 Cascade · ${many ? `${g.balls} billes` : x(r.mult)} · ${signed(r.net)}`,
+      title: `🔻 Cascade · ${many ? `${g.balls} billes` : x(r.mult)}`,
       description: [
         economy.jackpotWonLine(r.jackpots),
+        economy.netLine(r.net),
         `Partie de <@${g.userId}> · risque ${RISKS[g.risk].label.toLowerCase()}${many ? '' : ` · case ${r.slot + 1} sur ${ROWS + 1}`}`,
         // Plusieurs billes : leurs cases dans l'ordre, les gagnantes en gras.
         many ? r.drops.map((d) => (d.mult > 1 ? `**${x(d.mult)}**` : x(d.mult))).join(' · ') : `\`\`\`\n${board(r.path)}\n\`\`\``,

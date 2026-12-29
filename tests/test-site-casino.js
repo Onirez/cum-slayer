@@ -378,7 +378,9 @@ crash.resetForTests();
     ok(list.membres.length === 0 && !gift.ok && Object.values(boards).every((b) => b.list.every((r) => r.id === OUTSIDER)) && bank.salle(stranger).feed.every((r) => r.id === OUTSIDER || !r.name), 'inconnu : personne à choisir, ni classements ni noms');
     cash.setBank(1e6); cash.credit(OUTSIDER, 5000 - eco.balance(OUTSIDER));
     const launched = await bank.act(stranger, { jeu: 'crash', action: 'jouer', mise: 100 });
-    ok(launched.ok && said.length === 0 && bank.wallet(OUTSIDER).away && bank.wallet(OUTSIDER).daily === null, 'inconnu : sa manche n\'est pas publiée ; pas de quotidien');
+    ok(launched.ok && said.length === 0 && !bank.wallet(OUTSIDER).away && bank.wallet(OUTSIDER).daily > 0, 'inconnu : sa manche n\'est pas publiée ; son premier quotidien l\'attend');
+    eco.claimDaily(OUTSIDER);
+    ok(bank.wallet(OUTSIDER).away && bank.wallet(OUTSIDER).daily === null, 'inconnu : après le premier, plus de quotidien');
     require('../src/crash').resetForTests();
   }
   onServer.setHome(null);

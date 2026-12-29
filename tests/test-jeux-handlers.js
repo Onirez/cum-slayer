@@ -10,7 +10,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'jeux-h-'));
 process.env.DATA_DIR = tmp;
 process.env.ECONOMY_FILE = path.join(tmp, 'economy.json');
 process.env.USERMEM_DIR = path.join(tmp, 'users');
-const { txt, buttons } = require('./v2-view');
+const { txt, buttons, classic, rows } = require('./v2-view');
 const { createSlash } = require('../src/slash_handlers');
 const eco = require('../src/economy');
 const cash = eco.useLocal({ bank: 1e9 }); // caisse en mémoire, banque bien remplie : les parties ne sont pas refusées
@@ -42,15 +42,15 @@ const onlyCurve = (m) => buttons(m).every((b) => /^cum:(courbe:|boutique$|vue:|s
   const edits = [];
   const privates = []; // réponses privées modifiées après coup
   const deleted = [];
-  const msgObj = (id) => ({ id, edit: async (o) => { edits.push(o); }, delete: async () => { deleted.push(id); } });
+  const msgObj = (id) => ({ id, edit: async (o) => { edits.push(classic(o)); }, delete: async () => { deleted.push(id); } });
   const message = msgObj('m0');
   const out = [];
   const last = () => out[out.length - 1];
   const guild = { members: { cache: new Map() }, channels: { cache: new Map() }, roles: { everyone: {} } };
   const base = (user, channelId = 'c1') => ({
     user: { id: user }, guildId: '1', guild, channelId, message,
-    reply: async (r) => { out.push({ reply: r }); }, update: async (r) => { out.push({ update: r }); },
-    deferUpdate: async () => { out.push({ defer: true }); }, showModal: async (m) => { out.push({ modal: m }); }, editReply: async (r) => { if (r.embeds?.length) edits.push(r); else privates.push({ user, text: r.content }); }, fetchReply: async () => message,
+    reply: async (r) => { out.push({ reply: classic(r) }); }, update: async (r) => { out.push({ update: classic(r) }); },
+    deferUpdate: async () => { out.push({ defer: true }); }, showModal: async (m) => { out.push({ modal: m }); }, editReply: async (r) => { if (classic(r).embeds?.length) edits.push(classic(r)); else privates.push({ user, text: r.content }); }, fetchReply: async () => message,
     isChatInputCommand: () => false, isButton: () => false, isStringSelectMenu: () => false, isModalSubmit: () => false,
   });
   const cmd = (user, name, ints = {}, channelId) => ({ ...base(user, channelId), isChatInputCommand: () => true, commandName: name, options: { getInteger: (n) => ints[n] ?? null, getNumber: (n) => ints[n] ?? null, getString: (n) => ints[n] ?? null, getUser: () => null } });
@@ -291,7 +291,7 @@ const onlyCurve = (m) => buttons(m).every((b) => /^cum:(courbe:|boutique$|vue:|s
   duel.accept(dg.id, B);
   for (let i = 0; i < 2; i++) { duel.move(dg.id, A, 'p'); duel.move(dg.id, B, 'c'); }
   const m4 = msgObj('m4');
-  client.emit('interactionCreate', { ...button(B, `duel:again:${dg.id}`), followUp: async (r) => { out.push({ followUp: r }); return m4; } });
+  client.emit('interactionCreate', { ...button(B, `duel:again:${dg.id}`), followUp: async (r) => { out.push({ followUp: classic(r) }); return m4; } });
   await wait();
   const rematch = last().followUp;
   assert.ok(out[out.length - 2].update.components.length === 0 && rematch.content.includes(`<@${A}>`) && rematch.allowedMentions.users.join() === A && duel.busy(A), 'duel : Rejouer relance un défi');
@@ -356,7 +356,7 @@ const onlyCurve = (m) => buttons(m).every((b) => /^cum:(courbe:|boutique$|vue:|s
   assert.ok(!last().reply.flags && /Don/.test(last().reply.embeds[0].title) && last().reply.allowedMentions.users.join() === B && eco.balance(A) === ga - 70 && eco.balance(B) === gb + 70, '/pay : même don que /roy donner');
   eco.transfer(B, A, 20);
 
-  const tap = async (who, id) => { const got = []; client.emit('interactionCreate', { ...button(who, id), update: async (r) => { got.push(r); }, followUp: async (r) => { got.push(r); } }); await wait(); return got; };
+  const tap = async (who, id) => { const got = []; client.emit('interactionCreate', { ...button(who, id), update: async (r) => { got.push(classic(r)); }, followUp: async (r) => { got.push(classic(r)); } }); await wait(); return got; };
   const confirm = () => tap(last().reply.components[0].components[0].custom_id.split(':')[3], last().reply.components[0].components[0].custom_id);
 
   // /roy titre, /roy boutique, /roy casino
@@ -385,7 +385,7 @@ const onlyCurve = (m) => buttons(m).every((b) => /^cum:(courbe:|boutique$|vue:|s
   await wait();
   client.emit('interactionCreate', pick(A, 'boutique', null));
   await wait();
-  assert.ok(/Boutique/.test(last().reply.embeds[0].title) && /👑/.test(JSON.stringify(last().reply.embeds[0].fields)), '/roy boutique : titre porté marqué');
+  assert.ok(/Boutique/.test(txt(last().reply)) && /👑/.test(txt(last().reply)), '/roy boutique : en V2, avec la couronne');
   client.emit('interactionCreate', pick(A, 'casino', null));
   await wait();
   assert.ok(/Classement casino/.test(last().reply.embeds[0].title) && !last().reply.flags, '/roy casino : public');
@@ -426,7 +426,7 @@ const onlyCurve = (m) => buttons(m).every((b) => /^cum:(courbe:|boutique$|vue:|s
     const S = '191919191919191919';
     cash.credit(S, 1000);
     const shown = [];
-    const slot = (inter) => ({ ...inter, editReply: async (r) => { shown.push(r); }, reply: async (r) => { shown.push(r); }, update: async (r) => { shown.push(r); } });
+    const slot = (inter) => ({ ...inter, editReply: async (r) => { shown.push(classic(r)); }, reply: async (r) => { shown.push(classic(r)); }, update: async (r) => { shown.push(classic(r)); } });
     const ended = () => shown.at(-1)?.components?.[0]?.components[0]?.custom_id?.startsWith('sl:again:');
     client.emit('interactionCreate', slot(cmd(S, 'slots', { mise: 10, machine: 'tresor' })));
     for (let i = 0; i < 300 && !ended(); i++) await wait();
@@ -453,7 +453,7 @@ const onlyCurve = (m) => buttons(m).every((b) => /^cum:(courbe:|boutique$|vue:|s
     const got = [];
     const click = async (who, id) => {
       got.length = 0;
-      client.emit('interactionCreate', { ...button(who, id), deferUpdate: async () => { got.push('update'); }, deferReply: async () => { got.push('private'); }, editReply: async (r) => { got.push(r); }, update: async (r) => { got.push(r); }, reply: async (r) => { got.push(r); } });
+      client.emit('interactionCreate', { ...button(who, id), deferUpdate: async () => { got.push('update'); }, deferReply: async () => { got.push('private'); }, editReply: async (r) => { got.push(classic(r)); }, update: async (r) => { got.push(classic(r)); }, reply: async (r) => { got.push(classic(r)); } });
       await new Promise((r) => { setTimeout(r, 600); });
       return got;
     };
@@ -490,7 +490,7 @@ const onlyCurve = (m) => buttons(m).every((b) => /^cum:(courbe:|boutique$|vue:|s
   {
     const F = '171717171717171717'; const G2 = '181818181818181818';
     const m7 = msgObj('m7'); const fast = []; let broken = false;
-    const viaReply = async (o) => { await wait(120); if (broken) throw new Error('Invalid Webhook Token'); fast.push({ t: Date.now(), o }); return { editedTimestamp: Date.now() - 20 }; };
+    const viaReply = async (o) => { await wait(120); if (broken) throw new Error('Invalid Webhook Token'); fast.push({ t: Date.now(), o: classic(o) }); return { editedTimestamp: Date.now() - 20 }; };
     client.emit('interactionCreate', { ...cmd(F, 'crash', { mise: 100 }, 'c7'), fetchReply: async () => m7, editReply: viaReply });
     await wait();
     const fg = crash.get(last().reply.components[0].components[0].custom_id.split(':')[2]);
@@ -636,7 +636,7 @@ const onlyCurve = (m) => buttons(m).every((b) => /^cum:(courbe:|boutique$|vue:|s
   assert.ok(/La banque te prête 300/.test(over.embeds[0].description) && over.components[0].components.map((b) => b.custom_id).join() === `pt:again:${lg.id},pt:other:${lg.id},cum:pret:jeu:${L[2]}` && over.components[0].components[0].disabled, 'partie perdue à sec : bouton « Emprunter »');
   n = out.length;
   const follow = [];
-  client.emit('interactionCreate', { ...button(L[2], `cum:pret:jeu:${L[2]}`, { ...message, components: over.components }), followUp: async (r) => { follow.push(r); } });
+  client.emit('interactionCreate', { ...button(L[2], `cum:pret:jeu:${L[2]}`, { ...message, components: over.components }), followUp: async (r) => { follow.push(classic(r)); } });
   await wait();
   assert.ok(out.length === n + 1 && last().update.components[0].components.length === 2 && !last().update.components[0].components[0].disabled && !last().update.embeds && /Prêt de la banque/.test(follow[0].embeds[0].title) && eco.balance(L[2]) === 300, 'fin de partie : prêt accordé, bouton retiré, « Rejouer » réactivé');
   client.emit('interactionCreate', button(A, `cum:pret:jeu:${L[2]}`));
@@ -669,7 +669,7 @@ const onlyCurve = (m) => buttons(m).every((b) => /^cum:(courbe:|boutique$|vue:|s
   const people = new Map([[P, mem(P)], [Q, mem(Q)], [BOT2, mem(BOT2, true)]]);
   const chatGuild = { id: '1', members: { cache: new Map(), fetch: async (id) => { if (people.has(id)) return people.get(id); throw new Error('Unknown Member'); } }, channels: { cache: new Map() }, roles: { everyone: {} } };
   const sentChat = [];
-  const chatChannel = { id: 'c9', guildId: '1', guild: chatGuild, send: async (o) => { const m = msgObj(`s${sentChat.length}`); sentChat.push(o); return m; } };
+  const chatChannel = { id: 'c9', guildId: '1', guild: chatGuild, send: async (o) => { const m = msgObj(`s${sentChat.length}`); sentChat.push(classic(o)); return m; } };
   client.channels = { fetch: async (id) => (id === 'c9' ? chatChannel : null) };
   client.users = { fetch: async () => { throw new Error('Unknown User'); } };
   const trigger = (id, author, extra = {}) => ({ message_id: id, channel_id: 'c9', guild_id: '1', author_id: author, trigger: 'mention', at: Date.now(), ...extra });
@@ -698,14 +698,32 @@ const onlyCurve = (m) => buttons(m).every((b) => /^cum:(courbe:|boutique$|vue:|s
   assert.ok(chat.reason === 'options' && /roy donner/.test(sentChat[sentChat.length - 1].content) && eco.balance(P) === pBefore, 'chat : /roy donner jamais lancé en parlant');
   assert.ok(logs.some((l) => l.startsWith('chat game /pont user=444444444444444444 channel=c9 message=t1')), 'chat : lancement journalisé');
 
+  // Boutique : onglets sur le message, achats et titres par boutons et menu ; celle d'un autre s'ouvre en privé.
+  {
+    const Q1 = '262626262626262626'; const Q2 = '282828282828282828';
+    cash.credit(Q1, 20_000);
+    const got = [];
+    const press = async (who, id, extra = {}) => { got.length = 0; client.emit('interactionCreate', { ...button(who, id), reply: async (r) => { got.push(classic(r)); }, update: async (r) => { got.push(classic(r)); }, showModal: async (m) => { got.push({ modal: m }); }, ...extra }); await wait(); return got[0]; };
+    const shop = await press(Q1, `shop:tab:titres:${Q1}`);
+    const menu = (m) => rows(m).flatMap((r) => r.components).find((x) => x.type === 3);
+    assert.ok(/Boutique/.test(txt(shop)) && menu(shop).options.length > 8 && rows(shop)[0].components.length === 3, 'boutique : onglet Titres avec son menu');
+    const pick = (key) => ({ isButton: () => false, isStringSelectMenu: () => true, values: [key] });
+    assert.ok((await press(Q1, `shop:title:${Q1}`, pick('perso'))).modal.custom_id === `shop:perso:${Q1}`, 'boutique : le titre personnalisé demande son texte');
+    const ask = await press(Q1, `shop:title:${Q1}`, pick('fauche'));
+    assert.ok(ask.flags === 64 && /Fauché/.test(ask.content) && /^buy:ok:/.test(ask.components[0].components[0].custom_id), 'boutique : un titre choisi se confirme en privé');
+    assert.ok((await press(Q1, `shop:crown:${Q1}`)).flags === 64, 'boutique : la couronne se confirme en privé');
+    const other = await press(Q2, `shop:tab:titres:${Q1}`);
+    assert.ok(other.flags & 64 && menu(other).custom_id === `shop:title:${Q2}`, 'boutique d\'un autre : la sienne, en privé');
+  }
+
   // API des ROY lente : accusé de réception avant les 3 s de Discord, puis la suite comme d'habitude.
   const charge = eco.charge;
   eco.charge = async (...args) => { await wait(1500); return charge(...args); };
   const seen = [];
   const late = (i) => Object.assign(i, {
     deferReply: async () => { seen.push('deferReply'); }, deferUpdate: async () => { seen.push('deferUpdate'); },
-    editReply: async (r) => { seen.push({ edit: r }); }, deleteReply: async () => { seen.push('delete'); },
-    followUp: async (r) => { seen.push({ follow: r }); return msgObj('f'); },
+    editReply: async (r) => { seen.push({ edit: classic(r) }); }, deleteReply: async () => { seen.push('delete'); },
+    followUp: async (r) => { seen.push({ follow: classic(r) }); return msgObj('f'); },
   });
   const slow = async (i) => { seen.length = 0; client.emit('interactionCreate', late(i)); await until(() => seen.length >= 2); await wait(100); };
   const R = '888888888888888888'; const S = '999999999999999999';
