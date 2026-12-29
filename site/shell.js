@@ -112,7 +112,8 @@ function purse(me) {
 
 function layout({ title, active = '', jeu = null, user = null, demo = false, body }) {
   const casino = Boolean(user && user.casino);
-  const pages = user && user.admin ? [...PAGES, LOGS] : PAGES;
+  const guest = Boolean(user && user.guest); // membre d'un serveur du casino seul : aucune page du Royaume
+  const pages = guest ? [] : user && user.admin ? [...PAGES, LOGS] : PAGES;
   const here = (href) => `href="${href}"${href === active || href === `/casino?jeu=${jeu}` ? ' aria-current="page"' : ''}`;
   const entry = ([href, label, glyph]) => `<a ${here(href)} title="${esc(label)}">${icon(glyph)}<span>${label}</span></a>`;
   const games = casino ? Object.entries(GAMES).map(([k, [name, , short]]) => [`/casino?jeu=${k}`, short || name, k]) : [];
@@ -120,33 +121,33 @@ function layout({ title, active = '', jeu = null, user = null, demo = false, bod
   const royaume = active !== '/casino';
   const rail = `<aside class="rail" id="menu" aria-label="Menu" data-shell>
   <div class="rail-head"><button type="button" class="bar-btn" data-rail aria-label="Réduire ou agrandir le menu">${icon('menu')}</button>
-    <div class="rail-tiles">${casino ? `<a class="rail-tile" ${here('/casino')} title="Casino">${icon('casino')}<span>Casino</span></a>` : ''}<a class="rail-tile royaume${royaume ? ' on' : ''}" href="/" title="Royaume">${icon('crown')}<span>Royaume</span></a></div>
+    <div class="rail-tiles">${casino ? `<a class="rail-tile" ${here('/casino')} title="Casino">${icon('casino')}<span>Casino</span></a>` : ''}${guest ? '' : `<a class="rail-tile royaume${royaume ? ' on' : ''}" href="/" title="Royaume">${icon('crown')}<span>Royaume</span></a>`}</div>
   </div>
   <div class="rail-scroll">
     ${games.length ? `<nav class="rail-box" aria-label="Jeux"><h2>Jeux</h2>${[store, ...games].map(entry).join('')}</nav>` : ''}
-    <nav class="rail-box" aria-label="Navigation"><h2>Le Royaume</h2>${pages.map(entry).join('')}</nav>
+    ${guest ? '' : `<nav class="rail-box" aria-label="Navigation"><h2>Le Royaume</h2>${pages.map(entry).join('')}</nav>`}
   </div>
 </aside>`;
   const me = user ? `<details class="drop who"><summary aria-label="Ton compte · ${esc(user.name)}">${avatar(user)}</summary>
       <div class="drop-panel"><p class="who-name">${avatar(user)}<strong>${esc(user.name)}</strong></p>
-        <a href="/moi">${icon('user')} Ma fiche</a><a href="/guide">${icon('guide')} Mode d’emploi</a>
+        ${guest ? '' : `<a href="/moi">${icon('user')} Ma fiche</a><a href="/guide">${icon('guide')} Mode d’emploi</a>`}
         <form method="post" action="/logout"><button>${icon('logout')} Se déconnecter</button></form></div></details>` : '';
   // Dessins des jeux en fond (style) : ce ne sont que des vignettes.
   const finder = `<dialog class="finder" data-finder aria-label="Rechercher">
-  <form method="get" action="/membres" class="field">${icon('search')}<input type="search" name="q" maxlength="60" autocomplete="off" placeholder="Jeu, page ou membre" aria-label="Rechercher"><button type="button" class="cs-mini" data-close autofocus>Fermer</button></form>
+  <form method="get" action="${guest ? '/casino' : '/membres'}" class="field">${icon('search')}<input type="search" name="q" maxlength="60" autocomplete="off" placeholder="Jeu, page ou membre" aria-label="Rechercher"><button type="button" class="cs-mini" data-close autofocus>Fermer</button></form>
   <div class="finder-list">${games.length ? `<div class="finder-games">${games.map(([href, , k]) => `<a href="${href}" data-name="${esc(GAMES[k][0])}"><i style="background-image:url(/static/casino-${k}.webp?v=${ASSET_V})"></i><span>${GAMES[k][0]}</span></a>`).join('')}</div>` : ''}
-    <div class="finder-pages">${[...(casino ? [['/casino', 'Casino', 'casino']] : []), ...pages, ['/moi', 'Ma fiche', 'user']].map(([href, label, glyph]) => `<a href="${href}" data-name="${esc(label)}">${icon(glyph)}<span>${label}</span></a>`).join('')}
+    <div class="finder-pages">${[...(casino ? [['/casino', 'Casino', 'casino']] : []), ...pages, ...(guest ? [] : [['/moi', 'Ma fiche', 'user']])].map(([href, label, glyph]) => `<a href="${href}" data-name="${esc(label)}">${icon(glyph)}<span>${label}</span></a>`).join('')}
       <button type="button" data-members hidden>${icon('people')}<span></span></button></div></div>
 </dialog>`;
-  const dock = `<nav class="dock" aria-label="Raccourcis" data-shell><button type="button" data-menu aria-expanded="false" aria-controls="menu">${icon('menu')}<span>Menu</span></button>${[...(casino ? [['/casino', 'Casino', 'casino']] : []), ...PAGES.slice(0, casino ? 3 : 4)].map(entry).join('')}</nav>`;
+  const dock = `<nav class="dock" aria-label="Raccourcis" data-shell><button type="button" data-menu aria-expanded="false" aria-controls="menu">${icon('menu')}<span>Menu</span></button>${[...(casino ? [['/casino', 'Casino', 'casino']] : []), ...(guest ? [] : PAGES.slice(0, casino ? 3 : 4))].map(entry).join('')}</nav>`;
   const cols = [
     ...(games.length ? [['Casino', games.map(([href, , k]) => [href, GAMES[k][0]])]] : []),
-    ['Le Royaume', [...PAGES, ['/moi', 'Ma fiche']]],
+    ...(guest ? [] : [['Le Royaume', [...PAGES, ['/moi', 'Ma fiche']]]]),
   ];
   const foot = `<footer class="foot">
   <div class="foot-cols">${cols.map(([name, links]) => `<div><h2>${name}</h2><ul>${links.map(([href, label]) => `<li><a href="${href}">${label}</a></li>`).join('')}</ul></div>`).join('')}
-    <div><h2>Sur Discord</h2><ul>${[...(casino ? ['/roy solde', '/roy boutique', '/braquage', '/casse', '/duel'] : []), '/stats'].map((c) => `<li><code>${c}</code></li>`).join('')}</ul></div></div>
-  <div class="foot-end">${logo()}<p>${casino ? `${COINS} Ici, on ne gagne que le droit de la ramener.` : 'Le site du Royaume.'}</p></div>
+    <div><h2>Sur Discord</h2><ul>${[...(casino ? ['/roy solde', '/roy boutique', '/braquage', '/casse', '/duel'] : []), ...(guest ? [] : ['/stats'])].map((c) => `<li><code>${c}</code></li>`).join('')}</ul></div></div>
+  <div class="foot-end">${logo(guest ? '/casino' : '/')}<p>${casino ? `${COINS} Ici, on ne gagne que le droit de la ramener.` : 'Le site du Royaume.'}</p></div>
 </footer>`;
   return `${head(title)}
 <body class="app"${user && user.rail ? ` data-rail="${user.rail}"` : ''}>

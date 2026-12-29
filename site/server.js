@@ -110,7 +110,7 @@ function loginUrl(destination, error) {
   return q.size ? `/login?${q}` : '/login';
 }
 
-function createSite({ dataDir, health = null, version = null, memberInfo = null, memberIds = null, demoMembers = [], viewerAccess = null,
+function createSite({ dataDir, health = null, version = null, memberInfo = null, memberIds = null, demoMembers = [], viewerAccess = null, guestAccess = null,
   historyForGuild = null, contextFor = null, isPinnedChannel = null, adminIds = [], readLogs = null, readNames = null, readStats = null, readHealth = null,
   casino: casinoOn = false, discord = {}, log = () => {}, env = process.env } = {}) {
   const admins = new Set(adminIds.map(String));
@@ -210,6 +210,16 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
       if (viewerAccess) canRead = await viewerAccess(user, auth.guildId);
       else if (demo) canRead = () => true;
       else throw new Error('membership unavailable');
+      // Pas du Royaume, mais d'un serveur du casino : il n'a que le casino, sans rien lire du Royaume.
+      if (!canRead && casino && guestAccess) {
+        for (const gid of auth.casinoGuildIds) {
+          if (!(await guestAccess(user, gid))) continue;
+          user.guest = true;
+          user.admin = false;
+          canRead = () => false;
+          break;
+        }
+      }
     } catch {
       send(res, 503, V.accessUnavailable({ user, demo, destination }));
       return true;
@@ -218,6 +228,8 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
       auth.logout(res);
       return redirect(res, loginUrl(destination, 'membership')), true;
     }
+
+    if (user.guest && !p.startsWith('/casino')) return redirect(res, '/casino'), true;
 
     if (casinoApi) {
       let body = null;

@@ -79,7 +79,9 @@ function createSlash(deps) {
   }
 
   // Jeux (/duel, /roy, /braquage, /casse, /blackjack, /mines, /cascade, /pont, /hilo, /baccarat, /crash, /roulette, /poker, /chaos, /reflexe, /qui-a-dit) : src/slash_games.js.
-  const games = createGames({ client, log, slashAllowed });
+  // Les jeux s'ouvrent aussi aux serveurs du casino seul ; les autres commandes, non.
+  const casinoGuilds = new Set(config.CASINO_GUILDS);
+  const games = createGames({ client, log, slashAllowed: (interaction) => slashAllowed(interaction) || casinoGuilds.has(interaction.guildId) });
 
   let statsRendering = false;
 
