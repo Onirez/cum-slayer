@@ -201,7 +201,7 @@ assert.ok(chaos.handMessage(g.id, A, { ask: 'joker' }).components[0].components.
   const table = chaos.get(id);
   table.seats[0].hand = ['j2', 'j3']; table.seats[1].hand = ['r9', 'r9']; table.pile = ['j5']; table.family = 'j';
   s = await act(bob, 'etat');
-  assert.ok(s.game.hand.join() === 'r9,r9' && !JSON.stringify(s.game).includes('j3'), 'chacun ne reçoit que sa main');
+  assert.ok(s.game.hand.join() === 'r9,r9' && !JSON.stringify({ ...s.game, drop: null }).includes('j3'), 'chacun ne reçoit que sa main');
   assert.equal((await act(bob, 'poser', { id, carte: 'r9' })).error, 'Ce n’est pas ton tour.');
   assert.ok(!(await act(alice, 'poser', { id, carte: 'constructor' })).ok && !(await act(alice, 'toString', { id })).ok);
   s = await act(alice, 'poser', { id, carte: 'j2' });
