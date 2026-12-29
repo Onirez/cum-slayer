@@ -10,6 +10,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'jeux-h-'));
 process.env.DATA_DIR = tmp;
 process.env.ECONOMY_FILE = path.join(tmp, 'economy.json');
 process.env.USERMEM_DIR = path.join(tmp, 'users');
+const { txt, buttons } = require('./v2-view');
 const { createSlash } = require('../src/slash_handlers');
 const eco = require('../src/economy');
 const cash = eco.useLocal({ bank: 1e9 }); // caisse en mémoire, banque bien remplie : les parties ne sont pas refusées
@@ -24,7 +25,7 @@ const usermem = require('../src/usermem');
 const duel = require('../src/duel');
 
 // Sous un solde, « Courbe » reste toujours : plus aucun autre bouton.
-const onlyCurve = (m) => m.components.flatMap((r) => r.components).every((b) => /^cum:courbe:/.test(b.custom_id));
+const onlyCurve = (m) => buttons(m).every((b) => /^cum:(courbe:|boutique$)/.test(b.custom_id));
 (async () => {
   const client = new EventEmitter();
   client.user = { id: '999' };
@@ -300,9 +301,11 @@ const onlyCurve = (m) => m.components.flatMap((r) => r.components).every((b) => 
 
   // /roy et /braquage
   const sub = (user, name, subName, target = null) => ({ ...cmd(user, name), options: { getSubcommand: () => subName, getUser: () => target, getMember: () => (target ? {} : null), getInteger: () => null, getString: () => null } });
+  client.application = { commands: { fetch: async () => new Map([['77', { name: 'roy', id: '77' }]]) } };
   client.emit('interactionCreate', sub(A, 'roy', 'solde'));
   await wait();
-  assert.ok(/ ROY/.test(last().reply.embeds[0].description) && !last().reply.flags, '/roy solde : public');
+  assert.ok(/ ROY/.test(txt(last().reply)) && last().reply.flags === 32768, '/roy solde : public');
+  assert.ok(txt(last().reply).includes('</roy jackpot:77>') && txt(last().reply).includes('</roy classement:77>') && txt(last().reply).includes('`/blackjack`'), '/roy solde : commandes connues cliquables, les autres en texte');
   client.emit('interactionCreate', sub(A, 'roy', 'solde', { id: '999', bot: true }));
   await wait();
   assert.ok(!last().reply.flags && /Banque du Royaume/.test(last().reply.embeds[0].title), '/roy solde sur le bot : la banque');
@@ -434,13 +437,13 @@ const onlyCurve = (m) => m.components.flatMap((r) => r.components).every((b) => 
   const [D1, D2] = ['131313131313131313', '141414141414141414'];
   client.emit('interactionCreate', sub(D1, 'roy', 'solde'));
   await wait();
-  const dailyId = last().reply.components[0].components[0].custom_id;
+  const dailyId = buttons(last().reply).find((b) => /^cum:quotidien/.test(b.custom_id)).custom_id;
   client.emit('interactionCreate', button(D2, dailyId));
   await wait();
   assert.ok(!last().reply.flags && last().reply.embeds[0].description.startsWith(`<@${D2}>`) && last().reply.allowedMentions.parse.length === 0 && eco.balance(D2) === 1500 && eco.balance(D1) === 1000, 'quotidien : le bouton sert à qui clique');
   client.emit('interactionCreate', button(D1, dailyId));
   await wait();
-  assert.ok(onlyCurve(last().update) && /\+500 de quotidien/.test(last().update.embeds[0].description) && eco.balance(D1) === 1500, 'quotidien : son propre solde se met à jour, sans bouton');
+  assert.ok(onlyCurve(last().update) && /\+500 de quotidien/.test(txt(last().update)) && eco.balance(D1) === 1500, 'quotidien : son propre solde se met à jour, sans bouton');
   {
     const got = [];
     const click = async (who, id) => {
@@ -450,11 +453,11 @@ const onlyCurve = (m) => m.components.flatMap((r) => r.components).every((b) => 
       return got;
     };
     let [how, m] = await click(D1, `cum:courbe:${D1}`);
-    assert.ok(how === 'update' && m.files[0].attachment.subarray(1, 4).toString() === 'PNG' && /Évolution/.test(m.embeds[0].description) && m.components[0].components[0].custom_id === `cum:solde:${D1}`, 'courbe : le solde laisse place à l\'image, ses chiffres et « Retour »');
+    assert.ok(how === 'update' && m.files[0].attachment.subarray(1, 4).toString() === 'PNG' && /Évolution/.test(txt(m)) && buttons(m)[0].custom_id === `cum:solde:${D1}`, 'courbe : le solde laisse place à l\'image, ses chiffres et « Retour »');
     [m] = await click(D1, `cum:solde:${D1}`);
-    assert.ok(Array.isArray(m.attachments) && !m.attachments.length && /Quotidien/.test(m.embeds[0].description) && !m.embeds[0].image, 'courbe : « Retour » ramène le solde, sans l\'image');
+    assert.ok(Array.isArray(m.attachments) && !m.attachments.length && /Quotidien/.test(txt(m)) && !JSON.stringify(m.components).includes('courbe.png'), 'courbe : « Retour » ramène le solde, sans l\'image');
     [how, m] = await click(A, `cum:courbe:${D1}`);
-    assert.ok(how === 'private' && !m.components.length, 'courbe du solde d\'un autre : en privé');
+    assert.ok(how === 'private' && !buttons(m).length, 'courbe du solde d\'un autre : en privé');
     [m] = await click(A, `cum:solde:${D1}`);
     assert.ok(m.flags === 64, '« Retour » : seulement pour qui a la main');
   }
@@ -618,7 +621,7 @@ const onlyCurve = (m) => m.components.flatMap((r) => r.components).every((b) => 
   assert.ok(!last().reply.flags && /Prêt de la banque/.test(last().reply.embeds[0].title) && eco.balance(L[0]) === 350, 'refus de mise : prêt accordé au clic');
   client.emit('interactionCreate', button(L[1], `cum:pret:solde:${L[1]}`));
   await wait();
-  assert.ok(/\+300 prêtés par la banque/.test(last().update.embeds[0].description) && onlyCurve(last().update) && eco.balance(L[1]) === 350, 'solde : prêt accordé, message mis à jour');
+  assert.ok(/\+300 prêtés par la banque/.test(txt(last().update)) && onlyCurve(last().update) && eco.balance(L[1]) === 350, 'solde : prêt accordé, message mis à jour');
   client.emit('interactionCreate', cmd(L[2], 'pont', { mise: 50 }));
   await wait();
   const lg = pont.get(last().reply.components[0].components[0].custom_id.split(':')[2]);
