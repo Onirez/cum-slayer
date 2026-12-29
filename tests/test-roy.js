@@ -11,7 +11,7 @@ process.env.BRAQUAGE_FILE = path.join(tmp, 'braquage.json');
 delete process.env.ROY_API_KEY;
 process.env.ROY_TRY_MS = '1000'; // plus court que la panne 'slow' de tests/fake-roy.js
 const fake = require('./fake-roy');
-const { txt } = require('./v2-view');
+const { txt, tabs } = require('./v2-view');
 
 let fail = 0;
 const ok = (c, m) => { if (c) console.log(`PASS ${m}`); else { fail++; console.log(`FAIL ${m}`); } };
@@ -57,9 +57,9 @@ const lose = (g) => mines.reveal(g.id, g.userId, [...g.board][0]);
   let r = await play(A, 100);
   ok(!r.ok && r.reason === 'api' && /passe aux ROY/.test(eco.moneyWhy(r)) && queue().length === 0, 'sans clé : mise refusée, rien de noté');
   r = await play(A, 0);
-  ok(r.ok && eco.reward(A, 100, 'Victoire') === 0 && eco.claimDaily(A).reason === 'api' && /passe aux ROY/.test(txt(eco.balanceMessage(A))), 'sans clé : on joue à 0, pas de récompense, le solde dit pourquoi');
-  const said = [eco.balanceMessage(A), eco.leaderboardMessage(), eco.bankMessage(), eco.shopMessage(A)].map((m) => (m.flags ? txt(m) : m.embeds[0].description));
-  ok(said.every((t) => /passe aux ROY/.test(t) && !/\*\*0\*\*/.test(t)) && !JSON.stringify(eco.balanceMessage(A)).includes('cum:quotidien'), 'sans clé : aucun « 0 ROY » affiché, pas de bouton du quotidien');
+  ok(r.ok && eco.reward(A, 100, 'Victoire') === 0 && eco.claimDaily(A).reason === 'api' && /passe aux ROY/.test(txt(tabs(eco, A))), 'sans clé : on joue à 0, pas de récompense, le solde dit pourquoi');
+  const said = [tabs(eco, A), eco.leaderboardMessage(), eco.bankMessage(), eco.shopMessage(A)].map((m) => (m.flags ? txt(m) : m.embeds[0].description));
+  ok(said.every((t) => /passe aux ROY/.test(t) && !/\*\*0\*\*/.test(t)) && !JSON.stringify(tabs(eco, A)).includes('cum:quotidien'), 'sans clé : aucun « 0 ROY » affiché, pas de bouton du quotidien');
 
   // ---------- réponses de l'API ----------
   files();

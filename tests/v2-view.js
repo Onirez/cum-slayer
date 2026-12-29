@@ -7,4 +7,10 @@ const txt = (m) => texts(m).join('\n');
 const rows = (m) => all(m, (c) => c.type === 1);
 const buttons = (m) => all(m, (c) => c.type === 2);
 const thumbnail = (m) => all(m, (c) => c.type === 11)[0]?.media.url || null;
-module.exports = { texts, txt, rows, buttons, thumbnail };
+// Tous les onglets de /roy solde réunis : pour vérifier ce qu'il dit, quel que soit l'onglet.
+const tabs = (eco, ...args) => {
+  const [id, who, now, claimed] = args;
+  const all = ['solde', 'stats', 'jeux'].map((tab) => eco.balanceMessage(id, who, now, claimed, tab));
+  return { ...all[0], components: all.flatMap((m) => m.components) };
+};
+module.exports = { texts, txt, rows, buttons, thumbnail, tabs };
