@@ -83,7 +83,6 @@ function sweep(now = Date.now()) {
 
 // ---------- messages ----------
 const NO_PING = { parse: [] };
-const MEDALS = ['🥇', '🥈', '🥉'];
 const secs = (ms) => `${(ms / 1000).toLocaleString('fr-FR', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} s`;
 const pick = (list, rand = Math.random) => list[Math.floor(rand() * list.length)];
 const PHRASES = {
@@ -111,7 +110,7 @@ function gameMessage(g, rand = Math.random) {
 
 function resultMessage(g, rand = Math.random) {
   const r = g.result;
-  const podium = g.clicks.slice(0, 5).map((c, i) => `${MEDALS[i] || `${i + 1}.`} <@${c.id}> · ${secs(c.ms)}`).join('\n');
+  const podium = g.clicks.slice(0, 5).map((c, i) => `${economy.rank(i, `${i + 1}.`)} <@${c.id}> · ${secs(c.ms)}`).join('\n');
   const out = g.out.size ? `💀 Trop tôt : ${[...g.out].map((id) => `<@${id}>`).join(', ')}` : null;
   const prize = !r.winner ? null
     : r.award ? `🏅 <@${r.winner.id}> : +1 point${r.award.roy ? ` · +${r.award.roy} ${economy.UNIT}` : ` (${economy.noReward(r.winner.id)})`} · ${r.award.points} point${r.award.points > 1 ? 's' : ''} en tout`

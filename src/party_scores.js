@@ -43,11 +43,10 @@ function top(game, n = 5) {
 }
 
 // « 🏅 Classement : 🥇 <@a> 12 · 🥈 <@b> 9 » ; null si personne n'a encore marqué.
-const MEDALS = ['🥇', '🥈', '🥉'];
 function boardLine(game) {
   const rows = top(game);
   if (!rows.length) return null;
-  return `🏅 Classement : ${rows.map((r, i) => `${MEDALS[i] || `${i + 1}.`} <@${r.id}> ${r.points}`).join(' · ')}`;
+  return `🏅 Classement : ${rows.map((r, i) => `${economy.rank(i, `${i + 1}.`)} <@${r.id}> ${r.points}`).join(' · ')}`;
 }
 
 module.exports = { DAILY_CAP, award, top, boardLine };

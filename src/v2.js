@@ -42,9 +42,7 @@ function fromEmbed(m) {
   const block = (...lines) => { const t = text(...lines); t.content = t.content.slice(0, Math.max(0, room)); room -= t.content.length; return t; };
   const foot = e.footer?.text ? block(...e.footer.text.split('\n').map((l) => `-# ${l}`)) : null; // réservée avant le reste
   const head = [e.author?.name && `-# ${e.author.name}`, e.title && `### ${e.title}`, !m.tabs && e.description].filter(Boolean);
-  // m.lead : les premières lignes du texte vont sous les onglets, avec l'image à leur droite (le premier d'un classement).
-  const lines = m.lead && e.description ? e.description.split('\n') : null;
-  const face = lines ? null : e.thumbnail?.url || e.author?.icon_url;
+  const face = e.thumbnail?.url || e.author?.icon_url;
   const fields = (e.fields || []).map((f) => [f.name && f.name !== '\u200b' ? `**${f.name}**` : null, f.value].filter(Boolean));
   // Sans image à droite du titre : le premier bouton lien y monte.
   const link = !face && head.length ? (m.components || []).flatMap((r) => r.components || []).find((b) => b.style === 5) : null;
@@ -52,11 +50,9 @@ function fromEmbed(m) {
   const parts = [
     head.length ? section(face ? thumbnail(face) : link, block(...head).content) : null,
     ...(m.tabs ? [...m.tabs, sep()] : []),
-    lines ? section(e.thumbnail?.url ? thumbnail(e.thumbnail.url) : null, block(...lines.slice(0, m.lead)).content) : null,
-    lines?.length > m.lead ? sep() : null,
-    lines?.length > m.lead ? block(...lines.slice(m.lead)) : null,
-    !lines && m.tabs && e.description ? block(e.description) : null,
-    ...fields.map((lines, i) => ({ ...block(...lines), id: FIELD + i })),
+    m.tabs && e.description ? block(e.description) : null,
+    // m.spaced : de l'air entre les champs, sans trait.
+    ...fields.flatMap((lines, i) => [m.spaced && i ? { type: 14, divider: false, spacing: 1 } : null, { ...block(...lines), id: FIELD + i }]),
     e.image?.url ? image(e.image.url) : null,
     foot,
     rows.length ? sep() : null,
