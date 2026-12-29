@@ -174,7 +174,7 @@
         if (me.airdrop) drop.querySelector('dd').textContent = `${fmt(me.airdrop.pot)} ROY · ${me.airdrop.missing ? `mise encore ${fmt(me.airdrop.missing)}` : me.airdrop.open ? 'attrape-le sur Discord !' : 'tu y as droit'}`;
         put('[data-streak]', `${fmt(me.streak)} jour${me.streak > 1 ? 's' : ''}`);
         const ready = me.daily !== null; // 0 : il ne ferait que rembourser le prêt
-        put('[data-next]', ready ? 'à récupérer' : me.closed ? '—' : inTime(me.dailyAt));
+        put('[data-next]', ready ? 'à récupérer' : me.closed || me.away ? '—' : inTime(me.dailyAt));
         for (const b of all('[data-claim]')) { b.hidden = !ready; b.textContent = me.daily ? `Récupérer +${fmt(me.daily)}` : 'Rembourser ton prêt'; }
         pots(me.jackpots);
         for (const b of all('[data-loan]')) { b.hidden = !me.loan; b.textContent = `Emprunter ${fmt(me.loan)}`; b.title = `La banque reprendra ${fmt(me.loanDue)} sur ton prochain quotidien`; }

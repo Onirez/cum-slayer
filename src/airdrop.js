@@ -5,6 +5,7 @@
 const crypto = require('crypto');
 const path = require('path');
 const config = require('./config');
+const onServer = require('./on_server');
 const dataIo = require('./data_io');
 const economy = require('./economy');
 const casinoLog = require('./casino_log');
@@ -58,7 +59,7 @@ function view(id, now = Date.now()) {
   return { pot: s.open ? s.open.pot : potOf(s, now), open: !!(s.open && now < s.open.until), missing: Math.max(0, MIN_BET - wagered(id, now)) };
 }
 function line(id, now = Date.now()) {
-  if (economy.closedFor(id)) return null;
+  if (economy.closedFor(id) || !onServer.home(id)) return null;
   const v = view(id, now);
   return `🪂 **Airdrop** · ${economy.fmt(v.pot)} · ${v.missing ? `mise encore ${economy.fmt(v.missing)}` : v.open ? 'en cours, fonce !' : '✅ tu y as droit'}`;
 }
@@ -133,6 +134,7 @@ function grab(dropId, userId, now = Date.now()) {
   const o = s.open;
   if (!o || o.id !== dropId || now >= o.until) return { ok: false, text: 'Trop tard, cet airdrop est fermé.' };
   if (o.joiners.includes(userId)) return { ok: false, text: 'Tu es déjà sur le coup, ta part arrive à la fermeture.' };
+  if (!onServer.home(userId)) return { ok: false, text: economy.AWAY };
   const closed = economy.closedFor(userId);
   if (closed) return { ok: false, text: closed };
   const missing = MIN_BET - wagered(userId, now, true);

@@ -8,4 +8,13 @@ function here(id) {
   try { return check(id) !== false; } catch { return true; }
 }
 
-module.exports = { set, here };
+// Membres « de la maison » (Royaume et ROY Community, CASINO_GUILDS) : depuis que le casino est ouvert à tous les serveurs (demandé
+// par le créateur le 29 déc. 2026), eux seuls touchent des ROY gratuits et voient les noms et classements. Strict, à l'inverse de
+// here() : sans liste de membres, on ne donne rien. Sans pont (tests, démo), tout le monde en est.
+let house = () => true;
+function setHome(fn) { house = typeof fn === 'function' ? fn : () => true; }
+function home(id) {
+  try { return house(id) === true; } catch { return false; }
+}
+
+module.exports = { set, here, setHome, home };

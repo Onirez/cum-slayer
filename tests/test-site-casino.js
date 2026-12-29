@@ -357,6 +357,31 @@ crash.resetForTests();
     const r = await as(p);
     ok(r.status === 302 && r.headers.get('location') === '/casino', `invité : ${p} renvoie au casino`);
   }
+  // Casino ouvert à tous : un inconnu (d'aucun de nos serveurs) joue, sans un nom ni un classement de la maison, et rien de ce
+  // qu'il fait n'est publié.
+  const onServer = require('../src/on_server');
+  const OUTSIDER = '100000000000000031';
+  onServer.setHome((id) => id !== OUTSIDER);
+  active = createSite({ dataDir: tmp, casino: true, env: { SITE_DEMO: '1' }, demoMembers: [A, B, { id: OUTSIDER, name: 'Zed' }], viewerAccess: async () => null, guestAccess: async () => null });
+  const zed = (await login(OUTSIDER)).headers.get('set-cookie').split(';')[0];
+  const foreign = await fetch(`${base}/casino`, { headers: { cookie: zed }, redirect: 'manual' });
+  const outsiderHtml = await foreign.text();
+  ok(foreign.status === 200 && !outsiderHtml.includes('Alice') && !outsiderHtml.includes('>Bob<'), 'inconnu : le casino, sans un nom de la maison');
+  ok((await fetch(`${base}/membres`, { headers: { cookie: zed }, redirect: 'manual' })).headers.get('location') === '/casino', 'inconnu : aucune page du Royaume');
+  {
+    const said = [];
+    const bank = createCasino({ person, players: () => [{ id: A.id, name: 'Alice' }], discord: { post: (jeu) => said.push(jeu), say: async () => { said.push('say'); } } });
+    const stranger = { id: OUTSIDER, name: 'Zed', outsider: true };
+    const list = await bank.act(stranger, { jeu: 'pont', action: 'donnables' });
+    const gift = await bank.act(stranger, { jeu: 'pont', action: 'don', a: A.id, montant: 10, annonce: true });
+    const boards = bank.lobby(stranger).boards;
+    ok(list.membres.length === 0 && !gift.ok && Object.values(boards).every((b) => b.list.every((r) => r.id === OUTSIDER)) && bank.salle(stranger).feed.every((r) => r.id === OUTSIDER || !r.name), 'inconnu : personne à choisir, ni classements ni noms');
+    cash.setBank(1e6); cash.credit(OUTSIDER, 5000 - eco.balance(OUTSIDER));
+    const launched = await bank.act(stranger, { jeu: 'crash', action: 'jouer', mise: 100 });
+    ok(launched.ok && said.length === 0 && bank.wallet(OUTSIDER).away && bank.wallet(OUTSIDER).daily === null, 'inconnu : sa manche n\'est pas publiée ; pas de quotidien');
+    require('../src/crash').resetForTests();
+  }
+  onServer.setHome(null);
   active = site;
   member = true;
   active = off;

@@ -14,6 +14,8 @@
  * savoir : les mines, la vitre qui tient, la carte cachée du croupier, le point de crash.
  */
 
+const { AsyncLocalStorage } = require('async_hooks');
+const onServer = require('../src/on_server');
 const economy = require('../src/economy');
 const airdrop = require('../src/airdrop');
 const blackjack = require('../src/blackjack');
@@ -149,15 +151,23 @@ const MOVES = {
  * discord : messages des jeux à plusieurs lancés ici, défis, crash, casse, roulette et poker { post(jeu, partie), sync(jeu, partie, coup) }
  * (src/slash_games.js), absent en démo ; say(message) : un message dans le salon du casino (don annoncé).
  */
-function createCasino({ person = () => ({}), players = () => [], discord = {}, log = () => {} } = {}) {
+function createCasino({ person = () => ({}), players: everyone = () => [], discord: hooks = {}, log = () => {} } = {}) {
+  // Un visiteur d'un autre serveur (user.outsider, casino ouvert à tous le 29 déc. 2026) : pendant sa demande, les membres de la
+  // maison n'ont ni nom ni avatar, il ne peut en choisir aucun, et rien de ce qu'il fait n'est publié sur Discord.
+  const visitor = new AsyncLocalStorage();
+  const seenBy = (user, fn) => (user.outsider ? visitor.run(user.id, fn) : fn());
+  const hidden_ = (id) => { const v = visitor.getStore(); return Boolean(v) && v !== id && onServer.home(id); };
+  const players = () => (visitor.getStore() ? [] : everyone());
+  const quiet = (name) => hooks[name] && ((...args) => (visitor.getStore() ? (name === 'say' ? Promise.resolve() : undefined) : hooks[name](...args)));
+  const discord = { post: quiet('post'), sync: hooks.sync, say: quiet('say') };
   const seats = new Map(); // `${jeu}:${membre}` -> sa dernière partie sur le site (gardée finie : la page vient chercher le résultat)
   const sessions = new Map(); // membre venu sur le site -> { name, avatar } de sa session, à défaut de la liste du serveur
   const bursts = new Map(); // membre -> { at, n }
-  const streams = new Set();
+  const streams = new Map(); // page ouverte sur le crash -> son visiteur
   const announced = new Map(); // membre -> son dernier don annoncé
   let round = null; // dernière manche de crash montrée ici
   const face = (id) => {
-    const p = person(id);
+    const p = hidden_(id) ? null : person(id);
     if (!p) return {};
     const s = sessions.get(id) || {};
     return { name: p.name || s.name || null, avatar: p.avatar || s.avatar || null, crown: economy.crownsOf(id) };
@@ -185,21 +195,21 @@ function createCasino({ person = () => ({}), players = () => [], discord = {}, l
     setImmediate(() => { // plusieurs changements d'un coup (fin de manche) : un seul envoi
       queued = false;
       const data = `data: ${JSON.stringify(roundView())}\n\n`;
-      for (const s of streams) s.write(data);
+      for (const [s, user] of streams) s.write(user.outsider ? `data: ${JSON.stringify(seenBy(user, roundView))}\n\n` : data);
     });
   });
   function stream(user, res, headers) {
     if (streams.size >= STREAMS_MAX) { res.writeHead(503, headers); res.end(); return; }
     res.writeHead(200, { ...headers, 'Content-Type': 'text/event-stream; charset=utf-8', 'X-Accel-Buffering': 'no' });
     const since = Date.now();
-    streams.add(res);
+    streams.set(res, user);
     crash.viewing(user.id, true); // il verra le crash ici : il ne peut plus encaisser sur Discord après l'annonce (src/crash.js)
     const beat = setInterval(() => {
       if (Date.now() - since > STREAM_MS && !(round && !done(round))) res.end(); else res.write(':\n\n');
     }, BEAT_MS);
     beat.unref();
     res.on('close', () => { clearInterval(beat); streams.delete(res); crash.viewing(user.id, false); });
-    res.write(`retry: 1000\ndata: ${JSON.stringify(roundView())}\n\n`);
+    res.write(`retry: 1000\ndata: ${JSON.stringify(seenBy(user, roundView))}\n\n`);
   }
 
   // ---------- parties et porte-monnaie ----------
@@ -217,7 +227,7 @@ function createCasino({ person = () => ({}), players = () => [], discord = {}, l
     const closed = economy.closedFor(id); // pas de quoi miser pour l'instant (pas de compte ROY…) : la page dit pourquoi
     return {
       balance: s.balance, bank: economy.bank() || (closed ? null : 0), streak: s.streak, closed, daily: closed ? null : economy.dailyOffer(id, now), dailyAt: economy.nextDailyAt(now), loan: economy.loanButtons(id, null, now).length ? economy.LOAN : 0, loanDue: economy.LOAN_DUE,
-      jail: economy.jailedUntil(id, now) || null, crown: { level: economy.crownsOf(id), max: economy.CROWNS.length }, jackpots: pots(), airdrop: closed ? null : airdrop.view(id, now),
+      jail: economy.jailedUntil(id, now) || null, crown: { level: economy.crownsOf(id), max: economy.CROWNS.length }, jackpots: pots(), airdrop: closed || !onServer.home(id) ? null : airdrop.view(id, now), away: !onServer.home(id),
       most: economy.bank() && own(most, jeu) ? most[jeu]() : null,
       stats: c ? { games: c.games, net: c.net, best: c.best, mult: c.mult || null } : null,
     };
@@ -338,7 +348,7 @@ function createCasino({ person = () => ({}), players = () => [], discord = {}, l
     const boards = economy.casinoBoards();
     const hidden = usermem.loadOptoutFresh();
     const table = (all, value, kind = () => null) => {
-      const rows = all.filter((r) => r.id === user.id || !hidden.has(r.id));
+      const rows = all.filter((r) => r.id === user.id || (!user.outsider && !hidden.has(r.id))); // classements : ceux de la maison
       const line = (r, i) => ({ id: r.id, ...face(r.id), place: i + 1, v: value(r), k: kind(r) });
       const me = rows.findIndex((r) => r.id === user.id);
       return { list: rows.slice(0, BOARD).map(line), mine: me >= BOARD ? line(rows[me], me) : null };
@@ -388,7 +398,14 @@ function createCasino({ person = () => ({}), players = () => [], discord = {}, l
     };
   }
 
-  return { record, act, state, stream, lobby, salle, wallet, challenges: (user) => versusGames.pending(user.id), fresh: economy.fresh };
+  return {
+    record, stream, wallet, fresh: economy.fresh,
+    act: (user, b) => seenBy(user, () => act(user, b)),
+    state: (user, jeu, opts) => seenBy(user, () => state(user, jeu, opts)),
+    lobby: (user) => seenBy(user, () => lobby(user)),
+    salle: (user) => seenBy(user, () => salle(user)),
+    challenges: (user) => seenBy(user, () => versusGames.pending(user.id)),
+  };
 }
 
 // Ce que la page montre de chaque machine : son nom, ses gains (déjà réglés) et ses bonus.

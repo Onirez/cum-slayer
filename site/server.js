@@ -21,6 +21,7 @@ const { MEDIA_ORIGINS } = require('./context-media');
 const { createData } = require('./data');
 const V = require('./views');
 const Stats = require('./stats-views');
+const onServer = require('../src/on_server');
 const economy = require('../src/economy');
 const casinoStats = require('../src/casino_stats');
 const casinoLog = require('../src/casino_log');
@@ -219,6 +220,13 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
           canRead = () => false;
           break;
         }
+      }
+      // Casino ouvert à tous : quelqu'un d'aucun de nos serveurs n'a que le casino, sans les noms ni les classements.
+      if (!canRead && casino && !onServer.home(user.id)) {
+        user.guest = true;
+        user.outsider = true;
+        user.admin = false;
+        canRead = () => false;
       }
     } catch {
       send(res, 503, V.accessUnavailable({ user, demo, destination }));

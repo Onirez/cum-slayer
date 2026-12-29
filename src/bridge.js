@@ -813,6 +813,9 @@ onServer.set((id) => {
   }
   return config.CASINO_GUILDS.some((gid) => client.guilds.cache.get(gid)?.members.cache.has(id));
 });
+// La maison (Royaume et ROY Community) : ROY gratuits, noms et classements (src/on_server.js).
+const HOUSE = [...allowedGuilds, ...config.CASINO_GUILDS];
+onServer.setHome((id) => HOUSE.some((gid) => client.guilds.cache.get(gid)?.members.cache.has(id)));
 
 // Le saluteur vocal (plus bas) appelle la voix automatique, qui lui demande son état : lecture différée.
 const autoVoice = createAutoVoice({
@@ -1007,7 +1010,12 @@ async function registerSlashCommands(c) {
       ],
       log,
     });
-    await slash.registerGuildCommands({ applicationCommands: c.application.commands, guildIds: config.CASINO_GUILDS, commands: casinoCommands, log });
+    // Casino ouvert à tous (demandé par le créateur le 29 déc. 2026) : ses commandes sur chaque autre serveur du bot, et sur ceux
+    // qu'il rejoint ensuite. set remplace la liste d'un serveur d'un coup : un seul appel chacun.
+    const openCasino = (gid) => c.application.commands.set(casinoCommands, gid)
+      .then(() => log(`casino commands set guild=${gid}`), (err) => log(`casino commands failed guild=${gid}: ${err.message}`));
+    c.on('guildCreate', (guild) => { if (!allowedGuilds.has(guild.id)) openCasino(guild.id); });
+    for (const gid of [...c.guilds.cache.keys()].filter((id) => !allowedGuilds.has(id))) await openCasino(gid);
   } catch (err) {
     log(`slash command registration failed: ${err.message}`);
   }

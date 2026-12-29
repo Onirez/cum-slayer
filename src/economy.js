@@ -456,7 +456,11 @@ function useLocal({ bank: n = 0, start = 1000, players = {}, luck = () => Infini
 }
 
 // Refus venus de la caisse, les mêmes pour tous les jeux ; null pour une autre raison.
+// Les ROY gratuits (quotidien, prêt, récompenses, airdrop) et le joker de série : réservés à la maison (on_server.home), pour que des
+// doubles comptes venus de n'importe quel serveur ne vident pas la banque (choix du créateur, 29 déc. 2026).
+const AWAY = `Le quotidien, le prêt et les récompenses sont réservés aux membres du Royaume et de ROY Community. Ici, tu joues et tu mises tes ${UNIT}.`;
 function moneyWhy(res) {
+  if (res.reason === 'away') return AWAY;
   if (res.reason === 'account') return `Tu n'as pas encore de compte ROY\u00a0: connecte-toi une fois avec Discord sur ${config.royApiUrl()}, puis réessaie.`;
   if (res.reason !== 'api') return null;
   return roy.ready()
@@ -559,9 +563,10 @@ function gift(doc, id, base, label, now = Date.now(), kept = 0) {
   return amount;
 }
 // Pourquoi une récompense est nulle.
-const noReward = (id) => ({ api: 'banque du Royaume pas encore ouverte', account: 'pas encore de compte ROY' }[accountRefusal(id)] || `plafond de ${UNIT} du jour atteint`);
+const noReward = (id) => (onServer.home(id) ? null : 'récompenses réservées au Royaume et à ROY Community') || ({ api: 'banque du Royaume pas encore ouverte', account: 'pas encore de compte ROY' }[accountRefusal(id)] || `plafond de ${UNIT} du jour atteint`);
 // base : la récompense pleine. Renvoie ce que la banque verse vraiment (0 sans compte ROY).
 function reward(id, base, label) {
+  if (!onServer.home(id)) return 0;
   const doc = load();
   const amount = gift(doc, id, base, label);
   if (amount) save(doc);
@@ -858,7 +863,7 @@ let bigWin = null;
 const onBigWin = (fn) => { bigWin = fn; };
 const bigWins = new Map(); // membre -> { at, net } de sa dernière annonce
 function announceWin(w, now = Date.now()) {
-  if (!bigWin || !(w.net >= BIG_WIN || (w.net > 0 && w.mult >= BIG_MULT && w.bet >= BIG_BET))) return;
+  if (!bigWin || !onServer.home(w.id) || !(w.net >= BIG_WIN || (w.net > 0 && w.mult >= BIG_MULT && w.bet >= BIG_BET))) return;
   const last = bigWins.get(w.id);
   if (last && now - last.at < BIG_EVERY_MS && w.net <= last.net) return;
   bigWins.set(w.id, { at: now, net: w.net });
@@ -933,10 +938,11 @@ const cashbackDue = (doc, p) => Math.max(0, Math.min(Math.floor(p.cashback || 0)
 // Ce que donnerait le quotidien maintenant, prêt déduit ; null s'il est déjà pris.
 function dailyOffer(id, now = Date.now()) {
   const doc = load(); const p = doc.players[id] || {}; const today = parisDay(now);
-  return p.daily === today ? null : Math.max(0, giftSize(doc, id, DAILY + streakBonus(streakOf(p, now) + 1) + perks(crownLevel(p)).daily) - loanDue(p, today)) + cashbackDue(doc, p);
+  return p.daily === today || !onServer.home(id) ? null : Math.max(0, giftSize(doc, id, DAILY + streakBonus(streakOf(p, now) + 1) + perks(crownLevel(p)).daily) - loanDue(p, today)) + cashbackDue(doc, p);
 }
 function claimDaily(id, now = Date.now()) {
   const doc = load(); const p = player(doc, id); const today = parisDay(now);
+  if (!onServer.home(id)) return { ok: false, reason: 'away', balance: balance(id, doc), streak: 0 };
   if (p.daily === today) return { ok: false, balance: balance(id, doc), streak: p.streak || 1 };
   const no = accountRefusal(id);
   if (no) return { ok: false, reason: no, balance: balance(id, doc), streak: streakOf(p, now) };
@@ -972,6 +978,7 @@ const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86_40
 const loanDue = (p, today) => (p.loan ? Math.min(LOAN_MAX_DUE, p.loan + LOAN_LATE * Math.max(0, daysBetween(p.daily, today) - 1)) : 0);
 const LOAN_UNDER = 100;
 function loanRefusal(doc, id, now) {
+  if (!onServer.home(id)) return 'away';
   const p = doc.players[id] || {};
   if (p.loan) return 'owed';
   if (balance(id, doc) >= LOAN_UNDER) return 'rich';
@@ -1000,6 +1007,7 @@ const loanRow = (id, where = null, now = Date.now()) => { const b = loanButtons(
 function brokeText(id, now = Date.now()) {
   const doc = load();
   if (balance(id, doc) >= LOAN_UNDER) return '';
+  if (!onServer.home(id)) return '💸 À sec ? Rejoue avec une mise de 0.';
   const help = (doc.players[id] || {}).daily !== parisDay(now) ? `\`/roy quotidien\` t'en donne ${DAILY}`
     : loanButtons(id, null, now).length ? `La banque te prête ${LOAN} (\`/roy pret\`), ${LOAN_DUE} repris sur ton prochain quotidien`
       : `Prochain quotidien ${nextDaily(now)}`;
@@ -1007,6 +1015,7 @@ function brokeText(id, now = Date.now()) {
 }
 function buyJoker(id, now = Date.now()) {
   const doc = load(); const p = player(doc, id);
+  if (!onServer.home(id)) return { ok: false, reason: 'away', balance: balance(id, doc) };
   if (Number(p.joker || 0) >= perks(crownLevel(p)).jokers) return { ok: false, reason: 'owned', balance: balance(id, doc) };
   if (!take(doc, id, JOKER_PRICE)) return { ok: false, reason: 'funds', need: JOKER_PRICE, balance: balance(id, doc) };
   bankMove(doc, null, JOKER_PRICE, now); p.joker = Number(p.joker || 0) + 1; save(doc);
@@ -1100,7 +1109,8 @@ function balanceMessage(userId, who = null, now = Date.now(), claimed = null) {
   const t = titleOf(p);
   const casino = casinoField(userId);
   const [pot] = jackpotsNow(doc);
-  const available = !closed && p.daily !== parisDay(now);
+  const home = onServer.home(userId);
+  const available = home && !closed && p.daily !== parisDay(now);
   const level = crownLevel(p);
   const loan = loanButtons(userId, 'solde', now);
   const head = [t ? `*${t.label}* · <@${userId}>` : `<@${userId}>`, closed || `# ${coin()} ${fmt(balance(userId, doc))} ${UNIT}`];
@@ -1114,7 +1124,7 @@ function balanceMessage(userId, who = null, now = Date.now(), claimed = null) {
     v2.row(...buttons),
     v2.sep(),
     jailOf(p, now) ? v2.text(`🚔 **Prison** · sortie <t:${Math.ceil(p.jail / 1000)}:R> · caution ${fmt(bailFor(p.jail, now, p))}`) : null,
-    v2.section(available ? { ...dailyRow(userId)[0].components[0], label: 'Prendre' } : null, ...daily),
+    home ? v2.section(available ? { ...dailyRow(userId)[0].components[0], label: 'Prendre' } : null, ...daily) : v2.text(`-# ${AWAY}`),
     p.loan ? v2.text(`🏦 **Prêt** · ${fmt(loanDue(p, parisDay(now)))} repris au quotidien`)
       : !loanRefusal(doc, userId, now) ? v2.section(loan[0], `🏦 **Prêt** · ${fmt(LOAN)} possibles, \`/roy pret\``) : null,
     v2.section({ type: 2, style: 2, label: 'Boutique', emoji: { name: '🛒' }, custom_id: 'cum:boutique' },
@@ -1122,7 +1132,7 @@ function balanceMessage(userId, who = null, now = Date.now(), claimed = null) {
     v2.text(
       p.cashback >= 1 ? `💸 **Cashback** · ${fmt(Math.floor(p.cashback))} ${coin()}, versé avec ton quotidien` : null,
       p.joker ? `🃏 **Joker** · ${Number(p.joker) > 1 ? `${Number(p.joker)} prêts, chacun sauve` : 'prêt, il sauve'} ta série une fois` : null,
-      closed ? null : `💬 **En parlant** · ${fmt(talked)} / ${fmt(TALK_DAILY_CAP)} ${coin()} aujourd'hui`,
+      closed || !home ? null : `💬 **En parlant** · ${fmt(talked)} / ${fmt(TALK_DAILY_CAP)} ${coin()} aujourd'hui`,
       ...extraLines.map((line) => line(userId, now)),
       claimed && claimed.loan ? `-# 🏦 +${fmt(LOAN)} prêtés par la banque` : claimed ? `-# 🎁 +${fmt(claimed.amount)} de quotidien${claimed.cashback ? ` · 💸 +${fmt(claimed.cashback)} de cashback` : ''}${claimed.joker ? ' · 🃏 joker utilisé' : ''}${claimed.repaid ? ` · 🏦 -${fmt(claimed.repaid)} de prêt` : ''}` : null,
     ),
@@ -1132,7 +1142,7 @@ function balanceMessage(userId, who = null, now = Date.now(), claimed = null) {
     v2.text(...[`🎲 ${code(GAMES)}`, `⚔️ ${code(CHALLENGES)}`, `🃏 ${code(CARDS)}`, `🎡 ${code(TABLES)}`, `🎉 ${code(PARTY)}`, `🏆 ${code(['/roy classement', '/roy casino'])}`, `🛒 ${code(['/roy boutique', '/roy stats', `/${PAY_NAME}`])}`].map((l) => `-# ${l}`)),
     v2.sep(),
     v2.text(`🎰 **Jackpot** · ${code(['/roy jackpot'])}${pot ? ` · à **${fmt(pot.amount)}** ${coin()}` : ''}`,
-      `-# Quotidien : ${DAILY} + jusqu'à ${STREAK_MAX} de série, remis à minuit (Paris)`),
+      home ? `-# Quotidien : ${DAILY} + jusqu'à ${STREAK_MAX} de série, remis à minuit (Paris)` : null),
   ]);
 }
 // userId : nommé dans le message (sans ping) quand le quotidien est pris avec un bouton, où Discord n'affiche pas qui a cliqué.
@@ -1276,7 +1286,7 @@ function shopMessage(userId, stats = {}) {
   const kings = Object.entries(doc.players).filter(([id, q]) => q.crowns && onServer.here(id)).sort((a, b) => b[1].crowns - a[1].crowns).slice(0, CROWNS_SHOWN);
   return msg({
     color: 0xfee75c, title: '🛒 Boutique cûm slayer',
-    description: `${closedFor(userId) || `Ton solde : ${money(balance(userId, doc))}`}\n-# Tout l'argent de la boutique va à la banque du Royaume.`,
+    description: `${closedFor(userId) || `Ton solde : ${money(balance(userId, doc))}`}\n-# Tout l'argent de la boutique va à la banque du Royaume.${onServer.home(userId) ? '' : `\n-# ${AWAY} Le joker, le quotidien et le cashback des couronnes n'y sont pas.`}`,
     fields: [
       { name: '👑 Couronnes', value: [
         CROWN_KEYS.map((_, i) => crownIcon(i + 1)).join(' '),
@@ -1496,7 +1506,7 @@ function commandPayload() {
 module.exports = {
   COMMAND_NAME, BUTTON_RE, UNIT, DAILY, CHIP, EMOJI_KEYS, TALK, TALK_EVERY_MS, TALK_DAILY_CAP, fmt, money, coin,
   overview, jail, jailedUntil, JAIL_TEXT, BAIL, bail, bailMessage, EARNED, unlockTitle, noteTeamHeist, MEDALS, plural, CASINO, recordCasino, recentGames, casinoOf, summary, nextDailyAt, nextDaily,
-  coinMise, coinGain, coinPerte, SHOP_BUTTON_RE, invest, divest, grant, onCasino, onBalance, bankView, balanceExtra, history, syncGifts, curveMessage, CURVE_BUTTON_RE, BACK_BUTTON_RE, open, onVoid, useLocal, flush, refresh, fresh, balance, hasAccount, bank, maxWin, charge, hold, refund, settle, settleTable, transfer, reward, noReward, moneyWhy, closedFor,
+  coinMise, coinGain, coinPerte, SHOP_BUTTON_RE, AWAY, invest, divest, grant, onCasino, onBalance, bankView, balanceExtra, history, syncGifts, curveMessage, CURVE_BUTTON_RE, BACK_BUTTON_RE, open, onVoid, useLocal, flush, refresh, fresh, balance, hasAccount, bank, maxWin, charge, hold, refund, settle, settleTable, transfer, reward, noReward, moneyWhy, closedFor,
   DUEL_FEE, shareOn, winShare, sharePct, maxStake, crownPrice, crownsOf, crowned, shopView, buyCrown, crownMessage, buyAskMessage, BUY_BUTTON_RE, crownQuote, titleQuote, crownName, perks, perksOf, perksText, refundCrowns, CROWNS, CROWN_KEYS, CROWN_UP_KEYS, RAIN_AMOUNTS, splitHold, RICH_BANK, payPot, TITLES, NO_TITLE, CUSTOM_TITLE, CUSTOM_MAX, cleanTitle: cleanTitleText, chooseTitle, STREAK_STEP, STREAK_MAX, JOKER_PRICE, buyJoker, jokerMessage, LOAN, LOAN_DUE, LOAN_LATE, LOAN_MAX_DUE, LOAN_UNDER, borrow, loanMessage, LOAN_BUTTON_RE, loanButtons, loanRow, brokeText, RETURNS, statsMessage, PAY_NAME, payPayload, takeBankReport, shopMessage, titleMessage, casinoBoards, casinoBoardMessage, onBigWin, bigWinMessage, jackpotsNow, jackpotWins, onJackpot, jackpotLine, jackpotWonLine, jackpotNewsMessage, jackpotMessage, siteButtons, siteRow, dailyOffer, claimDaily, ladder, load, parseBet, give, talk, resetTalkForTests,
   balanceMessage, dailyMessage, giveMessage, leaderboardMessage, bankMessage, cappedLine, bankShort, commandPayload,
 };

@@ -105,7 +105,9 @@ function promos(me, salle) {
   const pips = Array.from({ length: 5 }, (_, i) => `<i${i < Math.min(5, me.streak) ? ' class="on"' : ''}></i>`).join('');
   const ready = me.daily !== null;
   // Sans compte ROY, ou avant l'ouverture : l'encart dit pourquoi on ne peut pas miser.
-  const daily = me.closed ? `<div class="promo promo-shut"><div><span class="promo-tag">Tes ROY</span><h2>Pas encore de mise</h2><p>${linked(me.closed)}</p></div><img src="/static/deco-quotidien.webp" alt=""></div>`
+  // Visiteur d'un autre serveur : pas de quotidien.
+  const daily = me.away ? `<div class="promo promo-shut"><div><span class="promo-tag">Tes ROY</span><h2>Joue et mise</h2><p>Le quotidien est réservé aux membres du Royaume et de ROY Community.</p></div><img src="/static/deco-quotidien.webp" alt=""></div>`
+    : me.closed ? `<div class="promo promo-shut"><div><span class="promo-tag">Tes ROY</span><h2>Pas encore de mise</h2><p>${linked(me.closed)}</p></div><img src="/static/deco-quotidien.webp" alt=""></div>`
     : `<div class="promo promo-daily" data-daily><div><span class="promo-tag">Quotidien</span><h2>${ready ? 'Ta paie t’attend' : me.streak > 1 ? `${me.streak} jours de suite` : 'À demain'}</h2>
       <p>${ready ? `+${fr(me.daily)} ROY à récupérer.` : 'Déjà pris aujourd’hui.'} Chaque jour de suite rapporte plus.</p><span class="pips" role="img" aria-label="Série : ${fr(me.streak)} jours">${pips}</span>
       ${ready ? '<button type="button" class="btn go" data-claim></button>' : ''}</div><img src="/static/deco-quotidien.webp" alt=""></div>`;

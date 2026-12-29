@@ -112,7 +112,9 @@ function createAuth(env = process.env) {
     if (!meR.ok || !gR.ok) return { ok: false, reason: 'exchange', returnTo };
     const me = await meR.json();
     const guilds = await gR.json();
-    if (!Array.isArray(guilds) || !guilds.some((g) => String(g.id) === guildId || casinoGuildIds.includes(String(g.id)))) return { ok: false, reason: 'not_member', returnTo };
+    // Casino ouvert à tous (demandé par le créateur le 29 déc. 2026) : tout compte Discord se connecte ; ce qu'il voit dépend du
+    // serveur, vérifié à chaque page (site/server.js).
+    if (!Array.isArray(guilds)) return { ok: false, reason: 'exchange', returnTo };
     return {
       ok: true, returnTo,
       user: { id: String(me.id), name: me.global_name || me.username, avatar: me.avatar ? `https://cdn.discordapp.com/avatars/${me.id}/${me.avatar}.png?size=128` : null },
