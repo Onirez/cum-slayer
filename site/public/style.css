@@ -890,6 +890,10 @@ button.denied small { color: #330612; }
 .cs-move.green { background: var(--green); color: #05231a; }
 .cs-move.green:not(:disabled):hover { background: #7cf0b8; }
 .cs-levels label > span { font-size: .78rem; }
+.cs-poulet .cs-road { min-height: 380px; box-shadow: inset 0 0 0 1px #ffffff14; }
+.cs-pop { animation: cs-pop .34s var(--ease); }
+@keyframes cs-pop { 40% { scale: 1.2; } }
+@media (prefers-reduced-motion: reduce) { .cs-pop { animation: none; } }
 
 /* Pont : le même tablier, en travers sur grand écran, debout sur téléphone. */
 .cs-pont .cs-stage { background: radial-gradient(ellipse at 50% 100%, #050812, transparent 62%), linear-gradient(#23315c, #10152b); }

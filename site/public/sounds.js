@@ -55,6 +55,23 @@
     src.start(t, Math.random() * 0.4);
     src.stop(t + dur + 0.02);
   }
+  // Une voix de volaille : dent de scie dans un filtre étroit, la hauteur qui glisse.
+  function voice(t, f, dur, to, formant, vol) {
+    const o = ctx.createOscillator(); const band = ctx.createBiquadFilter(); const g = ctx.createGain();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(f, t);
+    o.frequency.exponentialRampToValueAtTime(to, t + dur);
+    band.type = 'bandpass';
+    band.Q.value = 3.5;
+    band.frequency.setValueAtTime(formant, t);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.012);
+    g.gain.setValueAtTime(vol, t + dur * 0.7);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(band).connect(g).connect(out);
+    o.start(t);
+    o.stop(t + dur + 0.02);
+  }
   const step = (f, n) => f * 2 ** (Math.min(n, 24) / 12); // n demi-tons plus haut
   const notes = (t, list, gap, dur, o) => list.forEach((f, i) => tone(t + i * gap, f, dur, o));
 
@@ -94,11 +111,32 @@
     shatter: (t, _n, v) => { noise(t, 0.35, 5200, { type: 'highpass', vol: 0.4 * v }); for (let i = 0; i < 7; i++) tone(t + 0.02 + i * 0.033, 2000 + ((i * 731) % 2400), 0.09, { type: 'triangle', vol: 0.07 * v }); },
     pin: (t, n, v) => { tone(t, step(660, n), 0.07, { type: 'triangle', vol: 0.13 * v }); noise(t, 0.015, 3500, { q: 4, vol: 0.12 * v }); },
     land: (t, _n, v) => { tone(t, 260, 0.12, { vol: 0.3 * v, to: 120 }); noise(t, 0.05, 900, { q: 1.5, vol: 0.25 * v }); },
-    // Poulet Pressé
-    cluck: (t, _n, v) => { tone(t, 560, 0.06, { type: 'square', vol: 0.07 * v, to: 880 }); tone(t + 0.07, 720, 0.09, { type: 'square', vol: 0.08 * v, to: 420 }); },
-    brake: (t, _n, v) => { noise(t, 0.28, 3200, { q: 9, vol: 0.16 * v, to: 2200 }); },
-    horn: (t, _n, v) => { for (const f of [311, 392]) tone(t, f, 0.55, { type: 'sawtooth', vol: 0.11 * v, to: f * 0.97 }); },
-    crush: (t, _n, v) => { noise(t, 0.4, 900, { type: 'lowpass', vol: 0.8 * v, to: 90 }); tone(t, 120, 0.3, { vol: 0.5 * v, to: 40 }); notes(t + 0.05, [1175, 880, 620], 0.06, 0.12, { type: 'square', vol: 0.07 * v }); },
+    // Poulet Pressé : caquètements et cocorico passés dans un filtre, pour une voix de volaille.
+    cluck: (t, n, v) => { const k = 1 + (n % 8) * 0.03; voice(t, 520 * k, 0.07, 800 * k, 1300, 0.3 * v); voice(t + 0.095, 700 * k, 0.11, 420 * k, 1600, 0.34 * v); },
+    scream: (t, _n, v) => { voice(t, 700, 0.09, 1100, 1700, 0.34 * v); voice(t + 0.1, 1050, 0.3, 620, 2100, 0.42 * v); },
+    rooster: (t, _n, v) => { for (const [d, f, dur, to] of [[0, 520, 0.1, 660], [0.14, 690, 0.1, 760], [0.28, 780, 0.16, 930], [0.48, 940, 0.55, 560]]) voice(t + d, f, dur, to, 1500, 0.4 * v); },
+    flap: (t, _n, v) => { for (let i = 0; i < 4; i++) noise(t + i * 0.055, 0.04, 900, { q: 0.8, vol: 0.2 * v, to: 2200 }); },
+    flutter: (t, _n, v) => { for (let i = 0; i < 16; i++) noise(t + i * 0.06 + (i % 3) * 0.012, 0.05, 1500 + (i % 4) * 500, { q: 1.2, vol: (0.2 - i * 0.01) * v }); },
+    step: (t, n, v) => { const f = step(660, n); tone(t, f, 0.22, { type: 'triangle', vol: 0.16 * v }); tone(t + 0.07, f * 1.5, 0.28, { type: 'triangle', vol: 0.14 * v }); tone(t + 0.07, f * 3, 0.14, { vol: 0.04 * v }); },
+    slam: (t, _n, v) => { noise(t, 0.09, 1400, { q: 1.5, vol: 0.55 * v }); for (const f of [620, 940, 1710]) tone(t, f, 0.3, { type: 'square', vol: 0.035 * v }); tone(t, 110, 0.14, { vol: 0.3 * v, to: 60 }); },
+    brake: (t, _n, v) => { noise(t, 0.34, 3300, { q: 11, vol: 0.2 * v, to: 2100 }); tone(t, 1850, 0.3, { type: 'sawtooth', vol: 0.025 * v, to: 1400 }); },
+    honk: (t, _n, v) => { for (const d of [0, 0.14]) { tone(t + d, 415, 0.1, { type: 'square', vol: 0.05 * v }); tone(t + d, 523, 0.1, { type: 'square', vol: 0.04 * v }); } },
+    pass: (t, _n, v) => { noise(t, 0.34, 420, { q: 1.6, vol: 0.34 * v, to: 1500 }); tone(t, 150, 0.34, { type: 'sawtooth', vol: 0.04 * v, to: 82 }); },
+    moto: (t, _n, v) => { tone(t, 330, 0.36, { type: 'sawtooth', vol: 0.08 * v, to: 140 }); tone(t, 337, 0.36, { type: 'sawtooth', vol: 0.06 * v, to: 146 }); },
+    heart: (t, _n, v) => { tone(t, 82, 0.11, { vol: 0.42 * v, to: 48 }); tone(t + 0.16, 70, 0.11, { vol: 0.3 * v, to: 42 }); },
+    rumble: (t, _n, v) => { tone(t, 48, 0.55, { type: 'sawtooth', vol: 0.2 * v, to: 115 }); noise(t, 0.5, 180, { type: 'lowpass', vol: 0.5 * v, to: 900 }); },
+    horn: (t, _n, v) => { for (const f of [233, 294, 349]) tone(t, f, 0.6, { type: 'sawtooth', vol: 0.1 * v, to: f * 0.95 }); },
+    crush: (t, _n, v) => { noise(t, 0.55, 1600, { type: 'lowpass', vol: 0.95 * v, to: 70 }); tone(t, 140, 0.42, { vol: 0.6 * v, to: 32 }); noise(t, 0.12, 4200, { type: 'highpass', vol: 0.32 * v }); voice(t + 0.02, 900, 0.14, 300, 1400, 0.3 * v); },
+    thud: (t, _n, v) => { tone(t, 95, 0.2, { vol: 0.42 * v, to: 42 }); noise(t, 0.1, 500, { type: 'lowpass', vol: 0.35 * v }); },
+    harp: (t, _n, v) => notes(t, [784, 988, 1175, 1568, 1976, 2349], 0.085, 0.7, { vol: 0.07 * v }),
+    womp: (t, _n, v) => { [[233, 0], [220, 0.26], [208, 0.52]].forEach(([f, d]) => tone(t + d, f, 0.23, { type: 'sawtooth', vol: 0.07 * v, to: f * 0.94 })); tone(t + 0.78, 196, 0.62, { type: 'sawtooth', vol: 0.08 * v, to: 138 }); },
+    gasp: (t, _n, v) => { voice(t, 600, 0.16, 1250, 1900, 0.32 * v); },
+    screech: (t, _n, v) => { noise(t, 0.55, 2900, { q: 14, vol: 0.4 * v, to: 1900 }); tone(t, 1700, 0.5, { type: 'sawtooth', vol: 0.05 * v, to: 1150 }); },
+    smack: (t, _n, v) => { noise(t, 0.09, 1100, { type: 'lowpass', vol: 0.9 * v }); tone(t, 160, 0.16, { vol: 0.45 * v, to: 60 }); for (let i = 0; i < 8; i++) tone(t + 0.02 + i * 0.022, 2600 + ((i * 917) % 2600), 0.07, { type: 'triangle', vol: 0.07 * v }); },
+    squeak: (t, _n, v) => { for (let i = 0; i < 9; i++) tone(t + i * 0.085, 1500 - i * 95, 0.075, { type: 'sine', vol: 0.085 * v, to: 1150 - i * 80 }); },
+    toll: (t, _n, v) => { for (const [f, k] of [[196, 1], [392, 0.5], [466, 0.3], [588, 0.2]]) tone(t, f, 1.5, { vol: 0.16 * k * v }); },
+    shades: (t, _n, v) => { tone(t, 2400, 0.3, { vol: 0.09 * v }); tone(t + 0.03, 3600, 0.22, { vol: 0.05 * v }); },
+    firework: (t, _n, v) => { tone(t, 500, 0.16, { vol: 0.05 * v, to: 1900 }); noise(t + 0.16, 0.4, 2600, { q: 0.6, vol: 0.34 * v, to: 500 }); for (let i = 0; i < 5; i++) noise(t + 0.3 + i * 0.05, 0.03, 5200, { q: 4, vol: 0.14 * v }); },
     // crash, roulette
     launch: (t, _n, v) => noise(t, 0.7, 300, { type: 'lowpass', vol: 0.4 * v, to: 2400 }),
     pop: (t, _n, v) => tone(t, 500, 0.09, { vol: 0.16 * v, to: 1100 }),
@@ -150,6 +188,25 @@
     motor.o.frequency.setTargetAtTime(pitch, ctx.currentTime, 0.05);
     motor.f.frequency.setTargetAtTime(pitch * 5, ctx.currentTime, 0.05);
   }
+  // La rumeur de la route de Poulet Pressé, en boucle tant qu'une partie est en cours.
+  let road = null;
+  function street(on) {
+    if (!on || muted || !ctx || ctx.state !== 'running' || document.hidden) {
+      if (road) { road.g.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.1); road.src.stop(ctx.currentTime + 0.6); road = null; }
+      return;
+    }
+    if (road) return;
+    const src = ctx.createBufferSource(); const f = ctx.createBiquadFilter(); const g = ctx.createGain();
+    src.buffer = hiss;
+    src.loop = true;
+    f.type = 'lowpass';
+    f.frequency.value = 260;
+    g.gain.value = 0.0001;
+    g.gain.setTargetAtTime(0.11, ctx.currentTime, 0.4);
+    src.connect(f).connect(g).connect(out);
+    src.start();
+    road = { src, g };
+  }
   // Fin d'une partie : net du joueur, sa mise, et pour une partie à 0 si elle est perdue.
   function result(net, bet, { at = 0, lost = net < 0, jackpot = false } = {}) {
     play(jackpot || (bet > 0 && net >= bet * 9) ? 'jackpot' : net > 0 || (!bet && !lost) ? 'win' : lost ? 'lose' : 'push', { at });
@@ -165,12 +222,12 @@
       muted = !muted;
       try { localStorage.setItem('casino:son', muted ? '0' : '1'); } catch { /* navigation privée */ }
       mark();
-      if (muted) engine(null); else { unlock(); play('coins'); }
+      if (muted) { engine(null); street(false); } else { unlock(); play('coins'); }
       return;
     }
     if (e.target.closest?.('.casino :is(.cs-chip, .cs-mini, .cs-seg label, .du-picker button)')) play('tap');
   });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) engine(null); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { engine(null); street(false); } });
   document.addEventListener('DOMContentLoaded', mark);
-  window.sfx = { play, engine, result, mark };
+  window.sfx = { play, engine, street, result, mark };
 })();
