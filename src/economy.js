@@ -934,17 +934,21 @@ const RULE = '━'.repeat(16); // séparateur : sous le total du casino, avant l
 // Nom court : une ligne trop longue passe à la ligne sur téléphone.
 const SHORT_NAMES = { pont: 'Pont', hilo: 'Haut/bas' };
 const cardName = (k) => `${gameIcon(k)} ${SHORT_NAMES[k] || gameName(k)}`;
-// Casino : le total, un séparateur, puis une ligne par jeu joué (bilan aligné à droite) ; null si aucune partie.
+// Casino : le total, puis les jeux en gain et les jeux en perte, du plus gros au plus petit, une ligne courte chacun (demandé par le
+// créateur le 30 déc. 2026, une ligne chargée par jeu passait à la ligne sur téléphone ; parties et records : /roy stats). null si
+// aucune partie.
 function casinoField(id) {
   const casino = casinoOf(id);
   const keys = Object.keys(CASINO).filter((k) => casino[k]);
   if (!keys.length) return null;
   const games = keys.reduce((t, k) => t + casino[k].games, 0);
   const net = keys.reduce((t, k) => t + casino[k].net, 0);
-  const cells = keys.map((k) => signedMoney(casino[k].net).replace(/\s/g, ' '));
-  const width = Math.max(...cells.map((c) => c.length));
-  const lines = keys.map((k, i) => `\`${cells[i].padStart(width, ' ')}\` ${UNIT} ${cardName(k)} · ${plural(casino[k].games, 'partie')}${casino[k].mult ? ` · ${multText(casino[k].mult)}` : ''}`);
-  return { name: '🎰 Casino', value: `${trend(net)} Bilan **${signedMoney(net)}** ${UNIT} · ${plural(games, 'partie')}\n${lines.join('\n')}` };
+  const group = (title, list, sign) => (list.length
+    ? [title, ...list.sort((a, b) => sign * (casino[b].net - casino[a].net)).map((k) => `${cardName(k)} **${signedMoney(casino[k].net)}** ${UNIT}`)].join('\n') : null);
+  return {
+    head: ['**🎰 Bilan casino**', `## ${signedMoney(net)} ${UNIT}`, `-# ${plural(games, 'partie')}`],
+    groups: [group('📈 **En gain**', keys.filter((k) => casino[k].net >= 0), 1), group('📉 **En perte**', keys.filter((k) => casino[k].net < 0), -1)],
+  };
 }
 
 // ---------- quotidien, prêts, joker ----------
@@ -1134,10 +1138,11 @@ const PARTY = ['/reflexe', '/qui-a-dit']; // lignes courtes : une commande coup�
 // who = { name, avatar } : nom et avatar en petite icône en haut (une vignette, sur PC, rétrécirait toute la grille).
 // claimed = quotidien (claimDaily) ou prêt ({ loan: true }) pris à l'instant avec le bouton, rappelé sous le solde.
 // En Components V2 (demandé par le créateur le 29 déc. 2026), en onglets sur le même message (demandé le même jour : trop d'un
-// bloc) : Solde (l'essentiel et la couronne), Stats (casino, avantages, courbe), Jeux (commandes, jackpot).
+// bloc) : Solde (l'essentiel et la couronne), Stats (casino, courbe), Bonus (avantages, cashback, à-côtés ; le 30), Jeux
+// (commandes, jackpot).
 const SHOP_BUTTON_RE = /^cum:boutique$/;
-const TAB_BUTTON_RE = /^cum:vue:(stats|jeux):(\d+)$/; // l'onglet Solde est BACK_BUTTON_RE, comme « Retour »
-const TABS = [['solde', 'Solde', '🪙'], ['stats', 'Stats', '📊'], ['jeux', 'Jeux', '🎮']];
+const TAB_BUTTON_RE = /^cum:vue:(stats|bonus|jeux):(\d+)$/; // l'onglet Solde est BACK_BUTTON_RE, comme « Retour »
+const TABS = [['solde', 'Solde', '🪙'], ['stats', 'Stats', '📊'], ['bonus', 'Bonus', '🎁'], ['jeux', 'Jeux', '🎮']];
 const tabRow = (id, on) => v2.row(...TABS.map(([key, label, emoji]) => ({ type: 2, style: key === on ? 1 : 2, label, emoji: { name: emoji }, custom_id: key === 'solde' ? `cum:solde:${id}` : `cum:vue:${key}:${id}` })));
 function balanceMessage(userId, who = null, now = Date.now(), claimed = null, tab = 'solde') {
   const doc = load(); const p = doc.players[userId] || { daily: null };
@@ -1154,14 +1159,20 @@ function balanceMessage(userId, who = null, now = Date.now(), claimed = null, ta
   ]);
   if (tab === 'stats') {
     const casino = casinoField(userId);
-    const talked = p.talkDay === parisDay(now) ? p.talk || 0 : 0;
+    const curve = closed ? null : curveButton(userId);
     return page('📊 Statistiques',
-      casino ? v2.section(closed ? null : curveButton(userId), `**${casino.name}**`, casino.value) : v2.section(closed ? null : curveButton(userId), '-# Pas encore de partie au casino.'),
-      v2.text(
-        level > 1 ? `${crownIcon(level)} ${perksText(level)}` : null,
-        p.cashback >= 1 ? `💸 **Cashback** · ${fmt(Math.floor(p.cashback))} ${UNIT}, versé avec ton quotidien` : null,
-        p.joker ? `🃏 **Joker** · ${Number(p.joker) > 1 ? `${Number(p.joker)} prêts, chacun sauve` : 'prêt, il sauve'} ta série une fois` : null),
-      v2.text(closed || !home ? null : `💬 **En parlant** · ${fmt(talked)} / ${fmt(TALK_DAILY_CAP)} ${UNIT} aujourd'hui`, ...extraLines.map((line) => line(userId, now))));
+      ...(casino ? [v2.section(curve, ...casino.head), ...casino.groups.map((group) => v2.text(group)), v2.text('-# Parties et records d\'un jeu : `/roy stats`')]
+        : [v2.section(curve, '-# Pas encore de partie au casino.')]));
+  }
+  if (tab === 'bonus') {
+    const talked = p.talkDay === parisDay(now) ? p.talk || 0 : 0;
+    const crown = [
+      level > 1 ? `${crownIcon(level)} ${perksText(level)}` : null,
+      p.cashback >= 1 ? `💸 **Cashback** · ${fmt(Math.floor(p.cashback))} ${UNIT}, versé avec ton quotidien` : null,
+      p.joker ? `🃏 **Joker** · ${Number(p.joker) > 1 ? `${Number(p.joker)} prêts, chacun sauve` : 'prêt, il sauve'} ta série une fois` : null,
+    ];
+    const extras = [closed || !home ? null : `💬 **En parlant** · ${fmt(talked)} / ${fmt(TALK_DAILY_CAP)} ${UNIT} aujourd'hui`, ...extraLines.map((line) => line(userId, now))];
+    return page('🎁 Bonus', ...([...crown, ...extras].some(Boolean) ? [v2.text(...crown), v2.text(...extras)] : [v2.text('-# Rien pour le moment.')]));
   }
   if (tab === 'jeux') {
     const [pot] = jackpotsNow(doc);

@@ -150,6 +150,8 @@ chaos.quit(g.id, A);
 assert.ok(g.state === 'play' && g.seats.length === 2 && g.seats[g.turn].id === B && eco.balance(A) === 900);
 chaos.quit(g.id, C);
 assert.ok(g.state === 'done' && g.result.winner === B && g.result.why === 'alone' && eco.balance(B) === 1185);
+const total = g.result.pot + (g.result.reward.rewards?.[B] || 0);
+assert.ok(JSON.stringify(chaos.gameMessage(g)).replace(/\u202f/g, ' ').includes(`# +${total} ROY`), 'fin : pot et récompense réunis en gros');
 // Tours laissés passer : pioche automatique, puis exclusion au troisième.
 g = table([['b1', 'b2'], ['b3', 'b4']], { stake: 100 });
 let at;
@@ -164,7 +166,8 @@ eco.useLocal({ bank: 200_000 }); // sous 100 000, les récompenses baissent en p
 finishOne(g);
 assert.deepEqual(g.result.reward, { paid: true, rewards: { [A]: 100, [B]: 20, [C]: 20 } });
 assert.deepEqual([eco.balance(A), eco.balance(B), eco.balance(C)], [1100, 1020, 1020]);
-assert.ok(JSON.stringify(chaos.gameMessage(g)).includes(`<@${A}> **+100**`));
+const shown = JSON.stringify(chaos.gameMessage(g)).replace(/\u202f/g, ' ');
+assert.ok(shown.includes(`<@${A}> gagne`) && shown.includes('# +100 ROY') && shown.includes(`<@${B}> **+20** ROY de récompense`), shown);
 // Une partie finie au premier coup, ou avec des joueurs qui n'ont rien joué : rien.
 g = table([['j2'], ['b1', 'b3']]);
 chaos.play(g.id, A, 'j2');

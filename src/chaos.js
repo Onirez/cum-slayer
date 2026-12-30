@@ -316,8 +316,27 @@ const { fmt } = economy;
 const until = (ms) => `<t:${Math.ceil(ms / 1000)}:R>`;
 const row = (...components) => ({ type: 1, components });
 const btn = (g, style, text, emoji, action, rest = '', disabled = false) => ({ type: 2, style, label: text, ...(emoji ? { emoji: typeof emoji === 'string' ? { name: emoji } : emoji } : {}), custom_id: `cx:${action}:${g.id}${rest}`, disabled });
-const rewardLine = (r) => (!r ? null : r.short ? '-# Partie trop courte : pas de récompense.' : !r.paid ? `-# ${ranked.PAIR_PER_DAY} parties récompensées aujourd'hui entre vous : pas de récompense pour celle-ci.`
-  : `**Récompenses**\n${Object.entries(r.rewards).map(([id, n]) => `<@${id}> **+${n}** ${economy.UNIT}`).join('\n')}`);
+const noReward = (r) => (!r ? null : r.short ? '-# Partie trop courte : pas de récompense.' : !r.paid ? `-# ${ranked.PAIR_PER_DAY} parties récompensées aujourd'hui entre vous : pas de récompense pour celle-ci.` : null);
+// Fin de partie : en gros, tout ce que le gagnant touche (pot et récompense), puis le détail (demandé par le créateur le 30 déc.
+// 2026 : un pot dans une phrase et « +79 » de récompense en dessous se lisaient comme son seul gain).
+function endLines(g) {
+  const r = g.result;
+  const rewards = r.reward?.rewards || {};
+  const bonus = r.winner ? rewards[r.winner] || 0 : 0;
+  const others = Object.entries(rewards).filter(([id]) => id !== r.winner).map(([id, n]) => `<@${id}> **+${fmt(n)}** ${economy.UNIT} de récompense`);
+  const how = { empty: 'A vidé sa main.', alone: 'Reste seul à la table.', turns: 'Le moins de cartes au bout de 200 tours.' }[r.why];
+  const rest = [...r.left.filter((x) => x.id !== r.winner).map((x) => `<@${x.id}> · ${economy.plural(x.cards, 'carte')}`), ...others, noReward(r.reward)].filter(Boolean);
+  return [
+    r.winner ? `## 🏆 <@${r.winner}> gagne` : null,
+    r.winner && r.pot + bonus ? economy.netLine(r.pot + bonus) : null,
+    r.pot && bonus ? `-# Pot ${fmt(r.pot)} ${economy.UNIT} + récompense ${fmt(bonus)} ${economy.UNIT}` : null,
+    r.winner ? how : `Égalité au bout de 200 tours${g.stake ? ' : mises rendues' : ''}.`,
+    g.lastAction ? `-# ${g.lastAction}` : null,
+    ...(rest.length ? ['', ...rest] : []), '',
+    r.fee ? `-# Banque : ${fmt(r.fee)} ${economy.UNIT}, ${Math.round(economy.DUEL_FEE * 100)} % des mises` : null,
+    `-# \`/chaos\` pour rejouer${r.no ? ` · \`/replay ${r.no}\`` : ''}`,
+  ];
+}
 const stakeText = (g) => (g.stake ? `Mise **${fmt(g.stake)}** ${economy.UNIT} chacun` : 'Partie pour le fun');
 
 // La carte en grand dans le message, servie par le site (Discord n'affiche pas le SVG).
@@ -339,14 +358,10 @@ function gameMessage(g) {
   if (g.state === 'done') {
     const r = g.result;
     if (!r) return embed(0x4f545c, '🃏 Chaos · table fermée', [said, '-# `/chaos` pour en rouvrir une'], economy.siteRow(COMMAND_NAME));
-    const how = { empty: 'a vidé sa main', alone: 'reste seul à la table', turns: 'a le moins de cartes au bout de 200 tours' }[r.why];
-    return embed(0xfee75c, r.winner ? '🏆 Chaos · partie finie' : '🤝 Chaos · égalité', [
-      r.winner ? `## 🏆 <@${r.winner}>` : null,
-      r.winner ? `${how}${r.pot ? ` et empoche **${fmt(r.pot)}** ${economy.UNIT} (${fmt(r.fee)} ${economy.UNIT} pour la banque)` : ''}.` : `Égalité au bout de 200 tours${g.stake ? ' : mises rendues' : ''}.`, '',
-      ...r.left.filter((x) => x.id !== r.winner).map((x) => `<@${x.id}> · ${economy.plural(x.cards, 'carte')}`),
-      '', rewardLine(r.reward),
-      '', said, r.no ? `-# Revoir : \`/replay ${r.no}\`` : null, '-# `/chaos` pour rejouer',
-    ], economy.siteRow(COMMAND_NAME), g.pile.length ? top(g) : null);
+    // Terminée : sans la ligne de règles en bas, qui n'apprend plus rien.
+    const end = embed(0xfee75c, r.winner ? '🏆 Chaos · partie finie' : '🤝 Chaos · égalité', endLines(g), economy.siteRow(COMMAND_NAME), g.pile.length ? top(g) : null);
+    delete end.embeds[0].footer;
+    return end;
   }
   const p = g.seats[g.turn];
   const color = FAMILIES[g.family];
