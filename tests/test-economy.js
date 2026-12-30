@@ -77,7 +77,7 @@ const at = (re) => order.findIndex((t) => re.test(t));
 const view = (tab) => texts(eco.balanceMessage(CS, null, undefined, null, tab)).join('\n');
 ok(/^<@/.test(view('solde')) && /\*\*Quotidien\*\*/.test(view('solde')) && !/Casino|Jackpot|\/blackjack/.test(view('solde')), 'solde : le premier onglet ne dit que l\'essentiel');
 ok(/Bilan casino\*\*/.test(view('stats')) && /Couronne marron/.test(view('solde')) && /\*\*Jackpot\*\*/.test(view('jeux')) && ['/blackjack', '/pfc', '/echecs', '/puissance4', '/poker', '/roulette', '/reflexe', '/roy classement', '/pay'].every((c) => view('jeux').includes(c)), 'solde : casino, couronne, commandes et jackpot dans leurs onglets');
-ok(buttons(eco.balanceMessage(CS)).filter((b) => /^cum:(vue|solde):/.test(b.custom_id)).map((b) => b.label).join() === 'Solde,Stats,Bonus,Jeux', 'solde : quatre onglets');
+ok(buttons(eco.balanceMessage(CS)).filter((b) => /^cum:(vue|solde):/.test(b.custom_id)).map((b) => b.label).join() === 'Solde,Stats,Jeux', 'solde : trois onglets');
 eco.recordCasino('565656565656565656', 'crash', 100, 43_660, 436.6); eco.recordCasino('565656565656565656', 'pont', 100, 0, 0);
 ok(/En gain\*\*\n🚀 Crash \*\*\+43 560\*\*/.test(txt(tabs(eco, '565656565656565656')).replace(/\u202f/g, ' ')) && /En perte\*\*\n🌉 Pont \*\*-100\*\*/.test(txt(tabs(eco, '565656565656565656'))), 'solde : gains et pertes séparés');
 ok(!/Casino/.test(T(tabs(eco, '555555555555555555'))), 'solde : rien sans partie de casino');
