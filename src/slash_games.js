@@ -17,6 +17,7 @@ const cascade = require('./cascade');
 const dice = require('./dice');
 const slots = require('./slots');
 const pont = require('./pont');
+const poulet = require('./poulet');
 const hilo = require('./hilo');
 const baccarat = require('./baccarat');
 const crash = require('./crash');
@@ -90,7 +91,7 @@ function createGames({ client, log, slashAllowed }) {
   // Discord a refusé le premier message d'une partie : elle est annulée et la mise rendue tout de suite (demandé par le créateur
   // le 26 déc. 2026). Jamais si la partie a déjà un message ailleurs : les autres la voient et la jouent.
   const DROP = {
-    blackjack: (id, user) => blackjack.abort(id, user), mines: (id, user) => mines.abort(id, user), pont: (id, user) => pont.abort(id, user),
+    blackjack: (id, user) => blackjack.abort(id, user), mines: (id, user) => mines.abort(id, user), pont: (id, user) => pont.abort(id, user), poulet: (id, user) => poulet.abort(id, user),
     hilo: (id, user) => hilo.abort(id, user), baccarat: (id, user) => baccarat.clear(id, user),
     crash: (id, user) => crash.abort(id, user), roulette: (id, user) => roulette.clear(id, user), casse: (id, user) => casse.quit(id, user),
     poker: (id, user) => poker.quit(id, user), chaos: (id, user) => chaos.quit(id, user),
@@ -1208,6 +1209,49 @@ function createGames({ client, log, slashAllowed }) {
     }
   }
 
+  // ---- /poulet (src/poulet.js) : Poulet Pressé, une route à traverser voie par voie ----
+  const POULET_WHY = {
+    gone: 'Cette partie est terminée.', not_player: 'Pas touche : ce n\'est pas ton poulet.', cant: 'Action impossible maintenant.',
+    busy: 'Ton poulet est déjà sur la route, ici ou sur le site : finis ta partie d\'abord.', bet: `Mise entre ${poulet.MIN_BET} et ${economy.fmt(poulet.MAX_BET)}.`,
+    level: 'Difficulté : facile, moyen, difficile ou extrême.', bank: economy.bankShort(), jail: economy.JAIL_TEXT,
+  };
+  async function handlePouletCommand(interaction) {
+    if (!(await ready(interaction, poulet, 'Doucement, une partie à la fois.'))) return;
+    const bet = interaction.options.getInteger('mise');
+    const level = interaction.options.getString('difficulte') ?? poulet.DEFAULT_LEVEL;
+    const res = await paying(interaction, poulet.COMMAND_NAME, () => poulet.start({ userId: interaction.user.id, channelId: interaction.channelId, bet, level }));
+    if (!res.ok) { await refuseGame(interaction, res, POULET_WHY[res.reason]); return; }
+    log(`slash /poulet user=${interaction.user.id} bet=${bet} level=${level} channel=${interaction.channelId} id=${res.game.id}`);
+    await replyGame(interaction, res.game, poulet.gameMessage, poulet.COMMAND_NAME);
+  }
+  async function replayPoulet(interaction, id, bet, level) {
+    const res = await paying(interaction, poulet.COMMAND_NAME, () => poulet.replay(id, interaction.user.id, bet, level));
+    if (!res.ok) { await refuseGame(interaction, res, POULET_WHY[res.reason]); return; }
+    log(`poulet replay user=${interaction.user.id} bet=${res.game.bet} level=${res.game.level} id=${res.game.id}`);
+    await replaceGame(interaction, res.game, poulet.gameMessage, 'poulet');
+  }
+  async function handlePouletButton(interaction, action, id) {
+    if (action === 'again') { await replayPoulet(interaction, id, null, null); return; }
+    if (action === 'other') {
+      const modal = poulet.betModal(id, interaction.user.id);
+      if (!modal) { await priv(interaction, POULET_WHY.not_player); return; }
+      await interaction.showModal(modal).catch((err) => log(`poulet modal failed: ${err.message}`));
+      return;
+    }
+    const res = action === 'cash' ? poulet.cashOut(id, interaction.user.id) : poulet.step(id, interaction.user.id);
+    if (!res.ok) { await priv(interaction, POULET_WHY[res.reason] || 'Action impossible.'); return; }
+    const g = res.game;
+    if (g.state === 'done') log(`poulet done id=${id} outcome=${g.result.outcome} level=${g.level} steps=${g.steps} net=${g.result.net}`);
+    await interaction.update(duelOpts(poulet.gameMessage(g))).catch((err) => log(`poulet update failed: ${err.message}`));
+    g.message = interaction.message;
+  }
+  function sweepPoulet() {
+    for (const g of poulet.sweep()) {
+      log(`poulet timeout id=${g.id} outcome=${g.result.outcome} net=${g.result.net}`);
+      if (g.message) g.message.edit(duelOpts(poulet.gameMessage(g))).catch((err) => log(`poulet sweep edit failed: ${err.message}`));
+    }
+  }
+
   // ---- /hilo (src/hilo.js) : la carte suivante, plus haute ou plus basse ----
   const hiloWhy = (res) => ({
     gone: 'Cette partie est terminée depuis trop longtemps : relance avec `/hilo`.', not_player: 'Seul le joueur de cette partie peut jouer. Lance la tienne avec `/hilo`.',
@@ -1746,7 +1790,7 @@ function createGames({ client, log, slashAllowed }) {
   let ticks = 0;
   setInterval(() => {
     ticks += 1;
-    for (const job of [bourse.sweep, cascade.sweep, dice.sweep, slots.sweep, sweepDuel, sweepCrash, sweepPluie, sweepReflexe, sweepQuiadit, sweepBlackjack, sweepCasse, sweepRoulette, sweepBaccarat, sweepPoker, sweepChaos, ...(ticks % 2 ? [] : [sweepEchecs, sweepPuissance4, sweepMines, sweepPont, sweepHilo])]) {
+    for (const job of [bourse.sweep, cascade.sweep, dice.sweep, slots.sweep, sweepDuel, sweepCrash, sweepPluie, sweepReflexe, sweepQuiadit, sweepBlackjack, sweepCasse, sweepRoulette, sweepBaccarat, sweepPoker, sweepChaos, ...(ticks % 2 ? [] : [sweepEchecs, sweepPuissance4, sweepMines, sweepPont, sweepPoulet, sweepHilo])]) {
       try { job(); } catch (err) { log(`${job.name} error: ${err.message}`); }
     }
   }, 500).unref();
@@ -1766,6 +1810,7 @@ function createGames({ client, log, slashAllowed }) {
     [slots.COMMAND_NAME]: handleSlotsCommand,
     [dice.COMMAND_NAME]: handleDiceCommand,
     [pont.COMMAND_NAME]: handlePontCommand,
+    [poulet.COMMAND_NAME]: handlePouletCommand,
     [hilo.COMMAND_NAME]: handleHiloCommand,
     [baccarat.COMMAND_NAME]: handleBaccaratCommand,
     [crash.COMMAND_NAME]: handleCrashCommand,
@@ -1924,6 +1969,12 @@ function createGames({ client, log, slashAllowed }) {
       if (cam) { await handleCascadeModal(interaction, cam[1]); return true; }
       const mm = mines.MODAL_RE.exec(id);
       if (mm) { await handleMinesModal(interaction, mm[1]); return true; }
+      const qm = poulet.MODAL_RE.exec(id);
+      if (qm) {
+        const level = poulet.parseLevel(interaction.fields.getTextInputValue('level'));
+        await replayPoulet(interaction, qm[1], poulet.parseBet(interaction.fields.getTextInputValue('bet'), economy.balance(interaction.user.id)) ?? -1, level ?? 'aucune');
+        return true;
+      }
       const pm = pont.MODAL_RE.exec(id);
       if (pm) { await replayPont(interaction, pm[1], pont.parseBet(interaction.fields.getTextInputValue('bet'), economy.balance(interaction.user.id)) ?? -1); return true; }
       const hm = hilo.MODAL_RE.exec(id);
@@ -1989,6 +2040,8 @@ function createGames({ client, log, slashAllowed }) {
     if (cd) { await handleCascadeButton(interaction, cd[1], cd[2]); return true; }
     const mn = mines.BUTTON_RE.exec(id);
     if (mn) { await handleMinesButton(interaction, mn[1], mn[2], mn[3]); return true; }
+    const pq = poulet.BUTTON_RE.exec(id);
+    if (pq) { await handlePouletButton(interaction, pq[1], pq[2]); return true; }
     const pt = pont.BUTTON_RE.exec(id);
     if (pt) { await handlePontButton(interaction, pt[1], pt[2]); return true; }
     const hl = hilo.BUTTON_RE.exec(id);

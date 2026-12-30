@@ -55,6 +55,7 @@ const STATIC = {
   // Les mêmes en PNG, pour la carte affichée dans le message Discord.
   ...Object.fromEntries(require('../src/chaos').EMOJI_KEYS.map((k) => [`/static/chaos/${k.slice(3)}.png`, [path.join(__dirname, '..', 'assets', 'chaos-emojis', `${k}.png`), 'image/png']])),
   ...Object.fromEntries(['long', 'short'].map((n) => [`/static/bourse/${n}.svg`, [path.join(__dirname, '..', 'assets', 'bourse-emojis', `bo_${n}.svg`), 'image/svg+xml']])),
+  '/static/poulet.js': [path.join(__dirname, 'public', 'poulet.js'), 'text/javascript; charset=utf-8'],
   '/static/slotfx.js': [path.join(__dirname, 'public', 'slotfx.js'), 'text/javascript; charset=utf-8'],
   '/static/slots.js': [path.join(__dirname, 'public', 'slots.js'), 'text/javascript; charset=utf-8'],
   ...Object.fromEntries(require('../src/slots').EMOJI_KEYS.filter((k) => !k.startsWith('sl_tourne')).map((k) => [`/static/slots/${k.slice(3)}.svg`, [path.join(__dirname, '..', 'assets', 'slot-emojis', `${k}.svg`), 'image/svg+xml']])),

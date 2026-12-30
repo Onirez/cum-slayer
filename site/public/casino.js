@@ -522,6 +522,7 @@
       const { outcome, net, jackpots } = g.result;
       if (outcome === 'boom') window.sfx.play('boom');
       else if (outcome === 'fall') window.sfx.play('shatter');
+      else if (outcome === 'hit') return; // Poulet Pressé : le choc a déjà sonné, à l'impact
       else if (['cash', 'cap', 'clear', 'cross'].includes(outcome) && net > 0 && !jackpots) window.sfx.play('cash');
       else window.sfx.result(net, g.bet, { at: jeu === 'blackjack' ? 0.35 : 0, lost: ['lose', 'bust'].includes(outcome) || net < 0, jackpot: Boolean(jackpots) });
     }
@@ -1438,5 +1439,5 @@
     };
   }
 
-  const GAMES = { slots: window.casinoSlots, cascade: cascadeGame, dice: diceGame, mines: minesGame, pont: pontGame, hilo: hiloGame, blackjack: blackjackGame, crash: crashGame };
+  const GAMES = { slots: window.casinoSlots, cascade: cascadeGame, dice: diceGame, mines: minesGame, pont: pontGame, poulet: window.casinoPoulet, hilo: hiloGame, blackjack: blackjackGame, crash: crashGame };
 })();

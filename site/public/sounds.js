@@ -94,6 +94,11 @@
     shatter: (t, _n, v) => { noise(t, 0.35, 5200, { type: 'highpass', vol: 0.4 * v }); for (let i = 0; i < 7; i++) tone(t + 0.02 + i * 0.033, 2000 + ((i * 731) % 2400), 0.09, { type: 'triangle', vol: 0.07 * v }); },
     pin: (t, n, v) => { tone(t, step(660, n), 0.07, { type: 'triangle', vol: 0.13 * v }); noise(t, 0.015, 3500, { q: 4, vol: 0.12 * v }); },
     land: (t, _n, v) => { tone(t, 260, 0.12, { vol: 0.3 * v, to: 120 }); noise(t, 0.05, 900, { q: 1.5, vol: 0.25 * v }); },
+    // Poulet Pressé
+    cluck: (t, _n, v) => { tone(t, 560, 0.06, { type: 'square', vol: 0.07 * v, to: 880 }); tone(t + 0.07, 720, 0.09, { type: 'square', vol: 0.08 * v, to: 420 }); },
+    brake: (t, _n, v) => { noise(t, 0.28, 3200, { q: 9, vol: 0.16 * v, to: 2200 }); },
+    horn: (t, _n, v) => { for (const f of [311, 392]) tone(t, f, 0.55, { type: 'sawtooth', vol: 0.11 * v, to: f * 0.97 }); },
+    crush: (t, _n, v) => { noise(t, 0.4, 900, { type: 'lowpass', vol: 0.8 * v, to: 90 }); tone(t, 120, 0.3, { vol: 0.5 * v, to: 40 }); notes(t + 0.05, [1175, 880, 620], 0.06, 0.12, { type: 'square', vol: 0.07 * v }); },
     // crash, roulette
     launch: (t, _n, v) => noise(t, 0.7, 300, { type: 'lowpass', vol: 0.4 * v, to: 2400 }),
     pop: (t, _n, v) => tone(t, 500, 0.09, { vol: 0.16 * v, to: 1100 }),

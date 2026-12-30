@@ -641,6 +641,8 @@ html:has(:is(.context-media-viewer, .finder)[open]) { overflow: hidden; }
 .cs-poster-mines { --ground: #5c0d0a; --glow: #ff4f7d; }
 .cs-poster-cascade { --ground: #032b3d; --glow: #3fd6c4; }
 .cs-poster-pont { --ground: #0a0730; --glow: #64a8ff; }
+.cs-poster-poulet { --ground: #3a2203; --glow: #ffcd42; }
+.cs-poster-poulet b { font-size: 13cqi; }
 .cs-poster-crash { --ground: #1c0840; --glow: #b46bff; }
 .cs-poster-echecs { --ground: #2e0618; --glow: #ffb867; }
 .cs-poster-puissance4 { --ground: #160a4a; --glow: #7d8bff; }
@@ -880,6 +882,14 @@ button.denied small { color: #330612; }
 .cs-tile[data-kind="mine"] { background: #7c3148; box-shadow: none; }
 .cs-tile[data-kind="rest"] { background: #1e2b47; box-shadow: none; }
 .cs-tile[data-kind="rest"] img { opacity: .22; }
+
+/* Poulet Pressé : la route remplit la scène, le canvas suit sa boîte. */
+.cs-road { position: relative; flex: 1; min-height: 340px; overflow: hidden; border-radius: 10px; background: #2b2f3d; }
+.cs-road-view { position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; touch-action: manipulation; }
+.cs-poulet .cs-stage { gap: 8px; }
+.cs-move.green { background: var(--green); color: #05231a; }
+.cs-move.green:not(:disabled):hover { background: #7cf0b8; }
+.cs-levels label > span { font-size: .78rem; }
 
 /* Pont : le même tablier, en travers sur grand écran, debout sur téléphone. */
 .cs-pont .cs-stage { background: radial-gradient(ellipse at 50% 100%, #050812, transparent 62%), linear-gradient(#23315c, #10152b); }
