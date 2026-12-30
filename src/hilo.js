@@ -70,10 +70,10 @@ function start({ userId, channelId, bet, now = Date.now(), next = null }) {
 
 // outcome 'cash', 'cap' (plafond ou MAX_STEPS), 'lose', 'refund' (délai dépassé sans avoir joué).
 function settle(g, outcome, { timeout = false } = {}) {
-  const mult = multiplier(g);
+  const mult = g.bet ? Math.min(multiplier(g), g.cap / g.bet) : multiplier(g); // au plafond, ce qui est vraiment payé
   const due = outcome === 'lose' ? 0 : outcome === 'refund' ? g.bet : cashValue(g);
   const { payout, balance, capped } = economy.settle(g.userId, g.id, due, COMMAND_NAME);
-  const jackpots = outcome === 'refund' ? [] : economy.recordCasino(g.userId, COMMAND_NAME, g.bet, payout, mult, g.channelId === WEB);
+  const jackpots = outcome === 'refund' ? [] : economy.recordCasino(g.userId, COMMAND_NAME, g.bet, payout, mult, g.channelId);
   games.delete(g.id);
   finished.set(g.id, { userId: g.userId, channelId: g.channelId, bet: g.bet, at: Date.now() });
   g.state = 'done';
@@ -98,7 +98,7 @@ function guess(id, userId, side, now = Date.now()) {
   g.cards.push(to);
   if (!good) return { ok: true, game: settle(g, 'lose') };
   g.picks.push(side);
-  if (g.picks.length >= MAX_STEPS || cashValue(g) >= g.cap) settle(g, 'cap');
+  if (g.picks.length >= MAX_STEPS || economy.atCap(cashValue(g), g.cap)) settle(g, 'cap');
   else g.deadline = now + ACTION_MS;
   return { ok: true, game: g };
 }

@@ -57,7 +57,7 @@ function start({ userId, channelId, bet, risk = DEFAULT_RISK, balls = 1, now = D
   const best = drops.reduce((a, d) => (d.mult > a.mult ? d : a));
   const { payout, balance, capped } = economy.settle(userId, id, due, COMMAND_NAME);
   // Une salve compte pour une partie, avec son meilleur multiplicateur.
-  const jackpots = economy.recordCasino(userId, COMMAND_NAME, total, payout, best.mult, channelId === WEB);
+  const jackpots = economy.recordCasino(userId, COMMAND_NAME, total, payout, best.mult, channelId);
   const g = { id, userId, channelId, bet, risk, balls, state: 'done', at: now, message: null, result: { ...best, drops, payout, net: payout - total, balance: jackpots.length ? economy.balance(userId) : balance, jackpots, due: capped ? due : null, outcome: payout > total ? 'win' : payout === total ? 'push' : 'lose' } };
   games.set(id, g);
   return { ok: true, game: g };

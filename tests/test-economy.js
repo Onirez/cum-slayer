@@ -368,14 +368,17 @@ require('../src/on_server').set(null);
 ok(!T(eco.casinoBoardMessage('pont')).includes(CA) && /Pont de verre/.test(eco.casinoBoardMessage('pont').embeds[0].title), 'classement casino d\'un seul jeu');
 
 // Gros gains du site : annoncés à partir de 5 000, ou de ×10 avec une vraie mise ; un message par membre et par 10 min, sauf plus gros.
-const wins = []; eco.onBigWin((w) => wins.push(w));
+const wins = []; eco.onBigWin((w) => wins.push(w), () => 'casino');
 const G1 = '181818181818181818'; const G2 = '191919191919191919';
-eco.recordCasino(G1, 'crash', 1000, 5999, 6, true); // +4 999 à ×6
-eco.recordCasino(G1, 'crash', 50, 1000, 20, true); // ×20 sur une petite mise
-eco.recordCasino(G1, 'blackjack', 10_000, 25_000); // gros, mais joué sur Discord
-ok(wins.length === 0, 'gros gains : sous le seuil ou joués sur Discord, rien');
-eco.recordCasino(G1, 'crash', 100, 1000, 10, true); eco.recordCasino(G1, 'mines', 1000, 6000, 6, true); eco.recordCasino(G1, 'mines', 1000, 6000, 6, true); eco.recordCasino(G2, 'blackjack', 5000, 10_000, null, true);
+eco.recordCasino(G1, 'crash', 1000, 5999, 6, 'web'); // +4 999 à ×6
+eco.recordCasino(G1, 'crash', 50, 1000, 20, 'web'); // ×20 sur une petite mise
+eco.recordCasino(G1, 'blackjack', 10_000, 25_000, null, 'casino'); // gros, mais joué dans le salon du casino
+ok(wins.length === 0, 'gros gains : sous le seuil ou joués dans le salon du casino, rien');
+eco.recordCasino(G1, 'crash', 100, 1000, 10, 'web'); eco.recordCasino(G1, 'mines', 1000, 6000, 6, 'web'); eco.recordCasino(G1, 'mines', 1000, 6000, 6, 'web'); eco.recordCasino(G2, 'blackjack', 5000, 10_000, null, 'web');
 ok(wins.map((w) => `${w.id === G1 ? 1 : 2}:${w.net}`).join() === '1:900,1:5000,2:5000', 'gros gains : ×10 et 5 000 annoncés, pas de répétition');
+eco.recordCasino('202020202020202020', 'mines', 1000, 9000, 9, 'ailleurs');
+ok(wins.length === 4 && /Gros gain au casino/.test(T(eco.bigWinMessage(wins.pop()))), 'gros gains : joués sur Discord hors du salon du casino, annoncés');
+ok(eco.atCap(17_500, 17_538) && eco.atCap(100, 100) && !eco.atCap(17_000, 17_538) && !eco.atCap(0, 250_000), 'plafond : encaissé d\'office sous 1 % restant');
 process.env.SITE = 'on';
 const bw = eco.bigWinMessage(wins[0]);
 ok(bw.allowed_mentions.parse.length === 0 && !bw.allowed_mentions.users && /\+900/.test(T(bw)) && /×10/.test(T(bw)) && bw.components[0].components[0].url.endsWith('/casino?jeu=crash'), 'gros gains : message sans ping, lien vers le jeu');

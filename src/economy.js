@@ -122,6 +122,9 @@ const SHARE_FROM = '2026-12-28';
 const shareOn = (day) => Math.max(5, 10 - Math.max(0, Math.floor((Date.parse(day) - Date.parse(SHARE_FROM)) / (7 * 86_400_000)))) / 100;
 let pinned = null; // tests et démo : part fixe, quelle que soit la date
 const winShare = (now = Date.now()) => pinned ?? shareOn(parisDay(now));
+// Partie dont le gain est plafonné (mines, pont, plus haut ou plus bas) : encaissée d'office dès qu'il reste moins de 1 % à gagner,
+// pour qu'on ne risque pas tout pour quelques ROY (demandé par le créateur le 30 déc. 2026).
+const atCap = (value, cap) => value * 101 > cap * 100;
 const sharePct = () => Math.round(winShare() * 100);
 const maxWin = () => Math.floor(bank() * winShare());
 // Plus grosse mise acceptée quand le premier gain paie `mult` fois la mise : mise rendue comprise, il doit tenir dans maxWin().
@@ -850,9 +853,10 @@ const MULT_GAMES = new Set(['mines', 'pont', 'hilo', 'crash', 'roulette', 'casca
 // Dans les messages, l'as de pique des cartes du bot (fond blanc) : le ♠️ de Discord, presque noir, ne se voit pas en thème sombre.
 const gameIcon = (k) => appEmojis.markup(`jeu_${k}`, k === 'blackjack' ? appEmojis.markup('c_a_s', '♠️') : CASINO[k].split(' ')[0]);
 const gameName = (k) => CASINO[k].slice(CASINO[k].indexOf(' ') + 1);
-// web : partie jouée sur le site, dont un gros gain est annoncé sur Discord (onBigWin).
+// where : salon Discord de la partie, ou 'web' pour le site (game_table.WEB) ; un gros gain joué hors du salon du casino y est
+// annoncé (onBigWin). Absent : jamais annoncé (tables entre membres).
 // Renvoie les jackpots que la partie a fait tomber, payés en plus de son gain et comptés avec lui.
-function recordCasino(id, game, bet, payout, mult = null, web = false) {
+function recordCasino(id, game, bet, payout, mult = null, where = null) {
   if (!CASINO[game] || !(bet > 0)) return [];
   const doc = load(); const p = player(doc, id);
   const won = unconfirmed(doc, id, game).length ? [] : playJackpots(doc, id, game, bet); // pas de jackpot sur une mise pas encore confirmée
@@ -871,24 +875,25 @@ function recordCasino(id, game, bet, payout, mult = null, web = false) {
   if (MULT_GAMES.has(game) && payout > 0 && mult > s.mult) s.mult = mult;
   doc.recent = [{ id, game, bet, payout: payout + sum(won), at: Date.now(), ...(won.length ? { jackpot: true } : {}) }, ...doc.recent].slice(0, RECENT_MAX);
   save(doc);
-  if (web) announceWin({ id, game, bet, net: payout - bet, mult: MULT_GAMES.has(game) ? mult : null });
+  if (where) announceWin({ id, game, bet, net: payout - bet, mult: MULT_GAMES.has(game) ? mult : null, where });
   if (won.length && jackpotNews) jackpotNews({ id, game, bet, won });
   return won;
 }
 // Dernières parties du casino, la plus récente d'abord (accueil et pages de jeu du site, demandé par le créateur le 24 déc. 2026).
 const recentGames = () => load().recent.filter((r) => onServer.here(r.id));
-// Gros gains du site (demandé par le créateur le 24 déc. 2026) : invisibles sur Discord, ils y sont annoncés sans ping dans le
-// salon du casino (src/bridge.js). À partir de BIG_WIN de gain, ou de ×BIG_MULT avec une vraie mise (BIG_BET). Par membre, un
+// Gros gains joués sur le site (demandé par le créateur le 24 déc. 2026) ou sur Discord hors du salon du casino (le 30) : ils y sont
+// annoncés sans ping (src/bridge.js). À partir de BIG_WIN de gain, ou de ×BIG_MULT avec une vraie mise (BIG_BET). Par membre, un
 // message toutes les 10 min au plus, sauf gain encore plus gros.
 const BIG_WIN = 5_000;
 const BIG_MULT = 10;
 const BIG_BET = 100;
 const BIG_EVERY_MS = 10 * 60_000;
 let bigWin = null;
-const onBigWin = (fn) => { bigWin = fn; };
+let casinoChannel = null; // salon où les annonces sont postées : une partie jouée là s'y voit déjà
+const onBigWin = (fn, channel = null) => { bigWin = fn; casinoChannel = channel; };
 const bigWins = new Map(); // membre -> { at, net } de sa dernière annonce
 function announceWin(w, now = Date.now()) {
-  if (!bigWin || !onServer.home(w.id) || !(w.net >= BIG_WIN || (w.net > 0 && w.mult >= BIG_MULT && w.bet >= BIG_BET))) return;
+  if (!bigWin || (casinoChannel && w.where === casinoChannel()) || !onServer.home(w.id) || !(w.net >= BIG_WIN || (w.net > 0 && w.mult >= BIG_MULT && w.bet >= BIG_BET))) return;
   const last = bigWins.get(w.id);
   if (last && now - last.at < BIG_EVERY_MS && w.net <= last.net) return;
   bigWins.set(w.id, { at: now, net: w.net });
@@ -1449,7 +1454,7 @@ function bigWinMessage(w) {
   const royal = crownsOf(w.id) >= BANNER_AT; // avantage de la dernière couronne
   return { ...msg({
     color: 0xf5b400,
-    title: royal ? `${crownIcon(BANNER_AT)} Gros gain royal ${crownIcon(BANNER_AT)}` : `${coin()} Gros gain sur le site`,
+    title: royal ? `${crownIcon(BANNER_AT)} Gros gain royal ${crownIcon(BANNER_AT)}` : `${coin()} Gros gain ${w.where === 'web' ? 'sur le site' : 'au casino'}`,
     description: `${royal ? `# ${Array(5).fill(crownIcon(BANNER_AT)).join(' ')}\n` : ''}<@${w.id}> empoche **+${fmt(w.net)}** ${UNIT}\n${gameIcon(w.game)} ${gameName(w.game)}${w.mult ? ` · **${multText(w.mult)}**` : ''} · mise de ${fmt(w.bet)} ${UNIT}`,
   }), components: siteRow(w.game) };
 }
@@ -1621,6 +1626,6 @@ module.exports = {
   COMMAND_NAME, BUTTON_RE, UNIT, DAILY, CHIP, EMOJI_KEYS, TALK, TALK_EVERY_MS, TALK_DAILY_CAP, fmt, money, coin,
   overview, jail, jailedUntil, JAIL_TEXT, BAIL, bail, bailMessage, EARNED, unlockTitle, noteTeamHeist, MEDALS, BOARD_KEYS, rank, plural, CASINO, recordCasino, recentGames, casinoOf, summary, nextDailyAt, nextDaily,
   coinMise, coinGain, coinPerte, netLine, SHOP_BUTTON_RE, SHOP_RE, SHOP_MODAL_RE, shopPage, BOARD_RE, boardTabs, coins, titleModal, needsText, TAB_BUTTON_RE, AWAY, INVITE, mayDaily: (id) => mayDaily(id, load().players[id]), invest, divest, grant, onCasino, onBalance, bankView, balanceExtra, history, syncGifts, curveMessage, CURVE_BUTTON_RE, BACK_BUTTON_RE, open, onVoid, useLocal, flush, refresh, fresh, balance, hasAccount, bank, maxWin, charge, hold, refund, settle, settleTable, transfer, reward, noReward, moneyWhy, closedFor,
-  DUEL_FEE, shareOn, winShare, sharePct, maxStake, crownPrice, crownsOf, crowned, shopView, buyCrown, crownMessage, buyAskMessage, BUY_BUTTON_RE, crownQuote, titleQuote, crownName, perks, perksOf, perksText, refundCrowns, CROWNS, CROWN_KEYS, CROWN_UP_KEYS, RAIN_AMOUNTS, splitHold, RICH_BANK, payPot, TITLES, NO_TITLE, CUSTOM_TITLE, CUSTOM_MAX, cleanTitle: cleanTitleText, chooseTitle, STREAK_STEP, STREAK_MAX, JOKER_PRICE, buyJoker, jokerMessage, LOAN, LOAN_DUE, LOAN_LATE, LOAN_MAX_DUE, LOAN_UNDER, borrow, loanMessage, LOAN_BUTTON_RE, loanButtons, loanRow, brokeText, RETURNS, STATS_RE, statsMessage, PAY_NAME, payPayload, takeBankReport, shopMessage, titleMessage, casinoBoards, casinoBoardMessage, onBigWin, bigWinMessage, jackpotsNow, jackpotWins, onJackpot, jackpotLine, jackpotWonLine, jackpotNewsMessage, JACKPOT_RE, jackpotMessage, siteButtons, siteRow, dailyOffer, claimDaily, ladder, load, parseBet, give, talk, resetTalkForTests,
+  DUEL_FEE, atCap, shareOn, winShare, sharePct, maxStake, crownPrice, crownsOf, crowned, shopView, buyCrown, crownMessage, buyAskMessage, BUY_BUTTON_RE, crownQuote, titleQuote, crownName, perks, perksOf, perksText, refundCrowns, CROWNS, CROWN_KEYS, CROWN_UP_KEYS, RAIN_AMOUNTS, splitHold, RICH_BANK, payPot, TITLES, NO_TITLE, CUSTOM_TITLE, CUSTOM_MAX, cleanTitle: cleanTitleText, chooseTitle, STREAK_STEP, STREAK_MAX, JOKER_PRICE, buyJoker, jokerMessage, LOAN, LOAN_DUE, LOAN_LATE, LOAN_MAX_DUE, LOAN_UNDER, borrow, loanMessage, LOAN_BUTTON_RE, loanButtons, loanRow, brokeText, RETURNS, STATS_RE, statsMessage, PAY_NAME, payPayload, takeBankReport, shopMessage, titleMessage, casinoBoards, casinoBoardMessage, onBigWin, bigWinMessage, jackpotsNow, jackpotWins, onJackpot, jackpotLine, jackpotWonLine, jackpotNewsMessage, JACKPOT_RE, jackpotMessage, siteButtons, siteRow, dailyOffer, claimDaily, ladder, load, parseBet, give, talk, resetTalkForTests,
   balanceMessage, dailyMessage, giveMessage, leaderboardMessage, bankMessage, cappedLine, bankShort, commandPayload,
 };

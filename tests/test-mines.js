@@ -150,6 +150,7 @@ cash.setBank(300);
 g = play(100).game;
 mines.reveal(g.id, U, 5); mines.reveal(g.id, U, 6);
 ok(g.state === 'done' && g.result.outcome === 'cap' && g.result.payout === 130 && !g.result.due && eco.bank() === 270, 'plafond de la banque atteint : encaissé d\'office');
+ok(g.result.mult === g.cap / g.bet, 'au plafond : le multiplicateur affiché est celui payé');
 g = (cash.setBank(1000), play(100)).game;
 mines.reveal(g.id, U, 0);
 ok(g.result.outcome === 'boom' && eco.bank() === 1100, 'mine : la mise va à la banque');

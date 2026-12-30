@@ -181,7 +181,7 @@ function autoCash(g, now) {
 function record(g) {
   if (g.recorded) return;
   g.recorded = true;
-  for (const p of g.players.values()) economy.recordCasino(p.id, COMMAND_NAME, p.bet, p.payout, p.cashed, webOnly(g));
+  for (const p of g.players.values()) economy.recordCasino(p.id, COMMAND_NAME, p.bet, p.payout, p.cashed, g.channelId);
 }
 // Réglée au crash (ou quand tout le monde a encaissé) : les encaissements auto sous le point de crash sont payés.
 function settle(g, now = Date.now()) {

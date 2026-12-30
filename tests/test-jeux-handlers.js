@@ -520,6 +520,19 @@ const onlyCurve = (m) => buttons(m).every((b) => /^cum:(courbe:|boutique$|vue:|s
     assert.ok(done.length === 1 && /cashed=1 late=1 .*shown_ms=\d+ via=interaction edits=\d+ edit_avg_ms=\d+/.test(done[0]), done.join('\n'));
   }
 
+  // Crash lancé sur le site : message posé sans interaction, le premier clic dessus donne la voie rapide, refusé ou non.
+  {
+    const sg = crash.open({ channelId: 'c8', userId: '212121212121212121', bet: 100, crash: 50 }).game;
+    sg.message = msgObj('m8'); sg.launchAt = Date.now();
+    client.emit('interactionCreate', { ...button(A, `cr:cash:${sg.id}`, msgObj('ailleurs')), createdTimestamp: Date.now(), editReply: async () => {} });
+    await wait();
+    assert.ok(!sg.route, 'crash : un clic sur un autre message ne change rien');
+    client.emit('interactionCreate', { ...button(A, `cr:cash:${sg.id}`, sg.message), createdTimestamp: Date.now(), editReply: async () => {} });
+    await wait();
+    assert.ok(sg.route?.id === 'm8', 'crash lancé sur le site : voie rapide après un clic sur son message');
+    crash.abort(sg.id, '212121212121212121');
+  }
+
   // /casse : équipe, fenêtre de mise, départ, vote, refus.
   const [K1, K2] = ['151515151515151515', '161616161616161616'];
   cash.credit(K1, 1000); cash.credit(K2, 1000); cash.setBank(50_000);
