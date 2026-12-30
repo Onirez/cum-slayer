@@ -71,15 +71,15 @@ ok(cs.mines.seen === 2 && cs.mines.wins === 1 && cs.mines.won === 320 && cs.mine
 ok(cs.mines.games === 2 && cs.mines.bet === 200 && cs.mines.net === 220 && cs.mines.best === 320 && cs.mines.mult === 4.2 && cs.blackjack.mult === 0 && !cs.loto, 'bilan casino par jeu');
 const sol = T(tabs(eco, CS));
 const view0 = texts(tabs(eco, CS)).join('\n');
-ok(view0.includes('**🎰 Bilan casino**\n## +520 ROY\n-# 3 parties') && view0.includes('📈 **En gain**\n♠️ Blackjack **+300** ROY\n💣 Mines **+220** ROY') && !/En perte|Crash/.test(sol), 'solde : bilan casino, une ligne courte par jeu, du plus gros au plus petit');
+ok(view0.includes('**🎰 Bilan casino**\n## +520 ROY\n-# 3 parties') && view0.includes('📈 **En gain**\n♠️ Blackjack **+300** ROY · 1 partie\n💣 Mines **+220** ROY · 2 parties') && !/En perte|Crash/.test(sol), 'solde : bilan casino, une ligne courte par jeu, du plus gros au plus petit');
 const order = texts(tabs(eco, CS));
 const at = (re) => order.findIndex((t) => re.test(t));
 const view = (tab) => texts(eco.balanceMessage(CS, null, undefined, null, tab)).join('\n');
 ok(/^<@/.test(view('solde')) && /\*\*Quotidien\*\*/.test(view('solde')) && !/Casino|Jackpot|\/blackjack/.test(view('solde')), 'solde : le premier onglet ne dit que l\'essentiel');
 ok(/Bilan casino\*\*/.test(view('stats')) && /Couronne marron/.test(view('solde')) && /\*\*Jackpot\*\*/.test(view('jeux')) && ['/blackjack', '/pfc', '/echecs', '/puissance4', '/poker', '/roulette', '/reflexe', '/roy classement', '/pay'].every((c) => view('jeux').includes(c)), 'solde : casino, couronne, commandes et jackpot dans leurs onglets');
-ok(buttons(eco.balanceMessage(CS)).filter((b) => /^cum:(vue|solde):/.test(b.custom_id)).map((b) => b.label).join() === 'Solde,Stats,Bonus,Jeux', 'solde : quatre onglets');
+ok(buttons(eco.balanceMessage(CS)).filter((b) => /^cum:(vue|solde):/.test(b.custom_id)).map((b) => b.label).join() === 'Solde,Stats,Jeux', 'solde : trois onglets');
 eco.recordCasino('565656565656565656', 'crash', 100, 43_660, 436.6); eco.recordCasino('565656565656565656', 'pont', 100, 0, 0);
-ok(/En gain\*\*\n🚀 Crash \*\*\+43 560\*\*/.test(txt(tabs(eco, '565656565656565656')).replace(/\u202f/g, ' ')) && /En perte\*\*\n🌉 Pont \*\*-100\*\*/.test(txt(tabs(eco, '565656565656565656'))), 'solde : gains et pertes séparés');
+ok(/En gain\*\*\n🚀 Crash \*\*\+43 560\*\* ROY · 1 partie/.test(txt(tabs(eco, '565656565656565656')).replace(/\u202f/g, ' ')) && /En perte\*\*\n🌉 Pont \*\*-100\*\* ROY · 1 partie/.test(txt(tabs(eco, '565656565656565656'))), 'solde : gains et pertes séparés');
 ok(!/Casino/.test(T(tabs(eco, '555555555555555555'))), 'solde : rien sans partie de casino');
 // /roy stats : un membre ou tout le serveur ; parties d'avant les compteurs signalées.
 const stv = (m, name) => ((m.embeds[0].fields.find((f) => f.name.includes(name)) || {}).value || '').replace(/[\u202f\u00a0]/g, ' ');

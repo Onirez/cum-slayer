@@ -11,7 +11,7 @@ const thumbnail = (m) => all(m, (c) => c.type === 11)[0]?.media.url || null;
 // Tous les onglets de /roy solde réunis : pour vérifier ce qu'il dit, quel que soit l'onglet.
 const tabs = (eco, ...args) => {
   const [id, who, now, claimed] = args;
-  const all = ['solde', 'stats', 'bonus', 'jeux'].map((tab) => eco.balanceMessage(id, who, now, claimed, tab));
+  const all = ['solde', 'stats', 'jeux'].map((tab) => eco.balanceMessage(id, who, now, claimed, tab));
   return { ...all[0], components: all.flatMap((m) => m.components) };
 };
 // Un message habillé par v2.fromEmbed, relu comme le message à embed d'avant ; les autres passent tels quels.
