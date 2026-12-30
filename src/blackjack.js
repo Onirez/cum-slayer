@@ -131,7 +131,7 @@ function settle(g, timeout = false) {
   // La banque encaisse la mise et paie (au plus ce qu'elle a).
   const { payout, balance, capped } = economy.settle(g.userId, g.id, due, COMMAND_NAME);
   const net = payout - totalBet(g);
-  const jackpots = economy.recordCasino(g.userId, COMMAND_NAME, totalBet(g), payout, null, g.channelId === WEB);
+  const jackpots = economy.recordCasino(g.userId, COMMAND_NAME, totalBet(g), payout, null, g.channelId);
   games.delete(g.id);
   finished.set(g.id, { userId: g.userId, channelId: g.channelId, bet: g.baseBet, at: Date.now() });
   g.state = 'done';

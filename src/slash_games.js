@@ -1228,9 +1228,10 @@ function createGames({ client, log, slashAllowed }) {
     const res = crash.cash(id, user, now, interaction.createdTimestamp);
     const g = crash.get(id);
     log(`crash cash user=${user} id=${id} result=${res.ok ? (res.late ? 'ok_late' : 'ok') : res.reason}${res.ok ? ` mult=${res.player.cashed} paid=${res.player.payout}` : ''} state=${g ? g.state : 'gone'}${g && g.crashAt ? ` before_crash_ms=${Math.round(g.crashAt - interaction.createdTimestamp)}` : ''}${g && g.over && g.over.at < Infinity ? ` after_shown_ms=${interaction.createdTimestamp - g.over.at}` : ''} lag_ms=${lag}`);
-    const ack = interaction.deferUpdate().catch((err) => log(`crash ack failed user=${user} id=${id} code=${err.code ?? 'none'} lag_ms=${lag} ack_ms=${Date.now() - now}: ${err.message}`));
+    const ack = interaction.deferUpdate().then(() => true, (err) => log(`crash ack failed user=${user} id=${id} code=${err.code ?? 'none'} lag_ms=${lag} ack_ms=${Date.now() - now}: ${err.message}`));
     if (res.ok) pushLive(res.game, crash.render, 'crash'); // sans attendre l'accusé de réception
-    await ack;
+    // Une manche lancée sur le site est posée sans interaction : le premier clic sur son message lui donne la voie rapide.
+    if ((await ack) && g?.message && interaction.message?.id === g.message.id) setRoute(g, interaction);
     if (res.ok) logDone(res.game, 'crash', crashDone); // manche finie par ce clic : la minuterie ne la revoit pas
   }
 

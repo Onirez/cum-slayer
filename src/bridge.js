@@ -1295,12 +1295,14 @@ async function airdropTick() {
 }
 setInterval(() => { airdropTick().catch((err) => log(`airdrop warn: ${err.message}`)); }, 15_000).unref();
 bourse.onAlert((m) => { postCasino(m).catch((err) => log(`bourse warn: alert failed: ${err.message}`)); });
+// Message spontané : salons AGENTS uniquement.
+function casinoChannelId() {
+  const guild = client.guilds.cache.get([...allowedGuilds][0]);
+  return channelInAgents(guild, config.CASINO_CHANNEL_ID) ? config.CASINO_CHANNEL_ID : config.FALLBACK_CHANNEL_ID;
+}
 // Message dans le salon du casino (format API) : rapport de la banque, gros gains du site, défis lancés depuis le site.
 async function postCasino(m, last = null) {
-  const guild = client.guilds.cache.get([...allowedGuilds][0]);
-  // Message spontané : salons AGENTS uniquement.
-  const channelId = channelInAgents(guild, config.CASINO_CHANNEL_ID) ? config.CASINO_CHANNEL_ID : config.FALLBACK_CHANNEL_ID;
-  const channel = await client.channels.fetch(channelId);
+  const channel = await client.channels.fetch(casinoChannelId());
   const shown = v2.fromEmbed(economy.coins(economy.crowned(m, client.user?.id)));
   const body = shown.flags & v2.FLAG
     ? { content: null, embeds: [], components: shown.components, flags: shown.flags, allowedMentions: m.allowed_mentions || { parse: [] } }
@@ -1322,12 +1324,12 @@ async function sendBankReport() {
   }
 }
 setInterval(() => { sendBankReport().catch((err) => log(`bank report warn: ${err.message}`)); }, 60_000).unref();
-// Gros gain sur le site et jackpot tombé (src/economy.js) : annoncés sans ping.
+// Gros gain (site, ou Discord hors de ce salon) et jackpot tombé (src/economy.js) : annoncés sans ping.
 economy.onBigWin((w) => {
   postCasino(economy.bigWinMessage(w))
-    .then(() => log(`site big win user=${w.id} game=${w.game} bet=${w.bet} net=${w.net} mult=${w.mult ?? 'none'}`))
-    .catch((err) => log(`site big win warn: send failed: ${err.message}`));
-});
+    .then(() => log(`big win user=${w.id} game=${w.game} bet=${w.bet} net=${w.net} mult=${w.mult ?? 'none'} where=${w.where}`))
+    .catch((err) => log(`big win warn: send failed: ${err.message}`));
+}, casinoChannelId);
 economy.onJackpot((w) => { postCasino(economy.jackpotNewsMessage(w)).catch((err) => log(`jackpot warn: send failed: ${err.message}`)); });
 
 async function fireFollow(message) {

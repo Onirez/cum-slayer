@@ -144,7 +144,7 @@ function settle(g, now) {
     const res = economy.settle(p.id, holdKey(g, p.id), due, COMMAND_NAME);
     p.payout = p.stake ? res.payout : 0;
     if (res.capped) p.due = due;
-    economy.recordCasino(p.id, COMMAND_NAME, p.stake, p.payout, p.stake ? Math.floor((p.payout / p.stake) * 100) / 100 : null, !g.message);
+    economy.recordCasino(p.id, COMMAND_NAME, p.stake, p.payout, p.stake ? Math.floor((p.payout / p.stake) * 100) / 100 : null, g.message ? g.channelId : WEB);
   }
   g.state = 'done'; g.endedAt = now; g.dirty = true;
   g.result = { n: g.n, color: colorOf(g.n) };

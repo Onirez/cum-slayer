@@ -71,11 +71,13 @@ function settle(g, outcome, { fell = null, timeout = false } = {}) {
   const due = outcome === 'fall' ? 0 : outcome === 'refund' ? g.bet : cashValue(g);
   // La banque encaisse la mise et paie (au plus ce qu'elle a) ; mise rendue : rien ne change pour elle.
   const { payout, balance, capped } = economy.settle(g.userId, g.id, due, COMMAND_NAME);
-  const jackpots = outcome === 'refund' ? [] : economy.recordCasino(g.userId, COMMAND_NAME, g.bet, payout, multiplier(g.steps.length), g.channelId === WEB);
+  const full = multiplier(g.steps.length);
+  const mult = g.bet ? Math.min(full, g.cap / g.bet) : full; // au plafond, ce qui est vraiment payé
+  const jackpots = outcome === 'refund' ? [] : economy.recordCasino(g.userId, COMMAND_NAME, g.bet, payout, mult, g.channelId);
   games.delete(g.id);
   finished.set(g.id, { userId: g.userId, channelId: g.channelId, bet: g.bet, at: Date.now() });
   g.state = 'done';
-  g.result = { outcome, payout, net: payout - g.bet, balance: jackpots.length ? economy.balance(g.userId) : balance, fell, timeout, mult: multiplier(g.steps.length), due: capped ? due : null, jackpots };
+  g.result = { outcome, payout, net: payout - g.bet, balance: jackpots.length ? economy.balance(g.userId) : balance, fell, timeout, mult, due: capped ? due : null, jackpots };
   if (outcome !== 'refund') g.result.no = replayLog.add({ g: COMMAND_NAME, u: g.userId, b: g.bet, p: payout, o: outcome, solid: g.solid, steps: g.steps, fell });
   return g;
 }
@@ -95,7 +97,7 @@ function step(id, userId, side, now = Date.now()) {
   if (g.solid[g.steps.length] !== s) return { ok: true, game: settle(g, 'fall', { fell: s }) };
   g.steps.push(s);
   if (g.steps.length >= STEPS) settle(g, 'cross');
-  else if (cashValue(g) >= g.cap) settle(g, 'cap');
+  else if (economy.atCap(cashValue(g), g.cap)) settle(g, 'cap');
   else g.deadline = now + ACTION_MS;
   return { ok: true, game: g };
 }

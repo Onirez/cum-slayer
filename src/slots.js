@@ -37,7 +37,7 @@ function start({ userId, channelId, bet, machine = DEFAULT_MACHINE, now = Date.n
   const due = pays(bet, drawn.mult);
   const { payout, balance } = economy.settle(userId, id, Math.min(due, ceiling), COMMAND_NAME);
   const capped = payout < due;
-  const jackpots = economy.recordCasino(userId, COMMAND_NAME, bet, payout, drawn.mult, channelId === WEB);
+  const jackpots = economy.recordCasino(userId, COMMAND_NAME, bet, payout, drawn.mult, channelId);
   const g = { id, userId, channelId, bet, machine, state: 'done', at: now, message: null, result: { ...drawn, payout, net: payout - bet, balance: jackpots.length ? economy.balance(userId) : balance, jackpots, due: capped ? due : null, outcome: payout > bet ? 'win' : payout === bet ? 'push' : 'lose' } };
   games.set(id, g);
   return { ok: true, game: g };
