@@ -47,6 +47,7 @@ const GAMES = {
   mines: ['Mines', 'Un clic de trop, boum'],
   slots: ['Machines à sous', 'Trois machines, trois bonus', 'Slots'],
   cascade: ['Cascade', 'Lâche la bille'],
+  dice: ['Dice', 'Au-dessus ou en dessous ?'],
   pont: ['Pont', 'Gauche ou droite ?'],
   hilo: ['Plus haut ou plus bas', 'Devine la carte', 'Haut ou bas'],
   crash: ['Crash', 'Encaisse à temps'],
