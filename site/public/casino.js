@@ -508,7 +508,8 @@
       state = { ...state, ...next };
       if (before && before.state !== 'done' && !state.game) tell('Le bot a redémarré : partie annulée, ta mise est rendue.', true);
       else tell(error || note || '', !ok);
-      if (state.game?.state === 'done' && before?.state !== 'done') { if (!game.spam) { ctx.rest(game.quick ? 150 : 700); party(ctx.stage, state.game.result.jackpots); } } // la cascade fête à l'arrivée de la bille
+      // Au dice, une manche finie en remplace une autre : c'est son numéro qui la dit nouvelle. La cascade fête à l'arrivée de la bille.
+      if (state.game?.state === 'done' && (before?.state !== 'done' || before.id !== state.game.id) && !game.spam) { ctx.rest(game.quick ? 150 : 700); party(ctx.stage, state.game.result.jackpots); }
       ended(before, state.game);
       draw();
     }

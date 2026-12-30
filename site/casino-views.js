@@ -37,11 +37,11 @@ const lucky = (k) => jackpots.GAMES.includes(k); // jeu où un jackpot peut tomb
 // ---------- affiches ----------
 const playing = (n) => (n ? `${fr(n)} en jeu` : '');
 function poster(k, live = {}) {
-  const [name, hook] = GAMES[k];
+  const [name, hook, short] = GAMES[k];
   const kind = `${HOUSE.includes(k) ? 'maison' : 'potes'}${DUELS.includes(k) ? ' duel' : ''}`;
   return `<li data-kind="${kind}" data-name="${esc(name)}"><a class="cs-poster cs-poster-${k}" href="/casino?jeu=${k}">
       <img src="/static/casino-${k}.webp?v=${ASSET_V}" alt="" width="800" height="1000">${lucky(k) ? '<span class="cs-tag">Jackpot</span>' : ''}
-      <span class="cs-poster-text"><b>${name.replaceAll('-', ' ')}</b></span>
+      <span class="cs-poster-text"><b>${(k === 'slots' || k === 'hilo' ? short : name).replaceAll('-', ' ')}</b></span>
     </a><p class="cs-under"><span>${hook}</span><span class="cs-live" data-live="${k}"${live[k] ? '' : ' hidden'}>${playing(live[k])}</span></p></li>`;
 }
 function row(title, glyph, keys, live) {

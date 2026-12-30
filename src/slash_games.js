@@ -260,6 +260,7 @@ function createGames({ client, log, slashAllowed }) {
     } else if (sub === 'classement') {
       await economy.fresh(null); // tout le monde
       m = await board(interaction, 'riches');
+      watchBoard(interaction.user.id, interaction, m);
     } else if (sub === 'casino') {
       m = await board(interaction, 'casino', interaction.options.getString('jeu'));
     } else if (sub === 'stats') {
@@ -364,7 +365,33 @@ function createGames({ client, log, slashAllowed }) {
     if (watched.size > 200) watched.delete(watched.keys().next().value);
   }
   const unwatch = (id) => { clearTimeout(watched.get(id)?.timer); watched.delete(id); };
+  // Le classement des riches suit de même les soldes (demandé par le créateur le 30 déc. 2026) : le dernier affiché par chaque membre,
+  // modifié seulement quand ce qu'il montre change.
+  const boards = new Map(); // membre qui l'a demandé -> { interaction, shown, until, timer }
+  const unwatchBoard = (id) => { clearTimeout(boards.get(id)?.timer); boards.delete(id); };
+  function watchBoard(ownerId, interaction, message) {
+    unwatchBoard(ownerId);
+    boards.set(ownerId, { interaction, shown: JSON.stringify(duelOpts(message)), until: Date.now() + WATCH_MS, timer: null });
+    if (boards.size > 50) unwatchBoard(boards.keys().next().value);
+  }
+  function refreshBoards() {
+    for (const [ownerId, w] of boards) {
+      if (w.timer) continue;
+      if (Date.now() > w.until) { unwatchBoard(ownerId); continue; }
+      w.timer = setTimeout(() => {
+        w.timer = null;
+        if (boards.get(ownerId) !== w) return;
+        const o = duelOpts(economy.leaderboardMessage(undefined, ownerId));
+        const shown = JSON.stringify(o);
+        if (shown === w.shown) return;
+        w.shown = shown;
+        w.interaction.editReply(o).catch(() => unwatchBoard(ownerId));
+      }, 2000);
+      w.timer.unref?.();
+    }
+  }
   economy.onBalance((id) => {
+    refreshBoards();
     const w = watched.get(id);
     if (!w || w.timer) return;
     if (Date.now() > w.until) { unwatch(id); return; }
@@ -1836,10 +1863,13 @@ function createGames({ client, log, slashAllowed }) {
     if (!(await allowed(interaction))) return;
     if (!onServer.home(interaction.user.id)) { await priv(interaction, 'Les classements sont réservés aux membres du Royaume et de ROY Community.'); return; }
     const picked = action === 'game' ? interaction.values[0] : null;
-    const shown = duelOpts(await board(interaction, action === 'game' ? 'casino' : tab, picked === 'all' ? null : picked));
+    const message = await board(interaction, action === 'game' ? 'casino' : tab, picked === 'all' ? null : picked);
+    const shown = duelOpts(message);
     const failed = (err) => log(`roy board view failed: ${err.message}`);
-    if (interaction.user.id !== ownerId) await interaction.reply({ ...shown, flags: shown.flags | 64 }).catch(failed);
-    else await interaction.update(shown).catch(failed);
+    if (interaction.user.id !== ownerId) { await interaction.reply({ ...shown, flags: shown.flags | 64 }).catch(failed); return; }
+    // Seul l'onglet des riches suit les soldes.
+    if (action === 'tab' && tab === 'riches') watchBoard(ownerId, interaction, message); else unwatchBoard(ownerId);
+    await interaction.update(shown).catch(failed);
   }
   // Menu de /roy stats : le jeu choisi remplace la vue ; le menu d'un autre répond en privé.
   async function handleStatsView(interaction, ownerId, member) {

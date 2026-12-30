@@ -636,24 +636,26 @@ html:has(:is(.context-media-viewer, .finder)[open]) { overflow: hidden; }
 .cs-posters { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; margin: 0; padding: 0; list-style: none; }
 .cs-posters li { container-type: inline-size; min-width: 0; }
 .cs-poster { --ground: #0b1613; --glow: #35d18d; position: relative; display: block; overflow: hidden; border-radius: var(--radius); background: var(--ground); color: #fff; text-decoration: none; transition: translate .25s var(--ease); }
-.cs-poster-roulette { --ground: #1d0709; --glow: #ff6a4d; }
-.cs-poster-poker { --ground: #0b120b; --glow: #b6ec4f; }
-.cs-poster-mines { --ground: #1c0717; --glow: #ff4f7d; }
-.cs-poster-cascade { --ground: #061a1f; --glow: #3fd6c4; }
-.cs-poster-pont { --ground: #090d22; --glow: #64a8ff; }
-.cs-poster-crash { --ground: #140823; --glow: #b46bff; }
-.cs-poster-echecs { --ground: #1d0f18; --glow: #ffb867; }
-.cs-poster-puissance4 { --ground: #0c0f2b; --glow: #7d8bff; }
-.cs-poster-casse { --ground: #171029; --glow: #ffc44d; }
-.cs-poster-chaos { --ground: #150b29; --glow: #ff5fa8; }
-.cs-poster-pfc { --ground: #06181d; --glow: #38d6e6; }
-.cs-poster-bourse { --ground: #070d24; --glow: #6fa0ff; }
-.cs-poster-hilo b { font-size: 10cqi; }
+.cs-poster-roulette { --ground: #2a0209; --glow: #ff6a4d; }
+.cs-poster-poker { --ground: #0f2b04; --glow: #b6ec4f; }
+.cs-poster-mines { --ground: #5c0d0a; --glow: #ff4f7d; }
+.cs-poster-cascade { --ground: #032b3d; --glow: #3fd6c4; }
+.cs-poster-pont { --ground: #0a0730; --glow: #64a8ff; }
+.cs-poster-crash { --ground: #1c0840; --glow: #b46bff; }
+.cs-poster-echecs { --ground: #2e0618; --glow: #ffb867; }
+.cs-poster-puissance4 { --ground: #160a4a; --glow: #7d8bff; }
+.cs-poster-casse { --ground: #4a1a03; --glow: #ffc44d; }
+.cs-poster-chaos { --ground: #2c0650; --glow: #ff5fa8; }
+.cs-poster-pfc { --ground: #022a3a; --glow: #38d6e6; }
+.cs-poster-bourse { --ground: #061a52; --glow: #6fa0ff; }
+.cs-poster-hilo b { font-size: 12cqi; white-space: nowrap; }
+.cs-poster-pfc b { font-size: 9.6cqi; }
+.cs-poster-blackjack { --ground: #03261e; }
+.cs-poster-slots { --ground: #21063f; }
 .cs-poster img { width: 100%; height: auto; }
-.cs-poster-text { position: absolute; inset: auto 0 0; padding: 26cqi 7cqi 5.5cqi; background: linear-gradient(transparent, var(--ground) 72%); }
-.cs-poster-text b { display: block; font: 800 11.4cqi/.92 var(--font); text-transform: uppercase; }
-.cs-poster-puissance4 b { font-size: 11.9cqi; white-space: nowrap; }
-.cs-poster-pfc b { font-size: 11.4cqi; }
+.cs-poster-text { position: absolute; inset: auto 0 0; padding: 18cqi 5cqi 7cqi; background: linear-gradient(transparent, var(--ground) 80%); text-align: center; }
+.cs-poster-text b { display: block; font: 800 15cqi/.94 var(--font); text-transform: uppercase; text-wrap: balance; paint-order: stroke; -webkit-text-stroke: 1.6cqi var(--ground); }
+.cs-poster-puissance4 b, .cs-poster-blackjack b { font-size: 13cqi; white-space: nowrap; }
 .cs-poster:focus-visible { outline: 3px solid var(--gold); }
 .cs-under { display: grid; gap: 1px; margin: 8px 2px 0; color: var(--muted); font-size: .8rem; line-height: 1.35; }
 .cs-live { color: var(--text); font-weight: 600; }
@@ -2175,7 +2177,7 @@ button.denied small { color: #330612; }
 @media (min-width: 761px) and (max-width: 1250px) { .pf-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 
 /* ---------- Plus haut ou plus bas ---------- */
-.cs-poster-hilo { --ground: #16082e; --glow: #b07bff; }
+.cs-poster-hilo { --ground: #1c0745; --glow: #b07bff; }
 .cs-hilo .cs-stage { gap: 18px; background: radial-gradient(ellipse at 50% 20%, #5b2bb0, transparent 68%), linear-gradient(#2a1257, #12072b); }
 .cs-hilo .cs-small { color: #d7c8f5; }
 .hl-table { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 14px; margin: auto 0; }
@@ -2195,7 +2197,7 @@ button.denied small { color: #330612; }
 @media (max-width: 560px) { .hl-table { gap: 8px; } .hl-card .cs-card { zoom: 1.3; } .hl-side b { font-size: .86rem; } }
 
 /* ---------- Baccarat ---------- */
-.cs-poster-baccarat { --ground: #04231d; --glow: #2fd39a; }
+.cs-poster-baccarat { --ground: #38041a; --glow: #2fd39a; }
 .cs-baccarat .cs-stage { gap: 16px; background: radial-gradient(ellipse at 50% 30%, #12805d, transparent 70%), linear-gradient(#0b4a37, #04231d); }
 .cs-baccarat .cs-small { color: #bfe8d8; }
 .bc-past { display: flex; justify-content: center; flex-wrap: wrap; gap: 5px; min-height: 24px; margin: 0; padding: 0; list-style: none; }
@@ -2470,10 +2472,47 @@ button.denied small { color: #330612; }
 @keyframes sl-beat { to { scale: 1.09; } }
 @keyframes sl-blink { 50% { opacity: .2; box-shadow: none; } }
 @keyframes sl-gust { to { translate: 5px 0; rotate: .6deg; } }
+/* Chaque rouleau a son cadre (--mat) et sa coiffe ; --edge, --aura et --veil colorent l'attente du bonus. */
+.sl[data-m] .sl-col { position: relative; padding: 2px; border: 4px solid #0000; border-radius: 4px 4px 9px 9px; background: linear-gradient(var(--hole), var(--hole2)) padding-box, var(--mat) border-box; }
+.sl-roofs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin-bottom: -8px; }
+.sl-roofs i { height: 24px; background: var(--mat); clip-path: var(--cap); filter: brightness(.95); }
+/* Les Trois Cochons : paille, bois, brique, bois, paille. */
+.sl[data-m=cochons] { --hole: #241106; --hole2: #3a1e0b; --aura: #ff7a1f; --aura2: #ff4d1f; --veil: linear-gradient(#ff8a1f00, #ff7a1f8c 60%, #ffd75ee6); --cap: polygon(50% 0, 100% 100%, 0 100%);
+  --straw: repeating-linear-gradient(100deg, #ffe27a 0 3px, #e0ac31 3px 6px, #a9731a 6px 7px);
+  --wood: repeating-linear-gradient(#c07a3a 0 15px, #a4612a 15px 17px, #4d2a0e 17px 19px);
+  --brick: repeating-linear-gradient(#0000 0 9px, #f3ddc4 9px 11px), repeating-linear-gradient(90deg, #cf5138 0 16px, #f3ddc4 16px 18px, #ab3b29 18px 29px); }
+.sl[data-m=cochons] .sl-col:nth-child(1), .sl[data-m=cochons] .sl-col:nth-child(5), .sl[data-m=cochons] .sl-roofs i:nth-child(1), .sl[data-m=cochons] .sl-roofs i:nth-child(5) { --mat: var(--straw); --edge: #ffd75e; }
+.sl[data-m=cochons] .sl-col:nth-child(2), .sl[data-m=cochons] .sl-col:nth-child(4), .sl[data-m=cochons] .sl-roofs i:nth-child(2), .sl[data-m=cochons] .sl-roofs i:nth-child(4) { --mat: var(--wood); --edge: #e59a52; }
+.sl[data-m=cochons] .sl-col:nth-child(3), .sl[data-m=cochons] .sl-roofs i:nth-child(3) { --mat: var(--brick); --edge: #ff7a5c; }
+.sl[data-m=cochons] .sl-frame { border-color: #6b3c17; }
+.sl[data-m=cochons] .sl-cell:not(.special) { background: radial-gradient(circle, #fff8e8 0 42%, #dcbd8f); }
+/* La Tournée de Minuit : sucre d'orge et papier cadeau, sous la neige. */
+.sl[data-m=minuit] { --hole: #06102a; --hole2: #102252; --aura: #6fd0ff; --aura2: #b8ecff; --veil: linear-gradient(#e6f8ffd9, #8fd0ff66 45%, #8fd0ff00); --edge: #cfeeff;
+  --cap: polygon(0 100%, 0 62%, 8% 38%, 22% 26%, 34% 40%, 50% 8%, 66% 34%, 80% 22%, 92% 40%, 100% 62%, 100% 100%, 84% 82%, 66% 100%, 50% 78%, 32% 100%, 16% 80%); }
+.sl[data-m=minuit] .sl-col:nth-child(odd) { --mat: repeating-linear-gradient(45deg, #e5303f 0 9px, #fff 9px 18px); }
+.sl[data-m=minuit] .sl-col:nth-child(even) { --mat: repeating-linear-gradient(-45deg, #178a4c 0 11px, #ffd75e 11px 14px, #0f6b3a 14px 25px); }
+.sl[data-m=minuit] .sl-roofs i { --mat: linear-gradient(#fff, #cfe6ff); }
+.sl[data-m=minuit] .sl-frame { border-color: #9fd4ff; }
+.sl[data-m=minuit] .sl-cell:not(.special) { background: radial-gradient(circle, #fff 0 42%, #c4dcf7); }
+/* Le Trésor du Royaume : six tours d'or et d'améthyste. */
+.sl[data-m=tresor] { --hole: #0d0726; --hole2: #241355; --aura: #ffcf33; --aura2: #b06cff; --veil: linear-gradient(#ffd75e00, #b06cff66 55%, #ffd75ecc); --edge: #ffe27a;
+  --cap: polygon(0 100%, 0 20%, 20% 20%, 20% 52%, 40% 52%, 40% 0, 60% 0, 60% 52%, 80% 52%, 80% 20%, 100% 20%, 100% 100%); }
+.sl[data-m=tresor] .sl-col:nth-child(odd), .sl[data-m=tresor] .sl-roofs i:nth-child(odd) { --mat: linear-gradient(100deg, #8a5a00, #ffe27a 25%, #d9a21f 50%, #fff4c2 68%, #a86b00); }
+.sl[data-m=tresor] .sl-col:nth-child(even), .sl[data-m=tresor] .sl-roofs i:nth-child(even) { --mat: linear-gradient(100deg, #3b1d86, #b06cff 30%, #5a2fb8 60%, #d9bcff 75%, #3b1d86); }
+.sl[data-m=tresor] .sl-roofs { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.sl-frame:has(.sl-board.sack) .sl-roofs { display: none; }
+/* L'attente. */
+.sl-frame.tense .sl-col:not(.hold) .sl-cell:not(.special) { filter: brightness(.3) saturate(.4); }
+.sl-frame.tense .sl-col:not(.hold) .sl-cell.special { z-index: 2; animation: sl-win .36s ease-in-out infinite alternate; box-shadow: 0 0 0 3px #fff, 0 0 20px var(--gold); }
+.sl[data-m] .sl-col.hold { z-index: 3; scale: 1.05; box-shadow: 0 0 0 3px var(--edge), 0 0 26px var(--aura), 0 -12px 34px var(--aura2); animation: sl-fire .16s ease-in-out infinite alternate; }
+.sl[data-m] .sl-col.hold::after { content: ''; position: absolute; inset: auto 0 0; z-index: 2; height: 70%; background: var(--veil); mix-blend-mode: screen; animation: sl-flame .22s ease-in-out infinite alternate; pointer-events: none; }
+.sl[data-m=minuit] .sl-col.hold::after { inset: 0 0 auto; }
+@keyframes sl-fire { to { box-shadow: 0 0 0 3px #fff, 0 0 40px var(--aura), 0 -18px 46px var(--aura2); translate: 0 2px; } }
+@keyframes sl-flame { to { height: 90%; opacity: .75; } }
 @media (prefers-reduced-motion: reduce) { .sl *, .sl-splash { animation: none !important; } }
 
 /* ---------- Dice ---------- */
-.cs-poster-dice { --ground: #101427; --glow: #2ed673; }
+.cs-poster-dice { --ground: #080f45; --glow: #2ed673; }
 .cs-dice .cs-stage { display: flex; flex-direction: column; gap: 14px; background: radial-gradient(ellipse at 50% 40%, #223256, #111a31 62%, #0b1122); }
 .dc-past { display: flex; justify-content: flex-end; gap: 6px; min-height: 30px; margin: 0; padding: 0; overflow: hidden; list-style: none; -webkit-mask-image: linear-gradient(90deg, transparent, #000 36px); mask-image: linear-gradient(90deg, transparent, #000 36px); }
 .dc-past li { flex: none; padding: 5px 10px; border-radius: 99px; background: var(--control); font-size: .8rem; font-weight: 700; font-variant-numeric: tabular-nums; }

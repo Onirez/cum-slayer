@@ -56,9 +56,9 @@ function start({ userId, channelId, bet, chance = DEFAULT_CHANCE, over = true, n
   const drawn = roll ?? crypto.randomInt(SIDES);
   const win = wins(drawn, chance, over);
   const { payout, balance } = economy.settle(userId, id, win ? pays(bet, chance) : 0, COMMAND_NAME);
-  economy.recordCasino(userId, COMMAND_NAME, bet, payout, multiplier(chance), channelId);
+  const jackpots = economy.recordCasino(userId, COMMAND_NAME, bet, payout, multiplier(chance), channelId);
   history.set(userId, [...historyOf(userId), { roll: drawn, win }].slice(-HISTORY));
-  const result = { roll: drawn, win, chance, over, bet, mult: multiplier(chance), payout, net: payout - bet, balance, outcome: win ? 'win' : 'lose' };
+  const result = { roll: drawn, win, chance, over, bet, mult: multiplier(chance), payout, net: payout - bet, balance: jackpots.length ? economy.balance(userId) : balance, jackpots, outcome: win ? 'win' : 'lose' };
   // bet, chance, over : les réglages du prochain lancer, que les boutons changent sans rejouer.
   const g = { id, userId, channelId, bet, chance, over, state: 'done', at: now, message: null, result };
   games.set(id, g);
@@ -175,6 +175,7 @@ function view(g, rolling) {
       color: rolling ? 0x4f545c : r.win ? 0x57f287 : 0xed4245,
       title: rolling ? '🎲 Dice · …' : `🎲 Dice · ${two(r.roll)}`,
       description: [
+        rolling ? null : economy.jackpotWonLine(r.jackpots),
         rolling ? '# …' : economy.netLine(r.net),
         `<@${g.userId}> · ${sideName(r.over)} **${two(target(r.chance, r.over))}** · ${x(r.mult)}`,
         painted() ? picture(g, rolling) : textPicture(g),
@@ -184,6 +185,7 @@ function view(g, rolling) {
         `Gain possible **${fmt(pays(g.bet, g.chance))}** ${economy.UNIT}`,
         rolling ? null : `Solde ${economy.money(r.balance)}`,
         !rolling && broke ? broke : null,
+        rolling ? null : economy.jackpotLine(g.bet),
       ].filter(Boolean).join('\n'),
     }],
     components: [

@@ -89,6 +89,10 @@ if (g.state === 'playing') blackjack.stand(g.id, A);
 for (let i = 1; g.state !== 'done' && i < 60; i++) blackjack.sweep(Date.now() + i * 3_600_000);
 ok(eco.load().jackpot === 200, 'blackjack : une mise de 1 000 compte pour 200');
 ok(!eco.recordCasino(B, 'roulette', 1000, 0).length && eco.load().jackpot === 200, 'roulette : plus de jackpot');
+const dice = require('../src/dice');
+jackpots.setDraw(never); dice.resetForTests(); start(); put(99_900); win();
+g = dice.start({ userId: A, channelId: 'c', bet: 100, roll: 9999 }).game;
+ok(g.result.jackpots[0].amount === 1000 && g.result.balance === eco.balance(A) && T(dice.gameMessage(g)).includes('## 🎰 Jackpot : +1 000 ROY') && !T(dice.rollingMessage(g)).includes('Jackpot'), 'dice : jackpot payé, annoncé une fois le dé posé');
 
 // ---- la banque ----
 // Au-delà de la part d'une partie, puisqu'il est mis de côté ; jamais plus de la moitié de la banque, qui doit pouvoir payer les parties.

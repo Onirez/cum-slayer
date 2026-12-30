@@ -244,7 +244,7 @@ crash.resetForTests();
   const digits = (h, key) => [...new RegExp(`data-jackpot="${key}".*?</p>`, 's').exec(h)[0].matchAll(/<i>(\d)<\/i>/g)].map((m) => m[1]).join('');
   fill(550_000, [{ id: HIDDEN, amount: 612, game: 'pont', at: Date.now() - 3 * 3_600_000 }]);
   html = await page('/casino');
-  ok(digits(html, 'jackpot') === '5500' && html.includes('quelqu’un, <b>+612</b> au pont, il y a 3 h') && !html.includes(HIDDEN) && html.split('class="cs-tag"').length === 6 && (await fetch(`${base}/static/deco-jackpot.webp`)).status === 200, 'accueil : montant du jackpot, dernier gagnant sans nommer un membre en opt-out');
+  ok(digits(html, 'jackpot') === '5500' && html.includes('quelqu’un, <b>+612</b> au pont, il y a 3 h') && !html.includes(HIDDEN) && html.split('class="cs-tag"').length === 7 && (await fetch(`${base}/static/deco-jackpot.webp`)).status === 200, 'accueil : montant du jackpot, dernier gagnant sans nommer un membre en opt-out');
   fill(0, [{ id: '100000000000000011', amount: 4200, game: 'roulette', at: Date.now() }]);
   ok(/<a href="\/membres\/100000000000000011">.*<b>\+4\u202f200<\/b> à la roulette, à l’instant/.test(await page('/casino')), 'accueil : dernier gagnant');
   const inGame = await Promise.all(['mines', 'pont', 'roulette', 'blackjack', 'crash', 'poker'].map((k) => page(`/casino?jeu=${k}`)));

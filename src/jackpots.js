@@ -1,6 +1,6 @@
 'use strict';
 // Jackpot du casino (demandé par le créateur le 24 déc. 2026, un seul depuis le 28) : le même sur Discord et sur le site, en jeu aux
-// mines, au pont de verre, au blackjack, à la cascade et à plus haut ou plus bas. Ici, la règle et le tirage ; src/economy.js garde le
+// mines, au pont de verre, au blackjack, à la cascade, à plus haut ou plus bas et au dice. Ici, la règle et le tirage ; src/economy.js garde le
 // montant, le met de côté et le paie.
 //
 // Il part de 0 et reçoit RATE de chaque mise : de l'argent misé par les joueurs, pris sur la part de la banque, mis de côté et jamais
@@ -11,7 +11,7 @@
 // comme pour la chance, sinon elle perdrait à chaque main.
 const crypto = require('crypto');
 
-const GAMES = ['mines', 'pont', 'blackjack', 'cascade', 'hilo'];
+const GAMES = ['mines', 'pont', 'blackjack', 'cascade', 'hilo', 'dice'];
 const WEIGHT = { blackjack: 0.2 };
 // Ce qu'une mise à ce jeu compte pour le jackpot.
 const part = (game, bet) => Math.round(bet * (WEIGHT[game] ?? 1));
