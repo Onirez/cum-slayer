@@ -14,6 +14,7 @@ const echecs = require('./echecs');
 const puissance4 = require('./puissance4');
 const mines = require('./mines');
 const cascade = require('./cascade');
+const dice = require('./dice');
 const slots = require('./slots');
 const pont = require('./pont');
 const hilo = require('./hilo');
@@ -1072,6 +1073,65 @@ function createGames({ client, log, slashAllowed }) {
     await interaction.showModal(modal).catch((err) => log(`cascade modal failed: ${err.message}`));
   }
 
+  // ---- /dice (src/dice.js) ----
+  const DICE_ROLL_MS = 650; // le dé roule avant de se poser
+  const diceWhy = (res) => (res.reason === 'bank' && res.max > 0
+    ? `🏦 À cette chance, la banque du Royaume ne suit pas plus de ${economy.fmt(res.max)} de mise en ce moment : mise moins, augmente ta chance, ou joue avec 0.`
+    : { gone: 'Cette partie est trop vieille : relance avec `/dice`.', not_player: 'Ce n\'est pas ton dé. Lance le tien avec `/dice`.', bank: economy.bankShort(), jail: economy.JAIL_TEXT, bet: `Mise entre ${dice.MIN_BET} et ${economy.fmt(dice.MAX_BET)}.`, chance: 'Chance entre 1 et 95 %.', side: 'Écris « au-dessus » ou « en dessous ».' }[res.reason]);
+  // La partie est déjà réglée : le dé roule, puis se pose.
+  async function showDice(interaction, g, first) {
+    slash.markCooldown(dice.COMMAND_NAME, interaction.user.id);
+    try {
+      await interaction[first](duelOpts(dice.rollingMessage(g)));
+    } catch (err) {
+      log(`dice show failed: ${err.message}`);
+      return;
+    }
+    await new Promise((done) => { setTimeout(done, DICE_ROLL_MS); });
+    await interaction.editReply(duelOpts(dice.gameMessage(g))).catch((err) => log(`dice edit failed: ${err.message}`));
+  }
+  async function handleDiceCommand(interaction) {
+    if (!(await ready(interaction, dice, 'Doucement, le dé roule encore.'))) return;
+    const bet = interaction.options.getInteger('mise');
+    const chance = Math.round((interaction.options.getNumber('chance') ?? dice.DEFAULT_CHANCE / 100) * 100);
+    const over = interaction.options.getString('sens') !== 'dessous';
+    const res = await paying(interaction, dice.COMMAND_NAME, () => dice.start({ userId: interaction.user.id, channelId: interaction.channelId, bet, chance, over }));
+    if (!res.ok) { await refuseGame(interaction, res, diceWhy(res)); return; }
+    log(`slash /dice user=${interaction.user.id} bet=${bet} chance=${chance} over=${over} channel=${interaction.channelId} id=${res.game.id} net=${res.game.result.net}`);
+    await showDice(interaction, res.game, 'reply');
+  }
+  // Un réglage change le message sur place, sans rien miser.
+  async function tuneDice(interaction, res) {
+    if (!res.ok) { await priv(interaction, diceWhy(res)); return; }
+    await interaction.update(duelOpts(dice.gameMessage(res.game))).catch((err) => log(`dice update failed: ${err.message}`));
+  }
+  async function handleDiceModal(interaction, id) {
+    const field = (name) => interaction.fields.getTextInputValue(name);
+    const chance = dice.parseChance(field('chance'));
+    const over = dice.parseSide(field('side'));
+    if (over === null) { await priv(interaction, diceWhy({ reason: 'side' })); return; }
+    await tuneDice(interaction, dice.adjust(id, interaction.user.id, { bet: dice.parseBet(field('bet'), economy.balance(interaction.user.id)) ?? -1, chance: chance ?? -1, over }));
+  }
+  async function handleDiceButton(interaction, action, id) {
+    const g = dice.get(id);
+    const user = interaction.user.id;
+    if (!g || g.userId !== user) { await priv(interaction, diceWhy({ reason: g ? 'not_player' : 'gone' })); return; }
+    if (action === 'roll') {
+      if (!(await ready(interaction, dice, 'Doucement, le dé roule encore.'))) return;
+      const res = await paying(interaction, dice.COMMAND_NAME, () => dice.replay(id, user));
+      if (!res.ok) { await refuseGame(interaction, res, diceWhy(res)); return; }
+      log(`dice replay user=${user} bet=${res.game.bet} chance=${res.game.chance} over=${res.game.over} id=${res.game.id} net=${res.game.result.net}`);
+      await showDice(interaction, res.game, 'update');
+      return;
+    }
+    if (action === 'edit') { await interaction.showModal(dice.settingsModal(id, user)).catch((err) => log(`dice modal failed: ${err.message}`)); return; }
+    const change = action === 'half' ? { bet: Math.max(1, Math.floor(g.bet / 2)) }
+      : action === 'double' ? { bet: Math.min(dice.MAX_BET, g.bet * 2) }
+        : action === 'flip' ? { over: !g.over }
+          : { chance: Number(interaction.values?.[0]) };
+    await tuneDice(interaction, dice.adjust(id, user, change));
+  }
+
   function sweepMines() {
     for (const g of mines.sweep()) {
       log(`mines timeout id=${g.id} outcome=${g.result.outcome} net=${g.result.net}`);
@@ -1659,7 +1719,7 @@ function createGames({ client, log, slashAllowed }) {
   let ticks = 0;
   setInterval(() => {
     ticks += 1;
-    for (const job of [bourse.sweep, cascade.sweep, slots.sweep, sweepDuel, sweepCrash, sweepPluie, sweepReflexe, sweepQuiadit, sweepBlackjack, sweepCasse, sweepRoulette, sweepBaccarat, sweepPoker, sweepChaos, ...(ticks % 2 ? [] : [sweepEchecs, sweepPuissance4, sweepMines, sweepPont, sweepHilo])]) {
+    for (const job of [bourse.sweep, cascade.sweep, dice.sweep, slots.sweep, sweepDuel, sweepCrash, sweepPluie, sweepReflexe, sweepQuiadit, sweepBlackjack, sweepCasse, sweepRoulette, sweepBaccarat, sweepPoker, sweepChaos, ...(ticks % 2 ? [] : [sweepEchecs, sweepPuissance4, sweepMines, sweepPont, sweepHilo])]) {
       try { job(); } catch (err) { log(`${job.name} error: ${err.message}`); }
     }
   }, 500).unref();
@@ -1677,6 +1737,7 @@ function createGames({ client, log, slashAllowed }) {
     [mines.COMMAND_NAME]: handleMinesCommand,
     [cascade.COMMAND_NAME]: handleCascadeCommand,
     [slots.COMMAND_NAME]: handleSlotsCommand,
+    [dice.COMMAND_NAME]: handleDiceCommand,
     [pont.COMMAND_NAME]: handlePontCommand,
     [hilo.COMMAND_NAME]: handleHiloCommand,
     [baccarat.COMMAND_NAME]: handleBaccaratCommand,
@@ -1827,6 +1888,8 @@ function createGames({ client, log, slashAllowed }) {
       if (em) { await handleEchecsModal(interaction, em[1]); return true; }
       const slm = slots.MODAL_RE.exec(id);
       if (slm) { await handleSlotsModal(interaction, slm[1]); return true; }
+      const dcm = dice.MODAL_RE.exec(id);
+      if (dcm) { await handleDiceModal(interaction, dcm[1]); return true; }
       const cam = cascade.MODAL_RE.exec(id);
       if (cam) { await handleCascadeModal(interaction, cam[1]); return true; }
       const mm = mines.MODAL_RE.exec(id);
@@ -1862,6 +1925,8 @@ function createGames({ client, log, slashAllowed }) {
     if (st && interaction.isStringSelectMenu?.()) { await handleStatsView(interaction, st[1], st[2]); return true; }
     const rs = roulette.BUTTON_RE.exec(id); // menu des paris de la roulette
     if (rs && interaction.isStringSelectMenu?.()) { await handleRouletteButton(interaction, 'bet', rs[2], interaction.values[0]); return true; }
+    const dc = dice.BUTTON_RE.exec(id);
+    if (dc && (interaction.isButton() || interaction.isStringSelectMenu?.())) { await handleDiceButton(interaction, dc[1], dc[2]); return true; }
     if (!interaction.isButton()) return false;
     const jk = economy.JACKPOT_RE.exec(id);
     if (jk) { await handleJackpotView(interaction, jk[1], jk[2]); return true; }

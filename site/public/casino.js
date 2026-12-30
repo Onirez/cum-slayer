@@ -444,6 +444,9 @@
       stage: $('[data-stage]'), user, rules, form, act, refresh: panel,
       later(body, tile) { if (!busy) return act(body); if (!queued.some((q) => q.body.n === body.n)) queued.push({ body, tile }); return null; },
       game: () => state.game,
+      me: () => state.me,
+      bet: () => parse(),
+      tell: (text) => tell(text),
       crashCash,
       now: () => state.now,
       take(next) { state = { ...state, ...next }; },
@@ -505,7 +508,7 @@
       state = { ...state, ...next };
       if (before && before.state !== 'done' && !state.game) tell('Le bot a redémarré : partie annulée, ta mise est rendue.', true);
       else tell(error || note || '', !ok);
-      if (state.game?.state === 'done' && before?.state !== 'done') { if (!game.spam) { ctx.rest(700); party(ctx.stage, state.game.result.jackpots); } } // la cascade fête à l'arrivée de la bille
+      if (state.game?.state === 'done' && before?.state !== 'done') { if (!game.spam) { ctx.rest(game.quick ? 150 : 700); party(ctx.stage, state.game.result.jackpots); } } // la cascade fête à l'arrivée de la bille
       ended(before, state.game);
       draw();
     }
@@ -534,7 +537,7 @@
     // Plus grosse mise que la banque accepte à ce jeu, avec les réglages choisis ; null si elle n'est pas connue.
     const most = () => {
       const m = state.me.most;
-      return m && typeof m === 'object' ? m[(form.elements.namedItem('mines') || form.elements.namedItem('risque'))?.value] ?? null : m ?? null;
+      return game.most ? game.most(m) : m && typeof m === 'object' ? m[(form.elements.namedItem('mines') || form.elements.namedItem('risque'))?.value] ?? null : m ?? null;
     };
     const parse = () => readBet(bet.value, Math.min(state.me.balance, rules.maxBet, most() ?? rules.maxBet));
     const setBet = (n) => { bet.value = String(Math.max(0, Math.min(rules.maxBet, Math.floor(n)))); store.set('mise', bet.value); tell(''); panel(); };
@@ -587,6 +590,7 @@
       if (count) body.mines = Number(count.value);
       const risk = form.elements.namedItem('risque');
       if (risk) body.risque = risk.value;
+      if (jeu === 'dice') { body.chance = Number(form.elements.namedItem('chance').value); body.dessus = form.elements.namedItem('dessus').value; }
       const slot = form.elements.namedItem('machine');
       if (slot) body.machine = slot.value;
       if (auto) body.auto = auto.value;
@@ -732,6 +736,198 @@
         if (!g.picks.length) return { text: 'Choisis une case', off: true };
         return { text: g.bet ? `Encaisser ${fmt(g.cash)}` : 'Encaisser', cash: true, run: () => ctx.act({ action: 'encaisser', id: g.id }) };
       },
+    };
+  }
+
+  // ---------- Dice ----------
+  // Comptes en centièmes, comme src/dice.js : chance 4850 = 48,50 %, seuil « au-dessus » = 9999 − chance.
+  function diceGame(ctx) {
+    const { min, max, preset } = ctx.rules.dice;
+    const form = ctx.form;
+    const chanceField = form.elements.namedItem('chance');
+    const sideField = form.elements.namedItem('dessus');
+    const auto = form.querySelector('[data-auto]');
+    const clamp = (c) => Math.max(min, Math.min(max, Math.round(c) || preset));
+    const two = (n) => (n / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const mult = (c) => Math.floor(97_000_000 / c) / 10_000;
+    let chance = clamp(Number(store.get('dice-chance')) || preset);
+    let over = store.get('dice-side') !== 'under';
+    const threshold = () => (over ? 9999 - chance : chance);
+
+    const past = h('ul', { class: 'dc-past', 'aria-label': 'Derniers tirages' });
+    // Un cube uni : le tirage sur la face avant. Il fait un tour à chaque lancer.
+    const value = h('b', {});
+    const cube = h('div', { class: 'dc-cube' }, h('i', { class: 'dc-face front' }, value), ...['back', 'right', 'left', 'top', 'bottom'].map((side) => h('i', { class: `dc-face ${side}` })));
+    const die = h('div', { class: 'dc-die', hidden: true }, cube);
+    let turns = 0;
+    let rolled = null;
+    const range = h('input', { type: 'range', class: 'dc-range', min: 0, max: 10000, step: 1, 'aria-label': 'Seuil' });
+    const rail = h('div', { class: 'dc-rail' }, range, die);
+    const scale = h('div', { class: 'dc-scale', 'aria-hidden': 'true' }, ...[0, 25, 50, 75, 100].map((n) => { const s = h('span', {}, String(n)); s.style.setProperty('--p', n / 100); return s; }));
+    const net = h('p', { class: 'dc-net', role: 'status' });
+    const field = (label, suffix, on) => {
+      const input = h('input', { inputmode: 'decimal', autocomplete: 'off', maxlength: 8 });
+      input.addEventListener('change', () => on(Number(input.value.replace(/[\s\u00a0\u202f]/g, '').replace(',', '.'))));
+      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') input.blur(); });
+      const name = h('span', {}, label);
+      return { input, name, el: h('label', { class: 'dc-field' }, name, h('span', {}, input, suffix)) };
+    };
+    const multField = field('Multiplicateur', h('i', {}, '×'), (m) => set(m > 0 ? 9700 / m : preset));
+    const swap = h('button', { type: 'button', class: 'dc-swap', 'aria-label': 'Passer au-dessus ou en dessous', title: 'Au-dessus / en dessous', on: () => { over = !over; set(chance); window.sfx.play('flip'); } }, '⇄');
+    const cutField = field('Au-dessus de', swap, (t) => set(over ? 9999 - t * 100 : t * 100));
+    const chanceBox = field('Chance de gagner', h('i', {}, '%'), (c) => set(c * 100));
+    const fields = h('div', { class: 'dc-fields' }, multField.el, cutField.el, chanceBox.el);
+
+    // Stats depuis l'ouverture de la page, ou la dernière remise à zéro.
+    let totals;
+    const svg = (tag, attrs) => { const el = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v); return el; };
+    const line = svg('polyline', { class: 'dc-line', fill: 'none' });
+    const zero = svg('line', { class: 'dc-zero', x1: 0, x2: 200 });
+    const graph = svg('svg', { viewBox: '0 0 200 70', preserveAspectRatio: 'none', role: 'img', 'aria-label': 'Courbe des gains' });
+    graph.append(zero, line);
+    const cell = (label) => { const b = h('b', {}, '0'); return { b, el: h('div', {}, h('span', {}, label), b) }; };
+    const profit = cell('Gains'); const wagered = cell('Misé'); const wonCount = cell('Gagnées'); const lostCount = cell('Perdues');
+    const stats = h('details', { class: 'dc-stats' }, h('summary', {}, 'Stats en direct'),
+      h('div', { class: 'dc-grid' }, profit.el, wonCount.el, wagered.el, lostCount.el), graph,
+      h('button', { type: 'button', class: 'cs-mini', on: () => { reset(); paintStats(); } }, 'Remettre à zéro'));
+    stats.open = store.get('dice-stats') === '1';
+    stats.addEventListener('toggle', () => store.set('dice-stats', stats.open ? '1' : '0'));
+    function reset() { totals = { net: 0, bet: 0, wins: 0, losses: 0, points: [0] }; }
+    function paintStats() {
+      profit.b.textContent = signed(totals.net);
+      profit.b.className = totals.net > 0 ? 'up' : totals.net < 0 ? 'down' : '';
+      wagered.b.textContent = fmt(totals.bet);
+      wonCount.b.textContent = fmt(totals.wins);
+      lostCount.b.textContent = fmt(totals.losses);
+      const hi = Math.max(...totals.points, 1); const lo = Math.min(...totals.points, -1);
+      const y = (v) => 66 - ((v - lo) / (hi - lo)) * 62;
+      const n = Math.max(1, totals.points.length - 1);
+      line.setAttribute('points', totals.points.map((v, i) => `${(i / n) * 200},${y(v).toFixed(1)}`).join(' '));
+      zero.setAttribute('y1', y(0)); zero.setAttribute('y2', y(0));
+      line.classList.toggle('down', totals.net < 0);
+    }
+    reset(); paintStats();
+    ctx.stage.replaceChildren(past, h('div', { class: 'dc-board' }, scale, rail, net), fields, stats);
+
+    // Réglages : un seul chiffre, la chance ; les trois cases et la barre en découlent.
+    function paint() {
+      const cut = threshold();
+      range.value = cut;
+      rail.style.setProperty('--cut', cut / 10000);
+      rail.classList.toggle('under', !over);
+      multField.input.value = mult(chance).toLocaleString('fr-FR', { minimumFractionDigits: 4, maximumFractionDigits: 4 });
+      cutField.name.textContent = over ? 'Au-dessus de' : 'En dessous de';
+      cutField.input.value = two(cut);
+      chanceBox.input.value = two(chance);
+      chanceField.value = String(chance);
+      sideField.value = over ? '1' : '0';
+    }
+    function set(c) {
+      if (running) return;
+      chance = clamp(c);
+      store.set('dice-chance', chance);
+      store.set('dice-side', over ? 'over' : 'under');
+      paint();
+      ctx.refresh();
+    }
+    let ticked = 0;
+    range.addEventListener('input', () => {
+      set(over ? 9999 - Number(range.value) : Number(range.value));
+      if (performance.now() - ticked > 45) { ticked = performance.now(); window.sfx.play('count', { n: Math.round(chance / 400) }); }
+    });
+    paint();
+
+    const place = (roll, win) => {
+      die.hidden = false;
+      die.style.setProperty('--p', roll / 10000);
+      value.textContent = two(roll);
+      if (rolled !== null && rolled !== roll) cube.style.setProperty('--turns', ++turns);
+      rolled = roll;
+      die.dataset.kind = win ? 'win' : 'lose';
+    };
+    function pills() {
+      const list = ctx.me().history || [];
+      if (!fresh(past, list)) return;
+      past.replaceChildren(...list.map((t, i) => h('li', { class: `${t.win ? 'win' : ''}${i === list.length - 1 ? ' last' : ''}` }, two(t.roll))));
+    }
+
+    // ---------- mode automatique ----------
+    let running = false;
+    let stopping = false;
+    let counted = null; // dernière partie comptée dans les stats
+    const autoOn = () => form.elements.namedItem('mode').value === 'auto';
+    const number = (name) => Math.max(0, Number(String(form.elements.namedItem(name).value).replace(/[\s\u00a0\u202f%]/g, '').replace(',', '.')) || 0);
+    form.addEventListener('change', (e) => { if (e.target.name === 'mode') { auto.hidden = !autoOn(); ctx.refresh(); } });
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    async function run(base) {
+      if (running) return;
+      running = true; stopping = false;
+      const plan = { left: number('paris') || Infinity, win: number('hausse_gain'), loss: number('hausse_perte'), up: number('stop_gain'), down: number('stop_perte') };
+      let stake = base;
+      let total = 0;
+      let why = '';
+      ctx.refresh();
+      while (plan.left > 0 && !stopping && ctx.stage.isConnected && !document.hidden) {
+        const before = ctx.game()?.id;
+        await ctx.act({ action: 'jouer', mise: String(stake), chance, dessus: over ? '1' : '0' });
+        const g = ctx.game();
+        if (!g || g.id === before) break; // refusée : le message dit pourquoi
+        plan.left -= 1;
+        total += g.result.net;
+        if (plan.up && total >= plan.up) { why = `Arrêt : ${signed(total)} ROY, ton objectif est atteint.`; break; }
+        if (plan.down && -total >= plan.down) { why = `Arrêt : ${signed(total)} ROY, ta limite de perte est atteinte.`; break; }
+        const step = g.result.net > 0 ? plan.win : plan.loss;
+        stake = step ? Math.min(ctx.rules.maxBet, Math.round(stake * (1 + step / 100))) : base;
+        if (stake > ctx.me().balance) { why = 'Arrêt : ton solde ne couvre plus la mise suivante.'; break; }
+        ctx.next = stake;
+        ctx.refresh();
+        await wait(350);
+      }
+      await wait(250); // le clic qui arrête ne relance pas
+      running = false; ctx.next = null;
+      if (!ctx.stage.isConnected) return;
+      if (why) ctx.tell(why);
+      ctx.refresh();
+    }
+
+    return {
+      verb: 'Lancer',
+      quick: true,
+      locked: () => running,
+      most: (bank) => (typeof bank === 'number' ? Math.floor(bank / (mult(chance) - 1)) : null),
+      main() {
+        range.disabled = running;
+        swap.disabled = running;
+        for (const f of [multField, cutField, chanceBox]) f.input.disabled = running;
+        if (running) return { text: stopping ? 'Arrêt…' : `Arrêter · mise ${fmt(ctx.next ?? 0)}`, off: stopping, now: true, run: () => { stopping = true; ctx.refresh(); } };
+        if (!autoOn()) return null;
+        const bet = ctx.bet();
+        if (bet === null) return { text: 'Mise invalide', off: true };
+        return { text: bet > ctx.me().balance ? 'Pas assez de ROY' : `Lancer l’auto · ${bet ? fmt(bet) : 'fun'}`, off: bet > ctx.me().balance, run: () => { ctx.next = bet; run(bet); } };
+      },
+      async drop(g) {
+        net.textContent = '';
+        place(g.roll, g.result.outcome === 'win');
+        window.sfx.play('pop');
+        window.sfx.play('land', { at: 0.42 });
+        if (!calm.matches) await wait(470);
+      },
+      draw(g) {
+        pills();
+        if (!g || g.state !== 'done') return;
+        place(g.roll, g.result.outcome === 'win');
+        net.textContent = g.result.net > 0 ? `+${fmt(g.result.net)} ROY` : g.result.net < 0 ? `−${fmt(-g.result.net)} ROY` : g.result.outcome === 'win' ? 'Gagné, pour le fun' : 'Perdu';
+        net.dataset.kind = g.result.outcome;
+        if (counted === g.id) return;
+        counted = g.id;
+        totals.net += g.result.net;
+        totals.bet += g.bet;
+        totals[g.result.outcome === 'win' ? 'wins' : 'losses'] += 1;
+        totals.points.push(totals.net);
+        if (totals.points.length > 400) totals.points.shift();
+        paintStats();
+      },
+      close() { stopping = true; },
     };
   }
 
@@ -1241,5 +1437,5 @@
     };
   }
 
-  const GAMES = { slots: window.casinoSlots, cascade: cascadeGame, mines: minesGame, pont: pontGame, hilo: hiloGame, blackjack: blackjackGame, crash: crashGame };
+  const GAMES = { slots: window.casinoSlots, cascade: cascadeGame, dice: diceGame, mines: minesGame, pont: pontGame, hilo: hiloGame, blackjack: blackjackGame, crash: crashGame };
 })();

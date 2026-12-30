@@ -61,6 +61,7 @@ const onServer = require('./on_server');
 const blackjack = require('./blackjack');
 const mines = require('./mines');
 const cascade = require('./cascade');
+const dice = require('./dice');
 const slots = require('./slots');
 const pont = require('./pont');
 const hilo = require('./hilo');
@@ -999,7 +1000,7 @@ async function registerSlashCommands(c) {
   setInterval(() => refreshDuelEmojis(c), 30 * 60_000).unref();
   const casinoCommands = [
     duel.commandPayload(), echecs.commandPayload(), puissance4.commandPayload(), economy.commandPayload(), economy.payPayload(), bourse.commandPayload(), braquage.commandPayload(), casse.commandPayload(), blackjack.commandPayload(),
-    mines.commandPayload(), cascade.commandPayload(), slots.commandPayload(), pont.commandPayload(), hilo.commandPayload(), baccarat.commandPayload(), crashGame.commandPayload(), rouletteGame.commandPayload(), pokerGame.commandPayload(), chaosGame.commandPayload(), replay.commandPayload(),
+    mines.commandPayload(), cascade.commandPayload(), dice.commandPayload(), slots.commandPayload(), pont.commandPayload(), hilo.commandPayload(), baccarat.commandPayload(), crashGame.commandPayload(), rouletteGame.commandPayload(), pokerGame.commandPayload(), chaosGame.commandPayload(), replay.commandPayload(),
   ];
   try {
     await slash.registerGuildCommands({

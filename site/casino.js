@@ -44,9 +44,10 @@ const shed = require('./chaos');
 const market = require('./bourse');
 const shop = require('./boutique');
 const slots = require('../src/slots');
+const dice = require('../src/dice');
 
 const { WEB } = crash;
-const ENGINES = { blackjack, mines, cascade, slots, pont, hilo, crash };
+const ENGINES = { blackjack, mines, cascade, dice, slots, pont, hilo, crash };
 // Une seule table chacun, commune à Discord et au site.
 const ROOMS = { casse: heist.createCasse, roulette: wheel.createRoulette, baccarat: punto.createBaccarat, poker: cards.createPoker, chaos: shed.createChaos, bourse: market.createBourse, boutique: shop.createBoutique };
 const GAMES = [...Object.keys(ENGINES), ...Object.keys(ROOMS), ...duels.GAMES];
@@ -92,6 +93,7 @@ const said = (jeu, g) => { if (!g.said) g.said = ENGINES[jeu].phrase(g); return 
 // Ce que la page a le droit de voir d'une partie. Le reste n'arrive qu'à la fin (state « done »).
 const done = (g) => g.state === 'done';
 const VIEWS = {
+  dice: (g) => ({ roll: g.result.roll, chance: g.result.chance, over: g.result.over }), // réglée d'un coup : rien à cacher
   cascade: (g) => ({ risk: g.risk, path: g.result.path, slot: g.result.slot }), // réglée d'un coup : rien à cacher
   mines: (g) => ({
     mines: g.mines, picks: g.picks, cash: mines.cashValue(g), deadline: g.deadline,
@@ -135,6 +137,7 @@ function viewOf(jeu, g) {
 
 const MOVES = {
   cascade: {}, // une mise, une bille : rien d'autre à faire
+  dice: {},
   slots: {},
   mines: { case: (id, user, b) => mines.reveal(id, user, int(b.n)), encaisser: (id, user) => mines.cashOut(id, user) },
   pont: { pas: (id, user, b) => pont.step(id, user, b.cote === 'L' ? 'L' : b.cote === 'R' ? 'R' : ''), encaisser: (id, user) => pont.cashOut(id, user) },
@@ -219,6 +222,7 @@ function createCasino({ person = () => ({}), players: everyone = () => [], disco
     blackjack: () => blackjack.maxStake(), pont: () => pont.maxStake(), hilo: () => hilo.maxStake(),
     mines: () => Object.fromEntries(Array.from({ length: mines.MAX_MINES - mines.MIN_MINES + 1 }, (_, i) => [mines.MIN_MINES + i, mines.maxStake(mines.MIN_MINES + i)])),
     slots: () => slots.maxBet(),
+    dice: () => economy.maxWin(), // la page en tire la mise max selon la chance réglée
     cascade: () => Object.fromEntries(Object.keys(cascade.RISKS).map((risk) => [risk, cascade.maxBet(risk)])),
   };
   function wallet(id, jeu, now = Date.now()) {
@@ -229,6 +233,7 @@ function createCasino({ person = () => ({}), players: everyone = () => [], disco
       balance: s.balance, bank: economy.bank() || (closed ? null : 0), streak: s.streak, closed, daily: closed ? null : economy.dailyOffer(id, now), dailyAt: economy.nextDailyAt(now), loan: economy.loanButtons(id, null, now).length ? economy.LOAN : 0, loanDue: economy.LOAN_DUE,
       jail: economy.jailedUntil(id, now) || null, crown: { level: economy.crownsOf(id), max: economy.CROWNS.length }, jackpots: pots(), airdrop: closed || !onServer.home(id) ? null : airdrop.view(id, now), away: !economy.mayDaily(id), invite: economy.INVITE,
       most: economy.bank() && own(most, jeu) ? most[jeu]() : null,
+      ...(jeu === 'dice' ? { history: dice.historyOf(id) } : {}),
       stats: c ? { games: c.games, net: c.net, best: c.best, mult: c.mult || null } : null,
     };
   }
@@ -247,8 +252,10 @@ function createCasino({ person = () => ({}), players: everyone = () => [], disco
     const bet = economy.parseBet(b.mise, economy.balance(user.id), blackjack.MAX_BET) ?? -1;
     const base = { userId: user.id, channelId: WEB, bet };
     const res = await economy.charge(user.id, jeu, () => (jeu === 'crash' ? crash.open({ ...base, auto: crash.parseAuto(b.auto) })
-      : ENGINES[jeu].start(jeu === 'mines' ? { ...base, mines: int(b.mines) } : jeu === 'cascade' ? { ...base, risk: String(b.risque) } : jeu === 'slots' ? { ...base, machine: String(b.machine) } : base)));
+      : ENGINES[jeu].start(jeu === 'mines' ? { ...base, mines: int(b.mines) } : jeu === 'cascade' ? { ...base, risk: String(b.risque) } : jeu === 'dice' ? { ...base, chance: int(b.chance), over: String(b.dessus) !== '0' } : jeu === 'slots' ? { ...base, machine: String(b.machine) } : base)));
     if (res.reason === 'bank' && res.max > 0 && jeu === 'slots') return { ...res, error: `La banque ne suit pas plus de ${economy.fmt(res.max)} de mise aux machines à sous en ce moment : mise moins, ou joue avec 0.` };
+    if (res.reason === 'bank' && res.max > 0 && jeu === 'dice') return { ...res, error: `À cette chance, la banque ne suit pas plus de ${economy.fmt(res.max)} de mise en ce moment : mise moins, augmente ta chance, ou joue avec 0.` };
+    if (res.reason === 'chance') return { ...res, error: 'Chance entre 1 et 95 %.' };
     if (res.reason === 'machine') return { ...res, error: 'Choisis une machine.' };
     if (res.reason === 'bank' && res.max > 0) return { ...res, error: `À ce risque, la banque ne suit pas plus de ${economy.fmt(res.max)} de mise en ce moment : mise moins, baisse le risque, ou joue avec 0.` };
     if (res.ok) {
@@ -426,6 +433,7 @@ const RULES = {
   get slots() { return slotRules(); },
   minBet: blackjack.MIN_BET, maxBet: blackjack.MAX_BET,
   cascade: { rows: cascade.ROWS, risk: cascade.DEFAULT_RISK, slots: Object.fromEntries(Object.keys(cascade.RISKS).map((k) => [k, cascade.slots(k)])), labels: Object.fromEntries(Object.entries(cascade.RISKS).map(([k, r]) => [k, r.label])) },
+  dice: { min: dice.MIN_CHANCE, max: dice.MAX_CHANCE, preset: dice.DEFAULT_CHANCE },
   mines: { cells: mines.CELLS, min: mines.MIN_MINES, max: mines.MAX_MINES, start: mines.DEFAULT_MINES, first: Array.from({ length: mines.MAX_MINES }, (_, i) => mines.multiplier(i + 1, 1)) },
   pont: { mults: Array.from({ length: pont.STEPS }, (_, i) => pont.multiplier(i + 1)) },
   duel: duels.RULES,
