@@ -26,7 +26,7 @@ for (const chance of [dice.MIN_CHANCE, 970, dice.DEFAULT_CHANCE, 6666, dice.MAX_
 
 reset();
 let r = start({ roll: 8930 });
-ok(r.ok && r.game.result.win && r.game.result.payout === 200 && eco.balance(A) === 10_100 && eco.bank() === BANK - 100, '×2 gagné, payé par la banque');
+ok(r.ok && r.game.result.win && r.game.result.payout === 200 && eco.balance(A) === 10_100 && eco.bank() === BANK - 101, '×2 gagné, payé par la banque (1 ROY mis de côté pour le jackpot)');
 r = start({ roll: dice.target(dice.DEFAULT_CHANCE, true) });
 ok(!r.game.result.win && r.game.result.net === -100 && eco.balance(A) === 10_000, 'pile sur le seuil : perdu');
 ok(eco.casinoOf(A).dice.games === 2 && dice.historyOf(A).map((h) => h.win).join() === 'true,false', 'bilan et derniers tirages notés');

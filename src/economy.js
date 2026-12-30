@@ -195,7 +195,7 @@ async function learnMove(e, r) {
 
 // ---------- mouvements ----------
 // Motifs lus par les admins des ROY : « Mise au blackjack », « Gain à la roulette ».
-const WHERE = { blackjack: 'au blackjack', mines: 'aux mines', pont: 'au pont de verre', hilo: 'à plus haut ou plus bas', baccarat: 'au baccarat', crash: 'au crash', cascade: 'à la cascade', dice: 'au dice', slots: 'aux machines à sous', roulette: 'à la roulette', poker: 'au poker', chaos: 'au Chaos', casse: 'au casse', duel: 'en duel', pluie: 'à la pluie de ROY' };
+const WHERE = { blackjack: 'au blackjack', mines: 'aux mines', pont: 'au pont de verre', poulet: 'à Poulet Pressé', hilo: 'à plus haut ou plus bas', baccarat: 'au baccarat', crash: 'au crash', cascade: 'à la cascade', dice: 'au dice', slots: 'aux machines à sous', roulette: 'à la roulette', poker: 'au poker', chaos: 'au Chaos', casse: 'au casse', duel: 'en duel', pluie: 'à la pluie de ROY' };
 const TICK_MS = 10_000;
 const REFRESH_TICKS = 6; // sans le flux des soldes : soldes et banque relus une fois par minute
 const SAFETY_TICKS = 60; // avec lui : une relecture de contrôle toutes les 10 min
@@ -253,7 +253,7 @@ async function conclude(tx, e, r) {
 // Mises jouées sans attendre l'API (demandé par le créateur le 25 déc. 2026) : aux mines, au pont et au blackjack, si l'API n'a pas
 // répondu au bout de INSTANT_MS et que le solde connu suffit, la partie démarre ; aucun gain ne part avant la confirmation, et une
 // mise finalement refusée annule la partie. Pas plus d'une mise en attente par membre.
-const INSTANT = new Set(['blackjack', 'mines', 'pont']);
+const INSTANT = new Set(['blackjack', 'mines', 'pont', 'poulet']);
 const INSTANT_MS = 300;
 const FAILED_MS = 60_000; // après un appel resté sans réponse, on attend de nouveau
 let failedAt = 0;
@@ -647,7 +647,7 @@ const crownTag = (p) => ` · ${crownIcon(crownLevel(p))}`;
 // Avantages des couronnes (demandés par le créateur le 28 déc. 2026) : ils grandissent avec le rang, sans jamais toucher aux gains
 // d'une partie (une partie resterait perdante pour la banque). Cashback : une part de ce que la banque gagne en moyenne sur la mise
 // (EDGE), jamais de ce que le joueur perd, ce qui se farmerait avec de grosses mises ; au crash, EDGE reste sous l'avantage d'un robot.
-const EDGE = { blackjack: 0.006, roulette: 0.027, mines: 0.03, pont: 0.03, crash: 0.01, cascade: 0.03, dice: 0.03, slots: 0.04, hilo: 0.03, baccarat: 0.011 };
+const EDGE = { blackjack: 0.006, roulette: 0.027, mines: 0.03, pont: 0.03, poulet: 0.03, crash: 0.01, cascade: 0.03, dice: 0.03, slots: 0.04, hilo: 0.03, baccarat: 0.011 };
 const JOKERS_AT = 4; const BAIL_AT = 6; const TITLE_AT = 8; const BANNER_AT = 10;
 const perks = (level) => ({
   daily: 25 * (level - 1), // +5 % du quotidien par rang
@@ -847,9 +847,9 @@ function resetTalkForTests() { talkAt.clear(); }
 // seen, wins, won, lost (demandés par le créateur le 23 déc. 2026, /roy stats) : parties dont l'issue est comptée, gagnées, total
 // des gains et des pertes ; seen peut être sous games pour les parties d'avant ces compteurs.
 // Poker : une ligne par main, ce qu'on a mis dans le pot et ce qu'on en a tiré.
-const CASINO = { blackjack: '♠️ Blackjack', mines: '💣 Mines', pont: '🌉 Pont de verre', hilo: '🔼 Plus haut ou bas', baccarat: '🎴 Baccarat', crash: '🚀 Crash', cascade: '🔻 Cascade', dice: '🎲 Dice', slots: '🎰 Machines à sous', roulette: '🎡 Roulette', poker: '🃏 Poker', chaos: '🌪️ Chaos' };
+const CASINO = { blackjack: '♠️ Blackjack', mines: '💣 Mines', pont: '🌉 Pont de verre', poulet: '🐔 Poulet Pressé', hilo: '🔼 Plus haut ou bas', baccarat: '🎴 Baccarat', crash: '🚀 Crash', cascade: '🔻 Cascade', dice: '🎲 Dice', slots: '🎰 Machines à sous', roulette: '🎡 Roulette', poker: '🃏 Poker', chaos: '🌪️ Chaos' };
 const RECENT_MAX = 40;
-const MULT_GAMES = new Set(['mines', 'pont', 'hilo', 'crash', 'roulette', 'cascade', 'dice', 'slots']);
+const MULT_GAMES = new Set(['mines', 'pont', 'poulet', 'hilo', 'crash', 'roulette', 'cascade', 'dice', 'slots']);
 // Dans les messages, l'as de pique des cartes du bot (fond blanc) : le ♠️ de Discord, presque noir, ne se voit pas en thème sombre.
 const gameIcon = (k) => appEmojis.markup(`jeu_${k}`, k === 'blackjack' ? appEmojis.markup('c_a_s', '♠️') : CASINO[k].split(' ')[0]);
 const gameName = (k) => CASINO[k].slice(CASINO[k].indexOf(' ') + 1);
@@ -932,7 +932,7 @@ const trend = (n) => (n > 0 ? '📈' : n < 0 ? '📉' : '➖');
 const plural = (n, word) => `${fmt(n)} ${word}${n > 1 ? 's' : ''}`;
 const RULE = '━'.repeat(16); // séparateur : sous le total du casino, avant les commandes
 // Nom court : une ligne trop longue passe à la ligne sur téléphone.
-const SHORT_NAMES = { pont: 'Pont', hilo: 'Haut/bas' };
+const SHORT_NAMES = { pont: 'Pont', poulet: 'Poulet', hilo: 'Haut/bas' };
 const cardName = (k) => `${gameIcon(k)} ${SHORT_NAMES[k] || gameName(k)}`;
 // Casino : le total, puis les jeux en gain et les jeux en perte, du plus gros au plus petit, une ligne courte chacun (demandé par le
 // créateur le 30 déc. 2026, une ligne chargée par jeu passait à la ligne sur téléphone ; records : /roy stats). null si
@@ -1127,7 +1127,7 @@ const rank = (i, fallback = `\`${String(i + 1).padStart(2, ' ')}.\``) => appEmoj
 const topName = (key, label) => `${appEmojis.markup(key, TOPS[key])} ${label}`;
 const GAMES = ['/blackjack', '/mines', '/pont', '/crash'];
 const CHALLENGES = ['/pfc', '/echecs', '/puissance4', '/braquage', '/casse'];
-const CARDS = ['/poker', '/chaos', '/cascade', '/hilo', '/dice'];
+const CARDS = ['/poker', '/chaos', '/cascade', '/hilo', '/dice', '/poulet'];
 // Bouton « Prendre mon quotidien » (demandé par le créateur le 23 déc. 2026) : sous /roy solde quand la récompense est prête, et
 // sous le rapport de minuit. Il sert à qui clique ; ownerId = le membre du solde affiché, dont le message est mis à jour.
 const BUTTON_RE = /^cum:quotidien(?::(\d+))?$/;
@@ -1559,7 +1559,7 @@ function casinoBoardMessage(game = null, ownerId = null) {
 // /roy stats (demandé par le créateur le 23 déc. 2026) : par jeu de casino, parties gagnées, gains, pertes et part des mises
 // rendue, pour tout le serveur ou un membre. RETURNS : part rendue en moyenne sur la durée (0,97 dans les gains de mines, pont et
 // crash ; blackjack joué parfaitement, simulé).
-const RETURNS = { blackjack: 99.4, roulette: 97.3, mines: 97, pont: 97, crash: 97, cascade: 97, dice: 97, slots: 96, hilo: 97, baccarat: 98.9 };
+const RETURNS = { blackjack: 99.4, roulette: 97.3, mines: 97, pont: 97, poulet: 97, crash: 97, cascade: 97, dice: 97, slots: 96, hilo: 97, baccarat: 98.9 };
 const percent = (n) => `${n.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %`;
 // Un jeu à la fois, choisi dans un menu (demandé par le créateur le 29 déc. 2026, tous d'un bloc l'embed était immense) ; sans jeu,
 // le total. ownerId : qui a demandé, pour son menu ; sans lui, pas de menu.

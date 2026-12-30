@@ -178,6 +178,8 @@ window.casinoSlots = (ctx) => {
     ui = { board: h('div', { class: 'sl-board' }), banner: h('div', { class: 'sl-banner' }), extra: h('div', { class: 'sl-extra' }) };
     ui.back = h('button', { type: 'button', class: 'sl-back', on: () => picker() }, '← Machines');
     ui.frame = h('div', { class: 'sl-frame', on: () => hurry() }, ui.board, ui.extra);
+    // Chaque rouleau a son cadre et sa coiffe : maisons, cadeaux sous la neige, tours du château.
+    ui.frame.prepend(h('div', { class: 'sl-roofs', 'aria-hidden': 'true' }, ...Array.from({ length: m.reels }, () => h('i'))));
     root.replaceChildren(h('div', { class: 'sl-head' }, ui.back, h('h2', {}, m.label)), ui.banner, ui.frame,
       h('details', { class: 'sl-pays' }, h('summary', {}, 'Gains et bonus'), h('ul', {}, ...m.pays.map(([s, list]) => h('li', {}, h('img', { src: src(s), alt: s }), h('span', {}, list.map((v, i) => `${m.counts[i]} : ×${v.toLocaleString('fr-FR')}`).join(' · '))))), ...m.notes.map((n) => h('p', {}, n))));
     fx?.stop();
@@ -207,6 +209,22 @@ window.casinoSlots = (ctx) => {
     if (key === 'minuit') return i >= 2 && seen('cadeau') >= 2;
     return false;
   }
+  // Le rouleau attendu s'anime pendant que le reste s'assombrit : braises qui montent, neige qui tombe ou éclats d'or.
+  const AURA = {
+    cochons: { top: false, every: 60, p: { kind: 'dot', colors: ['#ffd75e', '#ff8a1f', '#ff4d1f'], n: 4, speed: 70, size: 5, gravity: -320, life: 0.6 } },
+    minuit: { top: true, every: 55, p: { kind: 'dot', colors: ['#ffffff', '#cfeeff', '#8fd0ff'], n: 4, speed: 80, size: 4, gravity: 300, life: 0.8 } },
+    tresor: { top: false, every: 70, p: { kind: 'spark', colors: ['#ffd75e', '#fff4c2', '#c9a6ff'], n: 4, speed: 150, size: 6, gravity: -180, life: 0.6 } },
+  };
+  function blaze(reel) {
+    ui.frame.classList.add('tense');
+    const { top, every, p } = AURA[key];
+    const sparks = setInterval(() => {
+      if (!reel.isConnected || !fx) return;
+      const [px, py] = fx.at(reel);
+      fx.burst(px + rnd(-reel.offsetWidth / 2, reel.offsetWidth / 2), py + (top ? -1 : 1) * reel.offsetHeight / 2, p);
+    }, every);
+    return () => { clearInterval(sparks); ui?.frame.classList.remove('tense'); };
+  }
   function landed(reel, r) {
     window.sfx.play('reel', { n: r });
     for (const el of reel.children) {
@@ -233,7 +251,7 @@ window.casinoSlots = (ctx) => {
     let time = 650;
     const stops = cols.map((final, i) => {
       const slow = suspense(cols, i);
-      time += slow ? 1150 : 230;
+      time += slow ? (key === 'cochons' ? 1700 : 1300) : 230;
       const length = Math.round(time / 70) + (slow ? 6 : 0);
       const strip = h('div', { class: 'sl-strip' }, ...[...final, ...sample({ ...m, reels: 1 }, length)[0], ...before[i]].map(cell));
       const far = (length + m.rows) * tile;
@@ -242,6 +260,7 @@ window.casinoSlots = (ctx) => {
       reels[i].replaceChildren(strip);
       return { i, strip, slow, far, time };
     });
+    let cool = null; // éteint le feu du rouleau attendu
     await Promise.all(stops.map(async ({ i, strip, far, time: ms }) => {
       const reel = reels[i];
       const spin = run(strip, [
@@ -258,7 +277,9 @@ window.casinoSlots = (ctx) => {
       reel.classList.remove('hold', 'rolling');
       reel.replaceChildren(...column(cols[i]).children);
       landed(reel, i);
-      if (next?.slow) { reels[i + 1].classList.add('hold'); window.sfx.play('riser'); jolt(2.5, 700); }
+      cool?.();
+      cool = null;
+      if (next?.slow) { reels[i + 1].classList.add('hold'); cool = blaze(reels[i + 1]); window.sfx.play('riser'); jolt(2.5, 700); }
     }));
     ui.frame.classList.remove('spinning');
   }

@@ -17,6 +17,7 @@ const TEXTS = {
   cascade: ['Lâche une bille en haut des clous : à chaque rangée elle part à gauche ou à droite, puis tombe dans une case qui multiplie ta mise. Les bords paient gros et tombent rarement, le milieu rend moins que la mise. Plus le risque est haut, plus l’écart est grand.'],
   dice: ['Un nombre de 0 à 99,99 est tiré : tu paries qu’il tombe au-dessus ou en dessous du seuil. Règle ta chance de 1 à 95 % avec la barre : moins tu en as, plus ça paie (97 divisé par la chance). Le mode Auto enchaîne les paris jusqu’à tes limites ; aucune façon de miser ne bat la banque sur la durée.'],
   slots: ['Trois machines à sous : Les Trois Cochons (casques et grand méchant loup), La Tournée de Minuit (la hotte à paliers) et Le Trésor du Royaume (les symboles tombent, les orbes multiplient). Le gain maximal d’un tour est de ×500, et la banque doit pouvoir payer cinquante fois la mise.'],
+  poulet: ['Un poulet traverse une route, voie par voie. Chaque voie passée fait monter le gain, une voiture fait tout perdre. Encaisse quand tu veux. La difficulté fixe la chance de passer chaque voie : plus elle est basse, plus ça monte vite. Touche la route ou appuie sur Espace pour avancer.'],
   pont: ['Dix rangées de deux vitres : une tient, l’autre casse. Chaque rangée traversée double le gain. Encaisse avant la chute, ou va au bout pour ×993,28.'],
   hilo: ['Une carte est retournée : la suivante sera-t-elle plus haute ou plus basse ? L’as est la plus basse, le roi la plus haute. Chaque bonne réponse multiplie le gain, d’autant plus que le pari était risqué ; une mauvaise fait tout perdre. Encaisse quand tu veux.'],
   baccarat: ['Deux mains, le joueur et la banque : la plus proche de 9 gagne, on ne garde que le dernier chiffre. Tu ne fais que miser sur l’une des deux, ou sur l’égalité : les tirages suivent les règles classiques. Une égalité rend les mises posées sur le joueur et sur la banque. Une seule table pour tout le monde.'],
@@ -29,7 +30,7 @@ const TEXTS = {
   echecs: ['Glisse une pièce ou touche-la, puis touche sa case d’arrivée. Toutes les règles y sont : roque, prise en passant, promotion, pat et nulles. Dix minutes par coup, sinon la partie est perdue.', 'moins de deux coups chacun'],
   puissance4: ['Touche une colonne pour y lâcher ton jeton. Le premier qui en aligne quatre, en ligne, en colonne ou en diagonale, a gagné. Entre membres, chaque jeton aligné en plus rapporte 50 ROY de plus. Trois minutes par coup, sinon la partie est perdue.', 'moins de trois coups chacun'],
 };
-const HOUSE = ['blackjack', 'roulette', 'baccarat', 'mines', 'dice', 'slots', 'cascade', 'pont', 'hilo', 'crash', 'bourse']; // contre la banque ; les autres se jouent entre membres
+const HOUSE = ['blackjack', 'roulette', 'baccarat', 'mines', 'dice', 'slots', 'cascade', 'pont', 'poulet', 'hilo', 'crash', 'bourse']; // contre la banque ; les autres se jouent entre membres
 const SHARED = ['poker', 'chaos', 'casse', 'pfc', 'echecs', 'puissance4'];
 const DUELS = ['pfc', 'echecs', 'puissance4'];
 const lucky = (k) => jackpots.GAMES.includes(k); // jeu où un jackpot peut tomber
@@ -37,11 +38,11 @@ const lucky = (k) => jackpots.GAMES.includes(k); // jeu où un jackpot peut tomb
 // ---------- affiches ----------
 const playing = (n) => (n ? `${fr(n)} en jeu` : '');
 function poster(k, live = {}) {
-  const [name, hook] = GAMES[k];
+  const [name, hook, short] = GAMES[k];
   const kind = `${HOUSE.includes(k) ? 'maison' : 'potes'}${DUELS.includes(k) ? ' duel' : ''}`;
   return `<li data-kind="${kind}" data-name="${esc(name)}"><a class="cs-poster cs-poster-${k}" href="/casino?jeu=${k}">
       <img src="/static/casino-${k}.webp?v=${ASSET_V}" alt="" width="800" height="1000">${lucky(k) ? '<span class="cs-tag">Jackpot</span>' : ''}
-      <span class="cs-poster-text"><b>${name.replaceAll('-', ' ')}</b></span>
+      <span class="cs-poster-text"><b>${(k === 'slots' || k === 'hilo' ? short : name).replaceAll('-', ' ')}</b></span>
     </a><p class="cs-under"><span>${hook}</span><span class="cs-live" data-live="${k}"${live[k] ? '' : ' hidden'}>${playing(live[k])}</span></p></li>`;
 }
 function row(title, glyph, keys, live) {
@@ -88,7 +89,7 @@ function counters(now) {
   return `<div class="jk-pot jk-mega" data-jackpot="jackpot"><h2>Jackpot</h2>
         <p class="jk-num" role="img" aria-label="${fr(n)} ROY"><span>${[...fr(n)].map((c) => (c.trim() ? `<i>${c}</i>` : `<span>${c}</span>`)).join('')}</span><img src="/static/roy.png" alt=""></p></div>`;
 }
-const AT = { mines: 'aux mines', pont: 'au pont', roulette: 'à la roulette', blackjack: 'au blackjack', cascade: 'à la cascade', hilo: 'à plus haut ou plus bas' };
+const AT = { mines: 'aux mines', pont: 'au pont', poulet: 'à Poulet Pressé', roulette: 'à la roulette', blackjack: 'au blackjack', cascade: 'à la cascade', hilo: 'à plus haut ou plus bas' };
 const ago = (at) => { const min = Math.floor((Date.now() - at) / 60_000); return min < 1 ? 'à l’instant' : min < 60 ? `il y a ${min} min` : min < 1440 ? `il y a ${Math.floor(min / 60)} h` : `il y a ${Math.floor(min / 1440)} j`; };
 // last : dernier gagnant { id, name, avatar, amount, game, at }, sans id ni nom s'il est en opt-out.
 function jackpotBand(now, last) {
@@ -238,7 +239,7 @@ function roomPage({ user, demo, jeu, state, rules, salle }) {
 }
 
 // Blackjack, mines, cascade, pont, plus haut ou plus bas et crash : contre la banque.
-const RETURNS = { blackjack: '99,4 %', mines: '97 %', cascade: '97 %', dice: '97 %', slots: '96 %', pont: '97 %', hilo: '97 %', crash: '97 %' };
+const RETURNS = { blackjack: '99,4 %', mines: '97 %', cascade: '97 %', dice: '97 %', slots: '96 %', pont: '97 %', poulet: '97 %', hilo: '97 %', crash: '97 %' };
 // La boutique : pas de table ni de mise, des étals. site/public/boutique.js les remplit.
 function shopPage({ user, demo, state }) {
   const shelfBox = (id, glyph, title) => `<section class="sh-box sh-${id}"><h2>${icon(glyph)} ${title}</h2>${id === 'titles' ? '<ul data-titles></ul>' : `<div data-${id}></div>`}</section>`;
@@ -271,6 +272,7 @@ function casino(page) {
     : jeu === 'crash' ? `<label class="cs-option cs-auto"><span>Encaissement auto <small>facultatif</small></span>
       <span class="cs-field"><input name="auto" inputmode="decimal" autocomplete="off" maxlength="6" placeholder="à la main"><b aria-hidden="true">×</b></span></label>`
     : jeu === 'slots' ? '<input type="hidden" name="machine">'
+    : jeu === 'poulet' ? `<fieldset class="cs-seg cs-levels"><legend>Difficulté</legend><div>${Object.entries(rules.poulet.levels).map(([v, l]) => `<label><input type="radio" name="risque" value="${v}"${v === rules.poulet.preset ? ' checked' : ''}><span>${l.label}</span></label>`).join('')}</div></fieldset>`
     : jeu === 'dice' ? diceOption()
     : jeu === 'cascade' ? `<fieldset class="cs-seg"><legend>Risque</legend><div>${Object.entries(rules.cascade.labels).map(([v, label]) => `<label><input type="radio" name="risque" value="${v}"${v === rules.cascade.risk ? ' checked' : ''}><span>${label}</span></label>`).join('')}</div></fieldset>` : '';
   const panel = `

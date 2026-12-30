@@ -22,6 +22,7 @@ const blackjack = require('../src/blackjack');
 const mines = require('../src/mines');
 const cascade = require('../src/cascade');
 const pont = require('../src/pont');
+const poulet = require('../src/poulet');
 const hilo = require('../src/hilo');
 const baccarat = require('../src/baccarat');
 const crash = require('../src/crash');
@@ -47,7 +48,7 @@ const slots = require('../src/slots');
 const dice = require('../src/dice');
 
 const { WEB } = crash;
-const ENGINES = { blackjack, mines, cascade, dice, slots, pont, hilo, crash };
+const ENGINES = { blackjack, mines, cascade, dice, slots, pont, poulet, hilo, crash };
 // Une seule table chacun, commune à Discord et au site.
 const ROOMS = { casse: heist.createCasse, roulette: wheel.createRoulette, baccarat: punto.createBaccarat, poker: cards.createPoker, chaos: shed.createChaos, bourse: market.createBourse, boutique: shop.createBoutique };
 const GAMES = [...Object.keys(ENGINES), ...Object.keys(ROOMS), ...duels.GAMES];
@@ -106,6 +107,12 @@ const VIEWS = {
     mult: g.steps.length ? pont.multiplier(g.steps.length) : 1,
     ...(done(g) ? { solid: g.solid, fell: g.result.fell } : {}),
   }),
+  poulet: (g) => ({
+    level: g.level, steps: g.steps, cash: poulet.cashValue(g), deadline: g.deadline,
+    mult: g.steps ? poulet.multiplier(g.level, g.steps) : 1,
+    next: g.steps < poulet.LEVELS[g.level].lanes ? poulet.multiplier(g.level, g.steps + 1) : null,
+    ...(done(g) ? { hit: g.hit } : {}), // la voie du camion n'arrive qu'à la fin
+  }),
   hilo: (g) => ({
     cards: g.cards, picks: g.picks.length, cash: hilo.cashValue(g), deadline: g.deadline, mult: hilo.multiplier(g),
     sides: Object.fromEntries(['up', 'down'].map((s) => [s, { label: hilo.choice(hilo.current(g), s), mult: hilo.multiplier(g, s), wins: hilo.wins(hilo.current(g), s) }])),
@@ -141,6 +148,7 @@ const MOVES = {
   slots: {},
   mines: { case: (id, user, b) => mines.reveal(id, user, int(b.n)), encaisser: (id, user) => mines.cashOut(id, user) },
   pont: { pas: (id, user, b) => pont.step(id, user, b.cote === 'L' ? 'L' : b.cote === 'R' ? 'R' : ''), encaisser: (id, user) => pont.cashOut(id, user) },
+  poulet: { avancer: (id, user, b) => poulet.step(id, user, Number.isInteger(b.de) ? b.de : null), encaisser: (id, user) => poulet.cashOut(id, user) },
   hilo: { choisir: (id, user, b) => hilo.guess(id, user, String(b.cote)), encaisser: (id, user) => hilo.cashOut(id, user) },
   blackjack: {
     tirer: (id, user) => blackjack.hit(id, user), rester: (id, user) => blackjack.stand(id, user),
@@ -219,7 +227,7 @@ function createCasino({ person = () => ({}), players: everyone = () => [], disco
   const pots = () => Object.fromEntries(economy.jackpotsNow().map((j) => [j.key, j.amount])); // { mega, petit } ; vide : pas de jackpot
   // Plus grosse mise que la banque accepte au jeu ouvert, affichée sous le champ : un nombre, ou un par nombre de mines ou par risque.
   const most = {
-    blackjack: () => blackjack.maxStake(), pont: () => pont.maxStake(), hilo: () => hilo.maxStake(),
+    blackjack: () => blackjack.maxStake(), pont: () => pont.maxStake(), poulet: () => Object.fromEntries(Object.keys(poulet.LEVELS).map((k) => [k, poulet.maxStake(k)])), hilo: () => hilo.maxStake(),
     mines: () => Object.fromEntries(Array.from({ length: mines.MAX_MINES - mines.MIN_MINES + 1 }, (_, i) => [mines.MIN_MINES + i, mines.maxStake(mines.MIN_MINES + i)])),
     slots: () => slots.maxBet(),
     dice: () => economy.maxWin(), // la page en tire la mise max selon la chance réglée
@@ -252,10 +260,11 @@ function createCasino({ person = () => ({}), players: everyone = () => [], disco
     const bet = economy.parseBet(b.mise, economy.balance(user.id), blackjack.MAX_BET) ?? -1;
     const base = { userId: user.id, channelId: WEB, bet };
     const res = await economy.charge(user.id, jeu, () => (jeu === 'crash' ? crash.open({ ...base, auto: crash.parseAuto(b.auto) })
-      : ENGINES[jeu].start(jeu === 'mines' ? { ...base, mines: int(b.mines) } : jeu === 'cascade' ? { ...base, risk: String(b.risque) } : jeu === 'dice' ? { ...base, chance: int(b.chance), over: String(b.dessus) !== '0' } : jeu === 'slots' ? { ...base, machine: String(b.machine) } : base)));
+      : ENGINES[jeu].start(jeu === 'mines' ? { ...base, mines: int(b.mines) } : jeu === 'cascade' ? { ...base, risk: String(b.risque) } : jeu === 'dice' ? { ...base, chance: int(b.chance), over: String(b.dessus) !== '0' } : jeu === 'slots' ? { ...base, machine: String(b.machine) } : jeu === 'poulet' ? { ...base, level: String(b.risque) } : base)));
     if (res.reason === 'bank' && res.max > 0 && jeu === 'slots') return { ...res, error: `La banque ne suit pas plus de ${economy.fmt(res.max)} de mise aux machines à sous en ce moment : mise moins, ou joue avec 0.` };
     if (res.reason === 'bank' && res.max > 0 && jeu === 'dice') return { ...res, error: `À cette chance, la banque ne suit pas plus de ${economy.fmt(res.max)} de mise en ce moment : mise moins, augmente ta chance, ou joue avec 0.` };
     if (res.reason === 'chance') return { ...res, error: 'Chance entre 1 et 95 %.' };
+    if (res.reason === 'level') return { ...res, error: 'Choisis une difficulté.' };
     if (res.reason === 'machine') return { ...res, error: 'Choisis une machine.' };
     if (res.reason === 'bank' && res.max > 0) return { ...res, error: `À ce risque, la banque ne suit pas plus de ${economy.fmt(res.max)} de mise en ce moment : mise moins, baisse le risque, ou joue avec 0.` };
     if (res.ok) {
@@ -383,7 +392,7 @@ function createCasino({ person = () => ({}), players: everyone = () => [], disco
       mine: all.filter((r) => r.id === user.id).slice(0, FEED).map(line),
       bank: economy.bank(), jackpots: pots(),
       live: {
-        ...Object.fromEntries(Object.entries({ blackjack, mines, pont, hilo, pfc, echecs, puissance4 }).map(([k, m]) => [k, m.live()])),
+        ...Object.fromEntries(Object.entries({ blackjack, mines, pont, poulet, hilo, pfc, echecs, puissance4 }).map(([k, m]) => [k, m.live()])),
         crash: round && !done(round) ? round.players.size : 0, roulette: wheelRound ? wheelRound.players.size : 0, baccarat: dealRound ? dealRound.players.size : 0,
         poker: cards ? poker.seated(cards).length : 0, chaos: mess ? mess.seats.length : 0, casse: crew ? crew.players.size : 0, boutique: pluie.current()?.state === 'open' ? 1 : 0,
       },
@@ -435,6 +444,7 @@ const RULES = {
   cascade: { rows: cascade.ROWS, risk: cascade.DEFAULT_RISK, slots: Object.fromEntries(Object.keys(cascade.RISKS).map((k) => [k, cascade.slots(k)])), labels: Object.fromEntries(Object.entries(cascade.RISKS).map(([k, r]) => [k, r.label])) },
   dice: { min: dice.MIN_CHANCE, max: dice.MAX_CHANCE, preset: dice.DEFAULT_CHANCE },
   mines: { cells: mines.CELLS, min: mines.MIN_MINES, max: mines.MAX_MINES, start: mines.DEFAULT_MINES, first: Array.from({ length: mines.MAX_MINES }, (_, i) => mines.multiplier(i + 1, 1)) },
+  poulet: { preset: poulet.DEFAULT_LEVEL, levels: Object.fromEntries(Object.entries(poulet.LEVELS).map(([k, l]) => [k, { label: l.label, chance: Math.round((l.safe / poulet.DRAW) * 100), mults: Array.from({ length: l.lanes }, (_, i) => poulet.multiplier(k, i + 1)) }])) },
   pont: { mults: Array.from({ length: pont.STEPS }, (_, i) => pont.multiplier(i + 1)) },
   duel: duels.RULES,
   casse: heist.RULES,

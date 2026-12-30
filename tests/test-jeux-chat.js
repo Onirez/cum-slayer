@@ -48,7 +48,7 @@ ok(/\b0 à 10000/.test(f.launch.blackjack.mise) && 'membre' in f.launch.pfc && '
 ok(f.author.casino && f.author.casino.mines.bilan === 200 && f.author.casino.mines.meilleur_multiplicateur === 3 && !f.others[0].casino, 'bilan casino de l\'auteur');
 ok(/gagnée ou perdue/.test(f.rules.jackpot) && 'jackpot' in f.jackpots && j.wantsGames('il est à combien le jackpot ?'), 'jackpots : règle et montants dans le payload');
 ok(/le gagnant empoche/.test(f.launch.pfc.mise) && !/ajouter|retirer/.test(f.launch.roy.sous_commande) && /mises rendues/.test(f.rules.duels), 'mise de duel dans les options, aucune commande pour créer ou retirer des ROY');
-ok(JSON.stringify(f).length < 15_100, `champ games compact (${JSON.stringify(f).length} caractères)`);
+ok(JSON.stringify(f).length < 15_500, `champ games compact (${JSON.stringify(f).length} caractères)`);
 
 // ---- champ game d'act.sh ----
 const stdin = (game, extra = {}) => JSON.stringify({ channel_id: 'c1', message_id: 'm1', reply: 'Allez.', game, ...extra });
