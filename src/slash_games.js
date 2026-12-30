@@ -403,7 +403,7 @@ function createGames({ client, log, slashAllowed }) {
     }
     const ids = commandIds.get(guildId);
     if (!ids) return message;
-    const link = (t) => t.replace(/`\/([a-z-]+)( [a-z-]+)?`/g, (all, name, sub = '') => (ids.has(name) ? `</${name}${sub}:${ids.get(name)}>` : all));
+    const link = (t) => t.replace(/`\/([a-z0-9-]+)( [a-z-]+)?`/g, (all, name, sub = '') => (ids.has(name) ? `</${name}${sub}:${ids.get(name)}>` : all));
     return { ...message, components: v2.mapText(message.components, link) };
   }
   const balanceOpts = async (guildId, id, who, claimed = null, tab = 'solde') => duelOpts(await linked(economy.balanceMessage(id, who, undefined, claimed, tab), guildId));

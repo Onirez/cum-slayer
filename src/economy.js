@@ -1138,11 +1138,11 @@ const PARTY = ['/reflexe', '/qui-a-dit']; // lignes courtes : une commande coup�
 // who = { name, avatar } : nom et avatar en petite icône en haut (une vignette, sur PC, rétrécirait toute la grille).
 // claimed = quotidien (claimDaily) ou prêt ({ loan: true }) pris à l'instant avec le bouton, rappelé sous le solde.
 // En Components V2 (demandé par le créateur le 29 déc. 2026), en onglets sur le même message (demandé le même jour : trop d'un
-// bloc) : Solde (l'essentiel et la couronne), Stats (casino, courbe, puis les à-côtés), Jeux (commandes, jackpot).
+// bloc) : Solde (l'essentiel et la couronne), Stats (casino, courbe, bouton « Bonus »), Jeux (commandes, jackpot).
 const SHOP_BUTTON_RE = /^cum:boutique$/;
-const TAB_BUTTON_RE = /^cum:vue:(stats|jeux):(\d+)$/; // l'onglet Solde est BACK_BUTTON_RE, comme « Retour »
+const TAB_BUTTON_RE = /^cum:vue:(stats|bonus|jeux):(\d+)$/; // l'onglet Solde est BACK_BUTTON_RE, comme « Retour »
 const TABS = [['solde', 'Solde', '🪙'], ['stats', 'Stats', '📊'], ['jeux', 'Jeux', '🎮']];
-const tabRow = (id, on) => v2.row(...TABS.map(([key, label, emoji]) => ({ type: 2, style: key === on ? 1 : 2, label, emoji: { name: emoji }, custom_id: key === 'solde' ? `cum:solde:${id}` : `cum:vue:${key}:${id}` })));
+const tabRow = (id, on) => v2.row(...TABS.map(([key, label, emoji]) => ({ type: 2, style: key === on || (on === 'bonus' && key === 'stats') ? 1 : 2, label, emoji: { name: emoji }, custom_id: key === 'solde' ? `cum:solde:${id}` : `cum:vue:${key}:${id}` })));
 function balanceMessage(userId, who = null, now = Date.now(), claimed = null, tab = 'solde') {
   const doc = load(); const p = doc.players[userId] || { daily: null };
   const closed = closedFor(userId); // solde inconnu : on dit pourquoi, pas 0
@@ -1156,9 +1156,10 @@ function balanceMessage(userId, who = null, now = Date.now(), claimed = null, ta
     ...(title ? [v2.section(face, `### ${title}`, name)] : [v2.section(face, name, closed || `# ${fmt(balance(userId, doc))} ${UNIT}`)]),
     tabRow(userId, tab), v2.sep(), ...parts,
   ]);
-  if (tab === 'stats') {
-    const casino = casinoField(userId);
-    const curve = closed ? null : curveButton(userId);
+  // Les à-côtés des stats ont leur vue sur le même message, avec « Retour » (demandé par le créateur le 30 déc. 2026, comme la
+  // courbe) : dessous, l'embed était trop grand. L'onglet allumé reste Stats.
+  const view = (label, emoji, to) => ({ type: 2, style: 2, label, emoji: { name: emoji }, custom_id: `cum:vue:${to}:${userId}` });
+  if (tab === 'bonus') {
     const talked = p.talkDay === parisDay(now) ? p.talk || 0 : 0;
     const crown = [
       level > 1 ? `${crownIcon(level)} ${perksText(level)}` : null,
@@ -1166,10 +1167,15 @@ function balanceMessage(userId, who = null, now = Date.now(), claimed = null, ta
       p.joker ? `🃏 **Joker** · ${Number(p.joker) > 1 ? `${Number(p.joker)} prêts, chacun sauve` : 'prêt, il sauve'} ta série une fois` : null,
     ];
     const extras = [closed || !home ? null : `💬 **En parlant** · ${fmt(talked)} / ${fmt(TALK_DAILY_CAP)} ${UNIT} aujourd'hui`, ...extraLines.map((line) => line(userId, now))];
+    return page('🎁 Bonus', ...([...crown, ...extras].some(Boolean) ? [v2.text(...crown), v2.text(...extras)] : [v2.text('-# Rien pour le moment.')]),
+      v2.row(view('Retour', '↩️', 'stats')));
+  }
+  if (tab === 'stats') {
+    const casino = casinoField(userId);
+    const curve = closed ? null : curveButton(userId);
     return page('📊 Statistiques',
-      ...(casino ? [v2.section(curve, ...casino.head), ...casino.groups.map((group) => v2.text(group)), v2.text('-# Records et détails d\'un jeu : `/roy stats`')]
-        : [v2.section(curve, '-# Pas encore de partie au casino.')]),
-      ...([...crown, ...extras].some(Boolean) ? [v2.sep(), v2.text(...crown), v2.text(...extras)] : []));
+      ...(casino ? [v2.section(curve, ...casino.head), ...casino.groups.map((group) => v2.text(group)), v2.section(view('Bonus', '🎁', 'bonus'), '-# Records et détails d\'un jeu : `/roy stats`')]
+        : [v2.section(curve, '-# Pas encore de partie au casino.'), v2.section(view('Bonus', '🎁', 'bonus'), '-# Couronne, cashback et autres à-côtés')]));
   }
   if (tab === 'jeux') {
     const [pot] = jackpotsNow(doc);
