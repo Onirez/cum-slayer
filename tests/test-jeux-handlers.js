@@ -302,13 +302,13 @@ const onlyCurve = (m) => buttons(m).every((b) => /^cum:(courbe:|boutique$|vue:|s
 
   // /roy et /braquage
   const sub = (user, name, subName, target = null) => ({ ...cmd(user, name), options: { getSubcommand: () => subName, getUser: () => target, getMember: () => (target ? {} : null), getInteger: () => null, getString: () => null } });
-  client.application = { commands: { fetch: async () => new Map([['77', { name: 'roy', id: '77' }]]) } };
+  client.application = { commands: { fetch: async () => new Map([['77', { name: 'roy', id: '77' }], ['78', { name: 'puissance4', id: '78' }]]) } };
   client.emit('interactionCreate', sub(A, 'roy', 'solde'));
   await wait();
   assert.ok(/ ROY/.test(txt(last().reply)) && last().reply.flags === 32768, '/roy solde : public');
   client.emit('interactionCreate', button(A, `cum:vue:jeux:${A}`));
   await wait();
-  assert.ok(txt(last().update).includes('</roy jackpot:77>') && txt(last().update).includes('</roy classement:77>') && txt(last().update).includes('`/blackjack`') && !/Quotidien\*\*/.test(txt(last().update)), '/roy solde, onglet Jeux : commandes connues cliquables, les autres en texte');
+  assert.ok(txt(last().update).includes('</roy jackpot:77>') && txt(last().update).includes('</roy classement:77>') && txt(last().update).includes('</puissance4:78>') && txt(last().update).includes('`/blackjack`') && !/Quotidien\*\*/.test(txt(last().update)), '/roy solde, onglet Jeux : commandes connues cliquables, les autres en texte');
   client.emit('interactionCreate', button(A, `cum:solde:${A}`));
   await wait();
   assert.ok(/Quotidien\*\*/.test(txt(last().update)) && !txt(last().update).includes('/blackjack'), '/roy solde : retour à l\'onglet Solde');
