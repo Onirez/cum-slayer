@@ -1174,7 +1174,7 @@ function balanceMessage(userId, who = null, now = Date.now(), claimed = null, ta
     const casino = casinoField(userId);
     const curve = closed ? null : curveButton(userId);
     return page('📊 Statistiques',
-      ...(casino ? [v2.section(curve, ...casino.head), ...casino.groups.map((group) => v2.text(group)), v2.section(view('Bonus', '🎁', 'bonus'), '-# Records et détails d\'un jeu : `/roy stats`')]
+      ...(casino ? [v2.section(curve, ...casino.head), ...casino.groups.map((group) => v2.text(group)), v2.section(view('Bonus', '🎁', 'bonus'), '-# Records et détails : `/roy stats`')]
         : [v2.section(curve, '-# Pas encore de partie au casino.'), v2.section(view('Bonus', '🎁', 'bonus'), '-# Couronne, cashback et autres à-côtés')]));
   }
   if (tab === 'jeux') {
