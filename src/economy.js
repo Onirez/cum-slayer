@@ -935,7 +935,7 @@ const RULE = '━'.repeat(16); // séparateur : sous le total du casino, avant l
 const SHORT_NAMES = { pont: 'Pont', hilo: 'Haut/bas' };
 const cardName = (k) => `${gameIcon(k)} ${SHORT_NAMES[k] || gameName(k)}`;
 // Casino : le total, puis les jeux en gain et les jeux en perte, du plus gros au plus petit, une ligne courte chacun (demandé par le
-// créateur le 30 déc. 2026, une ligne chargée par jeu passait à la ligne sur téléphone ; parties et records : /roy stats). null si
+// créateur le 30 déc. 2026, une ligne chargée par jeu passait à la ligne sur téléphone ; records : /roy stats). null si
 // aucune partie.
 function casinoField(id) {
   const casino = casinoOf(id);
@@ -944,7 +944,7 @@ function casinoField(id) {
   const games = keys.reduce((t, k) => t + casino[k].games, 0);
   const net = keys.reduce((t, k) => t + casino[k].net, 0);
   const group = (title, list, sign) => (list.length
-    ? [title, ...list.sort((a, b) => sign * (casino[b].net - casino[a].net)).map((k) => `${cardName(k)} **${signedMoney(casino[k].net)}** ${UNIT}`)].join('\n') : null);
+    ? [title, ...list.sort((a, b) => sign * (casino[b].net - casino[a].net)).map((k) => `${k === 'slots' ? `${gameIcon(k)} Slots` : cardName(k)} **${signedMoney(casino[k].net)}** ${UNIT} · ${plural(casino[k].games, 'partie')}`)].join('\n') : null);
   return {
     head: ['**🎰 Bilan casino**', `## ${signedMoney(net)} ${UNIT}`, `-# ${plural(games, 'partie')}`],
     groups: [group('📈 **En gain**', keys.filter((k) => casino[k].net >= 0), 1), group('📉 **En perte**', keys.filter((k) => casino[k].net < 0), -1)],
@@ -1167,7 +1167,7 @@ function balanceMessage(userId, who = null, now = Date.now(), claimed = null, ta
     ];
     const extras = [closed || !home ? null : `💬 **En parlant** · ${fmt(talked)} / ${fmt(TALK_DAILY_CAP)} ${UNIT} aujourd'hui`, ...extraLines.map((line) => line(userId, now))];
     return page('📊 Statistiques',
-      ...(casino ? [v2.section(curve, ...casino.head), ...casino.groups.map((group) => v2.text(group)), v2.text('-# Parties et records d\'un jeu : `/roy stats`')]
+      ...(casino ? [v2.section(curve, ...casino.head), ...casino.groups.map((group) => v2.text(group)), v2.text('-# Records et détails d\'un jeu : `/roy stats`')]
         : [v2.section(curve, '-# Pas encore de partie au casino.')]),
       ...([...crown, ...extras].some(Boolean) ? [v2.sep(), v2.text(...crown), v2.text(...extras)] : []));
   }
