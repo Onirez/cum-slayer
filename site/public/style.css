@@ -1746,6 +1746,9 @@ button.denied small { color: #330612; }
   .jk-win { animation: route-show .2s ease-out; }
   .jk-win > :is(.jk-star, .jk-num) { animation: cs-pop .5s var(--ease) both; }
   .jk-coin { animation: jk-rain var(--t) var(--w) linear infinite; }
+  /* La case se retourne dès l’appui, sans attendre la réponse, puis s’ouvre sur le résultat. */
+  .cs-tile.wait { animation: cs-turn .14s ease-in forwards; }
+  .cs-tile[data-kind="safe"] { animation: cs-flip .18s ease-out; }
   .cs-tile:is([data-kind="safe"], [data-kind="boom"]) :is(img, svg) { animation: cs-pop .34s var(--ease) both; }
   .cs-tile[data-kind="boom"], .cs-flight.boom { animation: cs-shake .38s linear; }
   .cs-pane[data-kind="here"] .cs-token { animation: cs-land .32s var(--ease) both; }
@@ -1762,6 +1765,14 @@ button.denied small { color: #330612; }
 @keyframes pf-shake { 50% { translate: 0 -34px; rotate: -7deg; } }
 @keyframes cs-land { from { translate: 0 -34px; scale: 1.2; } }
 @keyframes cs-fall { 25% { translate: 0 0; scale: 1; } to { translate: 0 30px; scale: .1; rotate: 200deg; opacity: 0; } }
+.cs-fx { position: fixed; inset: 0; z-index: 90; pointer-events: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .cs-stage.fx-win { animation: cs-win .75s ease-out; }
+  .cs-stage.fx-lose { animation: cs-lose .55s ease-out; }
+}
+@keyframes cs-win { 25% { box-shadow: inset 0 0 44px #ffd75e4d; } }
+@keyframes cs-lose { 20% { box-shadow: inset 0 0 44px #ff52795c; translate: -2px 0; } 45% { translate: 2px 0; } 70% { translate: -1px 0; } }
+@keyframes cs-turn { to { rotate: y 72deg; } }
 @keyframes cs-deal { from { translate: 180px -120px; rotate: 24deg; opacity: 0; } }
 @keyframes cs-flip { from { rotate: y 90deg; } }
 @keyframes p4-drop {

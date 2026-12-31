@@ -2,7 +2,7 @@
 // Baccarat : les deux mains et les trois camps. On touche un camp pour y poser un jeton ; le serveur (site/baccarat.js) retourne
 // les cartes une à une, et la page relit la table à intervalle court, car les autres misent d'ici ou de Discord.
 (() => {
-  const { h, fmt, signed, calm, write, purse, jailed, fresh, face, card, follow, betBox, casinoStats } = window.casinoKit;
+  const { h, fmt, signed, calm, write, purse, jailed, fresh, face, card, follow, betBox, casinoStats, fanfare } = window.casinoKit;
   const ORDER = ['joueur', 'egalite', 'banque'];
   const PAYS = { joueur: '×2', egalite: '×9', banque: '×1,95' };
   const KEEP_MS = 8000; // les jetons d'un tour fini restent ce temps-là sur le tapis
@@ -51,7 +51,7 @@
     let queue = []; // jetons posés, pas encore partis : [camp, montant]
     let sent = []; // partis, réponse pas encore reçue
     let again = null; // dernières mises jouées, pour les refaire
-    const room = follow(el, 'baccarat', { draw, panel, took, pace: (g) => (g?.state === 'deal' ? 450 : g ? 900 : 3000) });
+    const room = follow(el, 'baccarat', { draw, panel, took, pace: (g) => (g?.state === 'deal' ? 400 : g ? 500 : 2000) });
     const act = (body) => room.act(body).then(send);
     const money = purse(room.state.me, act);
     const chip = betBox(form, 'baccarat', () => ({ min: 0, max: rules.maxBet, balance: room.state.me.balance }), () => { write(say, ''); panel(); });
@@ -71,7 +71,7 @@
       if (a && b?.state === 'done' && a.state !== 'done' && seenDone !== b.id) {
         seenDone = b.id;
         const me = mineIn(b);
-        if (me) window.sfx.result(me.payout - me.stake, me.stake, { lost: !me.bets.some(([k]) => k === b.winner) && b.winner !== 'egalite' });
+        if (me) fanfare(me.payout - me.stake, me.stake, { lost: !me.bets.some(([k]) => k === b.winner) && b.winner !== 'egalite' });
       }
     }
     function lay(key) {

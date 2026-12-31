@@ -2,7 +2,7 @@
 // Casse de la banque : dessine l'équipe et chaque étape, et envoie les intentions du joueur à /casino/api. Le serveur
 // (site/casse.js) vérifie tout ; la page relit le casse à intervalle court, car les autres jouent d'ici ou de Discord.
 (() => {
-  const { h, fmt, signed, store, write, purse, broke, fresh, face, follow, betBox } = window.casinoKit;
+  const { h, fmt, signed, store, write, purse, broke, fresh, face, follow, betBox, fx } = window.casinoKit;
   // Planche d'objets /static/casse.webp, 7 par ligne.
   const OBJECTS = ['cerveau', 'hacker', 'bras', 'chauffeur', 'porte', 'aeration', 'egouts', 'parking', 'toit', 'foncer', 'ruelles', 'lacher', 'partager', 'surveiller',
     'trahir', 'chien', 'courant', 'badge', 'garde', 'reserve', 'helico', 'chaud', 'froid', 'alarme', 'sac'];
@@ -37,7 +37,7 @@
     let role = store.get('casse:role') || 'cerveau';
     let refusal = ''; // raison affichée de ne pas pouvoir jouer (prison, coffre sous bonne garde…)
 
-    const room = follow(el, 'casse', { draw, panel, took, pace: (g) => (!g ? 4000 : g.inside ? 900 : 1500) });
+    const room = follow(el, 'casse', { draw, panel, took, pace: (g) => (!g ? 4000 : g.inside ? 500 : 1000) });
     const { act } = room;
     let { state } = room;
     const play = (action, more) => () => act({ action, id: state.game.id, ...more });
@@ -68,7 +68,7 @@
         if (g.state === 'done') {
           const mine = g.result.rows.find((r) => r.id === user);
           if (g.result.outcome === 'fail') window.sfx.play('alarm');
-          else if (mine) window.sfx.play(mine.net > 0 ? 'cash' : mine.net < 0 ? 'lose' : 'push', { at: 0.5 });
+          else if (mine) { window.sfx.play(mine.net > 0 ? 'cash' : mine.net < 0 ? 'lose' : 'push', { at: 0.5 }); fx.end(mine.net, 0, { at: 0.5 }); }
         } else if (g.state === 'imprevu') window.sfx.play('alert');
         else if (a.state === 'lobby') window.sfx.play('launch');
       }

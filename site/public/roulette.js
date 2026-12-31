@@ -2,7 +2,7 @@
 // Roulette : la roue, le tapis et les jetons. Chaque jeton posé part tout de suite à /casino/api ; le serveur (site/roulette.js) tire
 // le numéro quand la bille part, et la page relit la table à intervalle court, car les autres misent d'ici ou de Discord.
 (() => {
-  const { h, img, fmt, signed, calm, write, purse, jailed, fresh, face, follow, betBox, casinoStats, party, wonNames, wonSum } = window.casinoKit;
+  const { h, img, fmt, signed, calm, write, purse, jailed, fresh, face, follow, betBox, casinoStats, party, wonNames, wonSum, fanfare } = window.casinoKit;
   const ROW = ['manque', 'pair', 'rouge', 'noir', 'impair', 'passe'];
   const TURN = 20; // vitesse du plateau, en degrés par seconde
   const TRACK = 0.77; // rayon de la piste, puis des cases, en part du rayon de la roue
@@ -61,7 +61,7 @@
     let queue = []; // jetons posés, pas encore partis : [case, montant]
     let sent = []; // partis, réponse pas encore reçue
     let again = null; // dernières mises jouées, pour les refaire
-    const room = follow(el, 'roulette', { draw, panel, took, pace: (g) => (g ? 900 : 3000) });
+    const room = follow(el, 'roulette', { draw, panel, took, pace: (g) => (g ? 500 : 2000) });
     const act = (body) => room.act(body).then(send);
     const money = purse(room.state.me, act);
     const chip = betBox(form, 'roulette', () => ({ min: 0, max: rules.maxBet, balance: room.state.me.balance }), () => { write(say, ''); panel(); });
@@ -81,7 +81,7 @@
       if (a && b?.state === 'done' && a.state !== 'done') {
         const me = mineIn(b);
         if (!me) window.sfx.play('bell');
-        else window.sfx.result(me.payout - me.stake, me.stake, { lost: !me.bets.some(([k]) => covers(k, b.n)), jackpot: Boolean(me.jackpots) });
+        else fanfare(me.payout - me.stake, me.stake, { lost: !me.bets.some(([k]) => covers(k, b.n)), jackpot: Boolean(me.jackpots) });
       }
     }
     function lay(key) {

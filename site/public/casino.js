@@ -27,10 +27,57 @@
   // Une partie à plusieurs est relue sans arrêt : on ne refait un bloc que s'il change, sinon un clic en cours serait perdu.
   const shown = new WeakMap();
   const fresh = (node, ...key) => { const k = JSON.stringify(key); if (shown.get(node) === k) return false; shown.set(node, k); return true; };
+  // N'écrit que ce qui change : réécrire le même texte fait recalculer les styles de toute la page.
+  const setText = (node, text) => { if (node.textContent !== text) node.textContent = text; };
   // La couronne du membre en pastille sur sa photo.
   const badge = (level) => (level ? img(`crown-${level}.png`, 'crown-badge') : null);
   const face = (p, cls = '') => (p?.ai ? h('span', { class: `du-face ${cls}` }, img('avatar.jpg')) : p?.avatar ? h('span', { class: `du-face ${cls}` }, h('img', { src: p.avatar, alt: '' }), badge(p.crown))
     : h('span', { class: `du-face ini ${cls}` }, p?.name ? Array.from(p.name)[0].toUpperCase() : '?', badge(p?.crown)));
+  // ---------- effets : quelques particules par-dessus la table (slotfx.js), rien en continu ni pour qui demande moins d'animations ----------
+  const fx = (() => {
+    let host = null;
+    let api = null;
+    function layer() {
+      if (calm.matches) return null;
+      if (!host?.isConnected) { host = h('div', { class: 'cs-fx', 'aria-hidden': 'true' }); document.body.append(host); api = window.slotFx.stage(host); }
+      return api;
+    }
+    // Un éclat au centre d'un élément, avec une onde si on donne sa couleur. SIZE : la taille de tous les effets.
+    const SIZE = 0.65;
+    function pop(el, { n = 14, speed = 210, size = 6, up = 0, ...options }, ring) {
+      const f = el?.isConnected && layer();
+      if (!f) return;
+      const [x, y] = f.at(el);
+      if (ring) f.ring(x, y, ring, 190 * SIZE, 2.5);
+      f.burst(x, y, { ...options, n: Math.round(n * 0.75), speed: speed * SIZE, size: size * SIZE, up: up * SIZE });
+    }
+    function glow(stage, cls) {
+      stage.classList.remove('fx-win', 'fx-lose');
+      stage.getBoundingClientRect(); // relance l'animation
+      stage.classList.add(cls);
+      setTimeout(() => stage.classList.remove(cls), 800);
+    }
+    // Fin de partie : des pièces selon la taille du gain, ou un voile rouge. at : délai en secondes, comme le son.
+    function end(net, bet, { at = 0, lost = net < 0 } = {}) {
+      setTimeout(() => {
+        const stage = document.querySelector('.casino .cs-stage');
+        if (!stage) return;
+        if (net > 0) {
+          const big = bet ? net / bet : 0;
+          const target = stage.querySelector('.cs-hud, .cs-readout') || stage;
+          glow(stage, 'fx-win');
+          pop(target, { kind: 'coin', n: big >= 4 ? 34 : big >= 1 ? 20 : 10, speed: 300, size: 8, gravity: 620, up: 160, life: 1.1 }, '#ffd75e');
+          if (big >= 1) pop(target, { kind: 'confetti', colors: ['#ff8fc8', '#ffe228', '#7dff8a', '#8fd3ff'], n: big >= 4 ? 44 : 18, speed: 340, size: 5, up: 120, life: 1.2 });
+        } else if (lost) glow(stage, 'fx-lose');
+      }, at * 1000);
+    }
+    return { pop, end };
+  })();
+  // Le son de fin et ses effets.
+  const fanfare = (net, bet, options) => { window.sfx.result(net, bet, options); fx.end(net, bet, options); };
+  const sparks = { colors: ['#7dffb0', '#fff', '#ffd75e'], n: 14, speed: 190, size: 6, gravity: 160, life: 0.6 };
+  const shards = (colors) => ({ kind: 'shard', colors, n: 26, speed: 330, size: 9, gravity: 620, up: 90, life: 0.9 });
+
   // Mise saisie : « 1 000 », « 2k », « max » ; null si elle est illisible.
   function readBet(text, max) {
     const t = text.toLowerCase().replace(/[\s\u00a0\u202f]/g, '');
@@ -358,7 +405,7 @@
     return () => { const { min, max, balance } = limits(); const n = readBet(bet.value, Math.min(balance, max)); return n === null || n < min || n > max ? null : n; };
   }
 
-  window.casinoKit = { h, img, fmt, signed, store, calm, ask, write, purse, jailed, broke, fresh, face, readBet, card, follow, betBox, casinoStats, party, wonNames, wonSum, LOST };
+  window.casinoKit = { fx, fanfare, h, img, fmt, signed, store, calm, ask, write, purse, jailed, broke, fresh, face, readBet, card, follow, betBox, casinoStats, party, wonNames, wonSum, LOST };
 
   // ---------- la salle : parties récentes et compteurs « en jeu », relus tant que la page est regardée ----------
   const room = (() => {
@@ -509,7 +556,7 @@
       if (before && before.state !== 'done' && !state.game) tell('Le bot a redémarré : partie annulée, ta mise est rendue.', true);
       else tell(error || note || '', !ok);
       // Au dice, une manche finie en remplace une autre : c'est son numéro qui la dit nouvelle. La cascade fête à l'arrivée de la bille.
-      if (state.game?.state === 'done' && (before?.state !== 'done' || before.id !== state.game.id) && !game.spam) { ctx.rest(game.quick ? 150 : 700); party(ctx.stage, state.game.result.jackpots); }
+      if (state.game?.state === 'done' && (before?.state !== 'done' || before.id !== state.game.id) && !game.spam) { ctx.rest(game.quick ? 150 : 350); party(ctx.stage, state.game.result.jackpots); }
       ended(before, state.game);
       draw();
     }
@@ -520,11 +567,10 @@
       if (jeu === 'crash' || g?.state !== 'done' || sounded === g.id || (before?.id === g.id && before.state === 'done')) return;
       sounded = g.id;
       const { outcome, net, jackpots } = g.result;
-      if (outcome === 'boom') window.sfx.play('boom');
-      else if (outcome === 'fall') window.sfx.play('shatter');
+      if (outcome === 'boom' || outcome === 'fall') { window.sfx.play(outcome === 'boom' ? 'boom' : 'shatter'); fx.end(net, g.bet, { lost: true }); }
       else if (outcome === 'hit') return; // Poulet Pressé : le choc a déjà sonné, à l'impact
-      else if (['cash', 'cap', 'clear', 'cross'].includes(outcome) && net > 0 && !jackpots) window.sfx.play('cash');
-      else window.sfx.result(net, g.bet, { at: jeu === 'blackjack' ? 0.35 : 0, lost: ['lose', 'bust'].includes(outcome) || net < 0, jackpot: Boolean(jackpots) });
+      else if (['cash', 'cap', 'clear', 'cross'].includes(outcome) && net > 0 && !jackpots) { window.sfx.play('cash'); fx.end(net, g.bet); }
+      else fanfare(net, g.bet, { at: jeu === 'blackjack' ? 0.35 : 0, lost: ['lose', 'bust'].includes(outcome) || net < 0, jackpot: Boolean(jackpots) });
     }
     const money = purse(state.me, act);
 
@@ -556,7 +602,7 @@
       const top = most();
       const limit = form.querySelector('[data-limit]');
       if (limit) {
-        limit.textContent = top === null ? '' : `Mise max : ${fmt(top)}`;
+        setText(limit, top === null ? '' : `Mise max : ${fmt(top)}`);
         limit.classList.toggle('over', top !== null && (readBet(bet.value, top) ?? 0) > top);
       }
       const list = game.moves?.(state.game) || null;
@@ -578,7 +624,7 @@
           run: start, off: n === null || n > rules.maxBet || short || rest > 0,
         };
       }
-      go.textContent = main.text;
+      setText(go, main.text);
       go.classList.toggle('cash', Boolean(main.cash));
       go.classList.toggle('busy', busy);
       go.disabled = Boolean(main.off) || (busy && !main.now);
@@ -714,6 +760,9 @@
           const open = g?.picks.includes(n);
           const mine = over && g.board.includes(n);
           const kind = open ? 'safe' : mine ? (g.hit === n ? 'boom' : 'mine') : over ? 'rest' : '';
+          const turned = last === g?.id && tile.dataset.kind !== kind; // ouverte à l'instant, pas au chargement
+          if (turned && kind === 'safe') fx.pop(tile, sparks, '#59ffb0');
+          if (turned && kind === 'boom') fx.pop(tile, shards(['#ff6f8c', '#ffb36b', '#2a0f1c']), '#ff5279');
           if (tile.dataset.kind !== kind || last !== g?.id) {
             tile.dataset.kind = kind;
             tile.replaceChildren();
@@ -913,6 +962,8 @@
         window.sfx.play('pop');
         window.sfx.play('land', { at: 0.42 });
         if (!calm.matches) await wait(470);
+        const win = g.result.outcome === 'win';
+        fx.pop(die, { ...sparks, colors: win ? sparks.colors : ['#ff6f8c', '#fff'], n: win ? 16 : 8 }, win ? '#59ffb0' : '#ff5279');
       },
       draw(g) {
         pills();
@@ -1021,6 +1072,10 @@
         }
         falling.remove();
         flying -= 1;
+        const cup = cups[k].el;
+        const high = g.result.mult > 1;
+        cup.animate?.([{ translate: '0 0' }, { translate: '0 5px' }, { translate: '0 0' }], { duration: 220 });
+        fx.pop(cup, { ...sparks, colors: high ? ['#ffd75e', '#fff', '#ff8fc8'] : ['#9fd8ff', '#fff'], n: high ? 18 : 6, speed: high ? 220 : 110 }, high ? '#ffd75e' : null);
       },
       draw(g) {
         if (!g || g.state !== 'done') { if (!flying) idle(); return; }
@@ -1056,6 +1111,7 @@
     return {
       draw(g) {
         if (g && g.state === 'playing' && crossed?.id === g.id && g.steps.length > crossed.n) window.sfx.play('glass', { n: g.steps.length });
+        const crossedNow = Boolean(g) && crossed?.id === g.id; // suivie depuis la page, pas relue au chargement
         crossed = g ? { id: g.id, n: g.steps.length } : null;
         const over = g?.state === 'done';
         const at = g ? g.steps.length : -1;
@@ -1066,6 +1122,8 @@
             const fell = over && g.fell === s && i === at;
             const kind = fell ? 'fell' : walked ? (i === at - 1 && g.result?.fell == null ? 'here' : 'walked') : over ? (g.solid[i] === s ? 'solid' : 'weak') : '';
             if (pane.dataset.kind !== kind) {
+              if (g && crossedNow && kind === 'here') fx.pop(pane, { ...sparks, colors: ['#8fe6ff', '#fff', '#ffd75e'] }, '#8fe6ff');
+              if (g && crossedNow && kind === 'fell') fx.pop(pane, shards(['#bfefff', '#8fd3ff', '#fff']), '#bfefff');
               pane.dataset.kind = kind;
               pane.replaceChildren(...(kind === 'here' || kind === 'fell' ? [img('cum.png', 'cs-token')] : []));
             }
@@ -1118,9 +1176,11 @@
         const last = g ? g.cards[g.cards.length - 1] : null;
         const key = g ? `${g.id}:${g.cards.length}` : '';
         if (key !== seen) {
-          if (seen !== null && g) window.sfx.play('card');
+          const drew = seen !== null && g;
+          if (drew) window.sfx.play('card');
           seen = key;
           big.replaceChildren(card(last));
+          if (drew) { big.firstChild.classList.add('flip'); if (g.picks && g.result?.outcome !== 'lose') fx.pop(big, sparks, '#59ffb0'); }
           trail.replaceChildren(...(g ? g.cards.slice(0, -1).slice(-7) : []).map(card));
         }
         for (const { cote, el, name, odds } of sides) {
@@ -1246,6 +1306,8 @@
     let boomAt = 0;
     let drawn = 1; // multiplicateur affiché, celui qu'on paie au clic
     let counted = 0; // dernière seconde d'embarquement entendue
+    let asked = 0; // multiplicateur déjà porté sur le bouton
+    let area = { w: 0, h: 0 }; // taille du ciel, relue seulement quand elle change
     let seen = null; // manche déjà rendue en liste
     let sent = null; // clic parti, pas encore confirmé : { id, vu }
     const clock = () => performance.now() + skew;
@@ -1275,10 +1337,10 @@
         window.sfx.engine(null);
         window.sfx.play('boom', { vol: 0.8 });
         const p = mineIn(g);
-        if (p) window.sfx.result(p.payout - p.bet, p.bet, { at: 0.45, lost: p.cashed === null });
+        if (p) fanfare(p.payout - p.bet, p.bet, { at: 0.45, lost: p.cashed === null });
       }
       if (g?.state === 'done' && before && before.id === g.id && before.state !== 'done') {
-        ctx.rest(1200);
+        ctx.rest(600);
         if (!g.result.early && g.result.crash < 100) explode();
         ctx.reload(); // solde et bilan à jour
       }
@@ -1288,7 +1350,7 @@
 
     // Trajectoire : le temps en largeur, le multiplicateur en hauteur ; la vue recule quand ça monte.
     function view(t) {
-      const w = canvas.clientWidth; const hgt = canvas.clientHeight;
+      const { w, h: hgt } = area;
       const pad = { l: 66, r: Math.max(52, w * 0.12), t: 46, b: 36 };
       const tMax = Math.max(6000, t);
       const mMax = Math.max(1.9, 2 ** (t / DOUBLE_MS));
@@ -1358,40 +1420,41 @@
     function frame() {
       cancelAnimationFrame(raf);
       const g = ctx.game();
+      const kind = (k) => { if (sky.dataset.kind !== k) sky.dataset.kind = k; };
       if (g?.state === 'boarding') {
         const left = Math.max(0, g.launchAt - clock());
-        big.textContent = `${Math.ceil(left / 1000)} s`;
+        setText(big, `${Math.ceil(left / 1000)} s`);
         const s = Math.ceil(left / 1000);
         if (s !== counted && s <= 3 && s > 0 && mineIn(g)) window.sfx.play('tick');
         counted = s;
         window.sfx.engine(null);
-        small.textContent = 'avant le décollage';
-        sky.dataset.kind = 'board';
+        setText(small, 'avant le décollage');
+        kind('board');
         paint(0);
       } else if (g?.state === 'flying') {
         const t = Math.max(0, clock() - g.flyAt);
         drawn = Math.min(100, multAt(t));
-        big.textContent = times(drawn);
+        setText(big, times(drawn));
         const p = mineIn(g);
         // Gain pris : la fusée se tait, même si la manche continue pour les autres.
         window.sfx.engine(p && (p.cashed !== null || sent?.id === g.id) ? null : drawn);
-        small.textContent = p ? (p.cashed !== null ? `Encaissé à ${times(p.cashed)}` : p.auto ? `Encaissement auto à ${times(p.auto)}` : 'Encaisse avant le crash') : 'En vol';
-        sky.dataset.kind = p && p.cashed !== null ? 'out' : 'fly';
+        setText(small, p ? (p.cashed !== null ? `Encaissé à ${times(p.cashed)}` : p.auto ? `Encaissement auto à ${times(p.auto)}` : 'Encaisse avant le crash') : 'En vol');
+        kind(p && p.cashed !== null ? 'out' : 'fly');
         paint(t);
-        if (p && p.cashed === null) ctx.refresh();
+        if (p && p.cashed === null && asked !== drawn) { asked = drawn; ctx.refresh(); }
       } else if (g) {
         window.sfx.engine(null); // la fin peut arriver par la réponse à « Encaisser », pas seulement par le flux
         const r = g.result;
-        big.textContent = times(r.crash);
-        small.textContent = r.early ? `Ça allait crasher là. ${r.phrase}` : r.phrase;
-        sky.dataset.kind = r.early ? '' : r.crash >= 100 ? 'out' : 'dead';
+        setText(big, times(r.crash));
+        setText(small, r.early ? `Ça allait crasher là. ${r.phrase}` : r.phrase);
+        kind(r.early ? '' : r.crash >= 100 ? 'out' : 'dead');
         paint(DOUBLE_MS * Math.log2(Math.max(1.0001, r.crash)), !r.early);
         if (!bits.length) return;
       } else {
         window.sfx.engine(null);
-        big.textContent = '×1,00';
-        small.textContent = 'Embarque pour lancer une manche';
-        sky.dataset.kind = '';
+        setText(big, '×1,00');
+        setText(small, 'Embarque pour lancer une manche');
+        kind('');
         paint(0);
         return;
       }
@@ -1412,7 +1475,7 @@
       frame();
     }
 
-    const resize = new ResizeObserver(() => frame());
+    const resize = new ResizeObserver(() => { area = { w: canvas.clientWidth, h: canvas.clientHeight }; frame(); });
     resize.observe(sky);
     coin.onload = () => frame();
     connect();
@@ -1431,6 +1494,7 @@
           const click = { id: g.id, vu: drawn };
           sent = click;
           window.sfx.play('cash');
+          fx.pop(ctx.stage.querySelector('.cs-readout'), { kind: 'coin', n: 16, speed: 260, size: 7, gravity: 600, up: 140, life: 0.9 }, '#7dffb0');
           ctx.crashCash(drawn).finally(() => { if (sent === click) { sent = null; ctx.refresh(); } });
           ctx.refresh();
         } };
