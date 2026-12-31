@@ -2,7 +2,7 @@
 // Chaos : la table, la main et les choix (famille, échange). Le serveur (site/chaos.js) n'envoie que les cartes du joueur ; la page
 // relit la table à intervalle court, car les autres jouent d'ici ou de Discord.
 (() => {
-  const { h, fmt, write, purse, broke, fresh, face, follow, betBox, casinoStats } = window.casinoKit;
+  const { h, fmt, write, purse, broke, fresh, face, follow, betBox, casinoStats, fx } = window.casinoKit;
   const FAMILIES = { r: 'Rose', j: 'Or', b: 'Turquoise', v: 'Violet' };
   const SPECIALS = { gel: 'Gel', ret: 'Retour', gif: 'Gifle', joker: 'Joker', bombe: 'Bombe', troc: 'Troc' };
   const wild = (c) => c === 'joker' || c === 'bombe' || c === 'troc';
@@ -35,7 +35,7 @@
     const quit = h('button', { type: 'button', class: 'cx-quit', hidden: true });
     say.after(quit);
 
-    const room = follow(el, 'chaos', { draw, panel, took, pace: (g) => (!g ? 3000 : g.seats.some((p) => p.id === user) ? 900 : 1500) });
+    const room = follow(el, 'chaos', { draw, panel, took, pace: (g) => (!g ? 3000 : g.seats.some((p) => p.id === user) ? 500 : 1000) });
     const { act } = room;
     const money = purse(room.state.me, act);
     const bet = betBox(form, 'chaos', () => ({ min: 0, max: rules.maxBet, balance: room.state.me.balance }), () => { write(say, ''); panel(); });
@@ -71,7 +71,7 @@
       }
       if (g.shout && !a.shout) window.sfx.play('alert', { at: 0.3 });
       if (g.state === 'play' && me(g)?.turn && !me(a)?.turn) window.sfx.play('turn', { at: 0.35 });
-      if (g.result && !a.result && me(g)) window.sfx.play(g.result.winner?.id === user ? 'jackpot' : g.result.winner ? 'lose' : 'push', { at: 0.4 });
+      if (g.result && !a.result && me(g)) { const won = g.result.winner?.id === user; window.sfx.play(won ? 'jackpot' : g.result.winner ? 'lose' : 'push', { at: 0.4 }); fx.end(won ? 1 : -1, 0, { at: 0.4, lost: Boolean(g.result.winner) }); }
     }
     function playCard(card, all = false) {
       const g = game();

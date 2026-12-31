@@ -2,7 +2,7 @@
 // Poker : la table, les cartes et les relances. Le serveur (site/poker.js) n'envoie que les cartes du joueur ; la page relit la table à
 // intervalle court, car les autres jouent d'ici ou de Discord.
 (() => {
-  const { h, fmt, signed, write, purse, broke, fresh, face, card, follow, betBox, casinoStats } = window.casinoKit;
+  const { h, fmt, signed, write, purse, broke, fresh, face, card, follow, betBox, casinoStats, fx } = window.casinoKit;
   const key = (c) => c.r + c.s;
 
   window.openPoker = (el) => {
@@ -30,7 +30,7 @@
     moves.after(raise);
     say.after(quit);
 
-    const room = follow(el, 'poker', { draw, panel, took, pace: (g) => (!g ? 3000 : seatOf(g) ? 800 : 1300) });
+    const room = follow(el, 'poker', { draw, panel, took, pace: (g) => (!g ? 3000 : seatOf(g) ? 500 : 1000) });
     const { act } = room;
     const money = purse(room.state.me, act);
     const cave = betBox(form, 'poker', () => ({ min: rules.minCave, max: rules.maxCave, balance: room.state.me.balance }), () => { write(say, ''); panel(); });
@@ -62,8 +62,8 @@
       for (let i = 0; i < fresh5; i++) window.sfx.play('card', { at: 0.15 + i * 0.12 });
       if (a.state !== 'pause' && g.state === 'pause' && g.last) {
         const mine = g.last.rows.find((r) => r.id === user);
-        if (mine?.won) window.sfx.play('cash', { at: 0.6 });
-        else if (mine && mine.net < 0 && g.last.showdown) window.sfx.play('lose', { at: 0.6 });
+        if (mine?.won) { window.sfx.play('cash', { at: 0.6 }); fx.end(Math.max(1, mine.net), 0, { at: 0.6 }); }
+        else if (mine && mine.net < 0 && g.last.showdown) { window.sfx.play('lose', { at: 0.6 }); fx.end(mine.net, 0, { at: 0.6 }); }
         else window.sfx.play('coins', { at: 0.6, vol: 0.6 });
       }
       if (g.turn !== null && g.seats[g.turn]?.id === user && !(a.turn !== null && a.seats[a.turn]?.id === user)) window.sfx.play('turn', { at: 0.3 });

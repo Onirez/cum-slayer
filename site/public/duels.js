@@ -2,7 +2,7 @@
 // Échecs, puissance 4 et pierre-feuille-ciseaux du casino : dessine le plateau et envoie les intentions du joueur à /casino/api. Le serveur
 // (site/duels.js) vérifie tout ; la page relit la partie à intervalle court, car l'autre peut jouer d'ici ou de Discord.
 (() => {
-  const { h, img, fmt, signed, store, ask, write, purse, broke, fresh, face, readBet, calm, LOST } = window.casinoKit;
+  const { h, img, fmt, signed, store, ask, write, purse, broke, fresh, face, readBet, calm, LOST, fx } = window.casinoKit;
   const FILES = 'abcdefgh';
   const PIECE = { k: 'roi', q: 'dame', r: 'tour', b: 'fou', n: 'cavalier', p: 'pion' };
   const SIDES = { echecs: ['Blancs', 'Noirs'], puissance4: ['Rouges', 'Jaunes'] };
@@ -371,7 +371,7 @@
       const g = state.game;
       const live = g && g.state !== 'done';
       if (document.hidden && !live) return;
-      const ms = !live ? 5000 : g.state === 'challenge' ? 1500 : g.thinking ? 450 : g.played ? (g.played[g.me] ? 700 : 1500) : g.turn === g.me ? 3000 : 700;
+      const ms = !live ? 5000 : g.state === 'challenge' ? 800 : g.thinking ? 450 : g.played ? (g.played[g.me] ? 450 : 1000) : g.turn === g.me ? 2000 : 450;
       timer = setTimeout(() => look(), document.hidden ? 5000 : ms);
     }
     const wake = () => { if (!document.hidden) look(); };
@@ -383,6 +383,7 @@
       if (rival.id) choose(rival);
       if (g.result.outcome === 'void') return;
       window.sfx.play({ win: g.stake ? 'cash' : 'win', lose: 'lose', draw: 'push' }[g.result.outcome], { at: jeu === 'pfc' ? 1.5 : 0.8 });
+        fx.end({ win: 1, lose: -1, draw: 0 }[g.result.outcome], 0, { at: jeu === 'pfc' ? 1.5 : 0.8 });
       ribbon.textContent = g.result.why;
       ribbon.dataset.kind = g.result.outcome;
       ribbon.classList.remove('show'); void ribbon.offsetWidth; ribbon.classList.add('show');
