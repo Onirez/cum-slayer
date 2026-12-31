@@ -32,6 +32,7 @@ const braquage = require('./braquage');
 const balanceChart = require('./balance_chart');
 const bourse = require('./bourse');
 const airdrop = require('./airdrop');
+const cadeau = require('./cadeau');
 const replay = require('./replay');
 const casse = require('./casse');
 const stakes = require('./duel_stakes');
@@ -343,6 +344,17 @@ function createGames({ client, log, slashAllowed }) {
     const m = replay.message(no, interaction.user.id, step);
     if (!m) { await priv(interaction, NO_REPLAY); return; }
     await interaction.update(duelOpts(m)).catch((err) => log(`replay button failed: ${err.message}`));
+  }
+
+  // « Ouvrir mon cadeau » (src/cadeau.js).
+  async function handleGiftButton(interaction) {
+    if (!(await allowed(interaction))) return;
+    const userId = interaction.user.id;
+    await economy.fresh(userId);
+    const res = cadeau.claim(userId, interaction.member?.joinedTimestamp);
+    if (!res.ok) { await priv(interaction, res.text); return; }
+    log(`cadeau open user=${userId}`);
+    await interaction.update(duelOpts(res.message)).catch((err) => log(`cadeau update failed: ${err.message}`));
   }
 
   // « Attraper » sous un airdrop : le message montre qui est sur le coup, les refus sont privés.
@@ -2015,6 +2027,7 @@ function createGames({ client, log, slashAllowed }) {
     if (bb) { await handleBourseButton(interaction, bb[1], bb[2]); return true; }
     const rp = replay.BUTTON_RE.exec(id);
     if (rp) { await handleReplayButton(interaction, Number(rp[1]), Number(rp[2])); return true; }
+    if (id === cadeau.BUTTON_ID) { await handleGiftButton(interaction); return true; }
     const ad = airdrop.BUTTON_RE.exec(id);
     if (ad) { await handleAirdropButton(interaction, ad[1]); return true; }
     const by = economy.BUY_BUTTON_RE.exec(id);

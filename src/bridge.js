@@ -56,6 +56,7 @@ const economy = require('./economy');
 const v2 = require('./v2');
 const bourse = require('./bourse');
 const airdrop = require('./airdrop');
+const cadeau = require('./cadeau');
 const replay = require('./replay');
 const onServer = require('./on_server');
 const blackjack = require('./blackjack');
@@ -1296,6 +1297,32 @@ async function airdropTick() {
   }
 }
 setInterval(() => { airdropTick().catch((err) => log(`airdrop warn: ${err.message}`)); }, 15_000).unref();
+// Cadeau de nouvel an (src/cadeau.js) : posté à minuit dans le salon du casino, fermé 48 h après.
+let cadeauBusy = false;
+async function cadeauTick() {
+  if (cadeauBusy || !client.isReady()) return;
+  cadeauBusy = true;
+  try {
+    const step = cadeau.tick();
+    if (!step) return;
+    if (step.type === 'open') {
+      const sent = await postCasino(step.message);
+      cadeau.posted(sent.channelId, sent.id);
+      log(`cadeau posted channel=${sent.channelId}`);
+      return;
+    }
+    const channel = await client.channels.fetch(step.channelId);
+    const sent = await channel.messages.fetch(step.messageId);
+    const closed = v2.fromEmbed(economy.coins(step.message));
+    await sent.edit({ content: null, embeds: [], components: closed.components, flags: closed.flags, allowedMentions: { parse: [] } });
+    log('cadeau closed');
+  } finally {
+    cadeauBusy = false;
+  }
+}
+const runCadeau = () => { cadeauTick().catch((err) => log(`cadeau warn: ${err.message}`)); };
+setInterval(runCadeau, 5000).unref();
+if (cadeau.OPENS > Date.now()) setTimeout(runCadeau, cadeau.OPENS - Date.now() + 20).unref(); // à minuit pile
 bourse.onAlert((m) => { postCasino(m).catch((err) => log(`bourse warn: alert failed: ${err.message}`)); });
 // Message spontané : salons AGENTS uniquement.
 function casinoChannelId() {
