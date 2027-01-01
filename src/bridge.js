@@ -57,6 +57,7 @@ const v2 = require('./v2');
 const bourse = require('./bourse');
 const airdrop = require('./airdrop');
 const cadeau = require('./cadeau');
+const errorReport = require('./error_report');
 const replay = require('./replay');
 const onServer = require('./on_server');
 const blackjack = require('./blackjack');
@@ -1353,6 +1354,16 @@ async function sendBankReport() {
   }
 }
 setInterval(() => { sendBankReport().catch((err) => log(`bank report warn: ${err.message}`)); }, 60_000).unref();
+// Résumé des erreurs de la veille (src/error_report.js), dans le salon de l'équipe.
+async function sendErrorReport() {
+  if (!config.ERROR_REPORT_CHANNEL_ID || !client.isReady()) return;
+  const content = errorReport.take();
+  if (!content) return;
+  const channel = await client.channels.fetch(config.ERROR_REPORT_CHANNEL_ID);
+  await channel.send({ content, allowedMentions: { parse: [] } });
+  log('error report sent');
+}
+setInterval(() => { sendErrorReport().catch((err) => log(`error report warn: ${err.message}`)); }, 60_000).unref();
 // Gros gain (site, ou Discord hors de ce salon) et jackpot tombé (src/economy.js) : annoncés sans ping.
 economy.onBigWin((w) => {
   postCasino(economy.bigWinMessage(w))

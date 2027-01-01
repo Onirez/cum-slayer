@@ -22,6 +22,8 @@ kill_timeout = 20
   NODE_OPTIONS = "--max-old-space-size=160"
   # Sans les lignes [debug] drop (messages de bots ignorés, suivis écartés) : la moitié du volume des journaux.
   LOG_LEVEL = "info"
+  # Résumé quotidien des erreurs : 🔒┃équipe de ROY Community.
+  ERROR_REPORT_CHANNEL_ID = "1587419602642796614"
   # Test à blanc OpenRouter (src/shadow_openrouter.js) : en pause, code gardé.
   SHADOW_OPENROUTER = "off"
   SHADOW_OPENROUTER_PROVIDER = "baidu"
