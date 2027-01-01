@@ -33,6 +33,7 @@ const balanceChart = require('./balance_chart');
 const bourse = require('./bourse');
 const airdrop = require('./airdrop');
 const cadeau = require('./cadeau');
+const aide = require('./aide');
 const replay = require('./replay');
 const casse = require('./casse');
 const stakes = require('./duel_stakes');
@@ -271,6 +272,8 @@ function createGames({ client, log, slashAllowed }) {
     } else if (sub === 'jackpot') {
       await economy.fresh(null); // les montants dépendent aussi de la banque
       m = economy.jackpotMessage('pot', interaction.user.id);
+    } else if (sub === 'aide') {
+      m = aide.message('gagner', interaction.user.id);
     } else if (sub === 'braqueurs') {
       m = await board(interaction, 'braqueurs');
     } else if (sub === 'boutique') {
@@ -1950,6 +1953,14 @@ function createGames({ client, log, slashAllowed }) {
     if (interaction.user.id !== ownerId) await interaction.reply({ ...shown, flags: shown.flags | 64 }).catch(failed);
     else await interaction.update(shown).catch(failed);
   }
+  // Onglets de /roy aide (src/aide.js), sur le même message ; ceux d'un autre répondent en privé.
+  async function handleHelpView(interaction, tab, ownerId) {
+    if (!(await allowed(interaction))) return;
+    const shown = duelOpts(aide.message(tab, interaction.user.id));
+    const failed = (err) => log(`roy help view failed: ${err.message}`);
+    if (interaction.user.id !== ownerId) await interaction.reply({ ...shown, flags: shown.flags | 64 }).catch(failed);
+    else await interaction.update(shown).catch(failed);
+  }
   async function handleBuyButton(interaction, verb, id, ownerId) {
     if (interaction.user.id !== ownerId) return;
     const close = (content) => interaction.update({ content, components: [] }).catch((err) => log(`buy button failed: ${err.message}`));
@@ -2021,6 +2032,8 @@ function createGames({ client, log, slashAllowed }) {
     const dc = dice.BUTTON_RE.exec(id);
     if (dc && (interaction.isButton() || interaction.isStringSelectMenu?.())) { await handleDiceButton(interaction, dc[1], dc[2]); return true; }
     if (!interaction.isButton()) return false;
+    const help = aide.BUTTON_RE.exec(id);
+    if (help) { await handleHelpView(interaction, help[1], help[2]); return true; }
     const jk = economy.JACKPOT_RE.exec(id);
     if (jk) { await handleJackpotView(interaction, jk[1], jk[2]); return true; }
     const bb = bourse.BUTTON_RE.exec(id);

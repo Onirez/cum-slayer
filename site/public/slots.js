@@ -621,10 +621,54 @@ window.casinoSlots = (ctx) => {
     }
   }
 
+  // ---------- mode automatique ----------
+  // Tour après tour à la même mise, jusqu'au nombre demandé ou à une limite. Arrêté si l'onglet est caché ou si un tour est refusé.
+  const auto = ctx.form.querySelector('[data-auto]');
+  let running = false;
+  let stopping = false;
+  const autoOn = () => ctx.form.elements.namedItem('mode').value === 'auto';
+  const number = (name) => Math.max(0, Number(String(ctx.form.elements.namedItem(name).value).replace(/[\s\u00a0\u202f]/g, '').replace(',', '.')) || 0);
+  ctx.form.addEventListener('change', (e) => { if (e.target.name === 'mode') { auto.hidden = !autoOn(); ctx.refresh(); } });
+  async function series(bet) {
+    if (running) return;
+    running = true; stopping = false;
+    let left = number('tours') || Infinity;
+    const up = number('stop_gain'); const down = number('stop_perte');
+    let total = 0;
+    let why = '';
+    ctx.refresh();
+    while (left > 0 && !stopping && !gone && ctx.stage.isConnected && !document.hidden) {
+      const before = ctx.game()?.id;
+      await ctx.act({ action: 'jouer', mise: String(bet), machine: key });
+      const g = ctx.game();
+      if (!g || g.id === before) break; // refusé : le message dit pourquoi
+      left -= 1;
+      total += g.result.net;
+      const sum = `${total < 0 ? '−' : '+'}${Math.abs(total).toLocaleString('fr-FR')} ROY`;
+      if (up && total >= up) { why = `Arrêt : ${sum}, ton objectif est atteint.`; break; }
+      if (down && -total >= down) { why = `Arrêt : ${sum}, ta limite de perte est atteinte.`; break; }
+      if (bet > ctx.me().balance) { why = 'Arrêt : ton solde ne couvre plus la mise.'; break; }
+      await sleep(450);
+    }
+    await sleep(250); // le clic qui arrête ne relance pas
+    running = false;
+    if (gone || !ctx.stage.isConnected) return;
+    if (ui) ui.back.disabled = false;
+    if (why) ctx.tell(why);
+    ctx.refresh();
+  }
+
   return {
     verb: 'Lancer',
-    locked: () => spinning,
-    main: () => (key ? null : { text: 'Choisis une machine', off: true }),
+    locked: () => spinning || running,
+    main() {
+      if (running) return { text: stopping ? 'Arrêt…' : 'Arrêter l’auto', off: stopping, now: true, run: () => { stopping = true; ctx.refresh(); } };
+      if (!key) return { text: 'Choisis une machine', off: true };
+      if (!autoOn()) return null;
+      const bet = ctx.bet();
+      if (bet === null) return { text: 'Mise invalide', off: true };
+      return { text: bet > ctx.me().balance ? 'Pas assez de ROY' : `Lancer l’auto · ${bet ? bet.toLocaleString('fr-FR') : 'fun'}`, off: bet > ctx.me().balance, run: () => { series(bet); } };
+    },
     async drop(g) {
       if (!ui || key !== g.machine) open(g.machine);
       spinning = true;
@@ -642,7 +686,7 @@ window.casinoSlots = (ctx) => {
       for (const s of g.steps) { if (gone) return; await step(s, g.scale, total); }
       if (!gone && g.result.net > 0) await bigWin(g.result.mult, g.result.payout);
       spinning = false;
-      ui.back.disabled = false;
+      ui.back.disabled = running;
     },
     draw(g) {
       if (spinning) return;
@@ -653,6 +697,6 @@ window.casinoSlots = (ctx) => {
       say(x(g.result.mult, 1), net > 0 ? `gagné : ${net.toLocaleString('fr-FR')} ROY` : net < 0 ? `perdu : ${(-net).toLocaleString('fr-FR')} ROY` : 'mise rendue', net > 0 ? 'win' : net < 0 ? 'lose' : '');
       if (net > 0 && !gone && played === g.id) { const [w, hgt] = fx.size(); fx.burst(w / 2, hgt * 0.1, { kind: 'coin', n: Math.min(30, 8 + Math.round(g.result.mult * 3)), speed: 260, size: 8, gravity: 620, up: 120, life: 1.1 }); }
     },
-    close() { gone = true; fx?.stop(); },
+    close() { gone = true; stopping = true; fx?.stop(); },
   };
 };
