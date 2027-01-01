@@ -1366,6 +1366,7 @@ button.denied small { color: #330612; }
 .cx-said.end { font: 800 1.5rem/1.2 var(--font); color: var(--gold); animation: cx-drop .4s var(--ease); }
 .cx-cry { align-self: center; padding: 12px 26px; border: 3px solid #fff; border-radius: 999px; background: #f0447f; color: #fff; font: 800 1.05rem/1 var(--font); text-transform: uppercase; cursor: pointer; animation: cx-call 1s ease-in-out infinite; }
 .cx-cry[hidden] { display: none; }
+.cx-cry:disabled { opacity: .4; animation: none; cursor: default; }
 .cx-ask { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; padding: 16px; background: #0b0918d9; }
 .cx-ask[hidden] { display: none; }
 .cx-box { display: grid; justify-items: center; gap: 14px; text-align: center; animation: cx-drop .2s var(--ease); }
@@ -1386,7 +1387,7 @@ button.denied small { color: #330612; }
 .cx-slot.ok:hover, .cx-slot:focus-within { z-index: 3; }
 .cx-slot.ok > button:first-child:not(:disabled):hover { translate: 0 -22px; }
 .cx-slot.drawn > button:first-child { filter: drop-shadow(0 0 10px var(--gold)); }
-.cx-slot .cx-all { position: absolute; top: -22px; padding: 3px 9px; border: 2px solid #fff; border-radius: 999px; background: var(--hot); color: var(--ink); font-size: .75rem; font-weight: 800; cursor: pointer; }
+.cx-slot .cx-all { position: absolute; top: -22px; padding: 3px 9px; border: 2px solid #fff; border-radius: 999px; background: var(--hot); color: var(--ink); font-size: .75rem; font-weight: 800; pointer-events: none; }
 .cx-quit { border: 0; background: none; color: var(--muted); font-size: .8rem; text-decoration: underline; cursor: pointer; }
 .cx-quit[hidden] { display: none; }
 @keyframes cx-drop { from { translate: 0 -18px; scale: 1.15; opacity: 0; } }

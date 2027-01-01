@@ -88,7 +88,7 @@ function scenes(g) {
   const add = (text, grid = '', key = false) => out.push({ text, grid, key });
   for (const s of g.result.steps) {
     if (s.type === 'spin') add(s.mult ? `**${m(s.mult)}** sur les symboles` : '', gridText(s.grid), true);
-    else if (s.type === 'trigger') add(s.bonus === 'casques' ? `${icon('casque')} **Casques !** Les tours gratuits commencent.` : s.bonus === 'hotte' ? `${icon('cadeau')} **La hotte s'ouvre !** Trois tours, chaque cadeau les remet à trois.` : `${icon('sceau')} **${s.seals} sceaux !** Dix tours gratuits, les multiplicateurs s'additionnent.`, s.houses ? houseGrid(s.houses) : '', true);
+    else if (s.type === 'trigger') add(s.bonus === 'casques' ? `${icon('casque')} **Casques !** Les tours gratuits commencent.` : s.bonus === 'hotte' ? `${icon('cadeau')} **La hotte s'ouvre !** Trois tours, chaque cadeau les remet à trois.` : `${icon('sceau')} **${s.seals} sceaux !** Sept tours gratuits, les multiplicateurs s'additionnent.`, s.houses ? houseGrid(s.houses) : '', true);
     else if (s.type === 'hats') add(`${icon('casque')} Tours restants : **${s.left}**`, houseGrid(s.houses));
     else if (s.type === 'blow') add(`${icon('loup')} **Le loup souffle tout !**\n${s.prizes[0].map((_, y) => s.prizes.map((col) => (col[y] ? `\`${m(col[y])}\`` : '`  · `')).join(' ')).join('\n')}\nMaisons : **${m(s.mult)}**`, houseGrid(s.houses), true);
     else if (s.type === 'wheel') add(`${icon('scie')} **La roue de la scie** s'arrête sur **${PRIZE_NAMES[s.prize]}**`, '', true);

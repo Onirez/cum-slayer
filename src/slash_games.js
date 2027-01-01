@@ -1492,6 +1492,7 @@ function createGames({ client, log, slashAllowed }) {
   const chaosWhy = (res) => ({
     stake: `Mise de ${chaos.MIN_BET} à ${economy.fmt(chaos.MAX_BET)}, ou 0 pour le fun.`, other_stake: `La table ouverte se joue à ${economy.fmt(res.game?.stake)} : tape \`/chaos\` sans montant, ou clique « Rejoindre ».`,
     seated: 'Tu es déjà à table.', started: 'La partie a commencé : attends la suivante.', full: `La table est complète (${chaos.SEATS} joueurs).`, jail: economy.JAIL_TEXT,
+    early: 'Trop tôt ! « Dernière ! » est bloqué 5 s.', locked: '« Dernière ! » est encore bloqué quelques secondes.',
     not_host: 'Seul celui qui a ouvert la table peut lancer.', alone: 'Il faut être au moins deux.', not_player: 'Tu ne joues pas cette partie.', not_turn: 'Ce n\'est pas ton tour.',
     card: 'Tu ne peux pas poser cette carte.', gone: 'Cette partie est terminée.',
   }[res.reason]);
@@ -1547,10 +1548,29 @@ function createGames({ client, log, slashAllowed }) {
       showChaosHands(res.game);
       return;
     }
+    // Abandon en partie : d'abord une confirmation privée (un clic par erreur coûtait la mise).
+    if (action === 'quit' && chaos.get(id)?.state === 'play') {
+      const g = chaos.get(id);
+      if (chaos.seatOf(g, user)) await interaction.reply({ ...chaos.quitMessage(g), flags: 64 }).catch((err) => log(`chaos quit ask failed: ${err.message}`));
+      else await interaction.deferUpdate().catch(() => {});
+      return;
+    }
+    if (action === 'leave' || action === 'stay') {
+      const res = action === 'leave' ? chaos.quit(id, user) : { ok: false };
+      const content = res.ok ? 'Tu as quitté la table.' : action === 'stay' ? 'La partie continue.' : 'Tu n’es plus à cette table.';
+      await interaction.update({ content, embeds: [], components: [] }).catch((err) => log(`chaos quit failed: ${err.message}`));
+      if (!res.ok) return;
+      chaosHands.delete(user);
+      chaosLog(res.game);
+      pushLive(res.game, chaos.gameMessage, 'chaos');
+      showChaosHands(res.game);
+      return;
+    }
     // « Dernière ! » depuis la main privée : elle se redessine, et la table suit.
     if (action === 'shout' && interaction.message?.flags?.has?.(64)) {
       const res = chaos.shout(id, user);
       const m = handOf(id, user) || { content: chaosWhy({ reason: 'gone' }), embeds: [], components: [] };
+      if (res.reason === 'early' || res.reason === 'locked') m.content += `\n⛔ ${chaosWhy(res)}`;
       await interaction.update(m).catch((err) => log(`chaos shout failed: ${err.message}`));
       keepHand(interaction, id, m);
       if (!res.ok) return;
@@ -1563,7 +1583,7 @@ function createGames({ client, log, slashAllowed }) {
     const res = action === 'join' ? (cur && cur.id === id ? await chaosJoin(interaction) : { ok: false, reason: 'gone' })
       : action === 'start' ? chaos.start(id, user) : action === 'quit' ? chaos.quit(id, user) : chaos.shout(id, user);
     // Un clic de spectateur pendant la partie est ignoré : pas de message privé pour ça.
-    if (!res.ok) { if (action === 'join' || action === 'start') await refuseChaos(interaction, res); else await interaction.deferUpdate().catch(() => {}); return; }
+    if (!res.ok) { if (action === 'join' || action === 'start' || res.reason === 'early' || res.reason === 'locked') await refuseChaos(interaction, res); else await interaction.deferUpdate().catch(() => {}); return; }
     chaosLog(res.game);
     await showClicked(interaction, res.game, 'chaos');
     showChaosHands(res.game);

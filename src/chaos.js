@@ -6,7 +6,8 @@
 // dessus, ou un joker. Plusieurs chiffres identiques peuvent partir d'un coup. Gel : le suivant passe. Retour : le sens change.
 // Gifle (+2) et Bombe (+4, choisit la couleur) se cumulent : on en repose une ou on encaisse tout (pas de Gifle sur une Bombe).
 // Joker : choisit la couleur. Troc : échange sa main avec un joueur. Rien à poser : on pioche, et la carte piochée peut partir
-// aussitôt. À une carte, le premier clic sur le bouton décide : le joueur crie « Dernière ! », ou un autre le contre (+2).
+// aussitôt. Le bouton « Dernière ! » est toujours là : quand un joueur n'a plus qu'une carte, le premier clic décide (il se protège,
+// ou un autre le contre : +2) ; cliquer alors que personne n'a une seule carte à crier bloque le bouton 5 s (proposé par un membre).
 //
 // Pas de modèle, pas de Discord hors des messages : slash_games.js les applique.
 const crypto = require('crypto');
@@ -18,7 +19,7 @@ const ranked = require('./ranked');
 const replayLog = require('./replay_log');
 
 const COMMAND_NAME = 'chaos';
-const BUTTON_RE = /^cx:(hand|join|start|quit|shout|play|all|draw|pass):([a-f0-9]{8})(?::([a-z0-9]{2,6}))?(?::([rjvb]|\d{1,20}))?$/;
+const BUTTON_RE = /^cx:(hand|join|start|quit|leave|stay|shout|play|all|draw|pass):([a-f0-9]{8})(?::([a-z0-9]{2,6}))?(?::([rjvb]|\d{1,20}))?$/;
 const MIN_BET = 10;
 const MAX_BET = 10_000;
 const DEFAULT_BET = 100;
@@ -30,6 +31,8 @@ const MAX_MISSED = 3; // tours laissés passer de suite : le joueur sort, sa mis
 const MAX_TURNS = 200; // partie sans fin : le moins de cartes gagne
 const DONE_KEEP_MS = 10 * 60_000;
 const COOLDOWN_MS = 2_000;
+const EARLY_LOCK_MS = 5_000; // « Dernière ! » cliqué trop tôt
+const LATE_MS = 2_000; // un clic arrivé juste après que l'occasion est passée n'est pas puni
 
 // Les quatre couleurs du jeu. style : celui de leurs boutons Discord, au plus près ; color : la tranche de la table.
 const FAMILIES = {
@@ -169,6 +172,9 @@ function turnOf(id, userId) {
   return { ok: true, g, p };
 }
 
+// L'occasion de crier passe ; on note quand, pour les clics encore en route.
+function endShout(g, now) { if (g.shout) g.shoutEnded = now; g.shout = null; }
+
 // Poser une carte. pick : famille choisie (joker, bombe) ou id du joueur visé (troc) ; all : tous les chiffres identiques d'un coup.
 function play(id, userId, card, { pick = null, all = false } = {}, now = Date.now()) {
   const t = turnOf(id, userId);
@@ -178,7 +184,7 @@ function play(id, userId, card, { pick = null, all = false } = {}, now = Date.no
   if ((card === 'joker' || card === 'bombe') && !Object.hasOwn(FAMILIES, pick || '')) return { ok: false, reason: 'family', game: g };
   const foe = card === 'troc' && p.hand.length > 1 ? g.seats.find((q) => q.id === pick && q !== p) : null;
   if (card === 'troc' && p.hand.length > 1 && !foe) return { ok: false, reason: 'target', game: g };
-  g.shout = null; p.missed = 0; g.moves[p.id] = (g.moves[p.id] || 0) + 1;
+  endShout(g, now); p.missed = 0; g.moves[p.id] = (g.moves[p.id] || 0) + 1;
   p.hand.splice(p.hand.indexOf(card), 1);
   const same = all && isNumber(card) ? p.hand.filter((c) => valueOf(c) === valueOf(card)) : [];
   p.hand = p.hand.filter((c) => !same.includes(c));
@@ -204,7 +210,7 @@ function draw(id, userId, now = Date.now()) {
   if (!t.ok) return t;
   const { g, p } = t;
   if (g.drawn !== null) return { ok: false, reason: 'drawn', game: g };
-  g.shout = null; p.missed = 0; g.moves[p.id] = (g.moves[p.id] || 0) + 1;
+  endShout(g, now); p.missed = 0; g.moves[p.id] = (g.moves[p.id] || 0) + 1;
   if (g.pending) {
     const got = take(g, p, g.pending);
     note(g, `<@${p.id}> encaisse **+${got}** et passe son tour.`);
@@ -228,13 +234,21 @@ function pass(id, userId, now = Date.now()) {
   advance(t.g, now);
   return { ok: true, game: t.g };
 }
-// Bouton « Dernière ! » : le joueur à une carte se protège, un autre joueur le contre (+2).
-function shout(id, userId) {
+// Bouton « Dernière ! » : le joueur à une carte se protège, un autre joueur le contre (+2). Trop tôt : bloqué quelques secondes.
+function shout(id, userId, now = Date.now()) {
   const g = get(id);
-  if (!g || g.state !== 'play' || !g.shout) return { ok: false, reason: 'gone' };
+  if (!g || g.state !== 'play') return { ok: false, reason: 'gone' };
   if (!seatOf(g, userId)) return { ok: false, reason: 'not_player' };
+  g.locked ||= {};
+  if (now < (g.locked[userId] || 0)) return { ok: false, reason: 'locked', until: g.locked[userId] };
+  if (!g.shout) {
+    if (now - (g.shoutEnded || 0) < LATE_MS) return { ok: false, reason: 'late' };
+    g.locked[userId] = now + EARLY_LOCK_MS;
+    g.log.push(`shout early user=${userId}`);
+    return { ok: false, reason: 'early', until: g.locked[userId] };
+  }
   const one = seatOf(g, g.shout.id);
-  g.shout = null;
+  endShout(g, now);
   if (one.id === userId) note(g, `<@${userId}> : « **Dernière !** »`);
   else { take(g, one, 2); note(g, `<@${userId}> contre <@${one.id}> : **+2**.`); }
   g.log.push(`shout user=${userId} target=${one.id}`);
@@ -376,13 +390,18 @@ function gameMessage(g) {
     `⏳ <@${p.id}>, à toi · fin du tour ${until(g.deadline)}`,
     g.shout ? `⚡ <@${g.shout.id}> n'a plus qu'une carte : premier clic sur **Dernière !**` : null,
     said,
-  ], [row(btn(g, 3, 'Mes cartes', '🎴', 'hand'), ...(g.shout ? [btn(g, 4, 'Dernière !', '⚡', 'shout')] : []), btn(g, 2, 'Abandonner', '🏳️', 'quit'), ...economy.siteButtons(COMMAND_NAME))], top(g));
+  ], [row(btn(g, 3, 'Mes cartes', '🎴', 'hand'), btn(g, 4, 'Dernière !', '⚡', 'shout'), btn(g, 2, 'Abandonner', '🏳️', 'quit'), ...economy.siteButtons(COMMAND_NAME))], top(g));
 }
 
 const sorted = (hand) => [...hand].sort((a, b) => CARD_KEYS.indexOf(a) - CARD_KEYS.indexOf(b));
 const SHORT = { gel: 'Gel', ret: 'Retour', gif: '+2', joker: 'Joker', bombe: '+4', troc: 'Troc' };
 // Le bouton d'une carte est de sa couleur (gris pour l'or et les jokers, l'image de la carte les distingue).
 const styleOf = (card) => (familyOf(card) ? FAMILIES[familyOf(card)].style : 2);
+// Confirmation privée avant d'abandonner : la mise reste au pot.
+function quitMessage(g) {
+  return { content: `**Abandonner la partie ?**${g.stake ? ` Ta mise de ${fmt(g.stake)} ${economy.UNIT} reste au pot.` : ''}`, embeds: [], components: [row(btn(g, 4, 'Oui, abandonner', '🏳️', 'leave'), btn(g, 2, 'Continuer à jouer', '↩️', 'stay'))] };
+}
+
 // Main d'un joueur, pour lui seul (réponse éphémère) : ses cartes, et à son tour un bouton par carte jouable.
 // ask : { card } une fois un joker, une bombe ou un troc cliqué, pour choisir la couleur ou le joueur (nameOf donne son nom).
 function handMessage(id, userId, { ask = null, nameOf = () => null } = {}) {
@@ -394,8 +413,8 @@ function handMessage(id, userId, { ask = null, nameOf = () => null } = {}) {
   const color = FAMILIES[g.family];
   const head = `${cards.length > 1700 ? sorted(p.hand).map(label).join(', ') : `## ${cards}`}\nSur la table : ${icon(top(g))} **${label(top(g))}** · couleur ${color.fallback} **${color.name}**${g.pending ? ` · ⚠️ **+${g.pending}**` : ''}`;
   const reply = (text, components) => ({ content: `${head}\n${text}`, embeds: [], components });
-  const cry = g.shout ? [btn(g, 4, g.shout.id === userId ? 'Dernière !' : 'Contrer (+2)', '⚡', 'shout')] : [];
-  if (!mine) return reply(`⏳ Au tour de <@${g.seats[g.turn].id}>. Ce message se met à jour tout seul.`, cry.length ? [row(...cry)] : []);
+  const cry = [btn(g, 4, 'Dernière !', '⚡', 'shout')];
+  if (!mine) return reply(`⏳ Au tour de <@${g.seats[g.turn].id}>. Ce message se met à jour tout seul.`, [row(...cry)]);
   const can = choices(g, userId);
   if (ask && can.includes(ask)) {
     const list = ask === 'troc'
@@ -406,7 +425,7 @@ function handMessage(id, userId, { ask = null, nameOf = () => null } = {}) {
   const plays = sorted(can).flatMap((c) => {
     const count = isNumber(c) ? p.hand.filter((x) => valueOf(x) === valueOf(c)).length : 1;
     const short = SHORT[valueOf(c)] || valueOf(c);
-    return [btn(g, styleOf(c), short, buttonIcon(c), 'play', `:${c}`), ...(count > 1 && g.drawn === null ? [btn(g, styleOf(c), `${short} ×${count}`, buttonIcon(c), 'all', `:${c}`)] : [])];
+    return [btn(g, styleOf(c), short, buttonIcon(c), 'play', `:${c}`), ...(count > 1 && g.drawn === null ? [btn(g, styleOf(c), `${short} · les ${count}`, buttonIcon(c), 'all', `:${c}`)] : [])];
   }).slice(0, 20);
   const extra = g.drawn !== null ? btn(g, 2, 'Garder et passer', '⏭️', 'pass') : btn(g, g.pending ? 4 : 2, g.pending ? `Encaisser +${g.pending}` : 'Piocher', backIconButton(), 'draw');
   const rows = [];
@@ -427,5 +446,5 @@ module.exports = {
   COMMAND_NAME, BUTTON_RE, MIN_BET, MAX_BET, DEFAULT_BET, SEATS, HAND, LOBBY_MS, TURN_MS, MAX_TURNS, COOLDOWN_MS, WEB,
   FAMILIES, icon, CARD_KEYS, EMOJI_KEYS, familyOf, valueOf, isNumber, label, newDeck,
   join, start, play, draw, pass, shout, quit, sweep, takeLog, get, current, seatOf, choices, potOf, resetForTests,
-  gameMessage, handMessage, commandPayload,
+  gameMessage, handMessage, quitMessage, commandPayload,
 };

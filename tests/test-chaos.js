@@ -137,6 +137,15 @@ chaos.play(g.id, A, 'j2');
 chaos.shout(g.id, B);
 assert.ok(g.seats[0].hand.length === 3 && !g.shout);
 
+// Trop tôt : bloqué 5 s, même si l'occasion arrive ; un clic juste après qu'elle est passée n'est pas puni.
+g = table([['j2', 'b9'], ['j1', 'j3']]);
+assert.equal(chaos.shout(g.id, B, NOW).reason, 'early');
+chaos.play(g.id, A, 'j2', {}, NOW + 1000);
+assert.equal(chaos.shout(g.id, B, NOW + 2000).reason, 'locked');
+assert.ok(chaos.shout(g.id, A, NOW + 2000).ok);
+assert.equal(chaos.shout(g.id, A, NOW + 3000).reason, 'late');
+assert.ok(chaos.shout(g.id, B, NOW + 6000).reason === 'early' && g.seats[0].hand.length === 1);
+
 // ---------- fin, pot et banque ----------
 g = table([['j2'], ['b1', 'b3'], ['b4']], { stake: 100 });
 const bank = eco.bank();
@@ -183,7 +192,8 @@ assert.ok(!pub.includes('Or 2') && !pub.includes('Turquoise 1') && pub.includes(
 assert.ok(chaos.handMessage(g.id, C) === null);
 const mine = chaos.handMessage(g.id, A);
 assert.ok(mine.components.flatMap((x) => x.components).every((b) => chaos.BUTTON_RE.test(b.custom_id)));
-assert.equal(chaos.handMessage(g.id, B).components.length, 0);
+assert.deepEqual(chaos.handMessage(g.id, B).components.flatMap((x) => x.components).map((b) => b.custom_id), [`cx:shout:${g.id}`], 'hors de son tour : seulement « Dernière ! »');
+assert.deepEqual(chaos.quitMessage(g).components[0].components.map((b) => b.custom_id), [`cx:leave:${g.id}`, `cx:stay:${g.id}`]);
 assert.ok(chaos.handMessage(g.id, A, { ask: 'joker' }).components[0].components.length === 4);
 
 // ---------- par les boutons Discord ----------
@@ -252,6 +262,13 @@ assert.ok(chaos.handMessage(g.id, A, { ask: 'joker' }).components[0].components.
   assert.ok(live.family === 'b' && live.turn === 1 && live.seats[0].hand.join() === 'j2');
   await press(A, `cx:shout:${live.id}`);
   assert.ok(!live.shout && live.seats[0].hand.length === 1);
+  // Abandonner en partie demande une confirmation privée ; « Continuer » ne change rien.
+  let asked = await press(B, `cx:quit:${live.id}`);
+  assert.ok(asked.reply.flags === 64 && asked.reply.content.includes('Abandonner') && live.seats.length === 2, 'rien avant la confirmation');
+  await press(B, `cx:stay:${live.id}`, true);
+  assert.ok(live.seats.length === 2);
+  await press(B, `cx:leave:${live.id}`, true);
+  assert.ok(live.state === 'done' && live.result.winner === A, 'confirmé : abandon');
   fs.rmSync(tmp, { recursive: true, force: true });
   console.log('chaos: ok');
   process.exit(0);

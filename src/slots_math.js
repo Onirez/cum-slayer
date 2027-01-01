@@ -40,10 +40,10 @@ const total = (wins) => wins.reduce((t, w) => t + w.mult, 0);
 // ---------- 1. Les Trois Cochons ----------
 const BRIQUE = {
   reels: 5, rows: 3, wild: 'porte',
-  symbols: [['marteau', 16], ['truelle', 16], ['metre', 15], ['pomme', 13], ['navet', 13], ['rose', 9], ['bleu', 8], ['vert', 7], ['porte', 3], ['casque', 14.5], ['scie', 0]],
+  symbols: [['marteau', 16], ['truelle', 16], ['metre', 15], ['pomme', 13], ['navet', 13], ['rose', 9], ['bleu', 8], ['vert', 7], ['porte', 3], ['casque', 17.5], ['scie', 0]],
   pays: { marteau: [0.2, 0.5, 1.5], truelle: [0.2, 0.5, 1.5], metre: [0.2, 0.6, 2], pomme: [0.3, 0.8, 2.5], navet: [0.3, 0.8, 2.5], rose: [0.5, 2, 6], bleu: [0.8, 2.5, 8], vert: [1, 3, 10] },
   SAW_CHANCE: 0.17, // chance d'une scie sur chacun des rouleaux 1, 3 et 5 ; les trois lancent la roue
-  HATS: 6, FREE: 6, FREE_MAX: 14, HAT_IN_BONUS: 0.13,
+  HATS: 6, FREE: 5, FREE_MAX: 12, HAT_IN_BONUS: 0.12,
   // Ce que cache une maison soufflée par le loup, par niveau (paille, bois, brique, villa).
   houses: [
     [[0.2, 50], [0.4, 30], [0.6, 15], [1, 5]],
@@ -151,10 +151,10 @@ function playMinuit(rand) {
 const TRESOR = {
   reels: 6, rows: 5,
   symbols: [['rubis', 18], ['saphir', 17], ['emeraude', 16], ['amethyste', 15], ['bourse', 12], ['calice', 10], ['sceptre', 8], ['couronne', 6]],
-  SEAL: 2.4, ORB: 1.2, // poids du sceau (tours gratuits) et de l'orbe (multiplicateur) face aux autres
+  SEAL: 3, ORB: 1.2, // poids du sceau (tours gratuits) et de l'orbe (multiplicateur) face aux autres
   // Gains dès 8, 10 et 12 symboles identiques, n'importe où.
   pays: { rubis: [0.15, 0.4, 1.2], saphir: [0.2, 0.5, 1.5], emeraude: [0.25, 0.6, 2], amethyste: [0.3, 0.8, 2.5], bourse: [0.5, 1.2, 4], calice: [0.6, 1.5, 5], sceptre: [1, 2.5, 8], couronne: [1.5, 5, 15] },
-  NEED: 8, SEALS: 4, FREE: 10, RETRIGGER: 3, FREE_MORE: 5, FREE_MAX: 30,
+  NEED: 8, SEALS: 4, FREE: 7, RETRIGGER: 3, FREE_MORE: 3, FREE_MAX: 30,
   orbs: [[2, 40], [3, 25], [5, 18], [10, 10], [25, 5], [50, 1.6], [100, 0.4]],
 };
 
@@ -208,9 +208,9 @@ function playTresor(rand) {
 // ---------- les machines ----------
 // SCALE : tous les gains d'une machine sont multipliés par ce facteur, pour le taux de retour voulu.
 const MACHINES = {
-  cochons: { label: 'Les Trois Cochons', emoji: '🏠', play: playBrique, SCALE: 0.981, rules: BRIQUE },
+  cochons: { label: 'Les Trois Cochons', emoji: '🏠', play: playBrique, SCALE: 0.973, rules: BRIQUE },
   minuit: { label: 'La Tournée de Minuit', emoji: '🎁', play: playMinuit, SCALE: 0.808, rules: MINUIT },
-  tresor: { label: 'Le Trésor du Royaume', emoji: '👑', play: playTresor, SCALE: 1.137, rules: TRESOR },
+  tresor: { label: 'Le Trésor du Royaume', emoji: '👑', play: playTresor, SCALE: 1.161, rules: TRESOR },
 };
 
 function play(machine, rand = rnd) {

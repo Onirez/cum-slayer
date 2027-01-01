@@ -157,6 +157,9 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
     if (!PAGES.test(p)) return false;
 
     if (p === '/login') {
+      // Déjà connecté : droit à la page demandée. Le navigateur intégré de Discord n'a pas la session ; « ouvrir dans Chrome » y
+      // envoie cette page de connexion, qui redemandait de se connecter à qui l'était déjà (vidéo d'un membre, 1er janv. 2027).
+      if (!url.searchParams.has('erreur') && auth.current(req)) return redirect(res, returnTo(url.searchParams.get('retour'))), true;
       send(res, 200, V.login({ auth, demoMembers, destination: returnTo(url.searchParams.get('retour')), error: url.searchParams.get('erreur') }));
       return true;
     }
