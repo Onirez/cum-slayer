@@ -587,7 +587,7 @@ window.casinoSlots = (ctx) => {
       await sleep(350);
       if (s.bonus === 'casques') { await splash('Casques !', 'Tours gratuits : les maisons se construisent', 1700, ['casque', 'casque', 'casque']); houses(s.houses); }
       else if (s.bonus === 'hotte') { await splash('La hotte s’ouvre !', 'Chaque cadeau remet les tours à trois', 1700, ['cadeau', 'cadeau', 'cadeau']); sack(3); }
-      else await splash(`${s.seals} sceaux !`, 'Dix tours gratuits, les multiplicateurs s’additionnent', 1900, ['sceau', 'couronne', 'sceau']);
+      else await splash(`${s.seals} sceaux !`, 'Sept tours gratuits, les multiplicateurs s’additionnent', 1900, ['sceau', 'couronne', 'sceau']);
       prev = null;
     } else if (s.type === 'hats') {
       say(`Tours restants : ${s.left}`, s.landed.length ? 'les maisons montent' : 'rien cette fois');

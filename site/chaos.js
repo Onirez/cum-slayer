@@ -29,6 +29,8 @@ const WHY = {
   target: () => 'Choisis avec qui échanger.',
   family: () => 'Choisis une couleur.',
   wait: () => 'Doucement, laisse le temps de mélanger.',
+  early: () => 'Trop tôt ! « Dernière ! » est bloqué 5 s.',
+  locked: () => '« Dernière ! » est encore bloqué quelques secondes.',
 };
 const refused = (res) => (res.ok || !WHY[res.reason] ? res : { ...res, error: WHY[res.reason](res) });
 
@@ -49,6 +51,7 @@ function createChaos({ face, post = () => {}, sync = () => {}, log = () => {} })
       can: me && playing ? chaos.choices(g, id) : [],
       drawn: me && playing && g.seats[g.turn] === me ? g.drawn : null,
       shout: g.shout ? named(g.shout.id) : null,
+      locked: g.locked?.[id] || 0,
       result: g.result && { ...g.result, winner: g.result.winner && named(g.result.winner), left: g.result.left.map((x) => ({ ...named(x.id), cards: x.cards })) },
     };
   }

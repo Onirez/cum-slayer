@@ -200,6 +200,10 @@ async function checkDiscordAccess() {
   for (const unsafe of ['//example.org/', '/\\example.org/', '/auth/login', 'https://example.org/']) {
     assert.strictEqual((await demoLogin('100000000000000001', unsafe)).headers.get('location'), '/');
   }
+  // Déjà connecté : la page de connexion (ouverte depuis le navigateur intégré de Discord) renvoie à la page demandée.
+  res = await fetch(`${base}/login?retour=${encodeURIComponent(destination)}`, { headers: { cookie }, redirect: 'manual' });
+  assert.deepStrictEqual([res.status, res.headers.get('location')], [302, destination]);
+  assert.strictEqual((await fetch(`${base}/login?erreur=membership`, { headers: { cookie }, redirect: 'manual' })).status, 200);
   const get = (p) => fetch(base + p, { headers: { cookie }, redirect: 'manual' }).then((x) => x.text());
   const botPath = `/membres/${EXAMPLE_BOT_ID}`;
   const botDirectory = await get('/membres?type=bots&q=Automate&tri=nom');

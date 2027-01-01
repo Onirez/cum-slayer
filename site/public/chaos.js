@@ -42,7 +42,7 @@
     const game = () => room.state.game;
     const nameOf = (p) => (p.id === user ? 'Toi' : p.name || 'Quelqu’un');
     const me = (g) => g?.seats.find((p) => p.id === user) || null;
-    let asked = null; // joker, bombe ou troc en attente d'un choix
+    let asked = null; // en attente d'un choix : joker, bombe, troc, chiffres identiques, ou 'quit' (confirmer l'abandon)
 
     const send = (action, more = {}) => {
       asked = null;
@@ -73,9 +73,11 @@
       if (g.state === 'play' && me(g)?.turn && !me(a)?.turn) window.sfx.play('turn', { at: 0.35 });
       if (g.result && !a.result && me(g)) { const won = g.result.winner?.id === user; window.sfx.play(won ? 'jackpot' : g.result.winner ? 'lose' : 'push', { at: 0.4 }); fx.end(won ? 1 : -1, 0, { at: 0.4, lost: Boolean(g.result.winner) }); }
     }
-    function playCard(card, all = false) {
+    const count = (g, c) => (/\d$/.test(c) && g.drawn === null ? g.hand.filter((x) => x.slice(1) === c.slice(1)).length : 1);
+    function playCard(card, all = null) {
       const g = game();
       if (wild(card) && !(card === 'troc' && g.hand.length === 1)) { asked = card; draw(); return; }
+      if (all === null && count(g, card) > 1) { asked = card; draw(); return; } // chiffres identiques : une seule, ou toutes ?
       send('poser', { carte: card, ...(all ? { tous: true } : {}) });
     }
 
@@ -168,25 +170,31 @@
     }
     function handCards(g) {
       if (!fresh(mine, g?.hand, g?.can, g?.drawn, room.busy)) return;
-      const count = (c) => (/\d$/.test(c) ? g.hand.filter((x) => x.slice(1) === c.slice(1)).length : 1);
       mine.classList.toggle('many', (g?.hand?.length || 0) > 9);
       mine.replaceChildren(...(g?.hand || []).map((c, i) => {
         const ok = g.can.includes(c);
-        const n = ok && g.drawn === null ? count(c) : 1;
+        const n = ok ? count(g, c) : 1;
         return h('div', { class: `cx-slot${ok ? ' ok' : ''}${g.drawn === c ? ' drawn' : ''}`, style: `--i:${i - (g.hand.length - 1) / 2}` },
           h('button', { type: 'button', disabled: !ok || room.busy, 'aria-label': label(c), title: label(c), on: () => playCard(c) }, art(c)),
-          n > 1 ? h('button', { type: 'button', class: 'cx-all', disabled: room.busy, 'aria-label': `Poser tous les ${c.slice(1)}`, on: () => playCard(c, true) }, `×${n}`) : null);
+          n > 1 ? h('span', { class: 'cx-all', 'aria-hidden': 'true' }, `×${n}`) : null);
       }));
     }
     function choice(g) {
-      if (asked && !g?.can.includes(asked)) asked = null;
+      if (asked && !(asked === 'quit' ? g?.state === 'play' && me(g) : g?.can.includes(asked))) asked = null;
       ask.hidden = !asked;
       if (!asked || !fresh(ask, asked, g.seats, g.hand)) return;
       const cancel = h('button', { type: 'button', class: 'cs-chip', on: () => { asked = null; draw(); } }, 'Annuler');
+      const box = (title, kind, ...options) => ask.replaceChildren(h('div', { class: 'cx-box' }, h('b', {}, title), h('div', { class: kind }, ...options), cancel));
+      const pick = (text, run) => h('button', { type: 'button', class: 'cs-move wide', on: run }, text);
+      if (asked === 'quit') return box(g.stake ? `Abandonner ? Ta mise de ${fmt(g.stake)} ROY reste au pot.` : 'Abandonner la partie ?', 'cx-foes', pick('Oui, abandonner', () => send('quitter')));
+      if (!wild(asked)) {
+        const card = asked;
+        return box(`Tu as ${count(g, card)} cartes « ${card.slice(1)} »`, 'cx-foes', pick('Une seule', () => send('poser', { carte: card })), pick(`Poser les ${count(g, card)}`, () => send('poser', { carte: card, tous: true })));
+      }
       const options = asked === 'troc'
         ? g.seats.filter((p) => p.id !== user).map((p) => h('button', { type: 'button', class: 'cx-foe', on: () => send('poser', { carte: 'troc', choix: p.id }) }, face(p), h('b', {}, nameOf(p)), h('small', {}, `${p.cards} carte${p.cards > 1 ? 's' : ''}`)))
         : Object.entries(FAMILIES).map(([f, name]) => h('button', { type: 'button', class: `cx-color ${f}`, on: ((card) => () => send('poser', { carte: card, choix: f }))(asked) }, h('b', {}, name), h('small', {}, `${g.hand.filter((c) => !wild(c) && c[0] === f).length} en main`)));
-      ask.replaceChildren(h('div', { class: 'cx-box' }, h('b', {}, asked === 'troc' ? 'Échanger ta main avec…' : `${label(asked)} : quelle couleur ?`), h('div', { class: asked === 'troc' ? 'cx-foes' : 'cx-colors' }, ...options), cancel));
+      box(asked === 'troc' ? 'Échanger ta main avec…' : `${label(asked)} : quelle couleur ?`, asked === 'troc' ? 'cx-foes' : 'cx-colors', ...options);
     }
 
     const until = (g) => Math.max(0, Math.ceil((g.deadline - room.clock()) / 1000));
@@ -214,6 +222,7 @@
       tick();
       panel();
     }
+    let unlock = null;
     function panel() {
       if (room.closed) return;
       const g = game()?.state === 'done' ? null : game();
@@ -223,9 +232,13 @@
       // Sous la table : piocher ou passer à son tour, et le cri quand quelqu'un n'a plus qu'une carte.
       const extra = [];
       if (turn) extra.push(g.drawn !== null ? ['Garder et passer', 'passer'] : [g.pending ? `Encaisser +${g.pending}` : 'Piocher', 'piocher']);
-      cry.hidden = !(seat && g.shout);
-      cry.disabled = room.busy;
-      if (!cry.hidden) cry.textContent = g.shout.id === user ? '⚡ Dernière !' : `⚡ Contrer ${nameOf(g.shout)}`;
+      // Toujours là en partie : à chacun de voir quand quelqu'un n'a plus qu'une carte. Trop tôt : grisé 5 s.
+      cry.hidden = !(seat && g.state === 'play');
+      const locked = Math.max(0, (g?.locked || 0) - room.clock());
+      cry.disabled = room.busy || locked > 0;
+      cry.textContent = '⚡ Dernière !';
+      clearTimeout(unlock);
+      if (locked) unlock = setTimeout(panel, locked + 50);
       deck.disabled = !turn || g.drawn !== null || room.busy;
       deck.classList.toggle('go', !deck.disabled);
       const take = g?.pending ? `+${g.pending}` : turn && g.drawn === null ? 'Piocher' : '';
@@ -249,12 +262,12 @@
       quit.hidden = !seat;
       quit.disabled = room.busy;
       quit.textContent = g?.state === 'play' ? 'Abandonner (la mise reste au pot)' : 'Quitter la table';
-      quit.onclick = seat ? () => send('quitter') : null;
+      quit.onclick = seat ? () => { if (g.state !== 'play') { send('quitter'); return; } asked = 'quit'; draw(); } : null;
     }
 
     draw();
     room.plan();
     if (room.state.me.closed) write(say, room.state.me.closed, true);
-    return { refresh: room.refresh, close() { room.close(); clearInterval(ticking); money.close(); } };
+    return { refresh: room.refresh, close() { room.close(); clearTimeout(unlock); clearInterval(ticking); money.close(); } };
   };
 })();
