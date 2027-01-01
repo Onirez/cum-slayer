@@ -76,6 +76,8 @@ const config = {
   FALLBACK_CHANNEL_ID: firstEnv(['FALLBACK_CHANNEL_ID', 'ROAST_CHANNEL_ID'], '1571542249051783228'),
   // Salon du casino (🎰┃casino-cum, dans AGENTS) : rapport de la banque à minuit.
   CASINO_CHANNEL_ID: env('CASINO_CHANNEL_ID', '1584972239554478100'),
+  // Salon de l'équipe qui reçoit le résumé quotidien des erreurs (src/error_report.js) ; vide : pas de résumé.
+  ERROR_REPORT_CHANNEL_ID: env('ERROR_REPORT_CHANNEL_ID', ''),
   // API des ROY, la monnaie du Royaume (src/roy.js). Sans clé, pas de mises ni de récompenses.
   royApiUrl: () => (process.env.ROY_API_URL || 'https://roy.leroyaume.fun').replace(/\/+$/, ''),
   royApiKey: () => (process.env.ROY_API_KEY || '').trim(),
