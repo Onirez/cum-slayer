@@ -17,7 +17,12 @@ for (const cmd of chain) {
   }
   failed.push(cmd);
   console.log(`FAIL  ${cmd} (${secs} s, code ${r.status})`);
-  console.log(`${r.stdout || ''}${r.stderr || ''}`.trim().split('\n').slice(-40).map((l) => `      ${l}`).join('\n'));
+  const lines = `${r.stdout || ''}${r.stderr || ''}`.trim().split('\n');
+  const show = (list) => console.log(list.map((l) => `      ${l}`).join('\n'));
+  // Les points en échec d'abord : ils peuvent être bien avant les dernières lignes.
+  const missed = lines.slice(0, -40).filter((l) => /^FAIL\b/.test(l));
+  if (missed.length) show([...missed, '[…]']);
+  show(lines.slice(-40));
 }
 console.log(`\n${chain.length - failed.length}/${chain.length} suites ok`);
 if (failed.length) {
