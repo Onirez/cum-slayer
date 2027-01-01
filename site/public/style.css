@@ -889,6 +889,19 @@ button.denied small { color: #330612; }
 .cs-poulet .cs-stage { gap: 8px; }
 .cs-move.green { background: var(--green); color: #05231a; }
 .cs-move.green:not(:disabled):hover { background: #7cf0b8; }
+
+/* Boutons (demandé par le créateur le 1er janv. 2027) : une touche en relief qui s'enfonce, la même partout. Tout tient dans
+   box-shadow (--edge) : les couleurs et les survols de chacun restent les leurs. */
+:root { --edge: inset 0 1px 0 #ffffff4d, inset 0 16px 16px -14px #ffffff59, inset 0 -4px 0 #00000042, 0 3px 10px #0000002e; --edge-down: inset 0 1px 0 #ffffff26, inset 0 -1px 0 #00000042; }
+:is(.btn, .cs-go, .cs-move, .cs-chip, .cs-mini) { border-radius: 13px; box-shadow: var(--edge); transition: background .15s, translate .07s, box-shadow .07s, filter .15s; }
+:is(.btn, .cs-go, .cs-move, .cs-chip, .cs-mini):not(:disabled):active { translate: 0 3px; scale: 1; box-shadow: var(--edge-down); }
+:is(.btn.dark, .cs-move:not(.pink, .red, .green), .cs-chip, .cs-mini) { background-color: #33477a; }
+:is(.btn.dark, .cs-move:not(.pink, .red, .green), .cs-chip, .cs-mini):not(:disabled):hover { background-color: #42599a; }
+:is(.cs-go, .cs-move):disabled { box-shadow: inset 0 0 0 1px #ffffff17; }
+.cs-go { min-height: 56px; font-size: 1.05rem; font-weight: 800; letter-spacing: -.01em; }
+.btn { font-weight: 700; }
+.cs-chip { min-height: 40px; font-weight: 700; }
+.tab.on, .chips .chip.on { box-shadow: inset 0 1px 0 #ffffff33, inset 0 -3px 0 #00000038; }
 .cs-levels label > span { font-size: .78rem; }
 .cs-poulet .cs-road { min-height: 380px; box-shadow: inset 0 0 0 1px #ffffff14; }
 .cs-pop { animation: cs-pop .34s var(--ease); }
@@ -1370,6 +1383,9 @@ button.denied small { color: #330612; }
 .cx-ask { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; padding: 16px; background: #0b0918d9; }
 .cx-ask[hidden] { display: none; }
 .cx-box { display: grid; justify-items: center; gap: 14px; text-align: center; animation: cx-drop .2s var(--ease); }
+.cx-picks { display: grid; gap: 10px; width: min(280px, 78vw); }
+.cx-picks .cs-move { min-height: 54px; font-size: 1.05rem; }
+.cx-box > .cs-chip { min-width: 140px; }
 .cx-colors { display: grid; grid-template-columns: repeat(2, 130px); gap: 10px; }
 .cx-color { display: grid; place-content: center; gap: 3px; height: 92px; border: 3px solid #fff; border-radius: 18px; background: var(--c); color: #fff; font: 800 1.05rem/1 var(--font); text-shadow: 0 1px 3px #0009; cursor: pointer; transition: scale .12s var(--ease); }
 .cx-color:hover, .cx-foe:hover { scale: 1.06; }
@@ -1388,7 +1404,8 @@ button.denied small { color: #330612; }
 .cx-slot.ok > button:first-child:not(:disabled):hover { translate: 0 -22px; }
 .cx-slot.drawn > button:first-child { filter: drop-shadow(0 0 10px var(--gold)); }
 .cx-slot .cx-all { position: absolute; top: -22px; padding: 3px 9px; border: 2px solid #fff; border-radius: 999px; background: var(--hot); color: var(--ink); font-size: .75rem; font-weight: 800; pointer-events: none; }
-.cx-quit { border: 0; background: none; color: var(--muted); font-size: .8rem; text-decoration: underline; cursor: pointer; }
+.cx-quit { align-self: center; min-height: 38px; padding: 0 16px; border: 1px solid #ffffff2e; border-radius: 99px; background: none; color: var(--muted); font-size: .8rem; font-weight: 600; cursor: pointer; }
+.cx-quit:hover { border-color: var(--red); color: var(--red); }
 .cx-quit[hidden] { display: none; }
 @keyframes cx-drop { from { translate: 0 -18px; scale: 1.15; opacity: 0; } }
 @keyframes cx-call { 50% { scale: 1.06; } }
@@ -1925,7 +1942,7 @@ button.denied small { color: #330612; }
   .jk-win b { font-size: 1.6rem; }
   .jk-win .jk-num { font-size: 3.4rem; }
   .cs-go, .cs-moves { position: sticky; bottom: calc(68px + env(safe-area-inset-bottom)); z-index: 3; }
-  .cs-go { box-shadow: 0 0 0 6px var(--card); }
+  .cs-go { box-shadow: var(--edge), 0 0 0 6px var(--card); }
   .cs-go:disabled { position: static; } /* rien à presser : il ne cache pas le plateau */
   .cs-moves { background: var(--card); box-shadow: 0 0 0 6px var(--card); }
   .cs-move { min-height: 52px; }
@@ -2604,3 +2621,16 @@ button.denied small { color: #330612; }
 .dc-auto[hidden] { display: none; }
 .dc-auto label:first-child { grid-column: 1 / -1; }
 .dc-auto span:first-child { display: block; margin-bottom: 4px; color: var(--muted); font-size: .76rem; font-weight: 600; }
+
+/* Le même relief pour les boutons propres à chaque jeu (demandé par le créateur le 1er janv. 2027). Les états (gagnant, choisi)
+   gardent leur halo. Les cases d'échecs et les colonnes du puissance 4 restent un plateau, pas des touches. */
+:root { --key: inset 0 1px 0 #ffffff47, inset 0 14px 14px -12px #ffffff38, inset 0 -4px 0 #00000047; }
+:is(.cs-foe, .pf-pick, .ca-card, .sh-buy, .sh-wear, .dc-swap, .cs-tool, .shelf-nav button, .bo-pager button) { box-shadow: var(--key); }
+.ro-cell:not(.hit) { box-shadow: var(--key); }
+.cs-pane { box-shadow: var(--key); }
+.cs-row.now .cs-pane { box-shadow: var(--key), 0 0 20px #ffd88433; }
+.sl-pick button { box-shadow: var(--key), 0 6px 16px #0005; }
+.cs-tool { background-color: var(--control); }
+.bo-spans button[aria-pressed="true"] { box-shadow: var(--key); }
+.cs-roulette .cs-chip:not(.on, .denied) { box-shadow: 0 4px 0 #0007; }
+:is(.cs-foe, .sh-buy, .sh-wear, .dc-swap, .cs-tool, .ro-cell, .cs-pane, .shelf-nav button, .bo-pager button):not(:disabled):active { translate: 0 2px; }

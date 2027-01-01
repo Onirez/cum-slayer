@@ -18,6 +18,7 @@ window.casinoSlots = (ctx) => {
   const name = (s) => (s[0] === 'x' ? 'orbe' : s);
   const field = ctx.form.elements.namedItem('machine');
   const root = h('div', { class: 'sl' });
+  const stats = window.casinoKit.liveStats('slots-stats');
   ctx.stage.replaceChildren(root);
 
   let key = null; // machine choisie
@@ -180,7 +181,7 @@ window.casinoSlots = (ctx) => {
     ui.frame = h('div', { class: 'sl-frame', on: () => hurry() }, ui.board, ui.extra);
     // Chaque rouleau a son cadre et sa coiffe : maisons, cadeaux sous la neige, tours du château.
     ui.frame.prepend(h('div', { class: 'sl-roofs', 'aria-hidden': 'true' }, ...Array.from({ length: m.reels }, () => h('i'))));
-    root.replaceChildren(h('div', { class: 'sl-head' }, ui.back, h('h2', {}, m.label)), ui.banner, ui.frame,
+    root.replaceChildren(h('div', { class: 'sl-head' }, ui.back, h('h2', {}, m.label)), ui.banner, ui.frame, stats.el,
       h('details', { class: 'sl-pays' }, h('summary', {}, 'Gains et bonus'), h('ul', {}, ...m.pays.map(([s, list]) => h('li', {}, h('img', { src: src(s), alt: s }), h('span', {}, list.map((v, i) => `${m.counts[i]} : ×${v.toLocaleString('fr-FR')}`).join(' · '))))), ...m.notes.map((n) => h('p', {}, n))));
     fx?.stop();
     fx = stage(ui.frame);
@@ -685,6 +686,8 @@ window.casinoSlots = (ctx) => {
       clearLinks();
       for (const s of g.steps) { if (gone) return; await step(s, g.scale, total); }
       if (!gone && g.result.net > 0) await bigWin(g.result.mult, g.result.payout);
+      // Compté une fois le tour montré (les stats n'annoncent pas le résultat). Pour le fun, « gagné » : le tour a payé.
+      stats.add(g.result.net, g.bet, g.bet ? g.result.net > 0 : g.result.mult > 0);
       spinning = false;
       ui.back.disabled = running;
     },

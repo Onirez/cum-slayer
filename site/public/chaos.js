@@ -185,11 +185,11 @@
       if (!asked || !fresh(ask, asked, g.seats, g.hand)) return;
       const cancel = h('button', { type: 'button', class: 'cs-chip', on: () => { asked = null; draw(); } }, 'Annuler');
       const box = (title, kind, ...options) => ask.replaceChildren(h('div', { class: 'cx-box' }, h('b', {}, title), h('div', { class: kind }, ...options), cancel));
-      const pick = (text, run) => h('button', { type: 'button', class: 'cs-move wide', on: run }, text);
-      if (asked === 'quit') return box(g.stake ? `Abandonner ? Ta mise de ${fmt(g.stake)} ROY reste au pot.` : 'Abandonner la partie ?', 'cx-foes', pick('Oui, abandonner', () => send('quitter')));
+      const pick = (text, kind, run) => h('button', { type: 'button', class: `cs-move ${kind}`, on: run }, text);
+      if (asked === 'quit') return box(g.stake ? `Abandonner ? Ta mise de ${fmt(g.stake)} ROY reste au pot.` : 'Abandonner la partie ?', 'cx-picks', pick('Oui, abandonner', 'red', () => send('quitter')));
       if (!wild(asked)) {
         const card = asked;
-        return box(`Tu as ${count(g, card)} cartes « ${card.slice(1)} »`, 'cx-foes', pick('Une seule', () => send('poser', { carte: card })), pick(`Poser les ${count(g, card)}`, () => send('poser', { carte: card, tous: true })));
+        return box(`Tu as ${count(g, card)} cartes « ${card.slice(1)} »`, 'cx-picks', pick(`Poser les ${count(g, card)}`, 'pink', () => send('poser', { carte: card, tous: true })), pick('Une seule', '', () => send('poser', { carte: card })));
       }
       const options = asked === 'troc'
         ? g.seats.filter((p) => p.id !== user).map((p) => h('button', { type: 'button', class: 'cx-foe', on: () => send('poser', { carte: 'troc', choix: p.id }) }, face(p), h('b', {}, nameOf(p)), h('small', {}, `${p.cards} carte${p.cards > 1 ? 's' : ''}`)))
