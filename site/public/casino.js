@@ -405,7 +405,7 @@
     return () => { const { min, max, balance } = limits(); const n = readBet(bet.value, Math.min(balance, max)); return n === null || n < min || n > max ? null : n; };
   }
 
-  window.casinoKit = { fx, fanfare, h, img, fmt, signed, store, calm, ask, write, purse, jailed, broke, fresh, face, readBet, card, follow, betBox, casinoStats, party, wonNames, wonSum, LOST };
+  window.casinoKit = { fx, fanfare, h, img, fmt, signed, store, calm, ask, write, purse, jailed, broke, fresh, face, readBet, card, follow, betBox, casinoStats, liveStats, party, wonNames, wonSum, LOST };
 
   // ---------- la salle : parties récentes et compteurs « en jeu », relus tant que la page est regardée ----------
   const room = (() => {
@@ -790,6 +790,48 @@
     };
   }
 
+  // Stats en direct (Dice et machines à sous, les jeux à mode auto) : depuis l'ouverture de la page, ou la dernière remise à zéro.
+  // Ouvert ou replié, retenu d'une visite à l'autre.
+  function liveStats(key) {
+    let totals;
+    const svg = (tag, attrs) => { const el = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v); return el; };
+    const line = svg('polyline', { class: 'dc-line', fill: 'none' });
+    const zero = svg('line', { class: 'dc-zero', x1: 0, x2: 200 });
+    const graph = svg('svg', { viewBox: '0 0 200 70', preserveAspectRatio: 'none', role: 'img', 'aria-label': 'Courbe des gains' });
+    graph.append(zero, line);
+    const cell = (label) => { const b = h('b', {}, '0'); return { b, el: h('div', {}, h('span', {}, label), b) }; };
+    const profit = cell('Gains'); const wagered = cell('Misé'); const wonCount = cell('Gagnées'); const lostCount = cell('Perdues');
+    const el = h('details', { class: 'dc-stats' }, h('summary', {}, 'Stats en direct'),
+      h('div', { class: 'dc-grid' }, profit.el, wonCount.el, wagered.el, lostCount.el), graph,
+      h('button', { type: 'button', class: 'cs-mini', on: () => { reset(); paint(); } }, 'Remettre à zéro'));
+    el.open = store.get(key) === '1';
+    el.addEventListener('toggle', () => store.set(key, el.open ? '1' : '0'));
+    function reset() { totals = { net: 0, bet: 0, wins: 0, losses: 0, points: [0] }; }
+    function paint() {
+      profit.b.textContent = signed(totals.net);
+      profit.b.className = totals.net > 0 ? 'up' : totals.net < 0 ? 'down' : '';
+      wagered.b.textContent = fmt(totals.bet);
+      wonCount.b.textContent = fmt(totals.wins);
+      lostCount.b.textContent = fmt(totals.losses);
+      const hi = Math.max(...totals.points, 1); const lo = Math.min(...totals.points, -1);
+      const y = (v) => 66 - ((v - lo) / (hi - lo)) * 62;
+      const n = Math.max(1, totals.points.length - 1);
+      line.setAttribute('points', totals.points.map((v, i) => `${(i / n) * 200},${y(v).toFixed(1)}`).join(' '));
+      zero.setAttribute('y1', y(0)); zero.setAttribute('y2', y(0));
+      line.classList.toggle('down', totals.net < 0);
+    }
+    function add(net, bet, won) {
+      totals.net += net;
+      totals.bet += bet;
+      totals[won ? 'wins' : 'losses'] += 1;
+      totals.points.push(totals.net);
+      if (totals.points.length > 400) totals.points.shift();
+      paint();
+    }
+    reset(); paint();
+    return { el, add };
+  }
+
   // ---------- Dice ----------
   // Comptes en centièmes, comme src/dice.js : chance 4850 = 48,50 %, seuil « au-dessus » = 9999 − chance.
   function diceGame(ctx) {
@@ -829,36 +871,8 @@
     const chanceBox = field('Chance de gagner', h('i', {}, '%'), (c) => set(c * 100));
     const fields = h('div', { class: 'dc-fields' }, multField.el, cutField.el, chanceBox.el);
 
-    // Stats depuis l'ouverture de la page, ou la dernière remise à zéro.
-    let totals;
-    const svg = (tag, attrs) => { const el = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v); return el; };
-    const line = svg('polyline', { class: 'dc-line', fill: 'none' });
-    const zero = svg('line', { class: 'dc-zero', x1: 0, x2: 200 });
-    const graph = svg('svg', { viewBox: '0 0 200 70', preserveAspectRatio: 'none', role: 'img', 'aria-label': 'Courbe des gains' });
-    graph.append(zero, line);
-    const cell = (label) => { const b = h('b', {}, '0'); return { b, el: h('div', {}, h('span', {}, label), b) }; };
-    const profit = cell('Gains'); const wagered = cell('Misé'); const wonCount = cell('Gagnées'); const lostCount = cell('Perdues');
-    const stats = h('details', { class: 'dc-stats' }, h('summary', {}, 'Stats en direct'),
-      h('div', { class: 'dc-grid' }, profit.el, wonCount.el, wagered.el, lostCount.el), graph,
-      h('button', { type: 'button', class: 'cs-mini', on: () => { reset(); paintStats(); } }, 'Remettre à zéro'));
-    stats.open = store.get('dice-stats') === '1';
-    stats.addEventListener('toggle', () => store.set('dice-stats', stats.open ? '1' : '0'));
-    function reset() { totals = { net: 0, bet: 0, wins: 0, losses: 0, points: [0] }; }
-    function paintStats() {
-      profit.b.textContent = signed(totals.net);
-      profit.b.className = totals.net > 0 ? 'up' : totals.net < 0 ? 'down' : '';
-      wagered.b.textContent = fmt(totals.bet);
-      wonCount.b.textContent = fmt(totals.wins);
-      lostCount.b.textContent = fmt(totals.losses);
-      const hi = Math.max(...totals.points, 1); const lo = Math.min(...totals.points, -1);
-      const y = (v) => 66 - ((v - lo) / (hi - lo)) * 62;
-      const n = Math.max(1, totals.points.length - 1);
-      line.setAttribute('points', totals.points.map((v, i) => `${(i / n) * 200},${y(v).toFixed(1)}`).join(' '));
-      zero.setAttribute('y1', y(0)); zero.setAttribute('y2', y(0));
-      line.classList.toggle('down', totals.net < 0);
-    }
-    reset(); paintStats();
-    ctx.stage.replaceChildren(past, h('div', { class: 'dc-board' }, scale, rail, net), fields, stats);
+    const stats = liveStats('dice-stats');
+    ctx.stage.replaceChildren(past, h('div', { class: 'dc-board' }, scale, rail, net), fields, stats.el);
 
     // Réglages : un seul chiffre, la chance ; les trois cases et la barre en découlent.
     function paint() {
@@ -973,12 +987,7 @@
         net.dataset.kind = g.result.outcome;
         if (counted === g.id) return;
         counted = g.id;
-        totals.net += g.result.net;
-        totals.bet += g.bet;
-        totals[g.result.outcome === 'win' ? 'wins' : 'losses'] += 1;
-        totals.points.push(totals.net);
-        if (totals.points.length > 400) totals.points.shift();
-        paintStats();
+        stats.add(g.result.net, g.bet, g.result.outcome === 'win');
       },
       close() { stopping = true; },
     };
