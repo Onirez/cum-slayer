@@ -254,11 +254,16 @@ function shopPage({ user, demo, state }) {
   return layout({ title: 'Boutique', active: '/casino?jeu=boutique', jeu: 'boutique', user, demo, body });
 }
 
+// Manuel ou automatique, avec les limites de la série (Dice et machines à sous).
+const autoFields = (fields) => {
+  const box = ([name, label, placeholder]) => `<label><span>${label}</span><span class="cs-field"><input name="${name}" inputmode="decimal" autocomplete="off" maxlength="7" placeholder="${placeholder}"></span></label>`;
+  return `<fieldset class="cs-seg"><legend>Mode</legend><div><label><input type="radio" name="mode" value="manual" checked><span>Manuel</span></label><label><input type="radio" name="mode" value="auto"><span>Auto</span></label></div></fieldset>
+      <div class="dc-auto" data-auto hidden>${fields.map(box).join('')}</div>`;
+};
+
 // Dice : mode manuel ou automatique ; la chance et le côté, réglés sur la scène, voyagent dans deux champs cachés.
 function diceOption() {
-  const box = (name, label, placeholder) => `<label><span>${label}</span><span class="cs-field"><input name="${name}" inputmode="decimal" autocomplete="off" maxlength="7" placeholder="${placeholder}"></span></label>`;
-  return `<fieldset class="cs-seg"><legend>Mode</legend><div><label><input type="radio" name="mode" value="manual" checked><span>Manuel</span></label><label><input type="radio" name="mode" value="auto"><span>Auto</span></label></div></fieldset>
-      <div class="dc-auto" data-auto hidden>${box('paris', 'Nombre de paris', '∞')}${box('hausse_gain', 'Mise +% si gagné', 'retour')}${box('hausse_perte', 'Mise +% si perdu', 'retour')}${box('stop_gain', 'Stop à +ROY', 'aucun')}${box('stop_perte', 'Stop à −ROY', 'aucun')}</div>
+  return `${autoFields([['paris', 'Nombre de paris', '∞'], ['hausse_gain', 'Mise +% si gagné', 'retour'], ['hausse_perte', 'Mise +% si perdu', 'retour'], ['stop_gain', 'Stop à +ROY', 'aucun'], ['stop_perte', 'Stop à −ROY', 'aucun']])}
       <input type="hidden" name="chance"><input type="hidden" name="dessus">`;
 }
 
@@ -271,7 +276,7 @@ function casino(page) {
       <input type="range" name="mines" min="${rules.mines.min}" max="${rules.mines.max}" value="${rules.mines.start}"></label>`
     : jeu === 'crash' ? `<label class="cs-option cs-auto"><span>Encaissement auto <small>facultatif</small></span>
       <span class="cs-field"><input name="auto" inputmode="decimal" autocomplete="off" maxlength="6" placeholder="à la main"><b aria-hidden="true">×</b></span></label>`
-    : jeu === 'slots' ? '<input type="hidden" name="machine">'
+    : jeu === 'slots' ? `${autoFields([['tours', 'Nombre de tours', '∞'], ['stop_gain', 'Stop à +ROY', 'aucun'], ['stop_perte', 'Stop à −ROY', 'aucun']])}<input type="hidden" name="machine">`
     : jeu === 'poulet' ? `<fieldset class="cs-seg cs-levels"><legend>Difficulté</legend><div>${Object.entries(rules.poulet.levels).map(([v, l]) => `<label><input type="radio" name="risque" value="${v}"${v === rules.poulet.preset ? ' checked' : ''}><span>${l.label}</span></label>`).join('')}</div></fieldset>`
     : jeu === 'dice' ? diceOption()
     : jeu === 'cascade' ? `<fieldset class="cs-seg"><legend>Risque</legend><div>${Object.entries(rules.cascade.labels).map(([v, label]) => `<label><input type="radio" name="risque" value="${v}"${v === rules.cascade.risk ? ' checked' : ''}><span>${label}</span></label>`).join('')}</div></fieldset>` : '';

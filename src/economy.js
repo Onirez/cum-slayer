@@ -1045,7 +1045,7 @@ function brokeText(id, now = Date.now()) {
   const help = (doc.players[id] || {}).daily !== parisDay(now) ? `\`/roy quotidien\` t'en donne ${DAILY}`
     : loanButtons(id, null, now).length ? `La banque te prête ${LOAN} (\`/roy pret\`), ${LOAN_DUE} repris sur ton prochain quotidien`
       : `Prochain quotidien ${nextDaily(now)}`;
-  return `💸 À sec ? ${help}, ou rejoue avec une mise de 0.`;
+  return `💸 À sec ? ${help}, ou rejoue avec une mise de 0. Comment ça marche : \`/roy aide\`.`;
 }
 function buyJoker(id, now = Date.now()) {
   const doc = load(); const p = player(doc, id);
@@ -1187,7 +1187,7 @@ function balanceMessage(userId, who = null, now = Date.now(), claimed = null, ta
   if (tab === 'jeux') {
     const [pot] = jackpotsNow(doc);
     return page('🎮 Jeux',
-      v2.text(...[`🎲 ${code(GAMES)}`, `⚔️ ${code(CHALLENGES)}`, `🃏 ${code(CARDS)}`, `🎡 ${code(TABLES)}`, `🎉 ${code(PARTY)}`, `🏆 ${code(['/roy classement', '/roy casino'])}`, `🛒 ${code(['/roy boutique', '/roy stats', `/${PAY_NAME}`])}`]),
+      v2.text(...[`🎲 ${code(GAMES)}`, `⚔️ ${code(CHALLENGES)}`, `🃏 ${code(CARDS)}`, `🎡 ${code(TABLES)}`, `🎉 ${code(PARTY)}`, `🏆 ${code(['/roy classement', '/roy casino'])}`, `🛒 ${code(['/roy boutique', '/roy stats', `/${PAY_NAME}`])}`, `❓ ${code(['/roy aide'])}`]),
       v2.section(siteButtons()[0] || null, `🎰 **Jackpot** · ${code(['/roy jackpot'])}${pot ? `\nÀ gagner : **${fmt(pot.amount)}** ${UNIT}` : ''}`,
         home ? `-# Quotidien : ${DAILY} + jusqu'à ${STREAK_MAX} de série, remis à minuit (Paris)` : null));
   }
@@ -1627,6 +1627,7 @@ function commandPayload() {
         { type: 3, name: 'jeu', description: 'Par défaut, tous les jeux', required: false, choices: Object.entries(CASINO).map(([value, name]) => ({ name, value })) },
       ] },
       { type: 1, name: 'stats', description: 'Stats de chaque jeu de casino : victoires, gains, pertes', options: [{ type: 6, name: 'membre', description: 'Par défaut, tout le serveur', required: false }] },
+      { type: 1, name: 'aide', description: 'Comment ça marche : gagner des ROY, jouer, braquer' },
       { type: 1, name: 'jackpot', description: 'Le jackpot du casino : montant, règle, derniers gagnants' },
       { type: 1, name: 'braqueurs', description: 'Classement des braqueurs : butin, braquages réussis, trahisons' },
       { type: 1, name: 'boutique', description: 'Voir les titres et le joker de série à acheter' },

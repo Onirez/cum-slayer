@@ -218,7 +218,7 @@
         put('[data-bank]', me.bank === null ? '—' : fmt(me.bank));
         const drop = el.querySelector('[data-airdrop]');
         drop.hidden = !me.airdrop;
-        if (me.airdrop) drop.querySelector('dd').textContent = `${fmt(me.airdrop.pot)} ROY · ${me.airdrop.missing ? `mise encore ${fmt(me.airdrop.missing)}` : me.airdrop.open ? 'attrape-le sur Discord !' : 'tu y as droit'}`;
+        if (me.airdrop) drop.querySelector('dd').textContent = `${fmt(me.airdrop.pot)} ROY · ${me.airdrop.cycle ? `jour ${me.airdrop.cycle.day}/${me.airdrop.cycle.total}` : 'attrape-le sur Discord !'} · ${me.airdrop.missing ? `mise encore ${fmt(me.airdrop.missing)}` : 'tu y as droit'}`;
         put('[data-streak]', `${fmt(me.streak)} jour${me.streak > 1 ? 's' : ''}`);
         const ready = me.daily !== null; // 0 : il ne ferait que rembourser le prêt
         put('[data-next]', ready ? 'à récupérer' : me.closed || me.away ? '—' : inTime(me.dailyAt));

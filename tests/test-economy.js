@@ -51,7 +51,7 @@ ok(T(eco.dailyMessage({ ok: false, balance: 10 }, D1)).includes(`<t:${MIDNIGHT}:
 ok(T(tabs(eco, B, null, Date.parse('2026-12-25T10:00:00Z'))).includes('prêt, `/roy quotidien`') && T(tabs(eco, B, null, Date.parse('2026-12-22T23:45:00Z'))).includes('**Quotidien** · prochain <t:'), 'solde : récompense du jour disponible ou non');
 for (let i = 0; i < 9; i++) cash.credit(`9999999999999999${10 + i}`, 5000);
 ok(T(eco.leaderboardMessage(undefined, A)).includes(`<@${A}> · 👑1 (toi)`) && !T(eco.leaderboardMessage(undefined, B)).includes('(toi)'), 'classement : ta place sous le top 10 si tu n\'y es pas');
-ok(eco.commandPayload().dm_permission === false && eco.commandPayload().options.map((o) => o.name).join() === 'solde,quotidien,classement,banque,donner,casino,stats,jackpot,braqueurs,boutique,joker,couronne,pluie,pret,caution,titre', 'commande de salon (aucune pour créer ou retirer des ROY)');
+ok(eco.commandPayload().dm_permission === false && eco.commandPayload().options.map((o) => o.name).join() === 'solde,quotidien,classement,banque,donner,casino,stats,aide,jackpot,braqueurs,boutique,joker,couronne,pluie,pret,caution,titre', 'commande de salon (aucune pour créer ou retirer des ROY)');
 // Classements sans les membres partis (src/on_server.js).
 const onServer = require('../src/on_server');
 onServer.set((id) => id !== B);

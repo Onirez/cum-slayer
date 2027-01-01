@@ -53,15 +53,32 @@ const potOf = (s, now, exact) => {
 };
 const wagered = (id, now, exact) => rows(now, exact).reduce((t, r) => (r.id === id && r.t > now - BET_WINDOW_MS ? t + r.b : t), 0);
 
-// Pour /roy solde et le site : cagnotte à venir (ou en cours) et ce qu'il reste à miser au membre pour y avoir droit.
+// Où on en est (demandé par le créateur le 1er janv. 2027) : le jour du cycle, jamais l'heure, qui reste une surprise.
+// « 3/3 » : c'est pour ce soir. null pendant un largage.
+const dayNumber = (t) => { const p = parisParts(new Date(t)); return Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day)) / 86_400_000; };
+function cycle(s, now) {
+  if (s.open) return null;
+  const total = Math.max(1, dayNumber(s.next) - dayNumber(s.since));
+  return { day: Math.min(total, Math.max(1, dayNumber(now) - dayNumber(s.since))), total };
+}
+const progress = (now = Date.now()) => cycle(load(now), now);
+const gauge = (c) => `${'▰'.repeat(c.day)}${'▱'.repeat(c.total - c.day)} Jour ${c.day}/${c.total}${c.day === c.total ? ' · ce soir !' : ''}`;
+// Fin de la plage du soir du largage : compter les mises depuis là ne dit rien de l'heure tirée, et « tu y as droit » tient.
+function latest(next) {
+  const p = parisParts(new Date(next));
+  return zonedTimeToUtc(Number(p.year), Number(p.month), Number(p.day), TO_HOUR);
+}
+
+// Pour /roy solde et le site : cagnotte à venir (ou en cours), le jour du cycle, et ce qu'il reste à miser au membre pour y avoir
+// droit au moment du largage : les mises de plus de 3 jours à ce moment-là ne comptent plus.
 function view(id, now = Date.now()) {
   const s = load(now);
-  return { pot: s.open ? s.open.pot : potOf(s, now), open: !!(s.open && now < s.open.until), missing: Math.max(0, MIN_BET - wagered(id, now)) };
+  return { pot: s.open ? s.open.pot : potOf(s, now), open: !!(s.open && now < s.open.until), cycle: cycle(s, now), missing: Math.max(0, MIN_BET - wagered(id, s.open ? now : Math.max(now, latest(s.next)))) };
 }
 function line(id, now = Date.now()) {
   if (economy.closedFor(id) || !onServer.home(id)) return null;
   const v = view(id, now);
-  return `🪂 **Airdrop** · ${economy.fmt(v.pot)} ${economy.UNIT} · ${v.missing ? `mise encore ${economy.fmt(v.missing)} ${economy.UNIT}` : v.open ? 'en cours, fonce !' : '✅ tu y as droit'}`;
+  return `🪂 **Airdrop** · ${economy.fmt(v.pot)} ${economy.UNIT} · ${v.cycle ? gauge(v.cycle) : 'en cours, fonce !'}\n-# ${v.missing ? `Mise encore ${economy.fmt(v.missing)} ${economy.UNIT} pour y avoir droit` : '✅ Tu y as droit'}`;
 }
 economy.balanceExtra(line);
 
@@ -145,4 +162,4 @@ function grab(dropId, userId, now = Date.now()) {
 
 function resetForTests() { cache = { at: 0, rows: [] }; }
 
-module.exports = { SHARE, MIN_POT, MAX_POT, MAX_EACH, MIN_BET, OPEN_MS, FROM_HOUR, TO_HOUR, BUTTON_RE, draw, view, line, tick, posted, failed, grab, file, resetForTests };
+module.exports = { SHARE, MIN_POT, MAX_POT, MAX_EACH, MIN_BET, OPEN_MS, FROM_HOUR, TO_HOUR, BUTTON_RE, draw, progress, gauge, view, line, tick, posted, failed, grab, file, resetForTests };

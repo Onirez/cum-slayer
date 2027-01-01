@@ -31,7 +31,7 @@ bet(C, 400, 0, NOW - 60_000); // 400 misés : pas assez
 bet(D, 5000, 0, NOW - 4 * DAY); // trop vieux
 airdrop.resetForTests();
 ok(airdrop.view(A, NOW).pot === 2040 && airdrop.view(A, NOW).missing === 0 && airdrop.view(C, NOW).missing === 100, 'cagnotte 10 % des gains, et ce qu’il reste à miser');
-ok(/mise encore 100/.test(airdrop.line(C, NOW)) && airdrop.line(C, NOW).length < 60, 'ligne sous le solde');
+ok(/Mise encore 100/.test(airdrop.line(C, NOW)) && /▰▰▱ Jour 2\/3/.test(airdrop.line(C, NOW)) && !/<t:|\d h/.test(airdrop.line(C, NOW)), 'ligne sous le solde : le jour du cycle, jamais l’heure');
 
 const at = state().next;
 bet(A, 500, 500, at - 60_000); bet(B, 500, 500, at - 60_000);
