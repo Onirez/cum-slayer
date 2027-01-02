@@ -55,6 +55,7 @@ const GAMES = [...Object.keys(ENGINES), ...Object.keys(ROOMS), ...duels.GAMES];
 const BOARD = 10; // lignes de chaque classement de l'accueil
 const FEED = 12; // lignes du tableau des parties
 const STREAMS_MAX = 60;
+const STREAMS_EACH = 4; // onglets d’une même personne : elle ne prend pas les places des autres
 const STREAM_MS = 5 * 60_000; // au-delà, la page se reconnecte entre deux manches : la session et l'appartenance sont revérifiées
 const BEAT_MS = 20_000; // le proxy coupe une connexion muette au bout d'une minute
 const BURST_MS = 5_000;
@@ -210,7 +211,7 @@ function createCasino({ person = () => ({}), players: everyone = () => [], disco
     });
   });
   function stream(user, res, headers) {
-    if (streams.size >= STREAMS_MAX) { res.writeHead(503, headers); res.end(); return; }
+    if (streams.size >= STREAMS_MAX || [...streams.values()].filter((u) => u.id === user.id).length >= STREAMS_EACH) { res.writeHead(503, headers); res.end(); return; }
     res.writeHead(200, { ...headers, 'Content-Type': 'text/event-stream; charset=utf-8', 'X-Accel-Buffering': 'no' });
     const since = Date.now();
     streams.set(res, user);

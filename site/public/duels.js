@@ -383,7 +383,7 @@
       if (rival.id) choose(rival);
       if (g.result.outcome === 'void') return;
       window.sfx.play({ win: g.stake ? 'cash' : 'win', lose: 'lose', draw: 'push' }[g.result.outcome], { at: jeu === 'pfc' ? 1.5 : 0.8 });
-        fx.end({ win: 1, lose: -1, draw: 0 }[g.result.outcome], 0, { at: jeu === 'pfc' ? 1.5 : 0.8 });
+      fx.end({ win: 1, lose: -1, draw: 0 }[g.result.outcome], 0, { at: jeu === 'pfc' ? 1.5 : 0.8 });
       ribbon.textContent = g.result.why;
       ribbon.dataset.kind = g.result.outcome;
       ribbon.classList.remove('show'); void ribbon.offsetWidth; ribbon.classList.add('show');

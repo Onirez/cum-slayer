@@ -320,6 +320,12 @@ crash.resetForTests();
   ctl.abort();
   await new Promise((done) => setTimeout(done, 50));
   ok(!crash.isViewing(A.id), 'flux fermé : plus compté comme présent sur le site');
+  const tabs = new AbortController();
+  const codes = [];
+  for (let i = 0; i < 5; i++) codes.push((await fetch(`${base}/casino/flux`, { headers: { cookie }, signal: tabs.signal })).status);
+  ok(codes.join() === '200,200,200,200,503', 'flux : quatre onglets par personne au plus');
+  tabs.abort();
+  await new Promise((done) => setTimeout(done, 50));
   // Dons depuis le portefeuille : annoncés dans le salon seulement si la page le demande.
   const said = [];
   const bank = createCasino({ person, players: () => [{ id: B.id, name: 'Bob' }, { id: A.id, name: 'Alice' }], discord: { say: async (m) => { said.push(m); } } });
