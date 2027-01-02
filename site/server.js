@@ -25,6 +25,7 @@ const onServer = require('../src/on_server');
 const economy = require('../src/economy');
 const casinoStats = require('../src/casino_stats');
 const casinoLog = require('../src/casino_log');
+const arena = require('../src/arena');
 const { createCasino, GAMES, RULES } = require('./casino');
 const HOF = require('../src/halloffame');
 
@@ -65,19 +66,22 @@ const STATIC = {
   '/static/bourse.js': [path.join(__dirname, 'public', 'bourse.js'), 'text/javascript; charset=utf-8'],
   '/static/icones.svg': [path.join(__dirname, 'public', 'icones.svg'), 'image/svg+xml'],
   '/static/logo.svg': [path.join(__dirname, 'public', 'logo.svg'), 'image/svg+xml'],
-  '/static/pinceau.svg': [path.join(__dirname, 'public', 'pinceau.svg'), 'image/svg+xml'],
+  '/static/fond.svg': [path.join(__dirname, 'public', 'fond.svg'), 'image/svg+xml'],
   ...Object.fromEntries(['echecs', 'mains', 'mascotte-cascade', 'mascotte-bourse', 'casse', 'coffre', 'cuvette', 'plateau', 'jetons', ...['salut', 'quotidien', 'banque', 'tables', 'podium', 'foule', 'gloire', 'jackpot'].map((n) => `deco-${n}`)].map((n) => [`/static/${n}.webp`, [path.join(__dirname, 'public', `${n}.webp`), 'image/webp']])),
   '/static/cum.png': [path.join(ROOT, 'assets', 'cards', 'cum.png'), 'image/png'],
   '/static/roy.png': [path.join(ROOT, 'assets', 'cards', 'roy.png'), 'image/png'],
   ...Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`/static/crown-${i + 1}.png`, [path.join(ROOT, 'assets', 'crown-emojis', `crown_${i + 1}.png`), 'image/png']])),
   '/static/site.js': [path.join(__dirname, 'public', 'site.js'), 'text/javascript; charset=utf-8'],
   '/static/avatar.jpg': [path.join(ROOT, 'assets', 'avatar.jpg'), 'image/jpeg'],
-  '/static/banner.png': [path.join(ROOT, 'assets', 'banner_v2.png'), 'image/png'],
+  '/static/banner.png': [path.join(ROOT, 'assets', 'banner_v3.png'), 'image/png'],
   ...Object.fromEntries(GAMES.filter((g) => g !== 'boutique').map((g) => [`/static/casino-${g}.webp`, [path.join(__dirname, 'public', `casino-${g}.webp`), 'image/webp']])),
+  ...Object.fromEntries(arena.SITE_GAMES.map((g) => `arene-${g}.webp`).concat('arene-pieces.webp', 'arene-mains.webp').map((f) => [`/static/${f}`, [path.join(__dirname, 'public', f), 'image/webp']])),
+  ...Object.fromEntries(require('../src/chaos').EMOJI_KEYS.map((k) => [`/static/arene/${k.slice(3)}.svg`, [path.join(__dirname, '..', 'assets', 'arene-emojis', `${k}.svg`), 'image/svg+xml']])),
+  ...Object.fromEntries(['arene.svg', 'arene-logo.svg'].map((f) => [`/static/${f}`, [path.join(__dirname, 'public', f), 'image/svg+xml']])),
   '/static/fonts/jakarta-variable.woff2': [path.join(__dirname, 'public', 'fonts', 'jakarta-variable.woff2'), 'font/woff2'],
 };
-const PAGES = /^\/(?:|login|logout|moi|casino(?:\/(?:api|flux))?|classement|membres(?:\/\d{5,30})?|fiches(?:\/\d{5,30})?|hall-of-fame(?:\/\d{5,30})?|guide|admin(?:\/logs(?:\/feed)?|\/casino)?|auth\/(?:login|callback|demo))$/;
-const RETURN_PAGES = /^\/(?:|moi|casino|classement|membres(?:\/\d{5,30})?|fiches(?:\/\d{5,30})?|hall-of-fame(?:\/\d{5,30})?|guide|admin(?:\/logs|\/casino)?)$/;
+const PAGES = /^\/(?:|login|logout|moi|casino(?:\/(?:api|flux))?|arene|royaume|classement|membres(?:\/\d{5,30})?|fiches(?:\/\d{5,30})?|hall-of-fame(?:\/\d{5,30})?|guide|admin(?:\/logs(?:\/feed)?|\/casino)?|auth\/(?:login|callback|demo))$/;
+const RETURN_PAGES = /^\/(?:|moi|casino|arene|royaume|classement|membres(?:\/\d{5,30})?|fiches(?:\/\d{5,30})?|hall-of-fame(?:\/\d{5,30})?|guide|admin(?:\/logs|\/casino)?)$/;
 const SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
@@ -241,7 +245,13 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
       return redirect(res, loginUrl(destination, 'membership')), true;
     }
 
-    if (user.guest && !p.startsWith('/casino')) return redirect(res, '/casino'), true;
+    if (user.guest && !p.startsWith('/casino') && p !== '/arene') return redirect(res, '/casino'), true;
+    // L'Arène (src/arena.js) : ses jeux n'ont qu'une adresse, celle du côté où ils vivent.
+    if (p === '/arene' || p === '/casino') {
+      const jeu = url.searchParams.get('jeu');
+      const there = !casino || !arena.split() ? '/casino' : jeu ? (arena.SITE_GAMES.includes(jeu) ? '/arene' : '/casino') : p;
+      if (there !== p) return redirect(res, there + url.search), true;
+    }
 
     if (casinoApi) {
       let body = null;
@@ -252,7 +262,7 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
         return true;
       }
       if (body?.action === 'defis') { // bandeau des défis reçus, relu par toutes les pages
-        sendJson(res, 200, { ok: true, defis: casino.challenges(user) });
+        sendJson(res, 200, { ok: true, defis: casino.challenges(user), parties: casino.live(user) });
         return true;
       }
       const result = await casino.act(user, body);
@@ -266,18 +276,23 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
 
     // Les autres jeux du Royaume changent aussi son solde. Une page changée sans rechargement (X-Navigation, site.js) n'attend pas
     // l'API : elle relit le solde une fois affichée.
-    if (casino && p === '/casino' && !req.headers['x-navigation']) await casino.fresh(user.id);
+    if (casino && (p === '/casino' || p === '/arene') && !req.headers['x-navigation']) await casino.fresh(user.id);
     if (casino) user.wallet = casino.wallet(user.id); // l'en-tête de toutes les pages
     const mentionFor = data.mentionLookup();
     const readPin = (channelId) => canRead(channelId) && (demo || isPinnedChannel?.(auth.guildId, channelId));
-    if (p === '/') {
+    if (p === '/royaume' && !arena.split()) {
+      redirect(res, '/');
+    } else if (p === '/' && casino && arena.split()) {
+      send(res, 200, V.hub({ user, demo }));
+    } else if (p === '/' || p === '/royaume') {
       const [clash] = data.hallOfFame(canRead, 1);
       const pin = clash ? null : data.pinnedJokes(readPin)[0];
       send(res, 200, V.home({ user, demo, status: data.status(), ov: data.overview(canRead), clash, pin,
-        lb: data.leaderboard('7j', canRead), mentionFor, salle: casino ? casino.salle(user) : null }));
-    } else if (p === '/casino') {
+        lb: data.leaderboard('7j', canRead), mentionFor, salle: casino && !arena.split() ? casino.salle(user) : null }));
+    } else if (p === '/casino' || p === '/arene') {
       const jeu = url.searchParams.get('jeu');
       send(res, 200, GAMES.includes(jeu) ? V.casino({ user, demo, jeu, state: casino.state(user, jeu, { fresh: true }), rules: RULES, salle: casino.salle(user) })
+        : p === '/arene' ? V.arenaHome({ user, demo, salle: casino.salle(user) })
         : V.casinoHome({ user, demo, ...casino.lobby(user), salle: casino.salle(user) }));
     } else if (p === '/classement') {
       const period = ['7j', '30j', 'tout'].includes(url.searchParams.get('periode')) ? url.searchParams.get('periode') : '7j';

@@ -7,7 +7,7 @@ En production, le site tourne dans le pont Discord. Le mode démo local utilise 
 
 Même ossature sur toutes les pages (`site/shell.js`) : menu à gauche (jeux, pages ; repliable, choix gardé dans le cookie `cs_rail`, réduit d'office sur une fenêtre étroite), en-tête avec le portefeuille (solde, quotidien, prêt, série, banque, prison), la recherche (jeux, pages, membres) et le compte, pied de page. Sur téléphone, une barre du bas et le menu en tiroir. Une page de jeu met le panneau de mise à gauche et la table à droite (l'inverse, l'un sous l'autre, sur téléphone), avec un mode théâtre, les règles, les parties récentes et les autres jeux.
 
-Couleurs et dessins de cûm slayer : le rose et le jaune de sa bannière sur un fond bleu nuit, les coups de pinceau (`pinceau.svg`), le nom au marqueur (`logo.svg`), les décors 3D (`deco-*.webp`) et les affiches des jeux (`casino-*.webp`). Icônes : une seule planche, `icones.svg`. Gabarits : `site/views.js` (pages), `site/casino-views.js` (casino).
+Couleurs et dessins de cûm slayer : rose sur un fond bleu nuit à halos et anneaux (`fond.svg`), la mascotte couronnée et le nom (`logo.svg`), les décors 3D (`deco-*.webp`) et les affiches des jeux (`casino-*.webp`). Icônes : une seule planche, `icones.svg`. Gabarits : `site/views.js` (pages), `site/casino-views.js` (casino).
 
 ## Pages
 | Chemin | Contenu |

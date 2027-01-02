@@ -198,7 +198,22 @@ function createDuels({ face, players = () => [], post = () => {}, sync = () => {
       .map(([jeu, g]) => ({ jeu, id: g.id, from: face(g.a).name || 'Un membre', stake: g.stake?.amount || 0 }));
   }
 
-  return { has, state, act, pending };
+  // Ses parties en cours, défis envoyés ou reçus compris : l’accueil de L’Arène.
+  function live(id) {
+    return Object.entries(ENGINES).map(([jeu, engine]) => [jeu, engine.of(id)])
+      .filter(([, g]) => g && g.state !== 'done')
+      .map(([jeu, g]) => {
+        const pair = sides(jeu, g);
+        const other = g.level ? 'l’IA' : nameOf(g.a === id ? g.b : g.a);
+        let text;
+        if (!pair) text = g.a === id ? `Défi envoyé, ${other} n’a pas encore répondu` : `${other} te défie`;
+        else if (jeu === 'pfc') text = g.moves[id] ? `En attente de ${other}` : 'À toi de jouer';
+        else text = g.thinking ? 'L’IA réfléchit' : pair[turnOf(jeu, g)] === id ? 'À toi de jouer' : `Au tour de ${other}`;
+        return { jeu, title: `contre ${other}`, text, mine: text === 'À toi de jouer' || (!pair && g.b === id), stake: g.stake?.amount || 0 };
+      });
+  }
+
+  return { has, state, act, pending, live };
 }
 
 const RULES = { minStake: stakes.MIN, maxStake: stakes.MAX, fee: Math.round(economy.DUEL_FEE * 100) };

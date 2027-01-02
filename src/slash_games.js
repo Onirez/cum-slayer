@@ -39,6 +39,7 @@ const casse = require('./casse');
 const stakes = require('./duel_stakes');
 const scope = require('./scope');
 const jeuxChat = require('./jeux_chat');
+const arena = require('./arena');
 const config = require('./config');
 
 // Refus venus de la caisse (src/economy.js) : pas assez de ROY, pas de compte, banque muette.
@@ -61,6 +62,9 @@ function everyoneReads(guild) {
 }
 
 function createGames({ client, log, slashAllowed }) {
+  // Le bot qui porte ce jeu : celui du casino, ou celui de L'Arène (src/arena.js).
+  const isMe = (id) => id === client.user?.id || id === arena.botId();
+
   // ---- paiement d'une mise : l'API des ROY peut traîner, et Discord n'attend que 3 s ----
   const SLOW_CHARGE_MS = 1_200;
   // Comme economy.charge ; s'il traîne, on accuse réception en attendant. La suite du code répond comme d'habitude.
@@ -696,7 +700,7 @@ function createGames({ client, log, slashAllowed }) {
     const target = interaction.options.getUser('membre');
     const refuse = (content) => interaction.reply({ content, flags: 64 }).catch(() => {});
     const stake = interaction.options.getInteger('mise') || 0;
-    if (!target || target.id === client.user?.id) {
+    if (!target || isMe(target.id)) {
       if (stake) { await refuse('La mise se joue entre deux membres : contre mon IA, c\'est pour l\'honneur.'); return null; }
       await interaction.reply(duelOpts(duel.aiPanel(name, userId))).catch((err) => log(`slash /${name} panel failed: ${err.message}`));
       return null;
@@ -1634,7 +1638,8 @@ function createGames({ client, log, slashAllowed }) {
   };
   // Humains présents sur le serveur (sans le bot) et salons citables : le module ne voit pas Discord.
   const quoteSource = (interaction) => {
-    const guild = interaction.guild;
+    // Les membres sont ceux que voit le bot du casino : celui de L'Arène ne demande pas la liste.
+    const guild = client.guilds?.cache?.get(interaction.guildId) || interaction.guild;
     const members = guild ? [...guild.members.cache.values()].filter((m) => !m.user.bot && m.id !== client.user?.id).map((m) => ({ id: m.id, name: nameOf(m.user, m) })) : [];
     return { members, canQuote: everyoneReads(guild) };
   };

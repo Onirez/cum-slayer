@@ -24,6 +24,9 @@ kill_timeout = 20
   LOG_LEVEL = "info"
   # Résumé quotidien des erreurs : 🔒┃équipe de ROY Community.
   ERROR_REPORT_CHANNEL_ID = "1587419602642796614"
+  # L’Arène : ⚔️┃game-arène, où vont les parties de société lancées depuis le site ; ARENA_SPLIT retire ces jeux au casino (et ses commandes) et découpe le site en trois maisons.
+  ARENA_CHANNEL_ID = "1588712509303689297"
+  ARENA_SPLIT = "on"
   # Test à blanc OpenRouter (src/shadow_openrouter.js) : en pause, code gardé.
   SHADOW_OPENROUTER = "off"
   SHADOW_OPENROUTER_PROVIDER = "baidu"

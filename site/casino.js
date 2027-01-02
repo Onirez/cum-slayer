@@ -421,6 +421,7 @@ function createCasino({ person = () => ({}), players: everyone = () => [], disco
     lobby: (user) => seenBy(user, () => lobby(user)),
     salle: (user) => seenBy(user, () => salle(user)),
     challenges: (user) => seenBy(user, () => versusGames.pending(user.id)),
+    live: (user) => seenBy(user, () => [...versusGames.live(user.id), ...rooms.chaos.live(user.id)]),
   };
 }
 

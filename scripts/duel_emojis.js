@@ -5,6 +5,7 @@
 // À lancer à la main, une fois (sur la box : flyctl ssh console -C "node scripts/duel_emojis.js"). Les emojis déjà publiés
 // sont laissés tels quels ; --force supprime puis recrée ceux qui existent (changement de design). Des noms en argument
 // limitent l'opération à ces emojis : node scripts/duel_emojis.js --force duel_pierre duel_feuille.
+// --arene (avec le jeton de L'Arène) : les dessins d'assets/arene-emojis remplacent ceux du casino qui ont le même nom.
 // Le jeton vient de DISCORD_BOT_TOKEN et n'est jamais affiché.
 const fs = require('fs');
 const path = require('path');
@@ -50,10 +51,11 @@ async function main() {
   if (!process.env.DISCORD_BOT_TOKEN) throw new Error('DISCORD_BOT_TOKEN manquant');
   const force = process.argv.includes('--force');
   const only = process.argv.slice(2).filter((a) => !a.startsWith('--'));
-  const app = config.BOT_APP_ID;
+  const arene = process.argv.includes('--arene');
+  const app = arene ? (await call('GET', '/oauth2/applications/@me')).id : config.BOT_APP_ID;
   const existing = new Map(((await call('GET', `/applications/${app}/emojis`)).items || []).map((e) => [e.name, e]));
   for (const [dir, key] of SETS.flatMap(([d, keys]) => keys.filter((k) => !only.length || only.includes(k)).map((k) => [d, k]))) {
-    const file = ['png', 'gif'].map((ext) => path.join(ASSETS, dir, `${key}.${ext}`)).find((f) => fs.existsSync(f)); // gif : emoji animé
+    const file = (arene ? ['arene-emojis', dir] : [dir]).flatMap((d) => ['png', 'gif'].map((ext) => path.join(ASSETS, d, `${key}.${ext}`))).find((f) => fs.existsSync(f)); // gif : emoji animé
     if (!file) { console.log(`manquant   ${key} (pas de fichier)`); continue; }
     if (existing.has(key) && !force) { console.log(`déjà là    ${key}`); continue; }
     if (existing.has(key)) await call('DELETE', `/applications/${app}/emojis/${existing.get(key).id}`);

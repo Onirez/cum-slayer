@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 307 66">
+  <g font-family="Impact, 'Arial Black', sans-serif" font-style="italic">
+    <text x="4" y="46" font-size="46" fill="#ffc53d" stroke="#0b0609" stroke-width="6" paint-order="stroke" textLength="190" lengthAdjust="spacingAndGlyphs">L’ARÈNE</text>
+    <text x="202" y="28" font-size="20" fill="#fff4ec" stroke="#0b0609" stroke-width="4" paint-order="stroke" textLength="40" lengthAdjust="spacingAndGlyphs">DU</text>
+    <text x="198" y="52" font-size="23" fill="#ff8a3d" stroke="#0b0609" stroke-width="4" paint-order="stroke" textLength="104" lengthAdjust="spacingAndGlyphs">ROYAUME</text>
+  </g>
+  <path d="M6 58h188l-10 5H12z" fill="#ff8a3d"/>
+</svg>

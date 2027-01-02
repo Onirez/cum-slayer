@@ -91,7 +91,16 @@ function createChaos({ face, post = () => {}, sync = () => {}, log = () => {} })
     return refused(res);
   }
 
-  return { state, act };
+  // Sa table en cours, pour l’accueil de L’Arène.
+  function live(id) {
+    const g = chaos.current();
+    if (!g || !chaos.seatOf(g, id)) return [];
+    const turn = g.state === 'play' ? g.seats[g.turn].id : null;
+    const text = !turn ? 'La table attend des joueurs' : turn === id ? 'À toi de jouer' : `Au tour de ${face(turn).name || 'Quelqu’un'}`;
+    return [{ jeu: 'chaos', title: `table à ${g.seats.length}`, text, mine: turn === id, stake: g.stake }];
+  }
+
+  return { state, act, live };
 }
 
 const RULES = { minBet: chaos.MIN_BET, maxBet: chaos.MAX_BET, bet: chaos.DEFAULT_BET, seats: chaos.SEATS, fee: Math.round(economy.DUEL_FEE * 100), turn: chaos.TURN_MS };

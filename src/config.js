@@ -81,7 +81,12 @@ const config = {
   // API des ROY, la monnaie du Royaume (src/roy.js). Sans clé, pas de mises ni de récompenses.
   royApiUrl: () => (process.env.ROY_API_URL || 'https://roy.leroyaume.fun').replace(/\/+$/, ''),
   royApiKey: () => (process.env.ROY_API_KEY || '').trim(),
+  arenaRoyKey: () => (process.env.ARENA_ROY_API_KEY || '').trim(),
   // Site web (site/) : adresse publique, et s'il est servi par le pont (sinon aucun lien vers lui dans les messages).
+  // L'Arène du Royaume (src/arena.js) : second bot pour les jeux de duel et de société.
+  arenaToken: () => String(process.env.ARENA_BOT_TOKEN || ''),
+  arenaSplit: () => process.env.ARENA_SPLIT === 'on',
+  arenaChannelId: () => String(process.env.ARENA_CHANNEL_ID || ''),
   siteBaseUrl: () => String(process.env.SITE_BASE_URL || 'https://cum-slayer-bridge.fly.dev').replace(/\/$/, ''),
   siteOn: () => ['1', 'on', 'true'].includes(String(process.env.SITE || 'off').trim().toLowerCase()),
   ALLOWED_GUILDS: envList('ALLOWED_GUILDS', ['1095123126746099834']),

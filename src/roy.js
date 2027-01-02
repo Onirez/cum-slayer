@@ -20,6 +20,10 @@ let log = () => {};
 const setLog = (fn) => { log = fn; };
 const ready = () => Boolean(config.royApiKey());
 
+// Les mouvements des jeux de L'Arène partent avec sa clé : l'API tient ses comptes par clé. Reconnus à leur libellé, gardé avec le
+// mouvement : rejoué, il reprend la même clé. Sans cette clé, celle du casino.
+const ARENA = /au Chaos|en duel|^Partie entre membres|^Jeu à plusieurs/;
+const keyFor = (body) => (ARENA.test(body?.reason) && config.arenaRoyKey()) || config.royApiKey();
 async function call(path, body = null) {
   for (let i = 0; ready() && i < TRIES; i++) {
     const at = Date.now();
@@ -27,7 +31,7 @@ async function call(path, body = null) {
     try {
       const res = await fetch(`${config.royApiUrl()}/${path}`, {
         method: body ? 'POST' : 'GET', redirect: 'error', signal: AbortSignal.timeout(TRY_MS),
-        headers: { Authorization: `Bearer ${config.royApiKey()}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+        headers: { Authorization: `Bearer ${keyFor(body)}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
         ...(body ? { body: JSON.stringify(body) } : {}),
       });
       const data = await res.json().catch(() => null);
