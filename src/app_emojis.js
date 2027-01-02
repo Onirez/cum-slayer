@@ -10,5 +10,6 @@ const markup = (key, fallback) => { const e = custom.get(key); return e ? `<${e.
 // Emoji d'un bouton : objet { id, name, animated } ou { name } (emoji standard).
 const button = (key, fallback) => { const e = custom.get(key); return e ? { id: e.id, name: e.name, animated: e.animated } : { name: fallback }; };
 const count = () => custom.size;
+const all = () => [...custom.values()];
 
-module.exports = { set, markup, button, count };
+module.exports = { set, markup, button, count, all };

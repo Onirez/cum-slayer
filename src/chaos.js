@@ -13,6 +13,7 @@
 const crypto = require('crypto');
 const { newId, WEB } = require('./game_table');
 const appEmojis = require('./app_emojis');
+const arena = require('./arena');
 const config = require('./config');
 const economy = require('./economy');
 const ranked = require('./ranked');
@@ -35,7 +36,11 @@ const EARLY_LOCK_MS = 5_000; // « Dernière ! » cliqué trop tôt
 const LATE_MS = 2_000; // un clic arrivé juste après que l'occasion est passée n'est pas puni
 
 // Les quatre couleurs du jeu. style : celui de leurs boutons Discord, au plus près ; color : la tranche de la table.
-const FAMILIES = {
+// Parti à L'Arène (src/arena.js), le jeu prend ses couleurs : mêmes clés, mêmes règles, autres noms et dessins.
+const FAMILIES = arena.split() ? {
+  r: { name: 'Braise', fallback: '🟧', style: 4, color: 0xe8591c }, j: { name: 'Acier', fallback: '🟦', style: 2, color: 0x5679a8 },
+  v: { name: 'Pourpre', fallback: '🟪', style: 1, color: 0x93276b }, b: { name: 'Jade', fallback: '🟩', style: 3, color: 0x1f9e74 },
+} : {
   r: { name: 'Rose', fallback: '🩷', style: 4, color: 0xf0447f }, j: { name: 'Or', fallback: '🟨', style: 2, color: 0xffb81f },
   v: { name: 'Violet', fallback: '🟪', style: 1, color: 0x8450e0 }, b: { name: 'Turquoise', fallback: '🩵', style: 3, color: 0x0fb5ae },
 };

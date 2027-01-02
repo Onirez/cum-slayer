@@ -3,9 +3,10 @@
 /** HTML templates (no framework). Dynamic text is escaped or rendered as Discord Markdown. */
 
 const { discordText } = require('./discord-markdown');
-const { ASSET_V, GAMES, DEMO_NOTICE, esc, fr, initial, icon, avatar, arrowLink, amount, head, logo, layout, banner } = require('./shell');
+const { ASSET_V, GAMES, inArena, DEMO_NOTICE, esc, fr, initial, icon, avatar, arrowLink, amount, head, logo, layout, banner } = require('./shell');
 const { adminTabs } = require('./stats-views');
-const { casino, casinoHome, casinoFeed, shelf } = require('./casino-views');
+const arena = require('../src/arena');
+const { casino, casinoHome, arenaHome, casinoFeed, shelf } = require('./casino-views');
 
 function formatFicheDate(value) {
   try { return require('../src/fiches').formatParisDate(value); } catch { return ''; }
@@ -96,7 +97,7 @@ function home({ user, status, ov, clash, pin, lb, demo, mentionFor, salle = null
   ${salle ? door('/casino', 'tables', 'Casino', `${Object.keys(GAMES).length} jeux, une seule banque`) : door('/classement', 'podium', 'Classement', 'Qui parle le plus ?')}
   ${door('/hall-of-fame', 'gloire', 'Hall of Fame', 'Les clashs et les blagues épinglées')}
 </section>
-${salle ? shelf('Les jeux', 'casino', Object.keys(GAMES), salle.live) : ''}
+${salle ? shelf('Les jeux', 'casino', Object.keys(GAMES).filter((k) => !inArena(k)), salle.live) : ''}
 <ul class="facts">
   <li><span class="small">Statut du bot</span><b class="${status.online ? 'up' : 'down'}"><i class="dot"></i>${status.online ? 'En ligne' : 'Hors ligne'}</b><span class="tag" title="${esc(status.versionFull || status.version)}">${esc(status.version)}</span></li>
   <li><span class="small">Messages lus depuis le début</span><b>${fr(ov.messagesRead)}</b></li>
@@ -123,7 +124,24 @@ ${salle ? shelf('Les jeux', 'casino', Object.keys(GAMES), salle.live) : ''}
     ` : `<div class="clash-empty"><strong>Aucun clash en vedette</strong><p class="small">Les réactions et les réponses font monter les clashs au classement.</p></div>`}
   </section>
 </div>`;
-  return layout({ title: 'QG', active: '/', user, demo, body });
+  return layout({ title: 'QG', active: arena.split() ? '/royaume' : '/', user, demo, body });
+}
+
+// L'accueil une fois L'Arène ouverte : trois maisons, au choix.
+function hub({ user, demo }) {
+  const door = (href, art, title, text) => `<a class="hub-door" href="${href}"><img src="/static/${art}" alt=""><span><b>${title}</b><small>${text}</small></span></a>`;
+  return `${head('Accueil')}
+<body class="hub">
+<header class="hub-top">${logo(null)}${demo ? DEMO_NOTICE : ''}<form method="post" action="/logout"><button class="btn dark">${icon('logout')} Se déconnecter</button></form></header>
+<main>
+  <h1>Salut ${esc(user.name)}, on va où ?</h1>
+  <nav class="hub-doors" aria-label="Les trois maisons">
+    ${door('/casino', 'deco-tables.webp', 'Casino', 'Contre la banque et à la table')}
+    ${door('/arene', 'arene.svg', arena.NAME, 'Duels et jeux de société')}
+    ${door('/royaume', 'deco-gloire.webp', 'Le Royaume', 'Classements, fiches et stats des membres')}
+  </nav>
+</main>
+</body></html>`;
 }
 
 const TRIG = {
@@ -872,4 +890,4 @@ function accessUnavailable({ user, demo, destination }) {
   return layout({ title: 'Vérification indisponible', user, demo, body: `<div class="card empty"><h1>Vérification indisponible</h1><p>Impossible de vérifier ton accès au Royaume pour le moment.</p>${arrowLink(esc(destination), 'Réessayer')}</div>` });
 }
 
-module.exports = { esc, adminLogs, logFeed, login, home, ranking, memberList, memberPage, hallOfFame, hallContext, guide, casino, casinoHome, casinoFeed, notFound, noProfile, accessUnavailable };
+module.exports = { esc, adminLogs, logFeed, login, hub, home, ranking, memberList, memberPage, hallOfFame, hallContext, guide, casino, casinoHome, arenaHome, casinoFeed, notFound, noProfile, accessUnavailable };

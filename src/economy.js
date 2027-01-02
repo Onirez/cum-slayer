@@ -1522,7 +1522,9 @@ function jackpotMessage(tab = 'pot', ownerId = null) {
 }
 // Bouton vers le casino du site (demandé par le créateur le 24 déc. 2026) : sous /roy solde et en fin de partie. Rien si le site
 // n'est pas servi.
-const siteButtons = (game = null) => (config.siteOn() ? [{ type: 2, style: 5, label: 'Jouer sur le site', url: `${config.siteBaseUrl()}/casino${game ? `?jeu=${game}` : ''}` }] : []);
+// Les jeux partis à L'Arène (src/arena.js) ont leur page là-bas.
+const sitePage = (game) => (game && require('./arena').split() && require('./arena').SITE_GAMES.includes(game) ? 'arene' : 'casino');
+const siteButtons = (game = null) => (config.siteOn() ? [{ type: 2, style: 5, label: 'Jouer sur le site', url: `${config.siteBaseUrl()}/${sitePage(game)}${game ? `?jeu=${game}` : ''}` }] : []);
 const siteRow = (game = null) => { const b = siteButtons(game); return b.length ? [{ type: 1, components: b }] : []; };
 
 // Classement casino (/roy casino, demandé par le créateur le 23 déc. 2026, et accueil du casino sur le site) : meilleurs bilans,
@@ -1580,10 +1582,13 @@ function statsMessage(userId = null, who = null, game = null, ownerId = null) {
   };
   const played = Object.keys(CASINO).filter((k) => sum([k]).games);
   const s = sum(game ? [game] : Object.keys(CASINO));
+  // Les parties d'avant ces compteurs n'ont que leur solde : montré à part, pour que les lignes s'additionnent avec le bilan.
+  const older = s.net - (s.won - s.lost);
   const value = s.games ? [
     s.seen ? `🎯 **${Math.round((s.wins / s.seen) * 100)} %** de parties gagnées · ${plural(s.games, 'partie')}` : `🎯 ${plural(s.games, 'partie')}`,
+    `💰 ${fmt(s.bet)} ${UNIT} misés`,
     s.seen ? `📈 +${fmt(s.won)} ${UNIT} gagnés\n📉 -${fmt(s.lost)} ${UNIT} perdus` : null,
-    s.seen && s.seen < s.games ? `-# ↑ sur les ${fmt(s.seen)} dernières parties seulement` : null,
+    s.seen && s.seen < s.games ? `-# ${fmt(s.games - s.seen)} ${s.games - s.seen > 1 ? 'parties plus anciennes' : 'partie plus ancienne'}, sans détail : ${signedMoney(older)} ${UNIT}` : null,
     `${trend(s.net)} Bilan **${signedMoney(s.net)}** ${UNIT} · **${percent(((s.bet + s.net) / s.bet) * 100)}** des mises rendues`,
   ].filter(Boolean).join('\n') : null;
   // La part rendue sur la durée, pour le jeu affiché seulement ; poker et Chaos se jouent entre membres.

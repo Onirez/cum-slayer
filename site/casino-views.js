@@ -7,7 +7,8 @@
 
 const jackpots = require('../src/jackpots');
 const economy = require('../src/economy');
-const { ASSET_V, GAMES, COINS, esc, linked, fr, icon, avatar, amount, layout } = require('./shell');
+const arena = require('../src/arena');
+const { ASSET_V, GAMES, COINS, esc, linked, fr, icon, avatar, amount, layout, inArena, gameHref, gameArt } = require('./shell');
 
 // Règle du jeu, et pour les duels la partie trop courte pour être récompensée.
 const TEXTS = {
@@ -30,8 +31,8 @@ const TEXTS = {
   echecs: ['Glisse une pièce ou touche-la, puis touche sa case d’arrivée. Toutes les règles y sont : roque, prise en passant, promotion, pat et nulles. Dix minutes par coup, sinon la partie est perdue.', 'moins de deux coups chacun'],
   puissance4: ['Touche une colonne pour y lâcher ton jeton. Le premier qui en aligne quatre, en ligne, en colonne ou en diagonale, a gagné. Entre membres, chaque jeton aligné en plus rapporte 50 ROY de plus. Trois minutes par coup, sinon la partie est perdue.', 'moins de trois coups chacun'],
 };
-const HOUSE = ['blackjack', 'roulette', 'baccarat', 'mines', 'dice', 'slots', 'cascade', 'pont', 'poulet', 'hilo', 'crash', 'bourse']; // contre la banque ; les autres se jouent entre membres
-const SHARED = ['poker', 'chaos', 'casse', 'pfc', 'echecs', 'puissance4'];
+const HOUSE = ['blackjack', 'roulette', 'baccarat', 'mines', 'dice', 'slots', 'cascade', 'pont', 'poulet', 'hilo', 'crash', 'casse', 'bourse']; // contre la banque ; les autres se jouent entre membres
+const SHARED = ['poker', 'chaos', 'pfc', 'echecs', 'puissance4'];
 const DUELS = ['pfc', 'echecs', 'puissance4'];
 const lucky = (k) => jackpots.GAMES.includes(k); // jeu où un jackpot peut tomber
 
@@ -40,8 +41,8 @@ const playing = (n) => (n ? `${fr(n)} en jeu` : '');
 function poster(k, live = {}) {
   const [name, hook, short] = GAMES[k];
   const kind = `${HOUSE.includes(k) ? 'maison' : 'potes'}${DUELS.includes(k) ? ' duel' : ''}`;
-  return `<li data-kind="${kind}" data-name="${esc(name)}"><a class="cs-poster cs-poster-${k}" href="/casino?jeu=${k}">
-      <img src="/static/casino-${k}.webp?v=${ASSET_V}" alt="" width="800" height="1000">${lucky(k) ? '<span class="cs-tag">Jackpot</span>' : ''}
+  return `<li data-kind="${kind}" data-name="${esc(name)}"><a class="cs-poster cs-poster-${k}" href="${gameHref(k)}">
+      <img src="${gameArt(k)}" alt="" width="800" height="1000">${lucky(k) ? '<span class="cs-tag">Jackpot</span>' : ''}
       <span class="cs-poster-text"><b>${(k === 'slots' || k === 'hilo' ? short : name).replaceAll('-', ' ')}</b></span>
     </a><p class="cs-under"><span>${hook}</span><span class="cs-live" data-live="${k}"${live[k] ? '' : ' hidden'}>${playing(live[k])}</span></p></li>`;
 }
@@ -49,15 +50,16 @@ function row(title, glyph, keys, live) {
   return `<section class="cs-row-games"><div class="cs-title"><h2>${icon(glyph)} ${title}</h2></div><ul class="cs-posters">${keys.map((k) => poster(k, live)).join('')}</ul></section>`;
 }
 // Rangée qui défile, pour le bas des jeux et le QG.
-function shelf(title, glyph, keys, live) {
-  return `<section class="shelf" data-shelf><div class="cs-title"><h2>${icon(glyph)} <a href="/casino">${title}</a></h2><div class="shelf-nav" hidden><button type="button" data-back aria-label="Reculer">${icon('left')}</button><button type="button" data-on aria-label="Avancer">${icon('next')}</button></div></div><ul class="cs-posters">${keys.map((k) => poster(k, live)).join('')}</ul></section>`;
+function shelf(title, glyph, keys, live, home = '/casino') {
+  return `<section class="shelf" data-shelf><div class="cs-title"><h2>${icon(glyph)} <a href="${home}">${title}</a></h2><div class="shelf-nav" hidden><button type="button" data-back aria-label="Reculer">${icon('left')}</button><button type="button" data-on aria-label="Avancer">${icon('next')}</button></div></div><ul class="cs-posters">${keys.map((k) => poster(k, live)).join('')}</ul></section>`;
 }
 
 // ---------- tableau des parties et classements ----------
 const HOUR = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', timeStyle: 'short' });
 const times = (m) => `×${m.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const who = (r) => `<a class="who-cell" href="/membres/${esc(r.id)}">${avatar(r)}<span>${esc(r.name || 'Quelqu’un')}</span></a>`;
-const gameCell = (k) => `<a class="game-cell" href="/casino?jeu=${k}">${icon(k)}<span>${GAMES[k][0]}</span></a>`;
+// Les fiches sont au Royaume : le casino séparé n'y mène plus.
+const who = (r) => { const in_ = `${avatar(r)}<span>${esc(r.name || 'Quelqu’un')}</span>`; return arena.split() ? `<span class="who-cell">${in_}</span>` : `<a class="who-cell" href="/membres/${esc(r.id)}">${in_}</a>`; };
+const gameCell = (k) => `<a class="game-cell" href="${gameHref(k)}">${icon(k)}<span>${GAMES[k][0]}</span></a>`;
 // Lignes de « Dernières parties » et « Mes parties » : la page les redemande toutes les quelques secondes (action « salle »).
 function feedRows(list, empty) {
   return list.map((r) => {
@@ -98,7 +100,7 @@ function jackpotBand(now, last) {
     ${counters(now)}
     <div class="jk-how"><p>Chaque partie misée à l’un de ces jeux peut le faire tomber, <b>même perdue</b>.</p>
       <div class="jk-games">${jackpots.GAMES.map((k) => `<a class="btn dark" href="/casino?jeu=${k}">${icon(k)}${GAMES[k][0]}</a>`).join('')}</div>
-      <p class="jk-last">${last ? `Dernier gagnant : ${last.id ? `<a href="/membres/${esc(last.id)}">${esc(last.name || 'Quelqu’un')}</a>` : 'quelqu’un'}, <b>+${fr(last.amount)}</b> ${AT[last.game]}, ${ago(last.at)}.` : 'Personne ne l’a encore fait tomber. À toi l’honneur.'}</p></div>
+      <p class="jk-last">${last ? `Dernier gagnant : ${last.id && !arena.split() ? `<a href="/membres/${esc(last.id)}">${esc(last.name || 'Quelqu’un')}</a>` : esc(last.id ? last.name || 'Quelqu’un' : 'quelqu’un')}, <b>+${fr(last.amount)}</b> ${AT[last.game]}, ${ago(last.at)}.` : 'Personne ne l’a encore fait tomber. À toi l’honneur.'}</p></div>
   </div></section>`;
 }
 
@@ -122,7 +124,7 @@ function promos(me, salle) {
   return `<div class="promos">${daily}${bank}${tables}</div>`;
 }
 function casinoHome({ user, demo, me, boards, last, salle }) {
-  const chips = [['tous', 'Tous les jeux', 'grid'], ['maison', 'Contre la banque', 'bank'], ['potes', 'Entre potes', 'people'], ['duel', 'Duels', 'duel']];
+  const chips = [['tous', 'Tous les jeux', 'grid'], ['maison', 'Contre la banque', 'bank'], ['potes', 'Entre potes', 'people'], ...(arena.split() ? [] : [['duel', 'Duels', 'duel']])];
   const body = `
 <section class="casino cs-home">
   <h1 class="sr-only">Casino</h1>
@@ -132,11 +134,25 @@ function casinoHome({ user, demo, me, boards, last, salle }) {
   <div class="cs-find"><label class="field">${icon('search')}<input type="search" data-filter autocomplete="off" placeholder="Chercher un jeu" aria-label="Chercher un jeu"></label>
     <div class="chips" role="group" aria-label="Filtrer les jeux">${chips.map(([v, label, glyph], i) => `<button type="button" class="chip${i ? '' : ' on'}" data-kind-filter="${v}" aria-pressed="${!i}">${icon(glyph)} ${label}</button>`).join('')}</div></div>
   ${row('Contre la banque', 'bank', HOUSE, salle.live)}
-  ${row('Entre potes', 'people', SHARED, salle.live)}
+  ${row('Entre potes', 'people', SHARED.filter((k) => !inArena(k)), salle.live)}
+  ${arena.split() ? `<a class="sh-banner ar-door" href="/arene"><img src="/static/arene.svg?v=${ASSET_V}" alt=""><div><strong>${arena.NAME}</strong><small>Échecs, puissance 4, Chaos et duels ont leur propre maison</small></div>${icon('next')}</a>` : ''}
   <p class="cs-none" data-none hidden>Aucun jeu ne porte ce nom.</p>
   ${bets({ user, salle, boards })}
 </section>`;
   return layout({ title: 'Casino', active: '/casino', user, demo, body });
+}
+
+// ---------- L'Arène du Royaume (src/arena.js) : mêmes tables, mêmes ROY, sa propre maison ----------
+function arenaHome({ user, demo, salle }) {
+  const chat = [['/reflexe', 'Le bouton passe au vert : le premier qui clique gagne.'], ['/qui-a-dit', 'Un vrai message du serveur : à vous de trouver qui l’a écrit.']];
+  const body = `
+<section class="casino cs-home ar-home">
+  <header class="ar-hero"><img src="/static/arene.svg?v=${ASSET_V}" alt="" width="132" height="132"><div><h1>${arena.NAME}</h1><p class="lead">Ici, on ne joue pas contre la banque : on se mesure aux potes.</p></div></header>
+  <section class="cs-row-games" data-parties hidden><div class="cs-title"><h2>${icon('duel')} Tes parties en cours</h2></div><ul class="ar-live"></ul></section>
+  <section class="cs-row-games"><div class="cs-title"><h2>${icon('duel')} Choisis ton terrain</h2></div><ul class="cs-posters">${arena.SITE_GAMES.map((k) => poster(k, salle.live)).join('')}</ul></section>
+  <section class="cs-row-games"><div class="cs-title"><h2>${icon('people')} Sur Discord, à tout le salon</h2></div><ul class="ar-chat">${chat.map(([c, text]) => `<li><code>${c}</code><span>${text}</span></li>`).join('')}</ul></section>
+</section>`;
+  return layout({ title: 'Accueil', active: '/arene', area: true, user, demo, body });
 }
 
 // ---------- jeux ----------
@@ -150,7 +166,8 @@ const SAY = '<p class="cs-say" id="cs-say" role="status" data-say></p>';
 /** Le cadre commun : panneau de mise à gauche, scène à droite, barre dessous, puis règles, parties et autres jeux. */
 function gamePage({ user, demo, jeu, kind = '', attrs = '', state, panel, back, rule, salle }) {
   const [name, hook] = GAMES[jeu];
-  const others = [...(HOUSE.includes(jeu) ? HOUSE : SHARED), ...(HOUSE.includes(jeu) ? SHARED : HOUSE)].filter((k) => k !== jeu);
+  const area = inArena(jeu);
+  const others = (area ? arena.SITE_GAMES : [...(HOUSE.includes(jeu) ? HOUSE : SHARED), ...(HOUSE.includes(jeu) ? SHARED : HOUSE)].filter((k) => !inArena(k))).filter((k) => k !== jeu);
   const body = `
 <section class="casino cs-${jeu}${kind ? ' cs-duel' : ''}" data-jeu="${jeu}"${attrs} data-user="${esc(user.id)}" data-avatar="${esc(user.avatar || '')}" data-state="${esc(JSON.stringify(state))}">
   <div class="cs-frame">
@@ -159,17 +176,17 @@ function gamePage({ user, demo, jeu, kind = '', attrs = '', state, panel, back, 
       <section class="jk jk-side" data-jackpots aria-label="Jackpot"${state.me.jackpots.jackpot === undefined ? ' hidden' : ''}><div class="jk-in">${counters(state.me.jackpots)}</div></section>` : ''}</form>
       <div class="cs-stage" data-stage><noscript>Le casino a besoin de JavaScript.</noscript></div>
     </div>
-    <div class="cs-bar"><div><button type="button" class="cs-tool" data-theatre aria-pressed="false" aria-label="Mode théâtre" title="Mode théâtre">${icon('theatre')}</button><button type="button" class="cs-tool" data-sound aria-pressed="true" aria-label="Son" title="Son">${icon('sound')}${icon('mute')}</button><a class="cs-tool" href="#regles" aria-label="Règles du jeu" title="Règles du jeu">${icon('info')}</a></div><b aria-hidden="true">cûm slayer</b><span>${back}${lucky(jeu) ? ', plus les jackpots' : ''}</span></div>
+    <div class="cs-bar"><div><button type="button" class="cs-tool" data-theatre aria-pressed="false" aria-label="Mode théâtre" title="Mode théâtre">${icon('theatre')}</button><button type="button" class="cs-tool" data-sound aria-pressed="true" aria-label="Son" title="Son">${icon('sound')}${icon('mute')}</button><a class="cs-tool" href="#regles" aria-label="Règles du jeu" title="Règles du jeu">${icon('info')}</a></div><b aria-hidden="true">${area ? 'L’Arène' : 'cûm slayer'}</b><span>${back}${lucky(jeu) ? ', plus les jackpots' : ''}</span></div>
   </div>
   <div class="cs-about" id="regles" tabindex="-1">
-    <i class="cs-thumb cs-poster-${jeu}" style="background-image:url(/static/casino-${jeu}.webp?v=${ASSET_V})" aria-hidden="true"></i>
+    <i class="cs-thumb cs-poster-${jeu}" style="background-image:url(${gameArt(jeu)})" aria-hidden="true"></i>
     <div><h1>${name}</h1><p class="lead">${hook}</p><dl class="cs-stats" data-stats></dl></div>
     <p class="cs-rules">${rule}${lucky(jeu) ? ' Chaque partie misée peut aussi faire tomber le jackpot, gagnée ou perdue : plus tu mises, plus tu as de chances.' : ''}${jeu === 'blackjack' ? ' Au blackjack, une mise compte cinq fois moins.' : ''} ${COINS}</p>
   </div>
-  ${bets({ user, salle })}
+  ${area ? '' : bets({ user, salle })}
 </section>
-${shelf('Autres jeux', 'casino', others, salle.live)}`;
-  return layout({ title: `Casino · ${name}`, active: '/casino', jeu, user, demo, body });
+${shelf('Autres jeux', area ? 'duel' : 'casino', others, salle.live, area ? '/arene' : '/casino')}`;
+  return layout({ title: area ? name : `Casino · ${name}`, active: area ? '/arene' : '/casino', jeu, area, user, demo, body });
 }
 
 // Échecs, puissance 4, pierre-feuille-ciseaux : choix de l'adversaire, puis la partie. site/public/duels.js dessine le plateau.
@@ -291,4 +308,4 @@ function casino(page) {
     rule: `${TEXTS[jeu][0]} ${jeu === 'blackjack' ? 'Bien joué, il rend' : 'Il rend'} ${RETURNS[jeu]} des mises en moyenne. Mise de 0 à ${fr(rules.maxBet)}, 0 pour jouer pour le fun. Une partie ne peut pas gagner plus de ${economy.sharePct()} % de la banque. Même solde, même banque et mêmes règles que sur Discord.` });
 }
 
-module.exports = { casino, casinoHome, casinoFeed, shelf };
+module.exports = { casino, casinoHome, arenaHome, casinoFeed, shelf };

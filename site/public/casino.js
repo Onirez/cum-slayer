@@ -446,6 +446,7 @@
   // Accueil : recherche et filtres des affiches.
   function home(el) {
     const input = el.querySelector('[data-filter]');
+    if (!input) return { close() {} }; // l'accueil de L'Arène n'a que quatre jeux : ni recherche ni filtres
     const chips = [...el.querySelectorAll('[data-kind-filter]')];
     const key = (t) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
     let kind = 'tous';

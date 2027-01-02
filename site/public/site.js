@@ -351,7 +351,7 @@ function enableShell() {
   const sift = () => {
     const q = key(input.value);
     for (const link of links) link.hidden = !key(link.dataset.name).includes(q);
-    members.hidden = !q;
+    members.hidden = !q || members.hasAttribute('data-off');
     members.querySelector('span').textContent = `Chercher « ${input.value.trim()} » parmi les membres`;
   };
   const goMembers = () => {
@@ -376,7 +376,7 @@ function enableShell() {
   finder.querySelector('form').addEventListener('submit', (event) => {
     event.preventDefault();
     const first = input.value.trim() && links.find((link) => !link.hidden);
-    if (first) first.click(); else if (input.value.trim()) goMembers();
+    if (first) first.click(); else if (input.value.trim() && !members.hasAttribute('data-off')) goMembers();
   });
 }
 
@@ -400,7 +400,7 @@ function enableNavigation(main) {
   // affiche sans attendre. Ce qui bouge au casino (solde, partie en cours) est relu juste après par casino.js.
   const pages = new Map(); // adresse -> { at, got }
   const pageKey = (url) => url.pathname + url.search;
-  const keepMs = (url) => (url.pathname !== '/casino' ? (/^\/(moi|membres\/\d)/.test(url.pathname) ? 5_000 : 60_000) : url.searchParams.has('jeu') ? 30 * 60_000 : 2 * 60_000);
+  const keepMs = (url) => (!/^\/(casino|arene)$/.test(url.pathname) ? (/^\/(moi|membres\/\d)/.test(url.pathname) ? 5_000 : 60_000) : url.searchParams.has('jeu') ? 30 * 60_000 : 2 * 60_000);
   const keepable = (url) => !url.pathname.startsWith('/admin') && !url.searchParams.has('redirect');
   const images = new Set();
   function warmImage(src) {
@@ -435,7 +435,7 @@ function enableNavigation(main) {
   let warming = false;
   async function warm() {
     if (warming || document.hidden || navigator.connection?.saveData) return;
-    const games = [...document.querySelectorAll('.rail a[href^="/casino"]')].map((a) => new URL(a.href, location.href));
+    const games = [...document.querySelectorAll('.rail a[href^="/casino"], .rail a[href^="/arene"]')].map((a) => new URL(a.href, location.href));
     if (!games.length) return;
     warming = true;
     for (const name of ['plateau', 'cuvette', 'jetons', 'coffre', 'echecs', 'mains']) warmImage(`/static/${name}.webp`);
@@ -508,7 +508,8 @@ function enableNavigation(main) {
       if (!siteDestination(destination) || got.html === null) return fullNavigation(destination, savedEntry);
       const page = new DOMParser().parseFromString(got.html, 'text/html');
       const content = page.querySelector('.app #contenu');
-      if (!content || page.querySelector('link[rel="stylesheet"]')?.getAttribute('href') !== stylesheet) {
+      // Casino et L'Arène n'ont ni le même menu ni le même thème : on change de maison en rechargeant.
+      if (!content || page.body.dataset.area !== document.body.dataset.area || page.querySelector('link[rel="stylesheet"]')?.getAttribute('href') !== stylesheet) {
         return fullNavigation(destination, savedEntry);
       }
 
@@ -529,6 +530,7 @@ function enableNavigation(main) {
       setLoading(false);
       main.focus({ preventScroll: true });
       show(destination, savedEntry);
+      pollChallenges(); // l’accueil de L’Arène se remplit sans attendre
       if (!reducedMotion.matches) {
         animation = main.animate?.([{ opacity: .85, transform: 'translateY(4px)' }, { opacity: 1, transform: 'translateY(0)' }], {
           duration: 140, easing: 'cubic-bezier(.22, 1, .36, 1)',
@@ -697,19 +699,48 @@ async function pollStats() {
 }
 setInterval(pollStats, 1000);
 
+// Accueil de L’Arène : les parties en cours, et le bandeau des défis s’efface (ils sont dans la liste).
+const LIVE = { echecs: 'Échecs', puissance4: 'Puissance 4', pfc: 'Pierre-feuille-ciseaux', chaos: 'Chaos' };
+function showParties(box, list) {
+  const key = JSON.stringify(list);
+  if (box.dataset.key === key) return;
+  box.dataset.key = key;
+  box.hidden = !list.length;
+  box.querySelector('ul').replaceChildren(...list.map((p) => {
+    const row = document.createElement('li');
+    const link = document.createElement('a');
+    link.href = `/arene?jeu=${p.jeu}`;
+    if (p.mine) link.className = 'mine';
+    const art = document.createElement('img');
+    art.src = document.querySelector(`.cs-poster-${p.jeu} img`)?.src || '';
+    art.alt = '';
+    const text = document.createElement('span');
+    const name = document.createElement('strong');
+    name.textContent = `${LIVE[p.jeu]} · ${p.title}`;
+    const state = document.createElement('small');
+    state.textContent = `${p.text}${p.stake ? ` · ${p.stake.toLocaleString('fr-FR')} ROY` : ''}`;
+    text.append(name, state);
+    link.append(art, text);
+    row.append(link);
+    return row;
+  }));
+}
+
 // Défis reçus : un bandeau sur toutes les pages, sauf sur celle du jeu concerné, où le défi s'affiche déjà.
 const CHALLENGES = { echecs: 'aux échecs', puissance4: 'au puissance 4', pfc: 'à pierre-feuille-ciseaux' };
 const hiddenChallenges = new Set();
 let challengeBox = null;
 async function pollChallenges() {
-  if (document.hidden || !document.querySelector('a[href^="/casino"]')) return;
-  let list;
+  if (document.hidden || !document.querySelector('a[href^="/casino"], a[href^="/arene"]')) return;
+  let data;
   try {
     const response = await fetch('/casino/api', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'defis' }) });
-    list = (await response.json()).defis;
+    data = await response.json();
   } catch { return; } // hors ligne ou session finie
-  const here = location.pathname === '/casino' ? new URLSearchParams(location.search).get('jeu') : null;
-  const shown = (list || []).filter((c) => c.jeu !== here && !hiddenChallenges.has(c.id));
+  const parties = document.querySelector('[data-parties]');
+  if (parties) showParties(parties, data.parties || []);
+  const here = /^\/(casino|arene)$/.test(location.pathname) ? new URLSearchParams(location.search).get('jeu') : null;
+  const shown = (parties ? [] : data.defis || []).filter((c) => c.jeu !== here && !hiddenChallenges.has(c.id));
   const key = JSON.stringify(shown);
   if (!challengeBox) {
     if (!shown.length) return;

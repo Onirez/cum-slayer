@@ -28,7 +28,9 @@ prompts/*
 !prompts/ROUTINE_PROMPT.fr.md
 assets/*
 !assets/avatar.jpg
-!assets/banner_v2.png
+!assets/banner_v3.png
+!assets/*-emojis
+!assets/*-emojis/*
 !assets/duel-emojis
 !assets/duel-emojis/*.png
 !assets/cards

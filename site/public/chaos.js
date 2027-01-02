@@ -3,11 +3,16 @@
 // relit la table à intervalle court, car les autres jouent d'ici ou de Discord.
 (() => {
   const { h, fmt, write, purse, broke, fresh, face, follow, betBox, casinoStats, fx } = window.casinoKit;
-  const FAMILIES = { r: 'Rose', j: 'Or', b: 'Turquoise', v: 'Violet' };
+  // À L'Arène, les quatre couleurs et leurs cartes sont les siennes (comme src/chaos.js).
+  const inArena = () => document.body.dataset.area === 'arene';
+  const CASINO = { r: 'Rose', j: 'Or', b: 'Turquoise', v: 'Violet' };
+  const FAMILIES = inArena() ? { r: 'Braise', j: 'Acier', b: 'Jade', v: 'Pourpre' } : CASINO;
   const SPECIALS = { gel: 'Gel', ret: 'Retour', gif: 'Gifle', joker: 'Joker', bombe: 'Bombe', troc: 'Troc' };
   const wild = (c) => c === 'joker' || c === 'bombe' || c === 'troc';
   const label = (c) => (wild(c) ? SPECIALS[c] : `${SPECIALS[c.slice(1)] || c.slice(1)} ${FAMILIES[c[0]]}`);
-  const art = (c) => h('img', { class: 'cx-card', src: `/static/chaos/${c}.svg?v=2`, alt: c === 'dos' ? 'Carte cachée' : label(c), draggable: 'false' });
+  const verso = () => cardSrc('dos');
+  const cardSrc = (c) => (inArena() ? `/static/arene/${c}.svg` : `/static/chaos/${c}.svg?v=2`);
+  const art = (c) => h('img', { class: 'cx-card', src: cardSrc(c), alt: c === 'dos' ? 'Carte cachée' : label(c), draggable: 'false' });
 
   window.openChaos = (el) => {
     const $ = (s) => el.querySelector(s);
@@ -95,7 +100,7 @@
     // La carte part de la place de qui la pose, face cachée, et se retourne au moment de toucher le tas.
     function heapCard(d, delay) {
       const at = lie(d.n);
-      const flip = h('span', { class: 'cx-flip' }, art(d.c), h('img', { class: 'cx-card back', src: '/static/chaos/dos.svg?v=2', alt: '', draggable: 'false' }));
+      const flip = h('span', { class: 'cx-flip' }, art(d.c), h('img', { class: 'cx-card back', src: verso(), alt: '', draggable: 'false' }));
       const node = h('div', { class: 'cx-heap', style: `translate:${at.x}px ${at.y}px;rotate:${at.r}deg;z-index:${d.n + 1}` }, flip);
       discard.append(node);
       const from = d.by && seatNode(d.by);
@@ -123,7 +128,7 @@
       if (!node || calm.matches) return;
       const [x, y] = gap(node, deck);
       for (let i = 0; i < Math.min(count, 7); i++) {
-        const back = h('img', { class: 'cx-card cx-fly', src: '/static/chaos/dos.svg?v=2', alt: '' });
+        const back = h('img', { class: 'cx-card cx-fly', src: verso(), alt: '' });
         deck.append(back);
         if (!back.animate) { back.remove(); return; }
         back.animate([{ translate: '0 0', rotate: '0deg', opacity: 1 }, { offset: 0.85, opacity: 1 }, { translate: `${x}px ${y}px`, rotate: `${jitter(i, 4, 40)}deg`, scale: 0.55, opacity: 0 }], { duration: 480, delay: start + i * 110, easing: 'ease-in-out', fill: 'backwards' }).finished.then(() => back.remove(), () => back.remove());

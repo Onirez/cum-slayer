@@ -1005,6 +1005,9 @@ async function registerSlashCommands(c) {
     duel.commandPayload(), echecs.commandPayload(), puissance4.commandPayload(), economy.commandPayload(), economy.payPayload(), bourse.commandPayload(), braquage.commandPayload(), casse.commandPayload(), blackjack.commandPayload(),
     mines.commandPayload(), cascade.commandPayload(), dice.commandPayload(), slots.commandPayload(), pont.commandPayload(), poulet.commandPayload(), hilo.commandPayload(), baccarat.commandPayload(), crashGame.commandPayload(), rouletteGame.commandPayload(), pokerGame.commandPayload(), chaosGame.commandPayload(), replay.commandPayload(),
   ];
+  // L'Arène d'abord : le casino ne retire ses jeux de duel et de société que si elle est bien là (src/arena.js).
+  const away = (await arenaBot.start()) && arena.split() ? arena.commandNames() : [];
+  const stays = (x) => !away.includes(x.name);
   try {
     await slash.registerGuildCommands({
       applicationCommands: c.application.commands,
@@ -1014,12 +1017,12 @@ async function registerSlashCommands(c) {
         rafaleMod.commandPayload(), rafaleMod.massacreCommandPayload(), modelSwitchMod.commandPayload(),
         modelProvenanceMod.commandPayload(), silenceMod.commandPayload(),
         protegeMod.commandPayload(), mesDonnees.commandPayload(), ...casinoCommands, reflexe.commandPayload(), quiadit.commandPayload(),
-      ],
+      ].filter(stays),
       log,
     });
     // Casino ouvert à tous (demandé par le créateur le 29 déc. 2026) : ses commandes sur chaque autre serveur du bot, et sur ceux
     // qu'il rejoint ensuite. set remplace la liste d'un serveur d'un coup : un seul appel chacun.
-    const openCasino = (gid) => c.application.commands.set(casinoCommands, gid)
+    const openCasino = (gid) => c.application.commands.set(casinoCommands.filter(stays), gid)
       .then(() => log(`casino commands set guild=${gid}`), (err) => log(`casino commands failed guild=${gid}: ${err.message}`));
     c.on('guildCreate', (guild) => { if (!allowedGuilds.has(guild.id)) openCasino(guild.id); });
     for (const gid of [...c.guilds.cache.keys()].filter((id) => !allowedGuilds.has(id))) await openCasino(gid);
@@ -1030,7 +1033,7 @@ async function registerSlashCommands(c) {
     await slash.removeGuildCommands({
       applicationCommands: c.application.commands,
       guildIds: [...allowedGuilds],
-      names: slash.RETIRED_COMMANDS,
+      names: [...slash.RETIRED_COMMANDS, ...away],
       log,
     });
   } catch (err) {
@@ -1331,9 +1334,10 @@ function casinoChannelId() {
   return channelInAgents(guild, config.CASINO_CHANNEL_ID) ? config.CASINO_CHANNEL_ID : config.FALLBACK_CHANNEL_ID;
 }
 // Message dans le salon du casino (format API) : rapport de la banque, gros gains du site, défis lancés depuis le site.
-async function postCasino(m, last = null) {
-  const channel = await client.channels.fetch(casinoChannelId());
-  const shown = v2.fromEmbed(economy.coins(economy.crowned(m, client.user?.id)));
+async function postCasino(m, last = null, via = null) {
+  const bot = via?.client || client;
+  const channel = await bot.channels.fetch(via?.id || casinoChannelId());
+  const shown = v2.fromEmbed(economy.coins(economy.crowned(m, bot.user?.id)));
   const body = shown.flags & v2.FLAG
     ? { content: null, embeds: [], components: shown.components, flags: shown.flags, allowedMentions: m.allowed_mentions || { parse: [] } }
     : { content: shown.content || '', embeds: shown.embeds, components: m.components, allowedMentions: m.allowed_mentions || { parse: [] } };
@@ -1341,6 +1345,11 @@ async function postCasino(m, last = null) {
   if (last && channel.lastMessageId === last.id) return last.edit(body).catch(() => channel.send(body));
   return channel.send(body);
 }
+// Une partie lancée sur le site : les jeux de L'Arène sont publiés par son bot, dans son salon.
+const postGame = (jeu) => {
+  const via = arena.SITE_GAMES.includes(jeu) ? arenaBot.channel() : null;
+  return via ? (m, last) => postCasino(m, last, via) : postCasino;
+};
 // Rapport de la banque du Royaume à minuit (heure de Paris) : le bilan de la veille, une fois.
 async function sendBankReport() {
   if (!client.isReady()) return;
@@ -1575,6 +1584,9 @@ const slashApi = require('./slash_handlers').createSlash({
   loadActiveSkills,
   compactGuildInfo,
 });
+// L'Arène du Royaume : le second bot, sur les mêmes parties (src/arena.js).
+const arena = require('./arena');
+const arenaBot = arena.createArena({ games: slashApi.games, log });
 
 // ---- health watchdog (src/watchdog.js) ----
 const { processStartedAt } = require('./watchdog').startWatchdog({
@@ -1687,7 +1699,7 @@ function createSiteSafe() {
       isPinnedChannel,
       adminIds: [config.CREATOR_ID, ...config.SITE_ADMIN_IDS],
       casino: true,
-      discord: { post: (jeu, g) => slashApi.games.site.post(jeu, g, postCasino), sync: (jeu, g, res) => slashApi.games.site.sync(jeu, g, res), say: (m) => postCasino(m) },
+      discord: { post: (jeu, g) => slashApi.games.site.post(jeu, g, postGame(jeu)), sync: (jeu, g, res) => slashApi.games.site.sync(jeu, g, res), say: (m) => postCasino(m) },
       readLogs: logStore ? (query) => logStore.tail(query) : null,
       readNames,
       readStats: logStore ? async (query) => ({ ...(await logStore.stats(query)), model: modelSwitch.current() }) : null,
