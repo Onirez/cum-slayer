@@ -1352,7 +1352,7 @@ button.denied small { color: #330612; }
 .cx-seat .du-face { width: 46px; height: 46px; border: 3px solid #2b2550; transition: border-color .2s, box-shadow .2s, scale .2s var(--ease); }
 .cx-seat.turn .du-face { border-color: var(--gold); box-shadow: 0 0 20px #ffcc33aa; scale: 1.14; }
 .cx-seat.last .du-face { border-color: #f0447f; box-shadow: 0 0 20px #f0447faa; }
-.cx-seat.free span { padding: 8px 18px; border: 1px dashed #8b80c4; border-radius: 999px; color: #a9a0d6; font-size: .76rem; }
+.cx-seat.free span { padding: 8px 16px; border: 1px dashed #8b80c4; border-radius: 999px; background: #141126; color: #c3bbe8; font-size: .76rem; } /* opaque : la place reste lisible à cheval sur le bord */
 .cx-who { display: grid; justify-items: center; max-width: 100%; padding: 3px 10px; border-radius: 12px; background: #0b0918e6; line-height: 1.2; }
 .cx-who b { max-width: 100%; overflow: hidden; font-size: .84rem; text-overflow: ellipsis; white-space: nowrap; }
 .cx-who small { color: #cfc9e6; font-size: .74rem; }
@@ -1894,6 +1894,9 @@ button.denied small { color: #330612; }
   .ranking-periods .tab { padding: 0 6px; font-size: .82rem; }
   :is(.lb, .tab-list) :is(th, td) { padding-inline: 9px; }
   .opt { display: none; }
+  .tab-list.bets { table-layout: fixed; } /* un long nom ou un gros montant n’élargit plus la page */
+  .tab-list.bets th:first-child { width: 38%; }
+  .tab-list.bets th.num:last-child { width: 25%; }
   .lb th.rk { width: 54px; }
   .barcell div { width: calc(100% - 62px); margin-right: 4px; }
   .barcell b { width: 56px; font-size: .84rem; }
@@ -2158,6 +2161,7 @@ button.denied small { color: #330612; }
 .bo-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px; }
 .bo-price { display: block; font: 800 2.3rem/1.1 var(--font); font-variant-numeric: tabular-nums; }
 .bo-price small { color: var(--muted); font-size: .55em; }
+@media (max-width: 560px) { .bo-price { font-size: 1.75rem; white-space: nowrap; } }
 .bo-mine dd small { display: block; color: var(--muted); font-size: .78rem; font-weight: 600; }
 .bo-change { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 4px 0 0; color: var(--muted); font-size: .86rem; font-weight: 600; }
 .cs-bourse .cs-stage .up { color: var(--green); }
@@ -2705,6 +2709,7 @@ body[data-area="arene"] :is(.btn.dark, .cs-move:not(.pink, .red, .green), .cs-ch
 [data-area="arene"] :is(.cs-stage[data-family="j"], .cx-color.j) { --c: #5679a8; }
 [data-area="arene"] :is(.cs-stage[data-family="v"], .cx-color.v) { --c: #93276b; }
 [data-area="arene"] :is(.cs-stage[data-family="b"], .cx-color.b) { --c: #1f9e74; }
+[data-area="arene"] .cx-seat.free span { border-color: #c98a5a; background: #2a1712; color: #f0cfa8; }
 [data-area="arene"] .cx-seat.last .du-face { border-color: var(--hot); box-shadow: 0 0 20px #ff7a2faa; }
 
 /* L'accueil à trois portes (L'Arène ouverte). */

@@ -155,7 +155,7 @@
         const places = open ? PLACES[rules.seats] : PLACES[Math.min(6, around.length)] || [];
         players.replaceChildren(...places.map((at, i) => {
           const p = around[i];
-          if (!p) return h('li', { class: 'cx-seat free', 'data-at': at }, h('span', {}, 'libre'));
+          if (!p) return h('li', { class: 'cx-seat free', 'data-at': at }, h('span', {}, 'Libre'));
           return h('li', { class: `cx-seat${p.turn ? ' turn' : ''}${p.cards === 1 && g.state === 'play' ? ' last' : ''}`, 'data-at': at, 'data-id': p.id }, face(p),
             h('span', { class: 'cx-who' }, h('b', {}, nameOf(p)), h('small', {}, g.state === 'wait' ? 'prêt' : `${p.cards} carte${p.cards > 1 ? 's' : ''}`)),
             playing && p.id !== user ? backs(p.cards) : null);

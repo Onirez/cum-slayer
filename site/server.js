@@ -200,7 +200,7 @@ function createSite({ dataDir, health = null, version = null, memberInfo = null,
     }
 
     const casinoApi = p === '/casino/api';
-    if (p.startsWith('/casino') && !casino) { send(res, 404, 'not found'); return true; }
+    if ((p.startsWith('/casino') || p === '/arene') && !casino) { send(res, 404, 'not found'); return true; }
     if (req.method !== (casinoApi ? 'POST' : 'GET')) { send(res, 405, 'method not allowed'); return true; }
     if (!RETURN_PAGES.test(p) && !['/admin/logs/feed', '/casino/api', '/casino/flux'].includes(p)) { send(res, 404, 'not found'); return true; }
     // Lien venu du site Royaume Games : le casino, en passant par la connexion s'il le faut.
